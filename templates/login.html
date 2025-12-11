@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <title>Login - OraclePersonalized</title>
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com" rel="preconnect" />
+    <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Spline+Sans:wght@300;400;500;600;700&amp;family=Noto+Sans:wght@400;500;700&amp;display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+      rel="stylesheet"
+    />
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <!-- Theme Configuration -->
+    <script id="tailwind-config">
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            colors: {
+              primary: "#f9f506",
+              "background-light": "#f8f8f5",
+              "background-dark": "#23220f",
+              "surface-light": "#ffffff",
+              "surface-dark": "#2c2b15",
+              "text-main": "#181811",
+              "text-muted": "#8c8b5f",
+            },
+            fontFamily: {
+              display: ["Spline Sans", "sans-serif"],
+              body: ["Noto Sans", "sans-serif"],
+            },
+            borderRadius: {
+              DEFAULT: "1rem",
+              lg: "2rem",
+              xl: "3rem",
+              full: "9999px",
+            },
+          },
+        },
+      };
+    </script>
+  </head>
+  <body
+    class="bg-background-light dark:bg-background-dark font-display text-text-main antialiased selection:bg-primary selection:text-black transition-colors duration-200"
+  >
+    <div class="flex min-h-screen w-full flex-row overflow-hidden">
+      <!-- Left Section: Form -->
+      <div
+        class="flex w-full flex-col justify-center px-6 py-12 lg:w-[45%] lg:px-20 xl:px-32 bg-background-light dark:bg-background-dark relative"
+      >
+        <!-- Logo Header -->
+        <div
+          class="absolute top-8 left-8 lg:left-20 xl:left-32 flex items-center gap-3"
+        >
+          <div
+            class="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-black"
+          >
+            <span class="material-symbols-outlined" style="font-size: 24px"
+              >design_services</span
+            >
+          </div>
+          <h2
+            class="text-xl font-bold tracking-tight text-text-main dark:text-white"
+          >
+            OraclePersonalized
+          </h2>
+        </div>
+        <div class="flex flex-col max-w-[480px] w-full mx-auto mt-12 lg:mt-0">
+          <!-- Text Content -->
+          <div class="mb-10">
+            <h1
+              class="text-4xl font-bold tracking-tight text-text-main dark:text-white mb-3"
+            >
+              Welcome Back
+            </h1>
+            <p
+              class="text-text-muted dark:text-[#cdcba8] text-base leading-relaxed"
+            >
+              Log in to access your OraclePersonalized and saved designs.
+            </p>
+          </div>
+          <!-- Form -->
+          <form action="#" class="flex flex-col gap-5" method="POST">
+            <!-- Email Input -->
+            <div class="flex flex-col gap-2">
+              <label
+                class="text-sm font-medium text-text-main dark:text-white ml-2"
+                for="email"
+                >Email Address</label
+              >
+              <div class="relative">
+                <input
+                  class="w-full rounded-full border border-[#e6e6db] dark:border-[#4a4933] bg-surface-light dark:bg-surface-dark px-6 py-4 text-base outline-none focus:border-primary focus:ring-2 focus:ring-primary/50 transition-all placeholder:text-text-muted dark:text-white"
+                  id="email"
+                  placeholder="user@example.com"
+                  type="email"
+                />
+                <div
+                  class="pointer-events-none absolute inset-y-0 right-5 flex items-center text-text-muted"
+                >
+                  <span
+                    class="material-symbols-outlined"
+                    style="font-size: 20px"
+                    >mail</span
+                  >
+                </div>
+              </div>
+            </div>
+            <!-- Password Input -->
+            <div class="flex flex-col gap-2">
+              <div class="flex items-center justify-between ml-2">
+                <label
+                  class="text-sm font-medium text-text-main dark:text-white"
+                  for="password"
+                  >Password</label
+                >
+                <a
+                  class="text-sm font-bold text-text-main hover:text-text-muted dark:text-white transition-colors underline decoration-primary decoration-2 underline-offset-4"
+                  href="#"
+                  >Forgot Password?</a
+                >
+              </div>
+              <div class="relative">
+                <input
+                  class="w-full rounded-full border border-[#e6e6db] dark:border-[#4a4933] bg-surface-light dark:bg-surface-dark px-6 py-4 text-base outline-none focus:border-primary focus:ring-2 focus:ring-primary/50 transition-all placeholder:text-text-muted dark:text-white"
+                  id="password"
+                  placeholder="********"
+                  type="password"
+                />
+                <button
+                  class="absolute inset-y-0 right-5 flex items-center text-text-muted hover:text-text-main dark:hover:text-white transition-colors"
+                  type="button"
+                >
+                  <span
+                    class="material-symbols-outlined"
+                    style="font-size: 20px"
+                    >visibility</span
+                  >
+                </button>
+              </div>
+            </div>
+            <!-- Login Button -->
+            <a
+              href="{% url 'home' %}"
+              class="mt-4 flex w-full items-center justify-center rounded-full bg-primary py-4 text-base font-bold text-black shadow-lg shadow-primary/20 hover:bg-[#e6e205] hover:shadow-xl hover:shadow-primary/30 active:scale-[0.99] transition-all duration-200"
+            >
+              Log In
+            </a>
+            <!-- Divider -->
+            <div class="relative my-4">
+              <div class="absolute inset-0 flex items-center">
+                <div
+                  class="w-full border-t border-[#e6e6db] dark:border-[#4a4933]"
+                ></div>
+              </div>
+              <div class="relative flex justify-center text-sm">
+                <span
+                  class="bg-background-light dark:bg-background-dark px-4 text-text-muted"
+                  >Or continue with</span
+                >
+              </div>
+            </div>
+            <!-- Social Login -->
+            <div class="grid grid-cols-2 gap-4">
+              <button
+                class="flex items-center justify-center gap-3 rounded-full border border-[#e6e6db] dark:border-[#4a4933] bg-surface-light dark:bg-surface-dark py-3.5 hover:bg-gray-50 dark:hover:bg-[#36351f] transition-colors"
+                type="button"
+              >
+                <svg
+                  class="h-5 w-5"
+                  viewbox="0 0 24 24"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path
+                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                    fill="#4285F4"
+                  ></path>
+                  <path
+                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                    fill="#34A853"
+                  ></path>
+                  <path
+                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                    fill="#FBBC05"
+                  ></path>
+                  <path
+                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                    fill="#EA4335"
+                  ></path>
+                </svg>
+                <span class="text-sm font-bold text-text-main dark:text-white"
+                  >Google</span
+                >
+              </button>
+              <button
+                class="flex items-center justify-center gap-3 rounded-full border border-[#e6e6db] dark:border-[#4a4933] bg-surface-light dark:bg-surface-dark py-3.5 hover:bg-gray-50 dark:hover:bg-[#36351f] transition-colors"
+                type="button"
+              >
+                <svg
+                  class="h-5 w-5 text-[#1877F2]"
+                  fill="currentColor"
+                  viewbox="0 0 24 24"
+                >
+                  <path
+                    d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"
+                  ></path>
+                </svg>
+                <span class="text-sm font-bold text-text-main dark:text-white"
+                  >Facebook</span
+                >
+              </button>
+            </div>
+            <!-- Sign Up Link -->
+            <div class="flex justify-center mt-6">
+              <p class="text-text-main dark:text-white text-sm">
+                Don't have an account?
+                <a
+                  class="font-bold text-text-main dark:text-white hover:text-primary transition-colors ml-1 decoration-primary decoration-2 underline underline-offset-4"
+                  href="#"
+                  >Sign Up</a
+                >
+              </p>
+            </div>
+          </form>
+        </div>
+        <div
+          class="mt-12 lg:hidden flex justify-center text-xs text-text-muted"
+        >
+          © 2024 OraclePersonalized Inc.
+        </div>
+      </div>
+      <!-- Right Section: Visual -->
+      <div
+        class="hidden lg:flex lg:w-[55%] relative overflow-hidden bg-[#f0f0e6] dark:bg-[#1a190b]"
+      >
+        <!-- Decorative Background Element -->
+        <div
+          class="absolute -top-40 -right-40 w-[600px] h-[600px] rounded-full bg-primary opacity-20 blur-[100px]"
+        ></div>
+        <div
+          class="absolute bottom-20 left-20 w-[300px] h-[300px] rounded-full bg-primary opacity-30 blur-[80px]"
+        ></div>
+        <div
+          class="relative h-full w-full flex items-center justify-center p-20"
+        >
+          <div
+            class="relative w-full max-w-xl aspect-[3/4] rounded-xl overflow-hidden shadow-2xl"
+          >
+            <img
+              alt="Stylized artistic photo of a person wearing custom urban fashion clothing in a studio setting"
+              class="h-full w-full object-cover"
+              data-alt="Stylized artistic photo of a person wearing custom urban fashion clothing in a studio setting"
+              src="https://lh3.googleusercontent.com/aida-public/AB6AXuDYgvTdk9YjHsGXYdiHHyZkOqfT8_5wa8ce2TN1CXsPx0WCfa0g-UPyC2fWJ1pG57hr8CPQ5gV57jxXKXz55WHUlgVZj5qF7eM2LuJcLJDlwaaPe4edVS9qBImUM7eIeLetQSn1bDdi5JsrXi3okgbPnt3YS329t-4X-KDZQGBw_b0bNdUXwHwW6coIJ0xk_2Y5rX9IDnWvGHroXbjkKCLy6ZKrMjO5WHoipYZKhZ825oj2FEQIxDIiB35yVa81qZCJco4C7PJwO4g"
+            />
+            <!-- Overlay Text -->
+            <div
+              class="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-10 pt-24 text-white"
+            >
+              <p
+                class="text-sm font-bold uppercase tracking-widest text-primary mb-2"
+              >
+                Featured Collection
+              </p>
+              <h3 class="text-3xl font-bold leading-tight">
+                Express yourself with designs that are uniquely yours.
+              </h3>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

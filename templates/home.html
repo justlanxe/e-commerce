@@ -1,0 +1,810 @@
+{% load static %}
+<!DOCTYPE html>
+
+<html class="light" lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <title>OraclePersonalized - Make It Yours</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Spline+Sans:wght@300;400;500;600;700&amp;display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+      rel="stylesheet"
+    />
+    <script src="{% static 'js/home/tailwind-config.js' %}"></script>
+    <link rel="stylesheet" href="{% static 'css/home/style.css' %}" />
+  </head>
+  <body
+    class="bg-background-light dark:bg-background-dark text-text-main font-display antialiased overflow-x-hidden"
+  >
+    <div class="relative flex min-h-screen flex-col">
+      <!-- Top Navigation -->
+      <header
+        class="sticky top-0 z-50 bg-background-light/80 dark:bg-background-dark/80 backdrop-blur-md border-b border-[#e5e5e0] dark:border-[#3a3a2e]"
+      >
+        <div
+          class="px-4 md:px-10 py-4 flex items-center justify-between max-w-7xl mx-auto w-full"
+        >
+          <!-- Logo -->
+          <div
+            class="flex items-center gap-2 md:gap-4 text-text-main dark:text-white shrink-0"
+          >
+            <div
+              class="size-8 flex items-center justify-center bg-primary rounded-full text-black"
+            >
+              <span class="material-symbols-outlined !text-xl"
+                >design_services</span
+              >
+            </div>
+            <h2
+              class="text-lg md:text-xl font-bold tracking-tight hidden sm:block"
+            >
+              OraclePersonalized
+            </h2>
+          </div>
+          <!-- Desktop Nav Links -->
+          <nav class="hidden md:flex items-center gap-8">
+            <a
+              class="text-text-main dark:text-gray-200 text-sm font-medium hover:text-primary transition-colors"
+              href="#"
+              >Tote Bags</a
+            >
+            <a
+              class="text-text-main dark:text-gray-200 text-sm font-medium hover:text-primary transition-colors"
+              href="#"
+              >Mugs</a
+            >
+            <a
+              class="text-text-main dark:text-gray-200 text-sm font-medium hover:text-primary transition-colors"
+              href="#"
+              >Shirts</a
+            >
+            <a
+              class="text-text-main dark:text-gray-200 text-sm font-medium hover:text-primary transition-colors"
+              href="#"
+              >Design Your Own</a
+            >
+          </nav>
+          <!-- Actions -->
+          <div class="flex items-center gap-3 md:gap-4 shrink-0">
+            <!-- Search (Desktop) -->
+            <div
+              class="hidden lg:flex w-64 items-center bg-white dark:bg-[#33332d] rounded-full h-10 px-3 border border-transparent focus-within:border-primary/50 transition-colors"
+            >
+              <span class="material-symbols-outlined text-text-muted"
+                >search</span
+              >
+              <input
+                class="w-full bg-transparent border-none focus:ring-0 text-sm text-text-main dark:text-white placeholder:text-text-muted"
+                placeholder="Search products..."
+              />
+            </div>
+            <!-- Cart -->
+            <button
+              class="relative flex items-center justify-center size-10 rounded-full bg-white dark:bg-[#33332d] hover:bg-gray-100 dark:hover:bg-[#44443d] transition-colors"
+            >
+              <span
+                class="material-symbols-outlined text-text-main dark:text-white"
+                >shopping_bag</span
+              >
+              <span
+                class="absolute top-0 right-0 size-3 bg-primary rounded-full border-2 border-background-light dark:border-background-dark"
+              ></span>
+            </button>
+            <!-- Login -->
+            <button
+              class="hidden sm:flex h-10 px-5 items-center justify-center rounded-full bg-primary text-black text-sm font-bold hover:brightness-95 transition-all"
+            >
+              Log In
+            </button>
+            <!-- Mobile Menu Toggle -->
+            <button
+              class="md:hidden flex items-center justify-center size-10 rounded-full bg-white dark:bg-[#33332d]"
+            >
+              <span
+                class="material-symbols-outlined text-text-main dark:text-white"
+                >menu</span
+              >
+            </button>
+          </div>
+        </div>
+      </header>
+      <!-- Main Content -->
+      <main
+        class="flex-1 w-full max-w-7xl mx-auto px-4 md:px-10 py-6 md:py-10 flex flex-col gap-12 md:gap-20"
+      >
+        <!-- Hero Section -->
+        <section
+          class="rounded-3xl bg-white dark:bg-[#2d2c1b] p-6 md:p-12 overflow-hidden relative shadow-sm"
+        >
+          <div
+            class="grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-12 items-center"
+          >
+            <div class="flex flex-col gap-6 items-start z-10">
+              <span
+                class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/20 text-black dark:text-primary text-xs font-bold uppercase tracking-wider"
+              >
+                <span class="size-2 rounded-full bg-primary"></span>
+                New Collection
+              </span>
+              <h1
+                class="text-4xl md:text-5xl lg:text-6xl font-black leading-[1.1] tracking-tight text-text-main dark:text-white"
+              >
+                Make It
+                <span class="relative whitespace-nowrap"
+                  ><span
+                    class="absolute inset-x-0 bottom-2 h-4 bg-primary/60 -z-10 rounded-sm transform -rotate-1"
+                  ></span
+                  >Yours</span
+                >
+              </h1>
+              <p
+                class="text-base md:text-lg text-text-muted dark:text-gray-300 max-w-md"
+              >
+                Premium custom prints on mugs, tees, and totes. Express your
+                unique style with our high-quality customization tools.
+              </p>
+              <div class="flex flex-wrap gap-4 mt-2">
+                <button
+                  class="h-12 px-8 rounded-full bg-primary text-black font-bold text-base hover:scale-105 transition-transform flex items-center gap-2 shadow-lg shadow-primary/20"
+                >
+                  Start Designing
+                  <span class="material-symbols-outlined !text-lg"
+                    >arrow_forward</span
+                  >
+                </button>
+                <button
+                  class="h-12 px-8 rounded-full bg-gray-100 dark:bg-[#44443d] text-text-main dark:text-white font-bold text-base hover:bg-gray-200 dark:hover:bg-[#55554d] transition-colors"
+                >
+                  Browse Catalog
+                </button>
+              </div>
+            </div>
+            <!-- Hero Image Composition -->
+            <div
+              class="relative h-[300px] md:h-[500px] w-full flex items-center justify-center"
+            >
+              <!-- Abstract background shape -->
+              <div
+                class="absolute inset-0 bg-[#f9f506] opacity-10 rounded-full blur-3xl transform scale-75"
+              ></div>
+              <div
+                class="relative w-full h-full rounded-2xl overflow-hidden shadow-2xl rotate-2 hover:rotate-0 transition-transform duration-500 ease-out z-10"
+                data-alt="Person wearing a custom printed white t-shirt holding a colorful tote bag"
+                style="
+                  background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuAiuPw0suofruxVkXK7VGdnwDeJMDAvLcAoQf6mWC5rj9I3iRBl2Uwo-ECFph0WDtEx1bSCtK_qTxoiF4CxBg41wyTvu1sJoG3D7rHsg_Lt0GSocY5W2wve4U_hNJuJn-2Bd3HfpM2RMwIFqB45aS-nC8PN3-sCtHZzQNu53vTu8RYdXs6zbGSgNC1_1yrFkLM0qPsbD3uRre52WxOWR0R8E6PKCp6YqQznkC-4NF5K1XjfLLI-05EK1JqtEvVShUpKU--1hPIxaxw');
+                  background-size: cover;
+                  background-position: center;
+                "
+              >
+                <div
+                  class="absolute bottom-4 left-4 bg-white/90 backdrop-blur-sm px-4 py-2 rounded-xl text-xs font-bold shadow-sm"
+                >
+                  Custom T-Shirt Print
+                </div>
+              </div>
+              <!-- Floating element -->
+              <div
+                class="absolute -bottom-6 -right-4 md:right-8 w-32 md:w-48 aspect-square rounded-2xl overflow-hidden shadow-xl border-4 border-white dark:border-[#2d2c1b] -rotate-6 z-20 bg-white"
+                data-alt="Close up of a custom coffee mug with a geometric pattern"
+              >
+                <img
+                  alt="Custom Mug"
+                  class="w-full h-full object-cover"
+                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuAbHvn3LlmKfZoE1PVC-AB-rUKefTt8z0eYLrNuYdo-yon4y2wwf1YyEvCclWR7leUDVo4Wb_1z7W529aiFMqzx7F0j_hLStFybWxrtwQEueDhCfcYmH6VG5QiMATsoe9fWXzpx8PJ0hhz0lv11PjFS5S73wh3LEGk1FSrPJglL_-kYwMzbUl9BqK-qbMDmISqvX8x7jF_y6toRPCTRF86WWpbJnQICtyj18u23Nh97MXB6EmxbqqT1V0wZEqjsUt69ZrRU7yhzmmE"
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+        <!-- How It Works Section -->
+        <section>
+          <div
+            class="flex flex-col md:flex-row gap-6 justify-center items-stretch"
+          >
+            <div
+              class="flex-1 bg-white dark:bg-[#2d2c1b] p-6 rounded-2xl flex flex-col items-center text-center gap-4 border border-[#e5e5e0] dark:border-[#3a3a2e] hover:border-primary transition-colors group"
+            >
+              <div
+                class="size-14 rounded-full bg-background-light dark:bg-[#3a3a2e] flex items-center justify-center group-hover:bg-primary group-hover:text-black transition-colors text-text-main dark:text-white"
+              >
+                <span class="material-symbols-outlined !text-3xl"
+                  >touch_app</span
+                >
+              </div>
+              <h3 class="text-lg font-bold text-text-main dark:text-white">
+                1. Choose Product
+              </h3>
+              <p class="text-sm text-text-muted dark:text-gray-400">
+                Select from our wide range of premium quality bases.
+              </p>
+            </div>
+            <div
+              class="flex-1 bg-white dark:bg-[#2d2c1b] p-6 rounded-2xl flex flex-col items-center text-center gap-4 border border-[#e5e5e0] dark:border-[#3a3a2e] hover:border-primary transition-colors group"
+            >
+              <div
+                class="size-14 rounded-full bg-background-light dark:bg-[#3a3a2e] flex items-center justify-center group-hover:bg-primary group-hover:text-black transition-colors text-text-main dark:text-white"
+              >
+                <span class="material-symbols-outlined !text-3xl">palette</span>
+              </div>
+              <h3 class="text-lg font-bold text-text-main dark:text-white">
+                2. Customize
+              </h3>
+              <p class="text-sm text-text-muted dark:text-gray-400">
+                Upload art or use our tools to create your design.
+              </p>
+            </div>
+            <div
+              class="flex-1 bg-white dark:bg-[#2d2c1b] p-6 rounded-2xl flex flex-col items-center text-center gap-4 border border-[#e5e5e0] dark:border-[#3a3a2e] hover:border-primary transition-colors group"
+            >
+              <div
+                class="size-14 rounded-full bg-background-light dark:bg-[#3a3a2e] flex items-center justify-center group-hover:bg-primary group-hover:text-black transition-colors text-text-main dark:text-white"
+              >
+                <span class="material-symbols-outlined !text-3xl"
+                  >local_shipping</span
+                >
+              </div>
+              <h3 class="text-lg font-bold text-text-main dark:text-white">
+                3. We Deliver
+              </h3>
+              <p class="text-sm text-text-muted dark:text-gray-400">
+                We print with care and ship directly to your door.
+              </p>
+            </div>
+          </div>
+        </section>
+        <!-- Categories -->
+        <section>
+          <div class="flex justify-between items-end mb-8">
+            <h2
+              class="text-2xl md:text-3xl font-bold text-text-main dark:text-white"
+            >
+              Shop by Category
+            </h2>
+            <a
+              class="text-sm font-bold underline decoration-primary decoration-2 underline-offset-4 hover:text-primary transition-colors"
+              href="#"
+              >View All</a
+            >
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- Category 1 -->
+            <a
+              class="group relative h-80 rounded-[2rem] overflow-hidden"
+              href="{% url 'category' %}"
+            >
+              <div
+                class="absolute inset-0 bg-black/20 group-hover:bg-black/10 transition-colors z-10"
+              ></div>
+              <div
+                class="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-110"
+                data-alt="Two white tote bags hanging on a minimal wooden rack"
+                style="
+                  background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuBIHr_zDuYaPg3v3do2_ZIotb9kvbwzJ4zfRHhX1H4KAAbnmCHODty7VuxzlgUWjnmTFTVzVX0dxD4_Pb426RV3y7NEJYddXwMTME0jzN4LRvgylrF3o0sjchbSoQ1lKR_BFkeKXOd3v7i_aXibz3aAigDHvTmOTPbY9S8KQ3uLnk4NthPq_-HPkuklRQuiOKGjVwwezrXXu36jTwMR82Sco_iI_zc-oKgfsvb1d9Vc_tjHRAXU-_d-RwnKonpuMnbU9cNud68pAck');
+                "
+              ></div>
+              <div class="absolute bottom-0 left-0 p-6 z-20 w-full">
+                <div
+                  class="bg-white/90 backdrop-blur-md dark:bg-black/80 p-4 rounded-xl flex justify-between items-center"
+                >
+                  <div>
+                    <h3
+                      class="text-lg font-bold text-text-main dark:text-white"
+                    >
+                      Tote Bags
+                    </h3>
+                    <p class="text-xs text-text-muted dark:text-gray-400">
+                      From $15.00
+                    </p>
+                  </div>
+                  <div
+                    class="size-8 rounded-full bg-primary flex items-center justify-center"
+                  >
+                    <span class="material-symbols-outlined !text-lg text-black"
+                      >arrow_outward</span
+                    >
+                  </div>
+                </div>
+              </div>
+            </a>
+            <!-- Category 2 -->
+            <a
+              class="group relative h-80 rounded-[2rem] overflow-hidden"
+              href="{% url 'category' %}"
+            >
+              <div
+                class="absolute inset-0 bg-black/20 group-hover:bg-black/10 transition-colors z-10"
+              ></div>
+              <div
+                class="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-110"
+                data-alt="Collection of blank colorful t-shirts folded neatly"
+                style="
+                  background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuByIQ1vghCRvuKhHGjA1QLKhdD-qQ7uZxZ8wStYDxCbYhFkE-S2V6rEVEBeAuQ6If0lncjhvDMmM0yF7DxFJlEFWPlbUv6nsM3AlJbl81wq2TtqIIFMfGc7bBFBF3viJqgQ_dE2-p60fnAqy-x6FrYaJ_IKE62U_9UTUdr_LCzbhxPI68ybrBrBosBsa1Q5cxnmdxwMQF_YYd8RvKxP8YLJ74eYCg-wqMhJ3yQG-SFf6pCx1IXHuvBNJw2AsR_X6Io-YkEcluIToL0');
+                "
+              ></div>
+              <div class="absolute bottom-0 left-0 p-6 z-20 w-full">
+                <div
+                  class="bg-white/90 backdrop-blur-md dark:bg-black/80 p-4 rounded-xl flex justify-between items-center"
+                >
+                  <div>
+                    <h3
+                      class="text-lg font-bold text-text-main dark:text-white"
+                    >
+                      Apparel
+                    </h3>
+                    <p class="text-xs text-text-muted dark:text-gray-400">
+                      From $20.00
+                    </p>
+                  </div>
+                  <div
+                    class="size-8 rounded-full bg-primary flex items-center justify-center"
+                  >
+                    <span class="material-symbols-outlined !text-lg text-black"
+                      >arrow_outward</span
+                    >
+                  </div>
+                </div>
+              </div>
+            </a>
+            <!-- Category 3 -->
+            <a
+              class="group relative h-80 rounded-[2rem] overflow-hidden"
+              href="{% url 'category' %}"
+            >
+              <div
+                class="absolute inset-0 bg-black/20 group-hover:bg-black/10 transition-colors z-10"
+              ></div>
+              <div
+                class="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-110"
+                data-alt="White ceramic mugs on a kitchen shelf"
+                style="
+                  background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuCo6aMu-u6qJO99GjUiMi6Ts_IQ9QqZWoD4-abk11WV-uR2KOtt812Z_5lRtjATxE6_Sa2bWkjcP4E9ttfaNoHZt4WHo07at_jAQ6JX9SMD6jXPv8pIvT4lbcfGfuKmCGnhfl0Z7-fGtcOazNsKGimY0B91qQw2P8_v-ur5aTZLU8FGJztwAyhJAjXfGI6Nw-wGxslYjPzIfFNq16xNpDQl68fMwaJ3UVfiY-RohU8qSwO-9AYVAn3Y5D_Ud0mE4O1-NERRL599a8E');
+                "
+              ></div>
+              <div class="absolute bottom-0 left-0 p-6 z-20 w-full">
+                <div
+                  class="bg-white/90 backdrop-blur-md dark:bg-black/80 p-4 rounded-xl flex justify-between items-center"
+                >
+                  <div>
+                    <h3
+                      class="text-lg font-bold text-text-main dark:text-white"
+                    >
+                      Drinkware
+                    </h3>
+                    <p class="text-xs text-text-muted dark:text-gray-400">
+                      From $12.00
+                    </p>
+                  </div>
+                  <div
+                    class="size-8 rounded-full bg-primary flex items-center justify-center"
+                  >
+                    <span class="material-symbols-outlined !text-lg text-black"
+                      >arrow_outward</span
+                    >
+                  </div>
+                </div>
+              </div>
+            </a>
+          </div>
+        </section>
+        <!-- Promotions Banner -->
+        <section
+          class="bg-primary rounded-3xl p-6 md:p-10 relative overflow-hidden flex flex-col md:flex-row items-center justify-between gap-6"
+        >
+          <!-- Decorative Pattern -->
+          <div class="absolute top-0 right-0 p-4 opacity-10">
+            <span class="material-symbols-outlined !text-[200px]">loyalty</span>
+          </div>
+          <div class="z-10 text-center md:text-left">
+            <div
+              class="inline-block px-3 py-1 bg-black text-white text-xs font-bold rounded-full mb-3 uppercase tracking-wider"
+            >
+              Limited Time Offer
+            </div>
+            <h2
+              class="text-3xl md:text-4xl font-black text-black leading-tight mb-2"
+            >
+              Summer Sale: 20% Off
+            </h2>
+            <p class="text-black/80 font-medium">
+              Use code
+              <span class="font-bold bg-white/40 px-1 rounded">SUNNY20</span> at
+              checkout on all custom tees.
+            </p>
+          </div>
+          <div
+            class="z-10 bg-white/20 backdrop-blur-sm p-4 rounded-2xl border border-black/5 flex items-center gap-4 min-w-[300px]"
+          >
+            <div class="size-16 rounded-xl bg-white overflow-hidden shrink-0">
+              <img
+                alt="Discounted T-Shirt"
+                class="w-full h-full object-cover"
+                data-alt="Yellow t-shirt hanging against a yellow wall"
+                src="https://lh3.googleusercontent.com/aida-public/AB6AXuBEHvtF0wiErgJjsXX5_QeTkA2wSkEQRTsHVSzF9q3sFi-YGhhrFxY_hVAo7wYdT4vHBPs_7a1BqfxfHi3Vq9VgWmf1lhgqLjR5wTePQjqfq09JxRcpnNI5WhxW-mjLySCbJz-qT8aA9t9xhAGcL4BcSgAt3ovt0cJndgTsFY_KgPmTkFhZ4836V9cPhfWyPWCISU7EJYlPfvRGvuflDJfMcWzI3fa3S_8Ja1Gj4eWdN95WHOdF7UwtJoBQE0lQ79MkRcoxYd4vULs"
+              />
+            </div>
+            <div>
+              <p class="font-bold text-black">Premium Cotton Tee</p>
+              <div class="flex items-center gap-2">
+                <span class="text-sm line-through opacity-60">$25.00</span>
+                <span class="text-lg font-bold text-black">$20.00</span>
+              </div>
+            </div>
+            <button
+              class="ml-auto size-10 bg-black text-white rounded-full flex items-center justify-center hover:scale-110 transition-transform"
+            >
+              <span class="material-symbols-outlined">add</span>
+            </button>
+          </div>
+        </section>
+        <!-- Trending / Carousel Section -->
+        <section>
+          <div class="flex justify-between items-center mb-6">
+            <h2
+              class="text-2xl md:text-3xl font-bold text-text-main dark:text-white"
+            >
+              Trending Now
+            </h2>
+            <div class="flex gap-2">
+              <button
+                class="size-10 rounded-full border border-gray-200 dark:border-gray-700 flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-800"
+              >
+                <span class="material-symbols-outlined">chevron_left</span>
+              </button>
+              <button
+                class="size-10 rounded-full bg-primary text-black flex items-center justify-center hover:brightness-95"
+              >
+                <span class="material-symbols-outlined">chevron_right</span>
+              </button>
+            </div>
+          </div>
+          <!-- Scroll Container -->
+          <div class="flex overflow-x-auto gap-6 pb-8 scrollbar-hide snap-x">
+            <!-- Product Card 1 -->
+            <div
+              class="min-w-[280px] md:min-w-[320px] snap-start bg-white dark:bg-[#2d2c1b] p-4 rounded-3xl border border-[#e5e5e0] dark:border-[#3a3a2e] flex flex-col gap-4 group hover:shadow-xl hover:shadow-black/5 transition-all"
+            >
+              <div
+                class="w-full aspect-square rounded-2xl overflow-hidden bg-gray-100 relative"
+              >
+                <div class="absolute top-3 right-3 z-10">
+                  <button
+                    class="size-8 bg-white/80 backdrop-blur rounded-full flex items-center justify-center hover:bg-white text-red-500"
+                  >
+                    <span class="material-symbols-outlined !text-lg"
+                      >favorite</span
+                    >
+                  </button>
+                </div>
+                <img
+                  alt="Product"
+                  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  data-alt="Minimalist design on a ceramic coffee mug"
+                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuDA_zaDDW5iB8lsyVBvD1C-fLLIQyFK3xcG8pZiuC2Uo-XzgMqZ-VnXl8nn47_ZUamWRc2TE2vYQRub2tOL-cdPqKr9N8q_s3k-psJgf9GILJh1ngXQhnFHiaabM8GBbxl6mwa15bdEZvKMMEo3ggV9aKwP2oQWsM0_fX-3Pl0dHepWu4UT40HPG_SaiuOU6DM_rPfIH8RW36Jh1GedW7FIzFJwRS-dcV_u726ztpl2wAJHdswVABvD7aYnuR_Qec7c89-anNuzkuQ"
+                />
+              </div>
+              <div>
+                <div class="flex justify-between items-start mb-1">
+                  <h3 class="font-bold text-lg text-text-main dark:text-white">
+                    Monogram Mug
+                  </h3>
+                  <span class="font-bold text-primary dark:text-primary"
+                    >$18</span
+                  >
+                </div>
+                <p class="text-sm text-text-muted mb-4">Ceramic • 12oz</p>
+                <a
+                  href="{% url 'product' %}"
+                  class="w-full py-3 rounded-xl border-2 border-primary text-black font-bold hover:bg-primary transition-colors flex items-center justify-center"
+                >
+                  Customize
+                </a>
+              </div>
+            </div>
+            <!-- Product Card 2 -->
+            <div
+              class="min-w-[280px] md:min-w-[320px] snap-start bg-white dark:bg-[#2d2c1b] p-4 rounded-3xl border border-[#e5e5e0] dark:border-[#3a3a2e] flex flex-col gap-4 group hover:shadow-xl hover:shadow-black/5 transition-all"
+            >
+              <div
+                class="w-full aspect-square rounded-2xl overflow-hidden bg-gray-100 relative"
+              >
+                <div class="absolute top-3 right-3 z-10">
+                  <button
+                    class="size-8 bg-white/80 backdrop-blur rounded-full flex items-center justify-center hover:bg-white text-text-muted"
+                  >
+                    <span class="material-symbols-outlined !text-lg"
+                      >favorite</span
+                    >
+                  </button>
+                </div>
+                <img
+                  alt="Product"
+                  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  data-alt="Canvas tote bag with a bold typographic print"
+                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuCNg0jqnRD1XKlZFaSUarRBp-mHf4wz9EYxPGtifKhTOmGUXDfMz3H1un07StzI3R_gNsl3wpxkPe3QPK94gzkJe-ApQe9tSYLs-QlWDsDxyn-IUukB5oVQxuIAuzSUK52o97ToRg3jKkgkkdxlghs28gnEAG-3fpyQXfyn1IWDJc2OZtK-UOAUuYgnvO-qB_OYaEdB7sasJR-ATx5dxz2txnM1GNhB7L0_A2ciuSl8htTLwaG8jZBACaMEKWr13imcZX48sXmhOTQ"
+                />
+              </div>
+              <div>
+                <div class="flex justify-between items-start mb-1">
+                  <h3 class="font-bold text-lg text-text-main dark:text-white">
+                    Eco Canvas Tote
+                  </h3>
+                  <span class="font-bold text-primary dark:text-primary"
+                    >$24</span
+                  >
+                </div>
+                <p class="text-sm text-text-muted mb-4">
+                  Organic Cotton • Large
+                </p>
+                <a
+                  href="{% url 'product' %}"
+                  class="w-full py-3 rounded-xl border-2 border-primary text-black font-bold hover:bg-primary transition-colors flex items-center justify-center"
+                >
+                  Customize
+                </a>
+              </div>
+            </div>
+            <!-- Product Card 3 -->
+            <div
+              class="min-w-[280px] md:min-w-[320px] snap-start bg-white dark:bg-[#2d2c1b] p-4 rounded-3xl border border-[#e5e5e0] dark:border-[#3a3a2e] flex flex-col gap-4 group hover:shadow-xl hover:shadow-black/5 transition-all"
+            >
+              <div
+                class="w-full aspect-square rounded-2xl overflow-hidden bg-gray-100 relative"
+              >
+                <div class="absolute top-3 right-3 z-10">
+                  <button
+                    class="size-8 bg-white/80 backdrop-blur rounded-full flex items-center justify-center hover:bg-white text-text-muted"
+                  >
+                    <span class="material-symbols-outlined !text-lg"
+                      >favorite</span
+                    >
+                  </button>
+                </div>
+                <div
+                  class="absolute top-3 left-3 z-10 bg-primary text-black text-xs font-bold px-2 py-1 rounded-md"
+                >
+                  Best Seller
+                </div>
+                <img
+                  alt="Product"
+                  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  data-alt="White crew neck t-shirt with a small logo on the chest"
+                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuC9TvhLHXbJILv-7Qfwb85TN1Tm4Ks_0w-h1RK3XDOeeb_bwvI3RD336pTX3r03H70N6qRkSQqFqaIXfNDZml-T3VM_HgQiU7LZh6Sm5AOmw40la8ll55LdOXKPbfvei1stZIavvN6DlbA7aSJOgtIo6y3cNtpsB__bAFwRofWsZBDaTcAx4FhSh-WQrsVtqbo47KzueKusjjRgpH5LH4pOWohT2AnxhTRMFYvfe3Kvvm7JINS9oTM9yWX6vxnCyeYNUhDNIFAyvvM"
+                />
+              </div>
+              <div>
+                <div class="flex justify-between items-start mb-1">
+                  <h3 class="font-bold text-lg text-text-main dark:text-white">
+                    Essential Tee
+                  </h3>
+                  <span class="font-bold text-primary dark:text-primary"
+                    >$29</span
+                  >
+                </div>
+                <p class="text-sm text-text-muted mb-4">
+                  Cotton Blend • Unisex
+                </p>
+                <a
+                  href="{% url 'product' %}"
+                  class="w-full py-3 rounded-xl border-2 border-primary text-black font-bold hover:bg-primary transition-colors flex items-center justify-center"
+                >
+                  Customize
+                </a>
+              </div>
+            </div>
+            <!-- Product Card 4 -->
+            <div
+              class="min-w-[280px] md:min-w-[320px] snap-start bg-white dark:bg-[#2d2c1b] p-4 rounded-3xl border border-[#e5e5e0] dark:border-[#3a3a2e] flex flex-col gap-4 group hover:shadow-xl hover:shadow-black/5 transition-all"
+            >
+              <div
+                class="w-full aspect-square rounded-2xl overflow-hidden bg-gray-100 relative"
+              >
+                <div class="absolute top-3 right-3 z-10">
+                  <button
+                    class="size-8 bg-white/80 backdrop-blur rounded-full flex items-center justify-center hover:bg-white text-text-muted"
+                  >
+                    <span class="material-symbols-outlined !text-lg"
+                      >favorite</span
+                    >
+                  </button>
+                </div>
+                <img
+                  alt="Product"
+                  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  data-alt="White hoodie with custom graphic print"
+                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuCbwgXdlf7dWRkA4Kt1SxMBpbbj24b5lRyv9YSG7jJripQ6EzAYyyD08yXMvEc52cE8F2XNLoZZ7x5UoMx9jiA7JTSxAy1-sczZJe4g6f-2D8hw9VLWWwQK3EYT5SztQJirn4wKXelGmG8_aVFT_FyPPjumt51mMOCDl3iMgy__A0uAw6g4ry4K6i127G7c219tnAG7uH4EoIQByZ8b0ye6jNVf1ewQQXhm8YA8SawKBJVcq022v6ad0Pqh3fQdQBf5yA-F1Obyb8s"
+                />
+              </div>
+              <div>
+                <div class="flex justify-between items-start mb-1">
+                  <h3 class="font-bold text-lg text-text-main dark:text-white">
+                    Custom Hoodie
+                  </h3>
+                  <span class="font-bold text-primary dark:text-primary"
+                    >$45</span
+                  >
+                </div>
+                <p class="text-sm text-text-muted mb-4">
+                  Fleece Lined • Heavyweight
+                </p>
+                <a
+                  href="{% url 'product' %}"
+                  class="w-full py-3 rounded-xl border-2 border-primary text-black font-bold hover:bg-primary transition-colors flex items-center justify-center"
+                >
+                  Customize
+                </a>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+      <!-- Newsletter / Footer -->
+      <footer
+        class="mt-auto bg-white dark:bg-[#1a1a14] border-t border-[#e5e5e0] dark:border-[#33332d]"
+      >
+        <div class="max-w-7xl mx-auto px-4 md:px-10 py-12 md:py-16">
+          <div
+            class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-12 mb-16"
+          >
+            <div class="col-span-1 md:col-span-2 lg:col-span-1">
+              <div class="flex items-center gap-2 mb-6">
+                <div
+                  class="size-8 flex items-center justify-center bg-primary rounded-full text-black"
+                >
+                  <span class="material-symbols-outlined !text-xl"
+                    >design_services</span
+                  >
+                </div>
+                <span class="font-bold text-xl dark:text-white"
+                  >OraclePersonalized</span
+                >
+              </div>
+              <p class="text-text-muted text-sm leading-relaxed mb-6">
+                Empowering creators and brands with high-quality custom
+                merchandise since 2023.
+              </p>
+              <div class="flex gap-4">
+                <a
+                  class="size-10 rounded-full bg-background-light dark:bg-[#2d2c1b] flex items-center justify-center text-text-main dark:text-white hover:bg-primary hover:text-black transition-colors"
+                  href="#"
+                >
+                  <!-- Twitter Icon Placeholder -->
+                  <svg class="size-5" fill="currentColor" viewbox="0 0 24 24">
+                    <path
+                      d="M23 3a10.9 10.9 0 0 1-3.14 1.53 4.48 4.48 0 0 0-7.86 3v1A10.66 10.66 0 0 1 3 4s-4 9 5 13a11.64 11.64 0 0 1-7 2c9 5 20 0 20-11.5a4.5 4.5 0 0 0-.08-.83A7.72 7.72 0 0 0 23 3z"
+                    ></path>
+                  </svg>
+                </a>
+                <a
+                  class="size-10 rounded-full bg-background-light dark:bg-[#2d2c1b] flex items-center justify-center text-text-main dark:text-white hover:bg-primary hover:text-black transition-colors"
+                  href="#"
+                >
+                  <!-- Instagram Icon Placeholder -->
+                  <svg
+                    class="size-5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    viewbox="0 0 24 24"
+                  >
+                    <rect
+                      height="20"
+                      rx="5"
+                      ry="5"
+                      width="20"
+                      x="2"
+                      y="2"
+                    ></rect>
+                    <path
+                      d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"
+                    ></path>
+                    <line x1="17.5" x2="17.51" y1="6.5" y2="6.5"></line>
+                  </svg>
+                </a>
+              </div>
+            </div>
+            <div>
+              <h4 class="font-bold text-text-main dark:text-white mb-6">
+                Shop
+              </h4>
+              <ul class="flex flex-col gap-3 text-sm text-text-muted">
+                <li>
+                  <a class="hover:text-primary transition-colors" href="#"
+                    >New Arrivals</a
+                  >
+                </li>
+                <li>
+                  <a class="hover:text-primary transition-colors" href="#"
+                    >Best Sellers</a
+                  >
+                </li>
+                <li>
+                  <a class="hover:text-primary transition-colors" href="#"
+                    >Tote Bags</a
+                  >
+                </li>
+                <li>
+                  <a class="hover:text-primary transition-colors" href="#"
+                    >Drinkware</a
+                  >
+                </li>
+              </ul>
+            </div>
+            <div>
+              <h4 class="font-bold text-text-main dark:text-white mb-6">
+                Help
+              </h4>
+              <ul class="flex flex-col gap-3 text-sm text-text-muted">
+                <li>
+                  <a class="hover:text-primary transition-colors" href="#"
+                    >Shipping &amp; Returns</a
+                  >
+                </li>
+                <li>
+                  <a class="hover:text-primary transition-colors" href="#"
+                    >Size Guide</a
+                  >
+                </li>
+                <li>
+                  <a class="hover:text-primary transition-colors" href="#"
+                    >Track Order</a
+                  >
+                </li>
+                <li>
+                  <a class="hover:text-primary transition-colors" href="#"
+                    >Contact Us</a
+                  >
+                </li>
+              </ul>
+            </div>
+            <div>
+              <h4 class="font-bold text-text-main dark:text-white mb-6">
+                Stay in the loop
+              </h4>
+              <p class="text-sm text-text-muted mb-4">
+                Subscribe for special offers and new drops.
+              </p>
+              <form class="flex flex-col gap-3">
+                <input
+                  class="w-full bg-background-light dark:bg-[#2d2c1b] border-none rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-primary dark:text-white"
+                  placeholder="Enter your email"
+                  type="email"
+                />
+                <button
+                  class="w-full bg-primary text-black font-bold py-3 rounded-xl hover:brightness-95 transition-all"
+                >
+                  Subscribe
+                </button>
+              </form>
+            </div>
+          </div>
+          <div
+            class="flex flex-col md:flex-row justify-between items-center pt-8 border-t border-[#e5e5e0] dark:border-[#33332d] gap-4"
+          >
+            <p class="text-xs text-text-muted">
+              © 2024 OraclePersonalized Inc. All rights reserved.
+            </p>
+            <div class="flex gap-6 text-xs text-text-muted">
+              <a class="hover:text-text-main dark:hover:text-white" href="#"
+                >Privacy Policy</a
+              >
+              <a class="hover:text-text-main dark:hover:text-white" href="#"
+                >Terms of Service</a
+              >
+            </div>
+          </div>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>

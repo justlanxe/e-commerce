@@ -1,0 +1,710 @@
+{% load static %}
+<!DOCTYPE html>
+<html class="light" lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <title>OraclePersonalized - Custom Product</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Spline+Sans:wght@300;400;500;600;700&amp;display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+      rel="stylesheet"
+    />
+    <script src="{% static 'js/product/tailwind-config.js' %}"></script>
+    <link rel="stylesheet" href="{% static 'css/product/style.css' %}" />
+  </head>
+  <body
+    class="bg-background-light dark:bg-background-dark text-text-main font-display antialiased overflow-x-hidden"
+  >
+    <div class="relative flex min-h-screen flex-col">
+      <!-- Top Navigation -->
+      <header
+        class="sticky top-0 z-50 bg-background-light/80 dark:bg-background-dark/80 backdrop-blur-md border-b border-[#e5e5e0] dark:border-[#3a3a2e]"
+      >
+        <div
+          class="px-4 md:px-10 py-4 flex items-center justify-between max-w-7xl mx-auto w-full"
+        >
+          <!-- Logo -->
+          <div
+            class="flex items-center gap-2 md:gap-4 text-text-main dark:text-white shrink-0"
+          >
+            <div
+              class="size-8 flex items-center justify-center bg-primary rounded-full text-black"
+            >
+              <span class="material-symbols-outlined !text-xl"
+                >design_services</span
+              >
+            </div>
+            <h2
+              class="text-lg md:text-xl font-bold tracking-tight hidden sm:block"
+            >
+              OraclePersonalized
+            </h2>
+          </div>
+          <!-- Desktop Nav Links -->
+          <nav class="hidden md:flex items-center gap-8">
+            <a
+              class="text-text-main dark:text-gray-200 text-sm font-medium hover:text-primary transition-colors"
+              href="#"
+              >Tote Bags</a
+            >
+            <a
+              class="text-text-main dark:text-gray-200 text-sm font-medium hover:text-primary transition-colors"
+              href="#"
+              >Mugs</a
+            >
+            <a
+              class="text-text-main dark:text-gray-200 text-sm font-medium hover:text-primary transition-colors"
+              href="#"
+              >Shirts</a
+            >
+            <a
+              class="text-text-main dark:text-gray-200 text-sm font-medium hover:text-primary transition-colors"
+              href="#"
+              >Design Your Own</a
+            >
+          </nav>
+          <!-- Actions -->
+          <div class="flex items-center gap-3 md:gap-4 shrink-0">
+            <!-- Search (Desktop) -->
+            <div
+              class="hidden lg:flex w-64 items-center bg-white dark:bg-[#33332d] rounded-full h-10 px-3 border border-transparent focus-within:border-primary/50 transition-colors"
+            >
+              <span class="material-symbols-outlined text-text-muted"
+                >search</span
+              >
+              <input
+                class="w-full bg-transparent border-none focus:ring-0 text-sm text-text-main dark:text-white placeholder:text-text-muted"
+                placeholder="Search products..."
+              />
+            </div>
+            <!-- Cart -->
+            <button
+              class="relative flex items-center justify-center size-10 rounded-full bg-white dark:bg-[#33332d] hover:bg-gray-100 dark:hover:bg-[#44443d] transition-colors"
+            >
+              <span
+                class="material-symbols-outlined text-text-main dark:text-white"
+                >shopping_bag</span
+              >
+              <span
+                class="absolute top-0 right-0 size-3 bg-primary rounded-full border-2 border-background-light dark:border-background-dark"
+              ></span>
+            </button>
+            <!-- Login -->
+            <button
+              class="hidden sm:flex h-10 px-5 items-center justify-center rounded-full bg-primary text-black text-sm font-bold hover:brightness-95 transition-all"
+            >
+              Log In
+            </button>
+            <!-- Mobile Menu Toggle -->
+            <button
+              class="md:hidden flex items-center justify-center size-10 rounded-full bg-white dark:bg-[#33332d]"
+            >
+              <span
+                class="material-symbols-outlined text-text-main dark:text-white"
+                >menu</span
+              >
+            </button>
+          </div>
+        </div>
+      </header>
+      <main class="flex-1 w-full max-w-7xl mx-auto px-4 md:px-10 py-6 md:py-10">
+        <div class="flex flex-wrap gap-2 pb-6 text-sm">
+          <a
+            class="text-[#8c8b5f] hover:text-primary transition-colors font-medium"
+            href="#"
+            >Home</a
+          >
+          <span class="text-[#8c8b5f] font-medium">/</span>
+          <a
+            class="text-[#8c8b5f] hover:text-primary transition-colors font-medium"
+            href="#"
+            >Clothing</a
+          >
+          <span class="text-[#8c8b5f] font-medium">/</span>
+          <span class="text-text-main dark:text-white font-medium"
+            >Custom Hoodie</span
+          >
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-12 xl:gap-20">
+          <div class="flex flex-col-reverse md:flex-row gap-4 h-full">
+            <div
+              class="flex md:flex-col gap-3 overflow-x-auto md:overflow-y-auto no-scrollbar md:h-full md:w-24 shrink-0 justify-center"
+            >
+              <button
+                class="group relative aspect-square w-20 md:w-full rounded-lg overflow-hidden border-2 border-primary ring-2 ring-primary/20 transition-all"
+              >
+                <img
+                  alt="Thumbnail 1"
+                  class="h-full w-full object-cover"
+                  data-alt="Detail of embroidered texture on yellow hoodie"
+                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuBNJ3JuMfzVSxTEI1WthS0I3cZgcoAVQVCMJD8wq_F58WaDVd7euhsLgoR8CWwYaIsyncHErCGJn0-2lpjbR6jI0kjynWspNDBCBBimTB8prPG2U3lecZyDP9lTlMpF1bXkAYLWqLdUHrJMS2d1r1aBGG_WwoeBWfJI2wyLS-xiM-OMqGly3Cr_cb-yTCiTJpwppmzDVbWFMg0hfZPxjpPxMqAP59lE_wFEjhI5iQYH71SMXeYcrM7AY2qfecEeRh76Dg5laSaorCg"
+                />
+              </button>
+              <button
+                class="group relative aspect-square w-20 md:w-full rounded-lg overflow-hidden border-2 border-transparent hover:border-primary/50 transition-all"
+              >
+                <img
+                  alt="Thumbnail 2"
+                  class="h-full w-full object-cover"
+                  data-alt="Model wearing yellow hoodie facing forward"
+                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuCe32aXOBEvl5KaaCVzA85jgAGK0NGAgeRyRfMX8fknuDHPYV8TPJ8dc_jjM_nZZtuMc8zo9Yq8u1YdCCLczCpysDQ37NsTSRI6Qcv4XhdwsLuwwLlJHScoocoCQF2vlOiiKmXN-qR50KA3jJBj0lVxD49VC9qNmqxLRUQNZolv5F5FbmK8sOrf8em-KIOLB-dLNeowFf1Jcx31R7TuUefE_1OwT_Ht-YaXOIsUWyRxRUPVwwIw7o7R9JN7QhufHGohYR6yypo_63k"
+                />
+              </button>
+              <button
+                class="group relative aspect-square w-20 md:w-full rounded-lg overflow-hidden border-2 border-transparent hover:border-primary/50 transition-all"
+              >
+                <img
+                  alt="Thumbnail 3"
+                  class="h-full w-full object-cover"
+                  data-alt="Folded yellow hoodies stacked on table"
+                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuA4tmQKehbMi8I9op8_j1fR_BCHHtUFzQ1xJP53-QTEXLZ1B6hAv3lHBqeZmicgtnzOKdNMuEPiRueP5wNFUvGjJpmZh0Ih0qVAjmXPoAGtU6bcrjrjZvOwAwAEWEAOhnIIfPFm9dTdd8FM_tCtZWKbE_EW8Q7EsMt2DNXt7pP7yhKodPSr4Ubstl-WFFVpyoWsw1eZg13XshcIiXPQPDJXGSCwn5RzWp5YwudTofu08j2VtUETRkSK2yMSvWslfYusey0zckqq8FI"
+                />
+              </button>
+              <button
+                class="group relative aspect-square w-20 md:w-full rounded-lg overflow-hidden border-2 border-transparent hover:border-primary/50 transition-all"
+              >
+                <img
+                  alt="Thumbnail 4"
+                  class="h-full w-full object-cover"
+                  data-alt="Close up of hoodie drawstring and hood"
+                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuA-sChJQ9c6AE_yo9bW5Ou42WpWRjqEk8VSiIyrPpY-izfih-Nnsx-SkuyBN_9dnjwUu4-aAWIIlMp9X2mbdi0drsqXmnHJKqwuKGXUo62b0eiij3wtJbrrMh67Bz-uVy1BO7NrK77p9t5BVdlpH_3Vn9LB64XQaB_n2aNwuk_j28K91djWFJ7SIlSm895wOq5AM5jXQVFQoGFZNPjRWztckxmPCgHzPnVN0ghaHUNy7c153uWNdyz9G7BNbXj3oRxWEKWfghB--jM"
+                />
+              </button>
+            </div>
+            <div
+              class="flex-1 aspect-[4/5] md:aspect-auto md:h-full rounded-[2rem] overflow-hidden bg-surface-light dark:bg-surface-dark relative group"
+            >
+              <img
+                alt="Main Product Image"
+                class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                data-alt="Main view of unisex custom embroidered hoodie in yellow"
+                src="https://lh3.googleusercontent.com/aida-public/AB6AXuB_0idLplK7rX2V2pq9z_zXXZVXMApO9kIk4593rEJSErPWefIDrEAMQNLdL-uvJ811PQvnFBRK2E5dYW8DFNioNiL4rjq2ti4XWyeJ5one3wzMmth__-4LVk25FZXgmsJv_VfwApt7ZwdHaZD5Pad8AuZEFWJZmHdYSdBxXl4Jh6J00D9ZcwdX6g-m8PV-f0AufVnZVi8w_9bFYETlGj-UUs2vhVFYatr-JWjJC-MrQ5KYwCVpB16xLpDu_prAmu2aQmdgab8Z0Zk"
+              />
+              <div
+                class="absolute top-4 right-4 bg-white/90 dark:bg-black/50 backdrop-blur-sm px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider"
+              >
+                New Arrival
+              </div>
+            </div>
+          </div>
+          <div class="flex flex-col h-full pt-2">
+            <div
+              class="border-b border-[#e6e6db] dark:border-[#3e3d2a] pb-6 mb-6"
+            >
+              <div class="flex items-center justify-between mb-2">
+                <span
+                  class="text-sm font-bold text-primary uppercase tracking-wider"
+                  >Custom Series</span
+                >
+                <div
+                  class="flex items-center gap-1 text-[#181811] dark:text-yellow-400"
+                >
+                  <span
+                    class="material-symbols-outlined text-[18px] fill-current"
+                    >star</span
+                  >
+                  <span class="text-sm font-bold dark:text-white">4.8</span>
+                  <span
+                    class="text-xs text-gray-500 dark:text-gray-400 ml-1 underline cursor-pointer"
+                    >(124 reviews)</span
+                  >
+                </div>
+              </div>
+              <h1
+                class="text-4xl md:text-5xl font-bold leading-[1.1] mb-4 text-text-main dark:text-white"
+              >
+                Unisex Custom Embroidered Hoodie
+              </h1>
+              <p class="text-3xl font-medium text-text-main dark:text-white">
+                $85.00
+              </p>
+            </div>
+            <div class="mb-8">
+              <p
+                class="text-base leading-relaxed text-gray-600 dark:text-gray-300"
+              >
+                Crafted from premium heavyweight cotton, this hoodie is designed
+                for everyday comfort and durability. Personalize it with your
+                own text or logo embroidery. Features a double-lined hood and
+                spacious kangaroo pocket.
+              </p>
+            </div>
+            <div class="flex flex-col gap-8 mb-8">
+              <div>
+                <span class="block text-sm font-bold mb-3"
+                  >Color:
+                  <span class="font-normal text-gray-600 dark:text-gray-400"
+                    >Canary Yellow</span
+                  ></span
+                >
+                <div class="flex gap-3">
+                  <button
+                    class="size-10 rounded-full bg-[#f9f506] ring-2 ring-offset-2 ring-primary ring-offset-background-light dark:ring-offset-background-dark"
+                  ></button>
+                  <button
+                    class="size-10 rounded-full bg-[#181811] ring-1 ring-gray-300 dark:ring-gray-600 hover:scale-110 transition-transform"
+                  ></button>
+                  <button
+                    class="size-10 rounded-full bg-[#8c8b5f] ring-1 ring-gray-300 dark:ring-gray-600 hover:scale-110 transition-transform"
+                  ></button>
+                  <button
+                    class="size-10 rounded-full bg-[#e6e6db] ring-1 ring-gray-300 dark:ring-gray-600 hover:scale-110 transition-transform"
+                  ></button>
+                </div>
+              </div>
+              <div>
+                <div class="flex justify-between items-center mb-3">
+                  <span class="block text-sm font-bold">Size</span>
+                  <button
+                    class="text-xs underline text-gray-500 hover:text-primary"
+                  >
+                    Size Guide
+                  </button>
+                </div>
+                <div class="flex flex-wrap gap-3">
+                  <button
+                    class="px-6 py-2 rounded-full border border-[#e6e6db] dark:border-[#3e3d2a] text-sm hover:border-primary hover:bg-surface-light dark:hover:bg-surface-dark transition-all"
+                  >
+                    XS
+                  </button>
+                  <button
+                    class="px-6 py-2 rounded-full border border-[#e6e6db] dark:border-[#3e3d2a] text-sm hover:border-primary hover:bg-surface-light dark:hover:bg-surface-dark transition-all"
+                  >
+                    S
+                  </button>
+                  <button
+                    class="px-6 py-2 rounded-full bg-primary text-text-main font-bold border border-primary text-sm shadow-md shadow-primary/20"
+                  >
+                    M
+                  </button>
+                  <button
+                    class="px-6 py-2 rounded-full border border-[#e6e6db] dark:border-[#3e3d2a] text-sm hover:border-primary hover:bg-surface-light dark:hover:bg-surface-dark transition-all"
+                  >
+                    L
+                  </button>
+                  <button
+                    class="px-6 py-2 rounded-full border border-[#e6e6db] dark:border-[#3e3d2a] text-sm hover:border-primary hover:bg-surface-light dark:hover:bg-surface-dark transition-all"
+                  >
+                    XL
+                  </button>
+                </div>
+              </div>
+              <div>
+                <span class="block text-sm font-bold mb-3"
+                  >Custom Text
+                  <span class="text-xs font-normal text-gray-500"
+                    >(Max 12 chars)</span
+                  ></span
+                >
+                <div class="relative">
+                  <input
+                    class="w-full h-12 rounded-xl border border-[#e6e6db] dark:border-[#3e3d2a] bg-surface-light dark:bg-surface-dark px-4 text-text-main dark:text-white focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition-all"
+                    placeholder="Enter text here..."
+                    type="text"
+                  />
+                  <span
+                    class="material-symbols-outlined absolute right-4 top-1/2 -translate-y-1/2 text-gray-400"
+                    >edit</span
+                  >
+                </div>
+              </div>
+            </div>
+            <div
+              class="mt-auto pt-6 border-t border-[#e6e6db] dark:border-[#3e3d2a]"
+            >
+              <div class="flex gap-4">
+                <div
+                  class="flex items-center h-14 rounded-full border border-[#e6e6db] dark:border-[#3e3d2a] bg-surface-light dark:bg-surface-dark px-2 shrink-0"
+                >
+                  <button
+                    class="size-10 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-gray-600 dark:text-gray-300 transition-colors"
+                  >
+                    <span class="material-symbols-outlined text-[20px]"
+                      >remove</span
+                    >
+                  </button>
+                  <input
+                    class="w-10 text-center bg-transparent border-none focus:ring-0 text-text-main dark:text-white font-medium p-0"
+                    readonly=""
+                    type="text"
+                    value="1"
+                  />
+                  <button
+                    class="size-10 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-gray-600 dark:text-gray-300 transition-colors"
+                  >
+                    <span class="material-symbols-outlined text-[20px]"
+                      >add</span
+                    >
+                  </button>
+                </div>
+                <button
+                  class="flex-1 h-14 rounded-full bg-primary hover:bg-[#e8e405] text-text-main font-bold text-lg shadow-lg shadow-primary/25 transition-all active:scale-95 flex items-center justify-center gap-2"
+                >
+                  <span class="material-symbols-outlined">shopping_bag</span>
+                  Add to Cart
+                </button>
+              </div>
+              <div
+                class="mt-4 flex items-center justify-center gap-6 text-xs text-gray-500 dark:text-gray-400"
+              >
+                <span class="flex items-center gap-1"
+                  ><span class="material-symbols-outlined text-[16px]"
+                    >local_shipping</span
+                  >
+                  Free shipping over $100</span
+                >
+                <span class="flex items-center gap-1"
+                  ><span class="material-symbols-outlined text-[16px]"
+                    >verified</span
+                  >
+                  2-Year Warranty</span
+                >
+              </div>
+            </div>
+          </div>
+        </div>
+        <section
+          class="mt-20 pt-10 border-t border-[#e6e6db] dark:border-[#3e3d2a]"
+        >
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-10">
+            <div class="lg:col-span-4">
+              <h3
+                class="text-2xl font-bold mb-4 text-text-main dark:text-white"
+              >
+                Customer Reviews
+              </h3>
+              <div class="flex items-center gap-4 mb-6">
+                <div class="text-5xl font-bold text-text-main dark:text-white">
+                  4.8
+                </div>
+                <div>
+                  <div class="flex text-primary mb-1">
+                    <span
+                      class="material-symbols-outlined text-[20px] fill-current"
+                      >star</span
+                    >
+                    <span
+                      class="material-symbols-outlined text-[20px] fill-current"
+                      >star</span
+                    >
+                    <span
+                      class="material-symbols-outlined text-[20px] fill-current"
+                      >star</span
+                    >
+                    <span
+                      class="material-symbols-outlined text-[20px] fill-current"
+                      >star</span
+                    >
+                    <span
+                      class="material-symbols-outlined text-[20px] fill-current"
+                      >star_half</span
+                    >
+                  </div>
+                  <p class="text-sm text-gray-500">Based on 124 reviews</p>
+                </div>
+              </div>
+              <p
+                class="text-sm text-gray-600 dark:text-gray-400 mb-6 leading-relaxed"
+              >
+                95% of customers would recommend this product to a friend. Join
+                our community of happy creators!
+              </p>
+              <button
+                class="w-full md:w-auto px-6 py-3 rounded-full border border-text-main dark:border-white text-text-main dark:text-white font-medium hover:bg-text-main hover:text-white dark:hover:bg-white dark:hover:text-text-main transition-colors duration-200"
+              >
+                Write a Review
+              </button>
+            </div>
+            <div class="lg:col-span-8 flex flex-col gap-8">
+              <div
+                class="border-b border-[#e6e6db] dark:border-[#3e3d2a] pb-8 last:border-0"
+              >
+                <div class="flex justify-between items-start mb-3">
+                  <div class="flex items-center gap-3">
+                    <div
+                      class="size-10 rounded-full bg-surface-dark/10 dark:bg-surface-light/10 flex items-center justify-center font-bold text-sm"
+                    >
+                      JD
+                    </div>
+                    <div>
+                      <span class="block font-bold text-sm">John Doe</span>
+                      <span
+                        class="flex items-center gap-1 text-xs text-green-600 dark:text-green-400 font-medium"
+                      >
+                        <span class="material-symbols-outlined text-[14px]"
+                          >verified</span
+                        >
+                        Verified Buyer
+                      </span>
+                    </div>
+                  </div>
+                  <span class="text-xs text-gray-500">2 days ago</span>
+                </div>
+                <div class="flex text-primary text-[16px] mb-3">
+                  <span class="material-symbols-outlined fill-current"
+                    >star</span
+                  >
+                  <span class="material-symbols-outlined fill-current"
+                    >star</span
+                  >
+                  <span class="material-symbols-outlined fill-current"
+                    >star</span
+                  >
+                  <span class="material-symbols-outlined fill-current"
+                    >star</span
+                  >
+                  <span class="material-symbols-outlined fill-current"
+                    >star</span
+                  >
+                </div>
+                <h4 class="font-bold text-base mb-2">
+                  Absolutely love the quality!
+                </h4>
+                <p
+                  class="text-sm text-gray-600 dark:text-gray-300 leading-relaxed"
+                >
+                  The embroidery is top notch and the hoodie itself is super
+                  soft. The yellow is vibrant just like the photos. Definitely
+                  ordering another color soon. Sizing was perfect for me (M,
+                  5'9").
+                </p>
+              </div>
+              <div
+                class="border-b border-[#e6e6db] dark:border-[#3e3d2a] pb-8 last:border-0"
+              >
+                <div class="flex justify-between items-start mb-3">
+                  <div class="flex items-center gap-3">
+                    <div
+                      class="size-10 rounded-full bg-surface-dark/10 dark:bg-surface-light/10 flex items-center justify-center font-bold text-sm"
+                    >
+                      SM
+                    </div>
+                    <div>
+                      <span class="block font-bold text-sm">Sarah M.</span>
+                      <span
+                        class="flex items-center gap-1 text-xs text-green-600 dark:text-green-400 font-medium"
+                      >
+                        <span class="material-symbols-outlined text-[14px]"
+                          >verified</span
+                        >
+                        Verified Buyer
+                      </span>
+                    </div>
+                  </div>
+                  <span class="text-xs text-gray-500">1 week ago</span>
+                </div>
+                <div class="flex text-primary text-[16px] mb-3">
+                  <span class="material-symbols-outlined fill-current"
+                    >star</span
+                  >
+                  <span class="material-symbols-outlined fill-current"
+                    >star</span
+                  >
+                  <span class="material-symbols-outlined fill-current"
+                    >star</span
+                  >
+                  <span class="material-symbols-outlined fill-current"
+                    >star</span
+                  >
+                  <span class="material-symbols-outlined fill-current"
+                    >star_half</span
+                  >
+                </div>
+                <h4 class="font-bold text-base mb-2">
+                  Great product, slightly long shipping
+                </h4>
+                <p
+                  class="text-sm text-gray-600 dark:text-gray-300 leading-relaxed"
+                >
+                  The customization came out exactly as I designed it. The
+                  material feels very premium. It took about 10 days to arrive,
+                  which was a bit longer than expected, but worth the wait for a
+                  custom item.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="mt-24 md:mt-32">
+          <div class="flex items-center justify-between mb-8">
+            <h3
+              class="text-2xl md:text-3xl font-bold text-text-main dark:text-white"
+            >
+              Related Products
+            </h3>
+            <a
+              class="hidden sm:flex items-center gap-1 text-sm font-medium hover:text-primary transition-colors"
+              href="#"
+            >
+              View all
+              <span class="material-symbols-outlined text-[18px]"
+                >arrow_forward</span
+              >
+            </a>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div class="group flex flex-col gap-3">
+              <div
+                class="relative aspect-[4/5] overflow-hidden rounded-[2rem] bg-surface-light dark:bg-surface-dark"
+              >
+                <img
+                  alt="Product 1"
+                  class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
+                  data-alt="White custom t-shirt on hanger"
+                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuAKuiqlNWUA1r7YWpQfqMFzH0p5193ylt5K5JdMFE7RdYnTLSpfdX2RoXZ555cUwI2i4Vpa9mrVmBT8BS3N1JsU9vAIXDwpeoMausquZ7gWGc6e6sg3q8K_KCyUXtKEp-ILaCXuGxIJ2lYSGgrO44o0G3wRXp1XVNH3BwruJw9Z5DIIOO41kzmZc8zNceXflP22ZK7Crv7FYKs8uPBcKr__TTTJj7M450eoNGlPXqJ2Ywdrly9HkVYPlAnUBbY7kut7tki2wO6QpoM"
+                />
+                <button
+                  class="absolute bottom-4 right-4 size-10 rounded-full bg-white text-text-main shadow-md flex items-center justify-center translate-y-14 group-hover:translate-y-0 transition-transform duration-300 hover:bg-primary"
+                >
+                  <span class="material-symbols-outlined">add</span>
+                </button>
+              </div>
+              <div>
+                <div class="flex justify-between items-start">
+                  <h4
+                    class="font-bold text-lg leading-tight group-hover:text-primary transition-colors"
+                  >
+                    Custom Classic Tee
+                  </h4>
+                  <span class="font-medium">$35.00</span>
+                </div>
+                <p class="text-sm text-gray-500">Unisex / Cotton</p>
+              </div>
+            </div>
+            <div class="group flex flex-col gap-3">
+              <div
+                class="relative aspect-[4/5] overflow-hidden rounded-[2rem] bg-surface-light dark:bg-surface-dark"
+              >
+                <img
+                  alt="Product 2"
+                  class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
+                  data-alt="Black custom t-shirt front view"
+                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuASQ5m0dcCr93yPyioYAwx5bOjPyRiNXli8iWY5o95WM0pXH6TVnI6YIpotDNA10PJvN_YvWvAQ4nvOMI2WxnTjB8-InPJCEUs_IiLJVfFNScbxslV4mMpYDClzxJ7XtJqbL7Esx6wVq_zIHR_kdrSvZbrtrdnmEdUKpRzojIK6lAFQ1N5yhFXLi-O_LE8r4_vjkcc2C2dWW3SfJplM5Dk_BgT1BUKPs0Do2zeaRDekpEaQYkKho9Gk59lhP7xgokIWB-uFdLVhHSo"
+                />
+                <button
+                  class="absolute bottom-4 right-4 size-10 rounded-full bg-white text-text-main shadow-md flex items-center justify-center translate-y-14 group-hover:translate-y-0 transition-transform duration-300 hover:bg-primary"
+                >
+                  <span class="material-symbols-outlined">add</span>
+                </button>
+              </div>
+              <div>
+                <div class="flex justify-between items-start">
+                  <h4
+                    class="font-bold text-lg leading-tight group-hover:text-primary transition-colors"
+                  >
+                    Premium Tee
+                  </h4>
+                  <span class="font-medium">$42.00</span>
+                </div>
+                <p class="text-sm text-gray-500">Slim Fit / Organic</p>
+              </div>
+            </div>
+            <div class="group flex flex-col gap-3">
+              <div
+                class="relative aspect-[4/5] overflow-hidden rounded-[2rem] bg-surface-light dark:bg-surface-dark"
+              >
+                <img
+                  alt="Product 3"
+                  class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
+                  data-alt="Person wearing beige sweatshirt against wall"
+                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuBcSZz5GNXgvRw_mbNR2mw5jk4HlhRmEIZ_EYQ33ZmwPl1Y2BDOjzRzEnvRCP91Nt2GYy8ZoXUoC2mH6eFTyh0t81RJ1XRr97aXGPrg09z2v1oqQNevTUYbxkIhQate4fS6y_RYdsHLyImCBdgEyUyRs4H6bygXBDMIXe2vRA9ExsZ16JlC-yoVvOpmIRrYTN_1WSoIGL8zjhxbVN_OQ4TuyppR0nUFV6A-P7tULTth2mYULZ1gmgi0jRQZg_cO19-7SSoNoliD9Sk"
+                />
+                <button
+                  class="absolute bottom-4 right-4 size-10 rounded-full bg-white text-text-main shadow-md flex items-center justify-center translate-y-14 group-hover:translate-y-0 transition-transform duration-300 hover:bg-primary"
+                >
+                  <span class="material-symbols-outlined">add</span>
+                </button>
+              </div>
+              <div>
+                <div class="flex justify-between items-start">
+                  <h4
+                    class="font-bold text-lg leading-tight group-hover:text-primary transition-colors"
+                  >
+                    Everyday Sweatshirt
+                  </h4>
+                  <span class="font-medium">$65.00</span>
+                </div>
+                <p class="text-sm text-gray-500">Unisex / Fleece</p>
+              </div>
+            </div>
+            <div class="group flex flex-col gap-3">
+              <div
+                class="relative aspect-[4/5] overflow-hidden rounded-[2rem] bg-surface-light dark:bg-surface-dark"
+              >
+                <img
+                  alt="Product 4"
+                  class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
+                  data-alt="Tote bag hanging on a hook"
+                  src="https://lh3.googleusercontent.com/aida-public/AB6AXuCHPOfZmrxNdMYpSXLHHmcBwhV3K7bBDErs59sRyOcoG1S4jKcINYiqyoSR8ChihBFYlbawzMoZi1UGgAZyoRv4HxJFnzIYQ4xK2dmkkX14qvCk8RtX4eej3mQTHvFCcP5i1aT_maEX_cJH8HUbJMVxTszgCEsd-OFXLiycWwTzyyej-2QemPpVK9HLP5ZdHDUZhuOzw9Emtbmd-VXUVqtoNI5osB523MOksxrXs6uVbNQ2Zhi1Mu8-W-pFdbXsouq09t3EjQPoCl0"
+                />
+                <button
+                  class="absolute bottom-4 right-4 size-10 rounded-full bg-white text-text-main shadow-md flex items-center justify-center translate-y-14 group-hover:translate-y-0 transition-transform duration-300 hover:bg-primary"
+                >
+                  <span class="material-symbols-outlined">add</span>
+                </button>
+              </div>
+              <div>
+                <div class="flex justify-between items-start">
+                  <h4
+                    class="font-bold text-lg leading-tight group-hover:text-primary transition-colors"
+                  >
+                    Custom Tote
+                  </h4>
+                  <span class="font-medium">$25.00</span>
+                </div>
+                <p class="text-sm text-gray-500">Accessories / Canvas</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+      <footer
+        class="mt-20 border-t border-[#e6e6db] dark:border-[#3e3d2a] py-10 bg-surface-light dark:bg-surface-dark"
+      >
+        <div
+          class="container mx-auto px-4 md:px-10 flex flex-col md:flex-row justify-between items-center gap-6"
+        >
+          <div class="flex items-center gap-2">
+            <div
+              class="size-6 flex items-center justify-center rounded-full bg-primary text-text-main"
+            >
+              <span class="material-symbols-outlined text-[16px]">diamond</span>
+            </div>
+            <span class="font-bold">CustomShop</span>
+          </div>
+          <p class="text-sm text-gray-500">
+            © 2023 CustomShop Inc. All rights reserved.
+          </p>
+          <div class="flex gap-4">
+            <a
+              class="text-gray-500 hover:text-primary transition-colors"
+              href="#"
+              ><span class="material-symbols-outlined"
+                >social_leaderboard</span
+              ></a
+            >
+            <a
+              class="text-gray-500 hover:text-primary transition-colors"
+              href="#"
+              ><span class="material-symbols-outlined">photo_camera</span></a
+            >
+            <a
+              class="text-gray-500 hover:text-primary transition-colors"
+              href="#"
+              ><span class="material-symbols-outlined">alternate_email</span></a
+            >
+          </div>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>
