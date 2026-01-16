@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useCallback,
+} from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   AlignCenter,
@@ -136,6 +142,9 @@ const Editor: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const replaceFileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // State for canvas preview on the product mockup
+  const [canvasPreviewUrl, setCanvasPreviewUrl] = useState<string>("");
+
   // Track active selection for live updates
   const [activeKind, setActiveKind] = useState<"none" | "text" | "image">(
     "none"
@@ -199,7 +208,7 @@ const Editor: React.FC = () => {
 
   useEffect(() => {
     if (canvas) {
-      canvas.backgroundColor = canvasBg;
+      canvas.set({ backgroundColor: canvasBg });
       canvas.renderAll();
     }
   }, [canvas, canvasBg]);
@@ -335,7 +344,7 @@ const Editor: React.FC = () => {
   };
 
   // Keep Fabric safe area in sync with SVG print area for accurate placement
-  const updateSafeAreaToProductType = () => {
+  const updateSafeAreaToProductType = useCallback(() => {
     if (!canvas) return;
     const objects = canvas.getObjects();
     const safe = objects.find((o: any) => o.name === "printArea");
@@ -372,11 +381,68 @@ const Editor: React.FC = () => {
     });
     (safe as any).setCoords();
     canvas.renderAll();
-  };
+  }, [canvas, productType]);
 
   useEffect(() => {
     updateSafeAreaToProductType();
-  }, [canvas, productType]);
+  }, [canvas, productType, updateSafeAreaToProductType]);
+
+  // Update canvas preview whenever canvas changes
+  useEffect(() => {
+    if (!canvas) return;
+
+    const updatePreview = () => {
+      // Small delay to ensure rendering is complete
+      setTimeout(() => {
+        try {
+          // Temporarily hide the print area guide
+          const objects = canvas.getObjects();
+          const printArea = objects.find((o: any) => o.name === "printArea");
+          const originalVisible = printArea ? (printArea as any).visible : true;
+
+          if (printArea) {
+            (printArea as any).set({ visible: false });
+          }
+
+          canvas.renderAll();
+
+          const dataUrl = canvas.toDataURL({
+            format: "png",
+            quality: 1,
+            multiplier: 2,
+          });
+
+          // Restore print area visibility
+          if (printArea) {
+            (printArea as any).set({ visible: originalVisible });
+            canvas.renderAll();
+          }
+
+          setCanvasPreviewUrl(dataUrl);
+        } catch (error) {
+          console.error("Error generating canvas preview:", error);
+        }
+      }, 50);
+    };
+
+    // Update preview on various canvas events
+    canvas.on("object:added", updatePreview);
+    canvas.on("object:modified", updatePreview);
+    canvas.on("object:removed", updatePreview);
+    canvas.on("selection:updated", updatePreview);
+    canvas.on("selection:cleared", updatePreview);
+
+    // Initial preview
+    updatePreview();
+
+    return () => {
+      canvas.off("object:added", updatePreview);
+      canvas.off("object:modified", updatePreview);
+      canvas.off("object:removed", updatePreview);
+      canvas.off("selection:updated", updatePreview);
+      canvas.off("selection:cleared", updatePreview);
+    };
+  }, [canvas]);
 
   // Selection listeners for live UI binding
   useEffect(() => {
@@ -668,8 +734,7 @@ const Editor: React.FC = () => {
                     : ""
                 }`}
               >
-                {/* SVG Mockup overlay based on product type */}
-                <MockupSVG type={productType} angle={selectedAngle} />
+                {/* Canvas editor layer */}
                 <canvas ref={canvasRef} className="block h-full w-full" />
                 <div className="pointer-events-none absolute inset-0 rounded-2xl bg-[radial-gradient(circle_at_1px_1px,_#e5e7eb_1px,_transparent_0)] [background-size:24px_24px] dark:bg-[radial-gradient(circle_at_1px_1px,_#1f2937_1px,_transparent_0)]" />
                 <div className="pointer-events-none absolute bottom-4 right-4 rounded-lg bg-background/90 px-4 py-2 text-xs text-muted-foreground shadow-sm">
@@ -896,6 +961,7 @@ const Editor: React.FC = () => {
           <AngleSelectorModal
             productType={productType}
             selectedAngle={selectedAngle}
+            canvasPreview={canvasPreviewUrl}
             onAngleSelect={(angle) => {
               setSelectedAngle(angle);
               // Keep modal open after selecting an angle
@@ -920,6 +986,7 @@ const angleOptions = [
 interface AngleSelectorModalProps {
   productType: ProductType;
   selectedAngle: string;
+  canvasPreview: string;
   onAngleSelect: (angle: string) => void;
   onClose: () => void;
 }
@@ -927,6 +994,7 @@ interface AngleSelectorModalProps {
 const AngleSelectorModal: React.FC<AngleSelectorModalProps> = ({
   productType,
   selectedAngle,
+  canvasPreview,
   onAngleSelect,
   onClose,
 }) => {
@@ -968,14 +1036,14 @@ const AngleSelectorModal: React.FC<AngleSelectorModalProps> = ({
 
         {/* Center preview area */}
         <div className="flex-1 flex items-center justify-center bg-gradient-to-br from-muted/20 to-muted/10 p-8">
-          <div className="bg-white/5 backdrop-blur-sm rounded-xl border border-border/50 p-8 flex items-center justify-center h-full w-full max-w-2xl">
-            <svg viewBox="0 0 1000 640" className="h-full w-full max-h-96">
-              <rect x="0" y="0" width="1000" height="640" fill="transparent" />
-              {productType === "mug" && renderMugAngle(selectedAngle)}
-              {productType === "tote" && renderToteAngle(selectedAngle)}
-              {productType === "shirt" && renderShirtAngle(selectedAngle)}
-              {productType === "generic" && renderGenericAngle(selectedAngle)}
-            </svg>
+          <div className="relative bg-white/5 backdrop-blur-sm rounded-xl border border-border/50 p-8 flex items-center justify-center h-full w-full max-w-3xl overflow-hidden">
+            <div className="relative w-full h-full">
+              <MockupSVG
+                type={productType}
+                angle={selectedAngle}
+                canvasPreview={canvasPreview}
+              />
+            </div>
           </div>
         </div>
 
@@ -1748,130 +1816,630 @@ const renderGenericAngle = (angle: string) => {
 const MockupSVG: React.FC<{
   type: "tote" | "mug" | "shirt" | "generic";
   angle?: string;
-}> = ({ type, angle = "front" }) => {
+  canvasPreview?: string;
+}> = ({ type, angle = "front", canvasPreview }) => {
   return (
     <svg
-      className="pointer-events-none absolute inset-0"
+      className="pointer-events-none w-full h-full"
       viewBox="0 0 1000 640"
       preserveAspectRatio="xMidYMid meet"
     >
-      {/* Background */}
+      {/* Background with realistic shadows */}
+      <defs>
+        <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur in="SourceAlpha" stdDeviation="8" />
+          <feOffset dx="2" dy="4" result="offsetblur" />
+          <feComponentTransfer>
+            <feFuncA type="linear" slope="0.3" />
+          </feComponentTransfer>
+          <feMerge>
+            <feMergeNode />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+        <filter id="softShadow" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur in="SourceAlpha" stdDeviation="15" />
+          <feOffset dx="0" dy="8" result="offsetblur" />
+          <feComponentTransfer>
+            <feFuncA type="linear" slope="0.15" />
+          </feComponentTransfer>
+          <feMerge>
+            <feMergeNode />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+        <linearGradient
+          id="productGradient"
+          x1="0%"
+          y1="0%"
+          x2="100%"
+          y2="100%"
+        >
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
+          <stop offset="100%" stopColor="#f3f4f6" stopOpacity="1" />
+        </linearGradient>
+        <linearGradient id="handleGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#d1d5db" stopOpacity="1" />
+          <stop offset="100%" stopColor="#9ca3af" stopOpacity="1" />
+        </linearGradient>
+        <linearGradient id="shineGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.8" />
+          <stop offset="50%" stopColor="#ffffff" stopOpacity="0.3" />
+          <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+        </linearGradient>
+      </defs>
       <rect x="0" y="0" width="1000" height="640" fill="transparent" />
-      {type === "tote" && (
-        <g>
-          {/* Handles */}
+
+      {/* Render based on product type and angle */}
+      {type === "mug" && angle === "front" && (
+        <g filter="url(#softShadow)">
+          {/* Mug body with 3D effect */}
+          <ellipse
+            cx="500"
+            cy="220"
+            rx="152"
+            ry="15"
+            fill="#d1d5db"
+            opacity="0.3"
+          />
+          <rect
+            x="348"
+            y="220"
+            width="304"
+            height="260"
+            fill="url(#productGradient)"
+            stroke="#9ca3af"
+            strokeWidth="2"
+          />
+          <ellipse
+            cx="500"
+            cy="480"
+            rx="152"
+            ry="15"
+            fill="#9ca3af"
+            opacity="0.5"
+          />
+          <ellipse cx="500" cy="220" rx="150" ry="15" fill="#e5e7eb" />
+
+          {/* Handle with 3D look */}
           <path
-            d="M300,170 C310,120 390,120 400,170"
-            stroke="#9CA3AF"
-            strokeWidth="10"
+            d="M652,270 Q720,270 720,350 Q720,430 652,430"
+            stroke="url(#handleGradient)"
+            strokeWidth="20"
             fill="none"
+            strokeLinecap="round"
           />
           <path
-            d="M600,170 C610,120 690,120 700,170"
-            stroke="#9CA3AF"
-            strokeWidth="10"
+            d="M658,275 Q715,275 715,350 Q715,425 658,425"
+            stroke="#f3f4f6"
+            strokeWidth="8"
             fill="none"
+            strokeLinecap="round"
+            opacity="0.6"
           />
-          {/* Bag body */}
+
+          {/* Design area with perspective */}
+          {canvasPreview && (
+            <g>
+              <defs>
+                <clipPath id="mug-front-clip">
+                  <rect x="370" y="245" width="260" height="210" rx="5" />
+                </clipPath>
+              </defs>
+              <image
+                href={canvasPreview}
+                x="370"
+                y="245"
+                width="260"
+                height="210"
+                preserveAspectRatio="xMidYMid slice"
+                clipPath="url(#mug-front-clip)"
+              />
+              {/* Shine/gloss effect */}
+              <rect
+                x="370"
+                y="245"
+                width="130"
+                height="210"
+                fill="url(#shineGradient)"
+                opacity="0.15"
+                clipPath="url(#mug-front-clip)"
+              />
+            </g>
+          )}
+
+          {/* Print area guide */}
+          <rect
+            x="370"
+            y="245"
+            width="260"
+            height="210"
+            rx="5"
+            fill="transparent"
+            stroke="#2563EB"
+            strokeDasharray="6 4"
+            strokeWidth="2"
+          />
+        </g>
+      )}
+
+      {type === "mug" && angle === "back" && (
+        <g filter="url(#softShadow)">
+          <ellipse
+            cx="500"
+            cy="220"
+            rx="152"
+            ry="15"
+            fill="#d1d5db"
+            opacity="0.3"
+          />
+          <rect
+            x="348"
+            y="220"
+            width="304"
+            height="260"
+            fill="#d1d5db"
+            stroke="#9ca3af"
+            strokeWidth="2"
+          />
+          <ellipse
+            cx="500"
+            cy="480"
+            rx="152"
+            ry="15"
+            fill="#9ca3af"
+            opacity="0.5"
+          />
+          <ellipse cx="500" cy="220" rx="150" ry="15" fill="#d1d5db" />
+
+          {/* Handle on opposite side */}
+          <path
+            d="M348,270 Q280,270 280,350 Q280,430 348,430"
+            stroke="url(#handleGradient)"
+            strokeWidth="20"
+            fill="none"
+            strokeLinecap="round"
+          />
+
+          {canvasPreview && (
+            <g>
+              <defs>
+                <clipPath id="mug-back-clip">
+                  <rect x="370" y="245" width="260" height="210" rx="5" />
+                </clipPath>
+              </defs>
+              <image
+                href={canvasPreview}
+                x="370"
+                y="245"
+                width="260"
+                height="210"
+                preserveAspectRatio="xMidYMid slice"
+                clipPath="url(#mug-back-clip)"
+              />
+            </g>
+          )}
+
+          <rect
+            x="370"
+            y="245"
+            width="260"
+            height="210"
+            rx="5"
+            fill="transparent"
+            stroke="#2563EB"
+            strokeDasharray="6 4"
+            strokeWidth="2"
+          />
+        </g>
+      )}
+
+      {type === "mug" && (angle === "left" || angle === "right") && (
+        <g filter="url(#softShadow)">
+          <ellipse
+            cx="500"
+            cy="220"
+            rx="100"
+            ry="15"
+            fill="#d1d5db"
+            opacity="0.3"
+          />
+          <rect
+            x="400"
+            y="220"
+            width="200"
+            height="260"
+            fill="url(#productGradient)"
+            stroke="#9ca3af"
+            strokeWidth="2"
+          />
+          <ellipse
+            cx="500"
+            cy="480"
+            rx="100"
+            ry="15"
+            fill="#9ca3af"
+            opacity="0.5"
+          />
+          <ellipse cx="500" cy="220" rx="98" ry="15" fill="#e5e7eb" />
+
+          {angle === "left" && (
+            <path
+              d="M600,270 Q650,270 650,350 Q650,430 600,430"
+              stroke="url(#handleGradient)"
+              strokeWidth="16"
+              fill="none"
+              strokeLinecap="round"
+            />
+          )}
+
+          {canvasPreview && (
+            <g>
+              <defs>
+                <clipPath id="mug-side-clip">
+                  <rect x="420" y="245" width="160" height="210" rx="5" />
+                </clipPath>
+              </defs>
+              <image
+                href={canvasPreview}
+                x="420"
+                y="245"
+                width="160"
+                height="210"
+                preserveAspectRatio="xMidYMid slice"
+                clipPath="url(#mug-side-clip)"
+                opacity="0.85"
+              />
+            </g>
+          )}
+
+          <rect
+            x="420"
+            y="245"
+            width="160"
+            height="210"
+            rx="5"
+            fill="transparent"
+            stroke="#2563EB"
+            strokeDasharray="6 4"
+            strokeWidth="2"
+          />
+        </g>
+      )}
+
+      {type === "tote" && angle === "front" && (
+        <g filter="url(#softShadow)">
+          {/* Handles with 3D effect */}
+          <path
+            d="M310,170 C315,125 385,125 390,170"
+            stroke="url(#handleGradient)"
+            strokeWidth="14"
+            fill="none"
+            strokeLinecap="round"
+          />
+          <path
+            d="M610,170 C615,125 685,125 690,170"
+            stroke="url(#handleGradient)"
+            strokeWidth="14"
+            fill="none"
+            strokeLinecap="round"
+          />
+
+          {/* Bag body with realistic shading */}
           <rect
             x="250"
             y="180"
             width="500"
             height="380"
-            rx="24"
-            fill="#E5E7EB"
-            stroke="#9CA3AF"
-            strokeWidth="2"
+            rx="20"
+            fill="#f3f4f6"
+            stroke="#9ca3af"
+            strokeWidth="3"
           />
+
+          {/* Left side shadow for depth */}
+          <rect
+            x="250"
+            y="180"
+            width="30"
+            height="380"
+            rx="20"
+            fill="#000000"
+            opacity="0.08"
+          />
+
+          {/* Right side highlight */}
+          <rect
+            x="720"
+            y="180"
+            width="30"
+            height="380"
+            rx="20"
+            fill="#ffffff"
+            opacity="0.15"
+          />
+
+          {/* Bottom shadow */}
+          <ellipse
+            cx="500"
+            cy="560"
+            rx="240"
+            ry="12"
+            fill="#000000"
+            opacity="0.1"
+          />
+
+          {/* Canvas preview on product */}
+          {canvasPreview && (
+            <g>
+              <defs>
+                <clipPath id="tote-front-clip">
+                  <rect x="300" y="230" width="400" height="280" rx="12" />
+                </clipPath>
+              </defs>
+              <image
+                href={canvasPreview}
+                x="300"
+                y="230"
+                width="400"
+                height="280"
+                preserveAspectRatio="xMidYMid slice"
+                clipPath="url(#tote-front-clip)"
+              />
+              {/* Fabric texture overlay */}
+              <rect
+                x="300"
+                y="230"
+                width="400"
+                height="280"
+                rx="12"
+                fill="url(#fabricTexture)"
+                opacity="0.05"
+                clipPath="url(#tote-front-clip)"
+              />
+            </g>
+          )}
+
           {/* Print area indicator */}
           <rect
             x="300"
             y="230"
             width="400"
             height="280"
-            rx="8"
+            rx="12"
             fill="transparent"
             stroke="#2563EB"
-            strokeDasharray="8 6"
+            strokeDasharray="6 4"
+            strokeWidth="2"
           />
         </g>
       )}
-      {type === "mug" && (
-        <g>
-          {/* Mug body */}
-          <rect
-            x="350"
-            y="210"
-            width="300"
-            height="280"
-            rx="30"
-            fill="#F3F4F6"
-            stroke="#9CA3AF"
-            strokeWidth="2"
-          />
-          {/* Handle */}
+
+      {type === "tote" && angle === "back" && (
+        <g filter="url(#softShadow)">
           <path
-            d="M650,260 C710,260 710,440 650,440"
-            stroke="#9CA3AF"
-            strokeWidth="16"
+            d="M310,170 C315,125 385,125 390,170"
+            stroke="url(#handleGradient)"
+            strokeWidth="14"
             fill="none"
+            strokeLinecap="round"
           />
-          {/* Print area */}
+          <path
+            d="M610,170 C615,125 685,125 690,170"
+            stroke="url(#handleGradient)"
+            strokeWidth="14"
+            fill="none"
+            strokeLinecap="round"
+          />
+
           <rect
-            x="380"
-            y="240"
-            width="240"
-            height="220"
+            x="250"
+            y="180"
+            width="500"
+            height="380"
+            rx="20"
+            fill="#e5e7eb"
+            stroke="#9ca3af"
+            strokeWidth="3"
+          />
+
+          <rect
+            x="250"
+            y="180"
+            width="30"
+            height="380"
+            rx="20"
+            fill="#000000"
+            opacity="0.08"
+          />
+
+          <ellipse
+            cx="500"
+            cy="560"
+            rx="240"
+            ry="12"
+            fill="#000000"
+            opacity="0.1"
+          />
+
+          {canvasPreview && (
+            <g>
+              <defs>
+                <clipPath id="tote-back-clip">
+                  <rect x="300" y="230" width="400" height="280" rx="12" />
+                </clipPath>
+              </defs>
+              <image
+                href={canvasPreview}
+                x="300"
+                y="230"
+                width="400"
+                height="280"
+                preserveAspectRatio="xMidYMid slice"
+                clipPath="url(#tote-back-clip)"
+              />
+            </g>
+          )}
+
+          <rect
+            x="300"
+            y="230"
+            width="400"
+            height="280"
             rx="12"
             fill="transparent"
             stroke="#2563EB"
-            strokeDasharray="8 6"
-          />
-        </g>
-      )}
-      {type === "shirt" && (
-        <g>
-          {/* Shirt silhouette */}
-          <path
-            d="M280,180 L380,120 L450,170 L550,170 L620,120 L720,180 L700,520 L300,520 Z"
-            fill="#E5E7EB"
-            stroke="#9CA3AF"
+            strokeDasharray="6 4"
             strokeWidth="2"
           />
-          {/* Print area */}
+        </g>
+      )}
+
+      {type === "shirt" && angle === "front" && (
+        <g filter="url(#softShadow)">
+          {/* Shirt with realistic folds and shading */}
+          <path
+            d="M285,185 L385,128 L445,175 L555,175 L615,128 L715,185 L710,520 L295,520 Z"
+            fill="#f3f4f6"
+            stroke="#9ca3af"
+            strokeWidth="3"
+          />
+
+          {/* Sleeves shading */}
+          <path d="M285,185 L385,128 L420,185" fill="#000000" opacity="0.05" />
+          <path d="M715,185 L615,128 L580,185" fill="#000000" opacity="0.05" />
+
+          {/* Neck opening */}
+          <ellipse
+            cx="500"
+            cy="175"
+            rx="25"
+            ry="15"
+            fill="#e5e7eb"
+            stroke="#9ca3af"
+            strokeWidth="2"
+          />
+
+          {canvasPreview && (
+            <g>
+              <defs>
+                <clipPath id="shirt-front-clip">
+                  <rect x="385" y="255" width="230" height="210" rx="10" />
+                </clipPath>
+              </defs>
+              <image
+                href={canvasPreview}
+                x="385"
+                y="255"
+                width="230"
+                height="210"
+                preserveAspectRatio="xMidYMid slice"
+                clipPath="url(#shirt-front-clip)"
+              />
+            </g>
+          )}
+
           <rect
-            x="380"
-            y="250"
-            width="240"
-            height="220"
-            rx="12"
+            x="385"
+            y="255"
+            width="230"
+            height="210"
+            rx="10"
             fill="transparent"
             stroke="#2563EB"
-            strokeDasharray="8 6"
+            strokeDasharray="6 4"
+            strokeWidth="2"
           />
         </g>
       )}
+
+      {type === "shirt" && angle === "back" && (
+        <g filter="url(#softShadow)">
+          <path
+            d="M285,185 L385,128 L445,175 L555,175 L615,128 L715,185 L710,520 L295,520 Z"
+            fill="#e5e7eb"
+            stroke="#9ca3af"
+            strokeWidth="3"
+          />
+
+          <path d="M285,185 L385,128 L420,185" fill="#000000" opacity="0.05" />
+          <path d="M715,185 L615,128 L580,185" fill="#000000" opacity="0.05" />
+
+          {canvasPreview && (
+            <g>
+              <defs>
+                <clipPath id="shirt-back-clip">
+                  <rect x="385" y="255" width="230" height="210" rx="10" />
+                </clipPath>
+              </defs>
+              <image
+                href={canvasPreview}
+                x="385"
+                y="255"
+                width="230"
+                height="210"
+                preserveAspectRatio="xMidYMid slice"
+                clipPath="url(#shirt-back-clip)"
+              />
+            </g>
+          )}
+
+          <rect
+            x="385"
+            y="255"
+            width="230"
+            height="210"
+            rx="10"
+            fill="transparent"
+            stroke="#2563EB"
+            strokeDasharray="6 4"
+            strokeWidth="2"
+          />
+        </g>
+      )}
+
       {type === "generic" && (
-        <g>
+        <g filter="url(#softShadow)">
           <rect
             x="300"
             y="180"
             width="400"
-            height="300"
+            height="320"
             rx="16"
-            fill="#F3F4F6"
-            stroke="#9CA3AF"
-            strokeWidth="2"
+            fill="url(#productGradient)"
+            stroke="#9ca3af"
+            strokeWidth="3"
           />
+
+          {canvasPreview && (
+            <g>
+              <defs>
+                <clipPath id="generic-clip">
+                  <rect x="330" y="215" width="340" height="250" rx="10" />
+                </clipPath>
+              </defs>
+              <image
+                href={canvasPreview}
+                x="330"
+                y="215"
+                width="340"
+                height="250"
+                preserveAspectRatio="xMidYMid slice"
+                clipPath="url(#generic-clip)"
+              />
+            </g>
+          )}
+
           <rect
             x="330"
-            y="210"
+            y="215"
             width="340"
-            height="240"
-            rx="8"
+            height="250"
+            rx="10"
             fill="transparent"
             stroke="#2563EB"
-            strokeDasharray="8 6"
+            strokeDasharray="6 4"
+            strokeWidth="2"
           />
         </g>
       )}

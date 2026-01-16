@@ -3,6 +3,15 @@ import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { Mail, Phone, MapPin, ArrowLeft } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useToast } from "../context/ToastContext";
+import { Spinner } from "../components/ui/Loading";
+
+interface FormErrors {
+  name?: string;
+  email?: string;
+  subject?: string;
+  message?: string;
+}
 
 const ContactUs: React.FC = () => {
   const [formData, setFormData] = useState({
@@ -11,21 +20,77 @@ const ContactUs: React.FC = () => {
     subject: "",
     message: "",
   });
+  const [errors, setErrors] = useState<FormErrors>({});
+  const [isLoading, setIsLoading] = useState(false);
+  const { addToast } = useToast();
+
+  const validateForm = () => {
+    const newErrors: FormErrors = {};
+
+    if (!formData.name.trim()) {
+      newErrors.name = "Name is required";
+    }
+
+    if (!formData.email.trim()) {
+      newErrors.email = "Email is required";
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
+      newErrors.email = "Please enter a valid email";
+    }
+
+    if (!formData.subject.trim()) {
+      newErrors.subject = "Subject is required";
+    }
+
+    if (!formData.message.trim()) {
+      newErrors.message = "Message is required";
+    } else if (formData.message.length < 10) {
+      newErrors.message = "Message must be at least 10 characters";
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
 
   const handleChange = (
     e: React.ChangeEvent<
       HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
     >
   ) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value,
-    });
+    const { name, value } = e.target;
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
+    if (errors[name as keyof FormErrors]) {
+      setErrors((prev) => ({
+        ...prev,
+        [name]: undefined,
+      }));
+    }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    console.log("Form submitted:", formData);
+
+    if (!validateForm()) {
+      addToast("Please fix the errors below", "error");
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      // Simulate API call
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      addToast(
+        "Message sent successfully! We'll get back to you soon.",
+        "success"
+      );
+      setFormData({ name: "", email: "", subject: "", message: "" });
+    } catch (error) {
+      addToast("Failed to send message. Please try again.", "error");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -117,69 +182,110 @@ const ContactUs: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-foreground mb-2">
-                      Name
+                      Name *
                     </label>
                     <input
                       type="text"
                       name="name"
                       value={formData.name}
                       onChange={handleChange}
-                      className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-background text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                      className={`w-full h-12 px-4 rounded-xl border ${
+                        errors.name
+                          ? "border-red-500 focus:ring-red-500"
+                          : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                      } bg-background text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all`}
                       placeholder="Your name"
-                      required
+                      disabled={isLoading}
                     />
+                    {errors.name && (
+                      <p className="text-xs text-red-500 mt-1">{errors.name}</p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-foreground mb-2">
-                      Email
+                      Email *
                     </label>
                     <input
                       type="email"
                       name="email"
                       value={formData.email}
                       onChange={handleChange}
-                      className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-background text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                      className={`w-full h-12 px-4 rounded-xl border ${
+                        errors.email
+                          ? "border-red-500 focus:ring-red-500"
+                          : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                      } bg-background text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all`}
                       placeholder="your@email.com"
-                      required
+                      disabled={isLoading}
                     />
+                    {errors.email && (
+                      <p className="text-xs text-red-500 mt-1">
+                        {errors.email}
+                      </p>
+                    )}
                   </div>
                 </div>
 
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-2">
-                    Subject
+                    Subject *
                   </label>
                   <input
                     type="text"
                     name="subject"
                     value={formData.subject}
                     onChange={handleChange}
-                    className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-background text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                    className={`w-full h-12 px-4 rounded-xl border ${
+                      errors.subject
+                        ? "border-red-500 focus:ring-red-500"
+                        : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                    } bg-background text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all`}
                     placeholder="How can we help?"
-                    required
+                    disabled={isLoading}
                   />
+                  {errors.subject && (
+                    <p className="text-xs text-red-500 mt-1">
+                      {errors.subject}
+                    </p>
+                  )}
                 </div>
 
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-2">
-                    Message
+                    Message *
                   </label>
                   <textarea
                     name="message"
                     value={formData.message}
                     onChange={handleChange}
-                    rows={6}
-                    className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-background text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all resize-none"
+                    className={`w-full h-32 px-4 py-3 rounded-xl border ${
+                      errors.message
+                        ? "border-red-500 focus:ring-red-500"
+                        : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                    } bg-background text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all resize-none`}
                     placeholder="Your message..."
-                    required
+                    disabled={isLoading}
                   />
+                  {errors.message && (
+                    <p className="text-xs text-red-500 mt-1">
+                      {errors.message}
+                    </p>
+                  )}
                 </div>
 
                 <button
                   type="submit"
-                  className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all"
+                  disabled={isLoading}
+                  className="w-full h-12 rounded-full bg-primary text-primary-foreground font-bold hover:brightness-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
-                  Send Message
+                  {isLoading ? (
+                    <>
+                      <Spinner size="sm" />
+                      Sending...
+                    </>
+                  ) : (
+                    "Send Message"
+                  )}
                 </button>
               </form>
             </div>

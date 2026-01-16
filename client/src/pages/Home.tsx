@@ -2,8 +2,28 @@ import React from "react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { Link } from "react-router-dom";
+import { useCart } from "../context/CartContext";
+import { useToast } from "../context/ToastContext";
 
 const Home: React.FC = () => {
+  const { addToCart } = useCart();
+  const { addToast } = useToast();
+
+  const handleAddToCart = (e: React.MouseEvent, productId: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    addToCart({
+      id: String(productId),
+      name: `Custom Product ${productId}`,
+      price: 29.99 + productId * 5,
+      quantity: 1,
+      image: "",
+    });
+
+    addToast("Added to cart!", "success");
+  };
+
   return (
     <div className="relative flex min-h-screen flex-col">
       <Header />
@@ -116,9 +136,29 @@ const Home: React.FC = () => {
                 <p className="text-sm text-muted-foreground mb-2">
                   Personalized design
                 </p>
-                <p className="text-lg font-bold text-foreground">
-                  ${29.99 + i * 5}
-                </p>
+                <div className="flex items-center justify-between">
+                  <p className="text-lg font-bold text-foreground">
+                    ${29.99 + i * 5}
+                  </p>
+                  <button
+                    onClick={(e) => handleAddToCart(e, i)}
+                    className="size-8 flex items-center justify-center rounded-full bg-primary/10 hover:bg-primary hover:text-primary-foreground hover:scale-110 transition-all duration-300"
+                  >
+                    <svg
+                      className="size-4"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M12 4v16m8-8H4"
+                      />
+                    </svg>
+                  </button>
+                </div>
               </div>
             </Link>
           ))}

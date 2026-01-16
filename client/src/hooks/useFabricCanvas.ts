@@ -24,6 +24,10 @@ export interface UseFabricCanvasResult {
     width: number;
     height: number;
   } | null>;
+  undo: () => void;
+  redo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
 }
 
 type LayerHelpers = {
@@ -33,12 +37,21 @@ type LayerHelpers = {
   sendToBack: () => boolean;
 };
 
+interface HistoryState {
+  canvasState: string;
+  timestamp: number;
+}
+
 export const useFabricCanvas = (
   options?: Partial<fabric.CanvasOptions>
 ): UseFabricCanvasResult => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [canvas, setCanvas] = useState<fabric.Canvas | null>(null);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const historyRef = useRef<HistoryState[]>([]);
+  const historyIndexRef = useRef<number>(-1);
   const safeAreaRef = useRef<fabric.Rect | null>(null);
   const addTextRef =
     useRef<
@@ -87,6 +100,28 @@ export const useFabricCanvas = (
 
     setCanvas(instance);
 
+    const saveToHistory = () => {
+      if (historyIndexRef.current === historyRef.current.length - 1) {
+        const newState: HistoryState = {
+          canvasState: JSON.stringify(instance.toJSON()),
+          timestamp: Date.now(),
+        };
+        historyRef.current = historyRef.current.slice(
+          0,
+          historyIndexRef.current + 1
+        );
+        historyRef.current.push(newState);
+        historyIndexRef.current = historyRef.current.length - 1;
+
+        if (historyRef.current.length > 50) {
+          historyRef.current.shift();
+          historyIndexRef.current = historyRef.current.length - 1;
+        }
+      }
+      setCanUndo(historyIndexRef.current > 0);
+      setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
+    };
+
     const updateSafeArea = () => {
       if (!safeAreaRef.current) return;
       const w = instance.getWidth();
@@ -113,8 +148,8 @@ export const useFabricCanvas = (
         left: w * 0.15,
         top: h * 0.15,
         fill: "rgba(0,0,0,0)",
-        stroke: "#2563eb",
-        strokeDashArray: [8, 6],
+        stroke: "#22c55e",
+        strokeDashArray: [6, 6],
         selectable: false,
         evented: false,
         hasBorders: false,
@@ -364,6 +399,26 @@ export const useFabricCanvas = (
     instance.on("object:scaling", handleScaleOrRotate);
     instance.on("object:rotating", handleScaleOrRotate);
     instance.on("mouse:up", clearGuides);
+    instance.on("object:added", saveToHistory);
+    instance.on("object:modified", saveToHistory);
+    instance.on("object:removed", saveToHistory);
+
+    // Add keyboard shortcuts for undo/redo
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "z") {
+        e.preventDefault();
+        if (e.shiftKey) {
+          redoRef.current?.();
+        } else {
+          undoRef.current?.();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key === "y") {
+        e.preventDefault();
+        redoRef.current?.();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
 
     const keepSafeAreaBehind = () => {
       if (safeAreaRef.current) {
@@ -405,7 +460,8 @@ export const useFabricCanvas = (
       if (
         !mime.includes("png") &&
         !mime.includes("jpeg") &&
-        !mime.includes("jpg")
+        !mime.includes("jpg") &&
+        !mime.includes("svg")
       ) {
         return null;
       }
@@ -414,16 +470,42 @@ export const useFabricCanvas = (
       updateSafeArea();
       if (!safeAreaRef.current) return null;
 
+      let img: fabric.Image | null = null;
       const dataUrl = await fileToDataUrl(file);
-      const img = await fabric.Image.fromURL(
-        dataUrl,
-        { crossOrigin: "anonymous" as const },
-        {
-          objectCaching: false,
-          ...options,
-        }
-      );
+      if (mime.includes("svg")) {
+        // Load SVG as a group, then rasterize to image
+        const group = await new Promise<fabric.Group | fabric.FabricObject[]>(
+          (resolve, reject) => {
+            fabric.loadSVGFromString(dataUrl, (objects, _options) => {
+              if (!objects || objects.length === 0) {
+                reject(new Error("Failed to load SVG"));
+                return;
+              }
+              const grp = fabric.util.groupSVGElements(
+                objects as any,
+                _options as any
+              );
+              resolve(grp as any);
+            });
+          }
+        ).catch(() => null);
 
+        if (group && (group as any).toCanvasElement) {
+          const canvasEl = (group as any).toCanvasElement();
+          img = new fabric.Image(canvasEl, { objectCaching: false });
+        }
+      } else {
+        img = await fabric.Image.fromURL(
+          dataUrl,
+          { crossOrigin: "anonymous" as const },
+          {
+            objectCaching: false,
+            ...options,
+          }
+        );
+      }
+
+      if (!img) return null;
       const safeBounds = safeAreaRef.current.getBoundingRect();
       const maxWidth = safeBounds.width * 0.9;
       const maxHeight = safeBounds.height * 0.9;
@@ -525,6 +607,42 @@ export const useFabricCanvas = (
     []
   );
 
+  const undoRef = useRef<(() => void) | null>(null);
+  const redoRef = useRef<(() => void) | null>(null);
+
+  const performUndo = useCallback(() => {
+    if (historyIndexRef.current > 0) {
+      historyIndexRef.current--;
+      const state = historyRef.current[historyIndexRef.current];
+
+      if (canvas) {
+        canvas.loadFromJSON(state.canvasState, () => {
+          canvas.renderAll();
+          setCanUndo(historyIndexRef.current > 0);
+          setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
+        });
+      }
+    }
+  }, [canvas]);
+
+  const performRedo = useCallback(() => {
+    if (historyIndexRef.current < historyRef.current.length - 1) {
+      historyIndexRef.current++;
+      const state = historyRef.current[historyIndexRef.current];
+
+      if (canvas) {
+        canvas.loadFromJSON(state.canvasState, () => {
+          canvas.renderAll();
+          setCanUndo(historyIndexRef.current > 0);
+          setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
+        });
+      }
+    }
+  }, [canvas]);
+
+  undoRef.current = performUndo;
+  redoRef.current = performRedo;
+
   const bringForward = useCallback(
     () => layerHelpers.current.bringForward(),
     []
@@ -585,6 +703,10 @@ export const useFabricCanvas = (
     bringToFront,
     sendToBack,
     exportDesignPng,
+    undo: performUndo,
+    redo: performRedo,
+    canUndo,
+    canRedo,
   };
 };
 

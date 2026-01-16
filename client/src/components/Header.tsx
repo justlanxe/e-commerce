@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { ShoppingBag, Search, Moon, Sun, Trash2, X } from "lucide-react";
-import { Link } from "react-router-dom";
+import { ShoppingBag, Search, Moon, Sun, Trash2, X, Menu } from "lucide-react";
+import { Link, useNavigate, useLocation } from "react-router-dom";
+import { useCart } from "../context/CartContext";
+import { useToast } from "../context/ToastContext";
 import boatLogo from "../assets/KST LOGO.png";
 
 interface HeaderProps {
@@ -8,12 +10,17 @@ interface HeaderProps {
 }
 
 const Header: React.FC<HeaderProps> = ({ activeNav }) => {
+  const { cartItems, removeFromCart } = useCart();
+  const { addToast } = useToast();
+  const navigate = useNavigate();
+  const location = useLocation();
+
   const [searchQuery, setSearchQuery] = useState("");
   const [cartOpen, setCartOpen] = useState(false);
   const [cartState, setCartState] = useState({ visible: false, active: false });
   const [itemsDropdownOpen, setItemsDropdownOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isDark, setIsDark] = useState(() => {
-    // Check localStorage or system preference
     if (typeof window !== "undefined") {
       const stored = localStorage.getItem("theme");
       if (stored) return stored === "dark";
@@ -23,7 +30,6 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
   });
 
   useEffect(() => {
-    // Update HTML element and localStorage
     if (isDark) {
       document.documentElement.classList.add("dark");
       localStorage.setItem("theme", "dark");
@@ -32,6 +38,10 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
       localStorage.setItem("theme", "light");
     }
   }, [isDark]);
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location]);
 
   const toggleDarkMode = () => {
     setIsDark(!isDark);
@@ -43,11 +53,23 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
 
   const closeCart = () => setCartOpen(false);
 
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (searchQuery.trim()) {
+      navigate(`/search?q=${encodeURIComponent(searchQuery)}`);
+      setSearchQuery("");
+    }
+  };
+
+  const cartTotal = cartItems.reduce(
+    (sum, item) => sum + item.price * item.quantity,
+    0
+  );
+
   useEffect(() => {
     if (cartOpen) {
       requestAnimationFrame(() => {
         setCartState({ visible: true, active: false });
-        // Defer activation to next frame so enter transitions run
         requestAnimationFrame(() => {
           setCartState({ visible: true, active: true });
         });
@@ -135,7 +157,10 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
         {/* Actions */}
         <div className="flex items-center gap-3 md:gap-4 shrink-0">
           {/* Search (Desktop) */}
-          <div className="hidden lg:flex w-64 items-center bg-card rounded-full h-10 px-3 border border-gray-200 dark:border-gray-800 focus-within:border-primary transition-colors">
+          <form
+            onSubmit={handleSearch}
+            className="hidden lg:flex w-64 items-center bg-card rounded-full h-10 px-3 border border-gray-200 dark:border-gray-800 focus-within:border-primary transition-colors"
+          >
             <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
             <input
               type="text"
@@ -144,13 +169,14 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
               className="w-full bg-transparent border-none focus:ring-0 focus:outline-none text-sm text-foreground placeholder:text-muted-foreground ml-2"
               placeholder="Search products..."
             />
-          </div>
+          </form>
 
           {/* Dark Mode Toggle */}
           <button
             onClick={toggleDarkMode}
             className="flex items-center justify-center size-10 rounded-full bg-card hover:bg-primary/10 transition-colors border border-gray-200 dark:border-gray-800 hover:border-primary"
-            aria-label="Toggle dark mode"
+            aria-label={`Switch to ${isDark ? "light" : "dark"} mode`}
+            title={`Switch to ${isDark ? "light" : "dark"} mode`}
           >
             {isDark ? (
               <Sun className="size-5 text-amber-500" />
@@ -163,10 +189,15 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
           <button
             className="relative flex items-center justify-center size-10 rounded-full bg-card hover:bg-accent transition-colors"
             onClick={toggleCart}
-            aria-label="Open cart"
+            aria-label={`Open cart (${cartItems.length} items)`}
+            title={`${cartItems.length} items in cart`}
           >
             <ShoppingBag className="size-5" />
-            <span className="absolute top-0 right-0 size-3 bg-primary rounded-full border-2 border-background"></span>
+            {cartItems.length > 0 && (
+              <span className="absolute -top-1 -right-1 size-5 bg-primary text-primary-foreground rounded-full border-2 border-background text-xs font-bold flex items-center justify-center">
+                {cartItems.length > 9 ? "9+" : cartItems.length}
+              </span>
+            )}
           </button>
 
           {/* Login Button */}
@@ -178,24 +209,78 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
           </Link>
 
           {/* Mobile Menu */}
-          <button className="md:hidden flex items-center justify-center size-10 rounded-full bg-card">
-            <svg
-              className="w-5 h-5"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M4 6h16M4 12h16M4 18h16"
-              />
-            </svg>
+          <button
+            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            className="md:hidden flex items-center justify-center size-10 rounded-full bg-card hover:bg-primary/10 transition-colors"
+            aria-label="Toggle mobile menu"
+            title="Toggle menu"
+          >
+            <Menu className="w-5 h-5" />
           </button>
         </div>
       </div>
 
+      {/* Mobile Menu */}
+      {mobileMenuOpen && (
+        <div className="md:hidden border-t border-gray-200 dark:border-gray-800 bg-background/95">
+          <div className="px-4 py-4 space-y-3">
+            {/* Mobile Search */}
+            <form
+              onSubmit={handleSearch}
+              className="flex items-center bg-card rounded-full h-9 px-3 border border-gray-200 dark:border-gray-800"
+            >
+              <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full bg-transparent border-none focus:ring-0 focus:outline-none text-sm text-foreground placeholder:text-muted-foreground ml-2"
+                placeholder="Search..."
+              />
+            </form>
+
+            {/* Mobile Nav Links */}
+            <nav className="space-y-2">
+              <Link
+                to="/category/tote-bags"
+                className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
+              >
+                Tote Bags
+              </Link>
+              <Link
+                to="/category/mugs"
+                className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
+              >
+                Mugs
+              </Link>
+              <Link
+                to="/category/shirts"
+                className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
+              >
+                Shirts
+              </Link>
+              <Link
+                to="/design"
+                className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
+              >
+                Design Your Own
+              </Link>
+            </nav>
+
+            {/* Mobile Actions */}
+            <div className="flex gap-2 pt-2">
+              <Link
+                to="/login"
+                className="flex-1 h-9 px-4 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-sm font-bold hover:brightness-95 transition-all"
+              >
+                Log In
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cart Sidebar */}
       {cartState.visible && (
         <div
           className={`fixed inset-x-0 top-[72px] h-[calc(100vh-72px)] z-[60] flex justify-end transition-opacity duration-300 ease-out ${
@@ -213,7 +298,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
               <div>
                 <p className="text-sm text-muted-foreground">Your Cart</p>
                 <h3 className="text-lg font-semibold text-foreground">
-                  2 items
+                  {cartItems.length} {cartItems.length === 1 ? "item" : "items"}
                 </h3>
               </div>
               <button
@@ -225,55 +310,73 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
-              {[
-                { name: "Custom Tote", price: 29.99, qty: 1 },
-                { name: "Personalized Mug", price: 19.99, qty: 1 },
-              ].map((item, idx) => (
-                <div
-                  key={idx}
-                  className="flex items-center gap-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-card/60 px-3 py-3"
-                >
-                  <div className="flex-1">
-                    <p className="text-sm font-semibold text-foreground">
-                      {item.name}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Qty {item.qty}
-                    </p>
-                  </div>
-                  <p className="text-sm font-semibold text-foreground">
-                    $ {(item.price * item.qty).toFixed(2)}
-                  </p>
-                  <button
-                    className="text-muted-foreground hover:text-red-500 transition-colors p-1"
-                    aria-label="Remove item"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+            {cartItems.length === 0 ? (
+              <div className="flex-1 flex items-center justify-center">
+                <p className="text-muted-foreground text-sm">
+                  Your cart is empty
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
+                  {cartItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center gap-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-card/60 px-3 py-3"
+                    >
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold text-foreground truncate">
+                          {item.name}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Qty {item.quantity}
+                        </p>
+                        {item.variant && (
+                          <p className="text-xs text-muted-foreground">
+                            {item.variant}
+                          </p>
+                        )}
+                      </div>
+                      <p className="text-sm font-semibold text-foreground whitespace-nowrap">
+                        ${(item.price * item.quantity).toFixed(2)}
+                      </p>
+                      <button
+                        onClick={() => {
+                          removeFromCart(item.id);
+                          addToast("Item removed from cart", "info");
+                        }}
+                        className="text-muted-foreground hover:text-red-500 transition-colors p-1 flex-shrink-0"
+                        aria-label="Remove item"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
 
-            <div className="px-5 py-4 border-t border-gray-200 dark:border-gray-800 space-y-3">
-              <div className="flex items-center justify-between text-sm text-foreground">
-                <span>Subtotal</span>
-                <span className="font-semibold">$49.98</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <Link
-                  to="/cart"
-                  className="h-10 rounded-full border-2 border-gray-200 dark:border-gray-800 text-center text-sm font-semibold text-foreground flex items-center justify-center gap-2 hover:border-primary hover:bg-primary/5 transition-all"
-                  onClick={closeCart}
-                >
-                  <ShoppingBag className="w-4 h-4" />
-                  View Cart
-                </Link>
-                <button className="h-10 rounded-full bg-primary text-primary-foreground text-sm font-bold hover:brightness-95 hover:scale-105 transition-all">
-                  Checkout
-                </button>
-              </div>
-            </div>
+                <div className="px-5 py-4 border-t border-gray-200 dark:border-gray-800 space-y-3">
+                  <div className="flex items-center justify-between text-sm text-foreground">
+                    <span>Subtotal</span>
+                    <span className="font-semibold">
+                      ${cartTotal.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Link
+                      to="/cart"
+                      className="h-10 rounded-full border-2 border-gray-200 dark:border-gray-800 text-center text-sm font-semibold text-foreground flex items-center justify-center gap-2 hover:border-primary hover:bg-primary/5 transition-all"
+                      onClick={closeCart}
+                    >
+                      <ShoppingBag className="w-4 h-4" />
+                      View Cart
+                    </Link>
+                    <button className="h-10 rounded-full bg-primary text-primary-foreground text-sm font-bold hover:brightness-95 hover:scale-105 transition-all">
+                      Checkout
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

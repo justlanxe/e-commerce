@@ -1,16 +1,57 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
+import { useToast } from "../context/ToastContext";
+import { Spinner } from "../components/ui/Loading";
 import boatLogo from "../assets/KST LOGO.png";
 
 const Login: React.FC = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [errors, setErrors] = useState<{ email?: string; password?: string }>(
+    {}
+  );
+  const [isLoading, setIsLoading] = useState(false);
+  const { addToast } = useToast();
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const validateForm = () => {
+    const newErrors: { email?: string; password?: string } = {};
+
+    if (!email) {
+      newErrors.email = "Email is required";
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      newErrors.email = "Please enter a valid email address";
+    }
+
+    if (!password) {
+      newErrors.password = "Password is required";
+    } else if (password.length < 6) {
+      newErrors.password = "Password must be at least 6 characters";
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Handle login logic here
-    console.log("Login attempt:", { email, password });
+
+    if (!validateForm()) {
+      addToast("Please fix the errors below", "error");
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      // Simulate API call
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      addToast("Login successful!", "success");
+      // In real app, redirect to dashboard or home
+    } catch (error) {
+      addToast("Login failed. Please try again.", "error");
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -70,11 +111,21 @@ const Login: React.FC = () => {
                 id="email"
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700"
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (errors.email) setErrors({ ...errors, email: undefined });
+                }}
+                className={`w-full h-12 px-4 rounded-xl border ${
+                  errors.email
+                    ? "border-red-500 focus:ring-red-500"
+                    : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
                 placeholder="you@example.com"
-                required
+                disabled={isLoading}
               />
+              {errors.email && (
+                <p className="text-xs text-red-500 ml-2">{errors.email}</p>
+              )}
             </div>
 
             {/* Password Input */}
@@ -89,11 +140,22 @@ const Login: React.FC = () => {
                 id="password"
                 type="password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full h-12 px-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700"
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (errors.password)
+                    setErrors({ ...errors, password: undefined });
+                }}
+                className={`w-full h-12 px-4 rounded-xl border ${
+                  errors.password
+                    ? "border-red-500 focus:ring-red-500"
+                    : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
                 placeholder="Enter your password"
-                required
+                disabled={isLoading}
               />
+              {errors.password && (
+                <p className="text-xs text-red-500 ml-2">{errors.password}</p>
+              )}
             </div>
 
             {/* Remember Me & Forgot Password */}
@@ -116,9 +178,17 @@ const Login: React.FC = () => {
             {/* Login Button */}
             <button
               type="submit"
-              className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300 active:scale-95"
+              disabled={isLoading}
+              className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100 disabled:hover:scale-100 flex items-center justify-center gap-2"
             >
-              Log In
+              {isLoading ? (
+                <>
+                  <Spinner size="sm" />
+                  Logging in...
+                </>
+              ) : (
+                "Log In"
+              )}
             </button>
 
             {/* Divider */}
@@ -173,12 +243,12 @@ const Login: React.FC = () => {
             {/* Sign Up Link */}
             <p className="text-center text-sm text-muted-foreground mt-4">
               Don't have an account?{" "}
-              <a
-                href="#"
+              <Link
+                to="/signup"
                 className="text-primary font-semibold hover:underline"
               >
                 Sign up
-              </a>
+              </Link>
             </p>
           </form>
         </div>

@@ -2,9 +2,15 @@ import React, { useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
+import { Breadcrumb } from "../components/Breadcrumb";
+import { useCart } from "../context/CartContext";
+import { useToast } from "../context/ToastContext";
 
 const Product: React.FC = () => {
   const { productId = "1" } = useParams<{ productId: string }>();
+  const { addToCart } = useCart();
+  const { addToast } = useToast();
+  
   const [selectedSize, setSelectedSize] = useState("Medium");
   const [selectedColor, setSelectedColor] = useState("Black");
   const [quantity, setQuantity] = useState(1);
@@ -25,7 +31,17 @@ const Product: React.FC = () => {
     <div className="relative flex min-h-screen flex-col">
       <Header />
 
-      <section className="max-w-7xl mx-auto px-4 md:px-10 py-12 md:py-16">
+      <section className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-16">
+        <Breadcrumb
+          items={[
+            { label: "Home", href: "/" },
+            { label: "Products", href: "/category/all" },
+            { label: `Product ${productId}` },
+          ]}
+        />
+      </section>
+
+      <section className="max-w-7xl mx-auto px-4 md:px-10 pb-12 md:pb-16">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
           {/* Product Images */}
           <div className="space-y-4 animate-slideInLeft">
@@ -150,7 +166,24 @@ const Product: React.FC = () => {
 
             {/* Action Buttons */}
             <div className="space-y-3 pt-4">
-              <button className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300">
+              <button
+                onClick={() => {
+                  console.log('Add to cart clicked', { productId, quantity, selectedColor, selectedSize });
+                  const itemToAdd = {
+                    id: productId,
+                    name: "Custom Personalized Product",
+                    price: 34.99,
+                    quantity,
+                    variant: `${selectedColor} - ${selectedSize}`,
+                    image: '',
+                  };
+                  console.log('Adding item:', itemToAdd);
+                  addToCart(itemToAdd);
+                  console.log('Cart updated');
+                  addToast("Added to cart!", "success");
+                }}
+                className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300"
+              >
                 Add to Cart
               </button>
               <Link

@@ -1,36 +1,53 @@
 import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import { CartProvider } from "./context/CartContext";
+import { ToastProvider } from "./context/ToastContext";
+import { WishlistProvider } from "./context/WishlistContext";
 import Home from "./pages/Home";
 import Category from "./pages/Category";
 import Product from "./pages/Product";
 import Login from "./pages/Login";
+import Signup from "./pages/Signup";
 import Editor from "./pages/Editor";
 import Cart from "./pages/Cart";
+import Wishlist from "./pages/Wishlist";
+import Dashboard from "./pages/Dashboard";
 import ContactUs from "./pages/ContactUs";
 import ShippingInfo from "./pages/ShippingInfo";
 import Returns from "./pages/Returns";
 import FAQ from "./pages/FAQ";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import TermsOfService from "./pages/TermsOfService";
+import SearchResults from "./pages/SearchResults";
 import "./index.css";
 
 function App() {
   return (
-    <Router>
-      <Routes>
-        <Route path="/" element={<Home />} />
-        <Route path="/category/:categoryName" element={<Category />} />
-        <Route path="/product/:productId" element={<Product />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/design" element={<Editor />} />
-        <Route path="/cart" element={<Cart />} />
-        <Route path="/contact" element={<ContactUs />} />
-        <Route path="/shipping" element={<ShippingInfo />} />
-        <Route path="/returns" element={<Returns />} />
-        <Route path="/faq" element={<FAQ />} />
-        <Route path="/privacy" element={<PrivacyPolicy />} />
-        <Route path="/terms" element={<TermsOfService />} />
-      </Routes>
-    </Router>
+    <ToastProvider>
+      <WishlistProvider>
+        <CartProvider>
+          <Router>
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/search" element={<SearchResults />} />
+              <Route path="/category/:categoryName" element={<Category />} />
+              <Route path="/product/:productId" element={<Product />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/signup" element={<Signup />} />
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/design" element={<Editor />} />
+              <Route path="/cart" element={<Cart />} />
+              <Route path="/wishlist" element={<Wishlist />} />
+              <Route path="/contact" element={<ContactUs />} />
+              <Route path="/shipping" element={<ShippingInfo />} />
+              <Route path="/returns" element={<Returns />} />
+              <Route path="/faq" element={<FAQ />} />
+              <Route path="/privacy" element={<PrivacyPolicy />} />
+              <Route path="/terms" element={<TermsOfService />} />
+            </Routes>
+          </Router>
+        </CartProvider>
+      </WishlistProvider>
+    </ToastProvider>
   );
 }
 

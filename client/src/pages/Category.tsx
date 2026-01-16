@@ -2,9 +2,13 @@ import React from "react";
 import { useParams, Link } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
+import { useCart } from "../context/CartContext";
+import { useToast } from "../context/ToastContext";
 
 const Category: React.FC = () => {
   const { categoryName } = useParams<{ categoryName: string }>();
+  const { addToCart } = useCart();
+  const { addToast } = useToast();
 
   const getCategoryTitle = () => {
     const titles: { [key: string]: string } = {
@@ -19,6 +23,21 @@ const Category: React.FC = () => {
   const getProductsCount = () => {
     if (categoryName === "all") return 16;
     return 9;
+  };
+
+  const handleAddToCart = (e: React.MouseEvent, productId: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    addToCart({
+      id: String(productId),
+      name: `${getCategoryTitle().slice(0, -1)} Design ${productId}`,
+      price: 29.99 + productId * 3,
+      quantity: 1,
+      image: "",
+    });
+
+    addToast("Added to cart!", "success");
   };
 
   return (
@@ -158,7 +177,10 @@ const Category: React.FC = () => {
                         <p className="text-lg font-bold text-foreground">
                           ${29.99 + i * 3}
                         </p>
-                        <button className="size-8 flex items-center justify-center rounded-full bg-primary/10 hover:bg-primary hover:text-primary-foreground hover:scale-110 transition-all duration-300">
+                        <button
+                          onClick={(e) => handleAddToCart(e, i)}
+                          className="size-8 flex items-center justify-center rounded-full bg-primary/10 hover:bg-primary hover:text-primary-foreground hover:scale-110 transition-all duration-300"
+                        >
                           <svg
                             className="size-4"
                             fill="none"
