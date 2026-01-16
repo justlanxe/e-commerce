@@ -10,7 +10,7 @@ const Product: React.FC = () => {
   const { productId = "1" } = useParams<{ productId: string }>();
   const { addToCart } = useCart();
   const { addToast } = useToast();
-  
+
   const [selectedSize, setSelectedSize] = useState("Medium");
   const [selectedColor, setSelectedColor] = useState("Black");
   const [quantity, setQuantity] = useState(1);
@@ -168,18 +168,23 @@ const Product: React.FC = () => {
             <div className="space-y-3 pt-4">
               <button
                 onClick={() => {
-                  console.log('Add to cart clicked', { productId, quantity, selectedColor, selectedSize });
+                  console.log("Add to cart clicked", {
+                    productId,
+                    quantity,
+                    selectedColor,
+                    selectedSize,
+                  });
                   const itemToAdd = {
                     id: productId,
                     name: "Custom Personalized Product",
                     price: 34.99,
                     quantity,
                     variant: `${selectedColor} - ${selectedSize}`,
-                    image: '',
+                    image: "",
                   };
-                  console.log('Adding item:', itemToAdd);
+                  console.log("Adding item:", itemToAdd);
                   addToCart(itemToAdd);
-                  console.log('Cart updated');
+                  console.log("Cart updated");
                   addToast("Added to cart!", "success");
                 }}
                 className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300"
