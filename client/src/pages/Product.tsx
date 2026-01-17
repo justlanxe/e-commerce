@@ -1,19 +1,28 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { Breadcrumb } from "../components/Breadcrumb";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
+import { useWishlist } from "../context/WishlistContext";
+import { Heart } from "lucide-react";
 
 const Product: React.FC = () => {
   const { productId = "1" } = useParams<{ productId: string }>();
   const { addToCart } = useCart();
   const { addToast } = useToast();
+  const { addToWishlist, removeFromWishlist, isInWishlist } = useWishlist();
 
   const [selectedSize, setSelectedSize] = useState("Medium");
   const [selectedColor, setSelectedColor] = useState("Black");
   const [quantity, setQuantity] = useState(1);
+  const [isWishlisted, setIsWishlisted] = useState(isInWishlist(productId));
+
+  // Scroll to top when productId changes
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [productId]);
 
   // Determine product category from productId or mock data
   const getProductCategory = () => {
@@ -166,31 +175,66 @@ const Product: React.FC = () => {
 
             {/* Action Buttons */}
             <div className="space-y-3 pt-4">
-              <button
-                onClick={() => {
-                  console.log("Add to cart clicked", {
-                    productId,
-                    quantity,
-                    selectedColor,
-                    selectedSize,
-                  });
-                  const itemToAdd = {
-                    id: productId,
-                    name: "Custom Personalized Product",
-                    price: 34.99,
-                    quantity,
-                    variant: `${selectedColor} - ${selectedSize}`,
-                    image: "",
-                  };
-                  console.log("Adding item:", itemToAdd);
-                  addToCart(itemToAdd);
-                  console.log("Cart updated");
-                  addToast("Added to cart!", "success");
-                }}
-                className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300"
-              >
-                Add to Cart
-              </button>
+              <div className="flex gap-3">
+                <button
+                  onClick={() => {
+                    console.log("Add to cart clicked", {
+                      productId,
+                      quantity,
+                      selectedColor,
+                      selectedSize,
+                    });
+                    const itemToAdd = {
+                      id: productId,
+                      name: "Custom Personalized Product",
+                      price: 34.99,
+                      quantity,
+                      variant: `${selectedColor} - ${selectedSize}`,
+                      image: "",
+                    };
+                    console.log("Adding item:", itemToAdd);
+                    addToCart(itemToAdd);
+                    console.log("Cart updated");
+                    addToast("Added to cart!", "success");
+                  }}
+                  className="flex-1 h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300"
+                >
+                  Add to Cart
+                </button>
+                <button
+                  onClick={() => {
+                    const wishlistItem = {
+                      id: productId,
+                      name: "Custom Personalized Product",
+                      price: 34.99,
+                      image: "",
+                      productId: productId,
+                    };
+                    if (isWishlisted) {
+                      removeFromWishlist(productId);
+                      setIsWishlisted(false);
+                      addToast("Removed from wishlist", "info");
+                    } else {
+                      addToWishlist(wishlistItem);
+                      setIsWishlisted(true);
+                      addToast("Added to wishlist!", "success");
+                    }
+                  }}
+                  className={`size-12 flex items-center justify-center rounded-full border-2 transition-all duration-300 ${
+                    isWishlisted
+                      ? "bg-primary border-primary text-primary-foreground"
+                      : "border-gray-200 dark:border-gray-800 text-foreground hover:border-primary hover:scale-110"
+                  }`}
+                  aria-label="Add to wishlist"
+                  title={
+                    isWishlisted ? "Remove from wishlist" : "Add to wishlist"
+                  }
+                >
+                  <Heart
+                    className={`size-6 ${isWishlisted ? "fill-current" : ""}`}
+                  />
+                </button>
+              </div>
               <Link
                 to={`/design?category=${productCategory}&locked=true`}
                 className="w-full h-12 rounded-full border-2 border-gray-200 dark:border-gray-800 text-foreground text-base font-semibold hover:border-primary hover:scale-105 transition-all duration-300 flex items-center justify-center"
@@ -230,30 +274,63 @@ const Product: React.FC = () => {
             You May Also Like
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {[1, 2, 3, 4].map((i) => (
-              <div
-                key={i}
-                className="group bg-card rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 hover:border-primary hover:shadow-lg hover:scale-105 transform transition-all duration-300 cursor-pointer"
-                style={{
-                  animation: `slideInUp 0.6s ease-out ${
-                    1.2 + i * 0.1
-                  }s backwards`,
-                }}
-              >
-                <div className="aspect-square bg-gradient-to-br from-primary/20 to-transparent group-hover:from-primary/30 transition-all duration-300"></div>
-                <div className="p-4">
-                  <h3 className="font-semibold mb-1 text-foreground group-hover:text-primary transition-colors duration-300">
-                    Related Product {i}
-                  </h3>
-                  <p className="text-sm text-muted-foreground mb-2">
-                    Customizable
-                  </p>
-                  <p className="text-lg font-bold text-foreground">
-                    ${29.99 + i * 5}
-                  </p>
+            {[1, 2, 3, 4].map((i) => {
+              const relatedProductId = String(
+                (parseInt(productId) + i) % 10 || 1
+              );
+              const isRelatedWishlisted = isInWishlist(relatedProductId);
+
+              return (
+                <div
+                  key={i}
+                  className="group bg-card rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 hover:border-primary hover:shadow-lg hover:scale-105 transform transition-all duration-300 cursor-pointer relative"
+                  style={{
+                    animation: `slideInUp 0.6s ease-out ${
+                      1.2 + i * 0.1
+                    }s backwards`,
+                  }}
+                >
+                  <div className="aspect-square bg-gradient-to-br from-primary/20 to-transparent group-hover:from-primary/30 transition-all duration-300"></div>
+                  <button
+                    onClick={() => {
+                      const wishlistItem = {
+                        id: relatedProductId,
+                        name: `Related Product ${i}`,
+                        price: 29.99 + i * 5,
+                        image: "",
+                        productId: relatedProductId,
+                      };
+                      if (isRelatedWishlisted) {
+                        removeFromWishlist(relatedProductId);
+                      } else {
+                        addToWishlist(wishlistItem);
+                      }
+                    }}
+                    className="absolute top-2 right-2 p-2 rounded-full bg-white dark:bg-gray-900 shadow-lg hover:scale-110 transition-all opacity-0 group-hover:opacity-100"
+                    aria-label="Add to wishlist"
+                  >
+                    <Heart
+                      className={`size-5 transition-colors ${
+                        isRelatedWishlisted
+                          ? "fill-red-500 text-red-500"
+                          : "text-gray-400 hover:text-red-500"
+                      }`}
+                    />
+                  </button>
+                  <div className="p-4">
+                    <h3 className="font-semibold mb-1 text-foreground group-hover:text-primary transition-colors duration-300">
+                      Related Product {i}
+                    </h3>
+                    <p className="text-sm text-muted-foreground mb-2">
+                      Customizable
+                    </p>
+                    <p className="text-lg font-bold text-foreground">
+                      ${29.99 + i * 5}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       </section>

@@ -19,6 +19,8 @@ import {
   Trash2,
   Upload,
   X,
+  RotateCcw,
+  RotateCw,
 } from "lucide-react";
 import Header from "../components/Header";
 import { Button } from "../components/ui/button";
@@ -121,6 +123,10 @@ const Editor: React.FC = () => {
   const [canvasBg, setCanvasBg] = useState(() =>
     getCssVarHex("--background", "#ffffff")
   );
+
+  // Undo/Redo history state
+  const [history, setHistory] = useState<string[]>([]);
+  const [historyStep, setHistoryStep] = useState<number>(-1);
 
   // Angle selector state
   const [angleModalOpen, setAngleModalOpen] = useState(false);
@@ -343,6 +349,56 @@ const Editor: React.FC = () => {
     canvas.renderAll();
   };
 
+  // Undo/Redo functions with ref to avoid stale closures
+  const historyRef = useRef<string[]>([]);
+  const historyStepRef = useRef<number>(-1);
+  const isLoadingHistoryRef = useRef<boolean>(false);
+
+  const saveToHistory = useCallback(() => {
+    if (!canvas || isLoadingHistoryRef.current) return;
+    const json = JSON.stringify(canvas.toJSON());
+    
+    // Remove any future history if we're not at the end
+    if (historyStepRef.current < historyRef.current.length - 1) {
+      historyRef.current = historyRef.current.slice(0, historyStepRef.current + 1);
+    }
+    
+    historyRef.current.push(json);
+    historyStepRef.current = historyRef.current.length - 1;
+    
+    // Update state to trigger re-renders
+    setHistory([...historyRef.current]);
+    setHistoryStep(historyStepRef.current);
+  }, [canvas]);
+
+  const undo = useCallback(() => {
+    if (!canvas || historyStepRef.current <= 0) return;
+    
+    isLoadingHistoryRef.current = true;
+    historyStepRef.current -= 1;
+    
+    const json = historyRef.current[historyStepRef.current];
+    canvas.loadFromJSON(json, () => {
+      canvas.renderAll();
+      setHistoryStep(historyStepRef.current);
+      isLoadingHistoryRef.current = false;
+    });
+  }, [canvas]);
+
+  const redo = useCallback(() => {
+    if (!canvas || historyStepRef.current >= historyRef.current.length - 1) return;
+    
+    isLoadingHistoryRef.current = true;
+    historyStepRef.current += 1;
+    
+    const json = historyRef.current[historyStepRef.current];
+    canvas.loadFromJSON(json, () => {
+      canvas.renderAll();
+      setHistoryStep(historyStepRef.current);
+      isLoadingHistoryRef.current = false;
+    });
+  }, [canvas]);
+
   // Keep Fabric safe area in sync with SVG print area for accurate placement
   const updateSafeAreaToProductType = useCallback(() => {
     if (!canvas) return;
@@ -443,6 +499,32 @@ const Editor: React.FC = () => {
       canvas.off("selection:cleared", updatePreview);
     };
   }, [canvas]);
+
+  // Track canvas changes for undo/redo
+  useEffect(() => {
+    if (!canvas) return;
+
+    // Initialize history with current canvas state
+    const initialJson = JSON.stringify(canvas.toJSON());
+    historyRef.current = [initialJson];
+    historyStepRef.current = 0;
+    setHistory([initialJson]);
+    setHistoryStep(0);
+
+    const onObjectChange = () => {
+      saveToHistory();
+    };
+
+    canvas.on("object:added", onObjectChange);
+    canvas.on("object:modified", onObjectChange);
+    canvas.on("object:removed", onObjectChange);
+
+    return () => {
+      canvas.off("object:added", onObjectChange);
+      canvas.off("object:modified", onObjectChange);
+      canvas.off("object:removed", onObjectChange);
+    };
+  }, [canvas, saveToHistory]);
 
   // Selection listeners for live UI binding
   useEffect(() => {
@@ -723,6 +805,28 @@ const Editor: React.FC = () => {
                 >
                   Change Angle
                 </Button>
+                <Button
+                  onClick={undo}
+                  disabled={historyStep <= 0}
+                  variant="outline"
+                  size="sm"
+                  title="Undo (Ctrl+Z)"
+                  className="gap-2"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  <span className="hidden sm:inline">Undo</span>
+                </Button>
+                <Button
+                  onClick={redo}
+                  disabled={historyStep >= history.length - 1}
+                  variant="outline"
+                  size="sm"
+                  title="Redo (Ctrl+Y)"
+                  className="gap-2"
+                >
+                  <RotateCw className="h-4 w-4" />
+                  <span className="hidden sm:inline">Redo</span>
+                </Button>
               </div>
               <div
                 ref={containerRef}
@@ -998,74 +1102,95 @@ const AngleSelectorModal: React.FC<AngleSelectorModalProps> = ({
   onAngleSelect,
   onClose,
 }) => {
+  const selectedOption = angleOptions.find((o) => o.id === selectedAngle);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="flex w-[90vw] max-w-5xl h-[85vh] bg-background rounded-2xl border border-border shadow-2xl overflow-hidden">
-        {/* Close button */}
-        <button
-          onClick={onClose}
-          className="absolute top-4 left-4 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-background/80 hover:bg-background transition-colors"
-          aria-label="Close angle selector"
-        >
-          <X className="h-5 w-5" />
-        </button>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+      <div className="flex w-full max-w-4xl h-auto max-h-[90vh] flex-col bg-background rounded-3xl border border-gray-200 dark:border-gray-800 shadow-2xl overflow-hidden animate-scaleIn">
+        {/* Header */}
+        <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-gray-800 bg-gradient-to-r from-primary/5 to-transparent">
+          <div>
+            <h2 className="text-2xl font-bold text-foreground">Select Angle</h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              Choose a product view to customize
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-card border border-gray-200 dark:border-gray-800 text-muted-foreground hover:text-foreground hover:bg-primary/10 transition-all duration-300"
+            aria-label="Close angle selector"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
 
-        {/* Left sidebar with angle thumbnails */}
-        <div className="w-32 border-r border-border bg-card/50 overflow-y-auto">
-          <div className="flex flex-col gap-2 p-3">
-            {angleOptions.map((option) => (
-              <button
-                key={option.id}
-                onClick={() => onAngleSelect(option.id)}
-                className={`flex flex-col items-center gap-1 rounded-lg p-2 text-center transition-all ${
-                  selectedAngle === option.id
-                    ? "bg-primary text-primary-foreground shadow-md"
-                    : "bg-muted/50 hover:bg-muted text-foreground"
-                }`}
-              >
-                <AngleThumbnail
-                  angle={option.id}
-                  productType={productType}
-                  className="h-12 w-12"
+        {/* Main content */}
+        <div className="flex flex-1 overflow-hidden">
+          {/* Left: Angle options */}
+          <div className="w-full sm:w-40 border-r border-gray-200 dark:border-gray-800 bg-card/50 overflow-y-auto">
+            <div className="grid grid-cols-2 sm:grid-cols-1 gap-2 p-4">
+              {angleOptions.map((option) => (
+                <button
+                  key={option.id}
+                  onClick={() => onAngleSelect(option.id)}
+                  className={`flex flex-col items-center gap-2 rounded-xl p-3 text-center transition-all duration-300 border-2 ${
+                    selectedAngle === option.id
+                      ? "bg-primary/20 border-primary shadow-lg scale-105"
+                      : "bg-background border-transparent hover:bg-primary/5 hover:border-primary/30"
+                  }`}
+                >
+                  <AngleThumbnail
+                    angle={option.id}
+                    productType={productType}
+                    className="h-16 w-16"
+                  />
+                  <span className="text-xs font-semibold text-foreground">
+                    {option.label}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">
+                    {option.description}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Right: Preview area */}
+          <div className="flex-1 flex flex-col items-center justify-center bg-gradient-to-br from-muted/30 to-muted/5 p-6 overflow-y-auto">
+            {/* Preview info */}
+            <div className="mb-4 text-center">
+              <h3 className="text-lg font-bold text-foreground">
+                {selectedOption?.label}
+              </h3>
+              <p className="text-sm text-muted-foreground mt-1">
+                {selectedOption?.description}
+              </p>
+            </div>
+
+            {/* Preview */}
+            <div className="relative bg-white/50 dark:bg-white/5 backdrop-blur-sm rounded-2xl border border-gray-200 dark:border-gray-800 p-6 flex items-center justify-center h-full w-full overflow-hidden shadow-inner">
+              <div className="relative w-full h-full max-w-sm">
+                <MockupSVG
+                  type={productType}
+                  angle={selectedAngle}
+                  canvasPreview={canvasPreview}
                 />
-                <span className="text-xs font-medium">{option.label}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Center preview area */}
-        <div className="flex-1 flex items-center justify-center bg-gradient-to-br from-muted/20 to-muted/10 p-8">
-          <div className="relative bg-white/5 backdrop-blur-sm rounded-xl border border-border/50 p-8 flex items-center justify-center h-full w-full max-w-3xl overflow-hidden">
-            <div className="relative w-full h-full">
-              <MockupSVG
-                type={productType}
-                angle={selectedAngle}
-                canvasPreview={canvasPreview}
-              />
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Right info panel */}
-        <div className="w-48 border-l border-border bg-card/50 p-4 overflow-y-auto">
-          <div className="space-y-4">
-            <div>
-              <h3 className="font-semibold text-sm mb-2">Selected Angle</h3>
-              <p className="text-sm text-muted-foreground">
-                {angleOptions.find((o) => o.id === selectedAngle)?.label}
-              </p>
-              <p className="text-xs text-muted-foreground/70 mt-1">
-                {angleOptions.find((o) => o.id === selectedAngle)?.description}
-              </p>
-            </div>
-            <div className="pt-4 border-t border-border">
-              <p className="text-xs text-muted-foreground">
-                Click on a thumbnail to change the angle view for your product
-                design.
-              </p>
-            </div>
-          </div>
+        {/* Footer */}
+        <div className="flex items-center justify-between p-4 bg-card border-t border-gray-200 dark:border-gray-800">
+          <p className="text-xs text-muted-foreground">
+            ✨ Tap any angle option to preview your design
+          </p>
+          <button
+            onClick={onClose}
+            className="h-10 px-6 rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 transition-all duration-300 text-sm"
+          >
+            Done
+          </button>
         </div>
       </div>
     </div>

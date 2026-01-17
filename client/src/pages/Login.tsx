@@ -76,11 +76,11 @@ const Login: React.FC = () => {
         {/* Back Button */}
         <Link
           to="/"
-          className="absolute top-8 right-8 lg:right-20 xl:right-32 inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors duration-300 animate-slideInRight"
-          aria-label="Go back"
+          className="absolute top-8 right-8 lg:right-20 xl:right-32 inline-flex items-center justify-center size-10 rounded-full bg-card border border-gray-200 dark:border-gray-800 text-muted-foreground hover:text-foreground hover:bg-primary/10 hover:border-primary transition-all duration-300 animate-slideInRight group"
+          aria-label="Go back to home"
+          title="Back to home"
         >
-          <ArrowLeft className="w-5 h-5" />
-          <span className="text-sm font-medium">Back</span>
+          <ArrowLeft className="w-5 h-5 group-hover:-translate-x-1 transition-transform duration-300" />
         </Link>
 
         <div className="flex flex-col max-w-[480px] w-full mx-auto mt-12 lg:mt-0">

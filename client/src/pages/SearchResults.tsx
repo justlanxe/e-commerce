@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useEffect } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
@@ -7,6 +7,11 @@ import { ArrowLeft } from "lucide-react";
 const SearchResults: React.FC = () => {
   const [searchParams] = useSearchParams();
   const query = searchParams.get("q") || "";
+
+  // Scroll to top when search query changes
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [query]);
 
   // Mock product data - in real app, fetch from API
   const allProducts = [

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
@@ -9,6 +9,11 @@ const Category: React.FC = () => {
   const { categoryName } = useParams<{ categoryName: string }>();
   const { addToCart } = useCart();
   const { addToast } = useToast();
+
+  // Scroll to top when category changes
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [categoryName]);
 
   const getCategoryTitle = () => {
     const titles: { [key: string]: string } = {

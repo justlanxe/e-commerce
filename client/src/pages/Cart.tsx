@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { Link } from "react-router-dom";
@@ -19,6 +19,11 @@ const Cart: React.FC = () => {
   const { cartItems, updateQuantity, removeFromCart } = useCart();
   const { addToast } = useToast();
   const [viewMode, setViewMode] = useState<"grid" | "list">("list");
+
+  // Scroll to top on page load
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
 
   const subtotal = cartItems.reduce(
     (sum, item) => sum + item.price * item.quantity,

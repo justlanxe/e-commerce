@@ -1,8 +1,18 @@
 import React, { useState, useEffect } from "react";
-import { ShoppingBag, Search, Moon, Sun, Trash2, X, Menu } from "lucide-react";
+import {
+  ShoppingBag,
+  Search,
+  Moon,
+  Sun,
+  Trash2,
+  X,
+  Menu,
+  Heart,
+} from "lucide-react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
+import { useWishlist } from "../context/WishlistContext";
 import boatLogo from "../assets/KST LOGO.png";
 
 interface HeaderProps {
@@ -12,6 +22,7 @@ interface HeaderProps {
 const Header: React.FC<HeaderProps> = ({ activeNav }) => {
   const { cartItems, removeFromCart } = useCart();
   const { addToast } = useToast();
+  const { wishlistItems } = useWishlist();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -199,6 +210,21 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
               </span>
             )}
           </button>
+
+          {/* Wishlist */}
+          <Link
+            to="/wishlist"
+            className="relative flex items-center justify-center size-10 rounded-full bg-card hover:bg-accent transition-colors"
+            aria-label={`Open wishlist (${wishlistItems.length} items)`}
+            title={`${wishlistItems.length} items in wishlist`}
+          >
+            <Heart className="size-5" />
+            {wishlistItems.length > 0 && (
+              <span className="absolute -top-1 -right-1 size-5 bg-primary text-primary-foreground rounded-full border-2 border-background text-xs font-bold flex items-center justify-center">
+                {wishlistItems.length > 9 ? "9+" : wishlistItems.length}
+              </span>
+            )}
+          </Link>
 
           {/* Login Button */}
           <Link
