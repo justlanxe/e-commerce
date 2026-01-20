@@ -96,6 +96,10 @@ const formatUser = (user: User): AuthUser => ({
   providerId: user.providerData[0]?.providerId || "unknown",
 });
 
+// Track synced users OUTSIDE component to survive React StrictMode double-mounting
+const syncedUsers = new Set<string>();
+let syncInProgress = false;
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
@@ -110,14 +114,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [phoneVerificationLoading, setPhoneVerificationLoading] =
     useState(false);
 
-  // Sync user profile with backend
+  // Sync user profile with backend (uses module-level tracking to handle StrictMode)
   const syncUserWithBackend = useCallback(async (firebaseUser: User) => {
+    // Prevent duplicate syncs using module-level tracking
+    if (syncInProgress) {
+      console.log('[AuthContext] Sync already in progress, skipping duplicate call');
+      return;
+    }
+    
+    if (syncedUsers.has(firebaseUser.uid)) {
+      console.log('[AuthContext] User already synced, skipping duplicate call');
+      return;
+    }
+
     try {
-      const idToken = await firebaseUser.getIdToken();
+      syncInProgress = true;
+      // Force token refresh to ensure we have a fresh, valid token
+      const idToken = await firebaseUser.getIdToken(true);
+      console.log('[AuthContext] Syncing user profile with backend');
+      console.log('[AuthContext] Token (first 20 chars):', idToken.substring(0, 20));
+      console.log('[AuthContext] User email:', firebaseUser.email);
       await apiService.syncUserProfile(idToken);
+      syncedUsers.add(firebaseUser.uid);
+      console.log('[AuthContext] User profile synced successfully');
     } catch (err) {
       console.error("Failed to sync user with backend:", err);
       // Don't throw - auth still succeeded even if sync failed
+    } finally {
+      syncInProgress = false;
     }
   }, []);
 
@@ -309,6 +333,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
       await firebaseSignOut(auth);
       setUser(null);
+      // Clear synced users so they can re-sync on next login
+      syncedUsers.clear();
     } catch (err: unknown) {
       const errorCode = isFirebaseError(err) ? err.code : "unknown";
       const errorMessage = getFirebaseErrorMessage(errorCode);

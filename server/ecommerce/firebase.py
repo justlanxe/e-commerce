@@ -6,6 +6,7 @@ import json
 import firebase_admin
 from firebase_admin import auth, credentials
 from functools import lru_cache
+from decouple import config
 
 
 def initialize_firebase():
@@ -21,27 +22,41 @@ def initialize_firebase():
     """
     if firebase_admin._apps:
         # Already initialized
+        print("[Firebase] App already initialized")
         return firebase_admin.get_app()
     
+    print("[Firebase] Initializing Firebase Admin SDK...")
+    
     # Option 1: Service account file path
-    service_account_path = os.environ.get('FIREBASE_SERVICE_ACCOUNT_PATH')
+    service_account_path = config('FIREBASE_SERVICE_ACCOUNT_PATH', default=None)
+    print(f"[Firebase] Service account path: {service_account_path}")
     if service_account_path and os.path.exists(service_account_path):
+        print(f"[Firebase] Loading service account from: {service_account_path}")
         cred = credentials.Certificate(service_account_path)
-        return firebase_admin.initialize_app(cred)
+        app = firebase_admin.initialize_app(cred)
+        print("[Firebase] Firebase initialized successfully")
+        return app
     
     # Option 2: Service account JSON from environment variable
-    service_account_json = os.environ.get('FIREBASE_SERVICE_ACCOUNT_JSON')
+    service_account_json = config('FIREBASE_SERVICE_ACCOUNT_JSON', default=None)
     if service_account_json:
+        print("[Firebase] Loading service account from environment variable")
         service_account_info = json.loads(service_account_json)
         cred = credentials.Certificate(service_account_info)
-        return firebase_admin.initialize_app(cred)
+        app = firebase_admin.initialize_app(cred)
+        print("[Firebase] Firebase initialized successfully")
+        return app
     
     # Option 3: Default credentials (for Google Cloud environments)
     # This works when running on GCP or with GOOGLE_APPLICATION_CREDENTIALS set
+    print("[Firebase] Attempting to use default credentials")
     try:
         cred = credentials.ApplicationDefault()
-        return firebase_admin.initialize_app(cred)
+        app = firebase_admin.initialize_app(cred)
+        print("[Firebase] Firebase initialized successfully with default credentials")
+        return app
     except Exception as e:
+        print(f"[Firebase] Failed to initialize: {str(e)}")
         raise RuntimeError(
             "Firebase Admin SDK could not be initialized. "
             "Please set FIREBASE_SERVICE_ACCOUNT_PATH or FIREBASE_SERVICE_ACCOUNT_JSON "

@@ -80,7 +80,7 @@ const statusStyles = {
 export default function Dashboard() {
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
-  const { showToast } = useToast();
+  const { addToast } = useToast();
   const [activeTab, setActiveTab] = useState<"profile" | "orders" | "designs">(
     "profile",
   );
@@ -89,10 +89,10 @@ export default function Dashboard() {
   const handleLogout = async () => {
     try {
       await signOut();
-      showToast("Logged out successfully", "success");
+      addToast("Logged out successfully", "success");
       navigate("/login");
     } catch (error) {
-      showToast("Failed to logout", "error");
+      addToast("Failed to logout", "error");
     }
   };
 

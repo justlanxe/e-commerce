@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>New Login Detected</title>
+    <style>
+      body {
+        font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+        line-height: 1.6;
+        color: #333333;
+        background-color: #f4f4f4;
+        margin: 0;
+        padding: 0;
+      }
+      .container {
+        max-width: 600px;
+        margin: 20px auto;
+        background-color: #ffffff;
+        border-radius: 8px;
+        overflow: hidden;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+      }
+      .header {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: #ffffff;
+        padding: 40px 20px;
+        text-align: center;
+      }
+      .header h1 {
+        margin: 0;
+        font-size: 28px;
+        font-weight: 600;
+      }
+      .content {
+        padding: 40px 30px;
+      }
+      .content h2 {
+        color: #667eea;
+        font-size: 24px;
+        margin-top: 0;
+      }
+      .content p {
+        font-size: 16px;
+        margin: 15px 0;
+      }
+      .info-box {
+        background-color: #f0f4ff;
+        border-left: 4px solid #667eea;
+        padding: 20px;
+        border-radius: 4px;
+        margin: 25px 0;
+      }
+      .info-box p {
+        margin: 8px 0;
+      }
+      .info-box strong {
+        color: #667eea;
+      }
+      .warning-box {
+        background-color: #fff3cd;
+        border-left: 4px solid #ffc107;
+        padding: 20px;
+        border-radius: 4px;
+        margin: 25px 0;
+      }
+      .button {
+        display: inline-block;
+        padding: 14px 32px;
+        margin: 25px 0;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: #ffffff;
+        text-decoration: none;
+        border-radius: 50px;
+        font-weight: 600;
+        font-size: 16px;
+        transition: transform 0.2s;
+      }
+      .button:hover {
+        transform: scale(1.05);
+      }
+      .footer {
+        background-color: #f4f4f4;
+        padding: 25px 30px;
+        text-align: center;
+        font-size: 14px;
+        color: #666666;
+      }
+      .footer a {
+        color: #667eea;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="header">
+        <h1>{{ site_name }}</h1>
+      </div>
+
+      <div class="content">
+        <h2>New Login Detected 🔐</h2>
+
+        <p>Hi{% if user.first_name %} {{ user.first_name }}{% endif %},</p>
+
+        <p>
+          We detected a new login to your
+          <strong>{{ site_name }}</strong> account.
+        </p>
+
+        <div class="info-box">
+          <p><strong>Account:</strong> {{ user.email }}</p>
+          <p><strong>Time:</strong> {% now "F d, Y - h:i A" %} UTC</p>
+        </div>
+
+        <p><strong>Was this you?</strong></p>
+        <p>
+          If you just logged in, you can safely ignore this email. This is just
+          a security notification to keep your account safe.
+        </p>
+
+        <div class="warning-box">
+          <p style="margin: 0">
+            <strong>⚠️ Didn't recognize this login?</strong>
+          </p>
+          <p style="margin: 10px 0 0 0">
+            If you didn't log in, please secure your account immediately by
+            changing your password and reviewing your account activity.
+          </p>
+        </div>
+
+        <div style="text-align: center">
+          <a href="http://localhost:5173/dashboard" class="button"
+            >View Account</a
+          >
+        </div>
+
+        <p style="margin-top: 30px">
+          If you have any concerns about your account security, please contact
+          our support team right away.
+        </p>
+
+        <p style="margin-top: 30px">
+          Best regards,<br />
+          <strong>The {{ site_name }} Team</strong>
+        </p>
+      </div>
+
+      <div class="footer">
+        <p>This email was sent to <strong>{{ user.email }}</strong></p>
+        <p>
+          <a href="http://localhost:5173/privacy">Privacy Policy</a> |
+          <a href="http://localhost:5173/terms">Terms of Service</a> |
+          <a href="http://localhost:5173/contact">Contact Us</a>
+        </p>
+        <p>&copy; 2026 {{ site_name }}. All rights reserved.</p>
+      </div>
+    </div>
+  </body>
+</html>

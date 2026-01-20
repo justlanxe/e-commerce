@@ -5,6 +5,10 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from .serializers import ProductSerializer, CategorySerializer, UserSerializer
+from .emails import send_welcome_email, send_login_notification_email
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 # API Views
@@ -148,6 +152,7 @@ def sync_user_profile(request):
     try:
         user = User.objects.get(username=username)
         created = False
+        print(f"[sync_user_profile] Existing user found: {username}")
         
         # Update user info if changed
         updated = False
@@ -163,8 +168,10 @@ def sync_user_profile(request):
         
         if updated:
             user.save()
+            print(f"[sync_user_profile] User info updated for {username}")
             
     except User.DoesNotExist:
+        print(f"[sync_user_profile] Creating NEW user: {username}")
         user = User.objects.create_user(
             username=username,
             email=email or '',
@@ -174,6 +181,28 @@ def sync_user_profile(request):
         user.set_unusable_password()
         user.save()
         created = True
+        print(f"[sync_user_profile] New user created successfully: {username}")
+        
+        # Send welcome email to new users
+        if email:
+            print(f"[Email] Attempting to send welcome email to NEW user: {email}")
+            try:
+                result = send_welcome_email(user)
+                print(f"[Email] Welcome email sent - Result: {result}")
+            except Exception as e:
+                print(f"[Email] FAILED to send welcome email: {str(e)}")
+                import traceback
+                traceback.print_exc()
+                logger.error(f"Failed to send welcome email to {email}: {str(e)}")
+        else:
+            print(f"[Email] No email address for new user {username}, skipping welcome email")
+    
+    # Send login notification for existing users (optional - can be commented out if too frequent)
+    # if not created and email:
+    #     try:
+    #         send_login_notification_email(user)
+    #     except Exception as e:
+    #         logger.error(f"Failed to send login notification to {email}: {str(e)}")
     
     serializer = UserSerializer(user)
     return Response({

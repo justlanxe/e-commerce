@@ -15,13 +15,16 @@ const api = axios.create({
 // Request interceptor to add Firebase auth token
 api.interceptors.request.use(
   async (config) => {
-    const user = auth.currentUser;
-    if (user) {
-      try {
-        const token = await user.getIdToken();
-        config.headers.Authorization = `Bearer ${token}`;
-      } catch (error) {
-        console.error("Error getting auth token:", error);
+    // Skip if Authorization header is already set (e.g., manually passed)
+    if (!config.headers.Authorization) {
+      const user = auth.currentUser;
+      if (user) {
+        try {
+          const token = await user.getIdToken();
+          config.headers.Authorization = `Bearer ${token}`;
+        } catch (error) {
+          console.error("Error getting auth token:", error);
+        }
       }
     }
     return config;

@@ -1,0 +1,91 @@
+"""
+Email utilities for sending notifications to users.
+"""
+
+from django.core.mail import send_mail
+from django.template.loader import render_to_string
+from django.utils.html import strip_tags
+from django.conf import settings
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+def send_welcome_email(user):
+    """
+    Send a welcome email to a newly registered user.
+    
+    Args:
+        user: Django User object
+    
+    Returns:
+        bool: True if email was sent successfully, False otherwise
+    """
+    try:
+        subject = 'Welcome to KST Merchandising!'
+        
+        # Render HTML email template
+        html_message = render_to_string('emails/welcome.html', {
+            'user': user,
+            'site_name': 'KST Merchandising',
+        })
+        
+        # Create plain text version
+        plain_message = strip_tags(html_message)
+        
+        # Send email
+        send_mail(
+            subject=subject,
+            message=plain_message,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[user.email],
+            html_message=html_message,
+            fail_silently=False,
+        )
+        
+        logger.info(f"Welcome email sent successfully to {user.email}")
+        return True
+        
+    except Exception as e:
+        logger.error(f"Failed to send welcome email to {user.email}: {str(e)}")
+        return False
+
+
+def send_login_notification_email(user):
+    """
+    Send a login notification email to a user.
+    
+    Args:
+        user: Django User object
+    
+    Returns:
+        bool: True if email was sent successfully, False otherwise
+    """
+    try:
+        subject = 'New Login Detected - KST Merchandising'
+        
+        # Render HTML email template
+        html_message = render_to_string('emails/login_notification.html', {
+            'user': user,
+            'site_name': 'KST Merchandising',
+        })
+        
+        # Create plain text version
+        plain_message = strip_tags(html_message)
+        
+        # Send email
+        send_mail(
+            subject=subject,
+            message=plain_message,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[user.email],
+            html_message=html_message,
+            fail_silently=False,
+        )
+        
+        logger.info(f"Login notification email sent successfully to {user.email}")
+        return True
+        
+    except Exception as e:
+        logger.error(f"Failed to send login notification to {user.email}: {str(e)}")
+        return False

@@ -6,6 +6,7 @@ information to the request object.
 """
 from django.http import JsonResponse
 from django.contrib.auth.models import User
+from django.db import IntegrityError
 from rest_framework.authentication import BaseAuthentication
 from rest_framework.exceptions import AuthenticationFailed
 from firebase_admin import auth as firebase_auth
@@ -56,18 +57,23 @@ class FirebaseAuthentication(BaseAuthentication):
         auth_header = request.META.get('HTTP_AUTHORIZATION', '')
         
         if not auth_header:
+            print(f"[FirebaseAuth] No Authorization header found for {request.path}")
             return None
         
         # Check for Bearer token
         parts = auth_header.split()
         if len(parts) != 2 or parts[0].lower() != 'bearer':
+            print(f"[FirebaseAuth] Invalid auth header format for {request.path}")
             return None
         
         id_token = parts[1]
+        print(f"[FirebaseAuth] Attempting to verify token for {request.path}")
+        print(f"[FirebaseAuth] Token (first 20 chars): {id_token[:20]}...")
         
         try:
             # Verify the Firebase ID token
             decoded_token = verify_id_token(id_token)
+            print(f"[FirebaseAuth] Token verified successfully for user: {decoded_token.get('email') or decoded_token.get('uid')}")
             
             # Try to get or create the Django user
             user = self.get_or_create_user(decoded_token)
@@ -77,26 +83,31 @@ class FirebaseAuthentication(BaseAuthentication):
             
             return (user, decoded_token)
             
-        except firebase_auth.InvalidIdTokenError:
+        except firebase_auth.InvalidIdTokenError as e:
+            print(f"[FirebaseAuth] Invalid token: {str(e)}")
             raise AuthenticationFailed('Invalid authentication token.')
-        except firebase_auth.ExpiredIdTokenError:
+        except firebase_auth.ExpiredIdTokenError as e:
+            print(f"[FirebaseAuth] Expired token: {str(e)}")
             raise AuthenticationFailed('Authentication token has expired.')
-        except firebase_auth.RevokedIdTokenError:
+        except firebase_auth.RevokedIdTokenError as e:
+            print(f"[FirebaseAuth] Revoked token: {str(e)}")
             raise AuthenticationFailed('Authentication token has been revoked.')
         except Exception as e:
+            print(f"[FirebaseAuth] Authentication error: {type(e).__name__}: {str(e)}")
+            import traceback
+            traceback.print_exc()
             raise AuthenticationFailed(f'Authentication failed: {str(e)}')
     
     def get_or_create_user(self, decoded_token):
         """
-        Get or create a Django User from Firebase token data.
+        Get existing Django User if it exists, otherwise return a FirebaseUser.
         
-        For email-based auth, we use the email as the username.
-        For phone-based auth, we use the phone number as the username.
+        User creation is now handled by the sync_user_profile view to ensure
+        welcome emails are sent properly.
         """
         uid = decoded_token.get('uid')
         email = decoded_token.get('email')
         phone_number = decoded_token.get('phone_number')
-        name = decoded_token.get('name', '')
         
         # Determine username (email or phone or uid)
         if email:
@@ -106,43 +117,14 @@ class FirebaseAuthentication(BaseAuthentication):
         else:
             username = uid
         
-        # Split name into first and last
-        name_parts = name.split(' ', 1) if name else ['', '']
-        first_name = name_parts[0]
-        last_name = name_parts[1] if len(name_parts) > 1 else ''
-        
         try:
             # Try to get existing user by username
             user = User.objects.get(username=username)
-            
-            # Update user info if needed
-            updated = False
-            if email and user.email != email:
-                user.email = email
-                updated = True
-            if first_name and user.first_name != first_name:
-                user.first_name = first_name
-                updated = True
-            if last_name and user.last_name != last_name:
-                user.last_name = last_name
-                updated = True
-            
-            if updated:
-                user.save()
-                
+            return user
         except User.DoesNotExist:
-            # Create new user
-            user = User.objects.create_user(
-                username=username,
-                email=email or '',
-                first_name=first_name,
-                last_name=last_name,
-            )
-            # Set unusable password since auth is via Firebase
-            user.set_unusable_password()
-            user.save()
-        
-        return user
+            # Return a FirebaseUser instead of creating Django user
+            # The sync_user_profile view will create the Django user and send welcome email
+            return FirebaseUser(decoded_token)
     
     def authenticate_header(self, request):
         """
