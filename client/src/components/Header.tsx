@@ -8,11 +8,16 @@ import {
   X,
   Menu,
   Heart,
+  User,
+  LogOut,
+  Settings,
+  ChevronDown,
 } from "lucide-react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import { useWishlist } from "../context/WishlistContext";
+import { useAuth } from "../context/AuthContext";
 import boatLogo from "../assets/KST LOGO.png";
 
 interface HeaderProps {
@@ -23,6 +28,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
   const { cartItems, removeFromCart } = useCart();
   const { addToast } = useToast();
   const { wishlistItems } = useWishlist();
+  const { user, loading: authLoading, signOut } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -31,6 +37,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
   const [cartState, setCartState] = useState({ visible: false, active: false });
   const [itemsDropdownOpen, setItemsDropdownOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [isDark, setIsDark] = useState(() => {
     if (typeof window !== "undefined") {
       const stored = localStorage.getItem("theme");
@@ -52,6 +59,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
 
   useEffect(() => {
     setMobileMenuOpen(false);
+    setUserMenuOpen(false);
   }, [location]);
 
   const toggleDarkMode = () => {
@@ -72,9 +80,20 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     }
   };
 
+  const handleLogout = async () => {
+    try {
+      await signOut();
+      setUserMenuOpen(false);
+      addToast("Logged out successfully", "success");
+      navigate("/");
+    } catch (error) {
+      addToast("Failed to logout", "error");
+    }
+  };
+
   const cartTotal = cartItems.reduce(
     (sum, item) => sum + item.price * item.quantity,
-    0
+    0,
   );
 
   useEffect(() => {
@@ -226,13 +245,58 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
             )}
           </Link>
 
-          {/* Login Button */}
-          <Link
-            to="/login"
-            className="hidden sm:flex h-10 px-5 items-center justify-center rounded-full bg-primary text-primary-foreground text-sm font-bold hover:brightness-95 transition-all"
-          >
-            Log In
-          </Link>
+          {/* User Menu / Login Button */}
+          <div className="hidden sm:block relative">
+            {authLoading ? (
+              <div className="h-10 px-5 flex items-center justify-center rounded-full bg-card">
+                <div className="size-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+              </div>
+            ) : user ? (
+              <>
+                <button
+                  onClick={() => setUserMenuOpen(!userMenuOpen)}
+                  className="h-10 px-4 flex items-center gap-2 rounded-full bg-card hover:bg-primary/10 transition-colors border border-gray-200 dark:border-gray-800"
+                >
+                  <div className="size-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">
+                    {user.displayName?.charAt(0)?.toUpperCase() ||
+                      user.email?.charAt(0)?.toUpperCase() ||
+                      "U"}
+                  </div>
+                  <span className="text-sm font-medium max-w-[100px] truncate">
+                    {user.displayName || user.email?.split("@")[0] || "User"}
+                  </span>
+                  <ChevronDown className="size-4" />
+                </button>
+
+                {userMenuOpen && (
+                  <div className="absolute right-0 mt-2 w-48 bg-card border border-gray-200 dark:border-gray-800 rounded-lg shadow-lg overflow-hidden z-50">
+                    <Link
+                      to="/dashboard"
+                      className="flex items-center gap-3 px-4 py-3 hover:bg-primary/10 transition-colors"
+                      onClick={() => setUserMenuOpen(false)}
+                    >
+                      <User className="size-4" />
+                      <span className="text-sm font-medium">Dashboard</span>
+                    </Link>
+                    <button
+                      onClick={handleLogout}
+                      className="w-full flex items-center gap-3 px-4 py-3 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors text-red-600 dark:text-red-400"
+                    >
+                      <LogOut className="size-4" />
+                      <span className="text-sm font-medium">Logout</span>
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <Link
+                to="/login"
+                className="flex h-10 px-5 items-center justify-center rounded-full bg-primary text-primary-foreground text-sm font-bold hover:brightness-95 transition-all"
+              >
+                Log In
+              </Link>
+            )}
+          </div>
 
           {/* Mobile Menu */}
           <button
@@ -295,12 +359,35 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
 
             {/* Mobile Actions */}
             <div className="flex gap-2 pt-2">
-              <Link
-                to="/login"
-                className="flex-1 h-9 px-4 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-sm font-bold hover:brightness-95 transition-all"
-              >
-                Log In
-              </Link>
+              {authLoading ? (
+                <div className="flex-1 h-9 px-4 flex items-center justify-center rounded-full bg-card">
+                  <div className="size-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                </div>
+              ) : user ? (
+                <>
+                  <Link
+                    to="/dashboard"
+                    className="flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-card border border-gray-200 dark:border-gray-800 text-sm font-medium hover:bg-primary/10 transition-colors"
+                  >
+                    <User className="size-4" />
+                    Dashboard
+                  </Link>
+                  <button
+                    onClick={handleLogout}
+                    className="flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-sm font-medium hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors"
+                  >
+                    <LogOut className="size-4" />
+                    Logout
+                  </button>
+                </>
+              ) : (
+                <Link
+                  to="/login"
+                  className="flex-1 h-9 px-4 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-sm font-bold hover:brightness-95 transition-all"
+                >
+                  Log In
+                </Link>
+              )}
             </div>
           </div>
         </div>

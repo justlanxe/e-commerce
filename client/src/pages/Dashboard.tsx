@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { LogOut, Edit3, Download, Trash2, Plus } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
 
 interface Order {
   id: string;
@@ -77,14 +79,21 @@ const statusStyles = {
 
 export default function Dashboard() {
   const navigate = useNavigate();
+  const { user, signOut } = useAuth();
+  const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<"profile" | "orders" | "designs">(
-    "profile"
+    "profile",
   );
   const [deletingDesignId, setDeletingDesignId] = useState<string | null>(null);
 
-  const handleLogout = () => {
-    localStorage.removeItem("auth_token");
-    navigate("/login");
+  const handleLogout = async () => {
+    try {
+      await signOut();
+      showToast("Logged out successfully", "success");
+      navigate("/login");
+    } catch (error) {
+      showToast("Failed to logout", "error");
+    }
   };
 
   const handleEditDesign = (designId: string) => {
@@ -107,7 +116,9 @@ export default function Dashboard() {
               <h1 className="text-3xl font-bold text-gray-900">
                 Account Dashboard
               </h1>
-              <p className="text-gray-600 mt-1">Welcome back, John Doe!</p>
+              <p className="text-gray-600 mt-1">
+                Welcome back, {user?.displayName || user?.email || "User"}!
+              </p>
             </div>
             <button
               onClick={handleLogout}
@@ -161,7 +172,7 @@ export default function Dashboard() {
                   </label>
                   <input
                     type="text"
-                    defaultValue="John Doe"
+                    value={user?.displayName || "Not provided"}
                     className="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50"
                     disabled
                   />
@@ -173,7 +184,7 @@ export default function Dashboard() {
                   </label>
                   <input
                     type="email"
-                    defaultValue="john@example.com"
+                    value={user?.email || "Not provided"}
                     className="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50"
                     disabled
                   />
@@ -185,7 +196,7 @@ export default function Dashboard() {
                   </label>
                   <input
                     type="tel"
-                    defaultValue="+1 (555) 123-4567"
+                    value={user?.phoneNumber || "Not provided"}
                     className="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50"
                     disabled
                   />

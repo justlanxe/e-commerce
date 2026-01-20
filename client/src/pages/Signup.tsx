@@ -1,30 +1,68 @@
-import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import React, { useState, useEffect } from "react";
+import { Link, useNavigate, useLocation } from "react-router-dom";
+import { ArrowLeft, Phone, Mail } from "lucide-react";
 import { useToast } from "../context/ToastContext";
+import { useAuth } from "../context/AuthContext";
 import { Spinner } from "../components/ui/Loading";
 import boatLogo from "../assets/KST LOGO.png";
+
+type AuthMethod = "email" | "phone";
 
 interface SignupErrors {
   name?: string;
   email?: string;
   password?: string;
   confirmPassword?: string;
+  phone?: string;
+  code?: string;
 }
 
 const Signup: React.FC = () => {
+  const [authMethod, setAuthMethod] = useState<AuthMethod>("email");
   const [formData, setFormData] = useState({
     name: "",
     email: "",
     password: "",
     confirmPassword: "",
   });
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
   const [errors, setErrors] = useState<SignupErrors>({});
   const [isLoading, setIsLoading] = useState(false);
+
   const { addToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
+  const {
+    user,
+    signUpWithEmail,
+    signInWithGoogle,
+    signInWithFacebook,
+    sendPhoneVerification,
+    verifyPhoneCode,
+    isPhoneVerificationSent,
+    phoneVerificationLoading,
+    error: authError,
+    clearError,
+  } = useAuth();
 
-  const validateForm = () => {
+  // Redirect if already logged in
+  useEffect(() => {
+    if (user) {
+      const from = (location.state as any)?.from?.pathname || "/dashboard";
+      navigate(from, { replace: true });
+    }
+  }, [user, navigate, location]);
+
+  // Show auth errors as toasts
+  useEffect(() => {
+    if (authError) {
+      addToast(authError, "error");
+      clearError();
+    }
+  }, [authError, addToast, clearError]);
+
+  const validateEmailForm = () => {
     const newErrors: SignupErrors = {};
 
     if (!formData.name.trim()) {
@@ -51,6 +89,33 @@ const Signup: React.FC = () => {
     return Object.keys(newErrors).length === 0;
   };
 
+  const validatePhoneForm = () => {
+    const newErrors: SignupErrors = {};
+
+    if (!phoneNumber) {
+      newErrors.phone = "Phone number is required";
+    } else if (!/^\+[1-9]\d{1,14}$/.test(phoneNumber)) {
+      newErrors.phone =
+        "Please enter a valid phone number with country code (e.g., +1234567890)";
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const validateVerificationCode = () => {
+    const newErrors: SignupErrors = {};
+
+    if (!verificationCode) {
+      newErrors.code = "Verification code is required";
+    } else if (!/^\d{6}$/.test(verificationCode)) {
+      newErrors.code = "Please enter a 6-digit code";
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
     setFormData((prev) => ({
@@ -65,27 +130,75 @@ const Signup: React.FC = () => {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!validateForm()) {
+    if (!validateEmailForm()) {
       addToast("Please fix the errors below", "error");
       return;
     }
 
     setIsLoading(true);
     try {
-      // Simulate API call
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      addToast(
-        "Account created successfully! Redirecting to login...",
-        "success"
-      );
-      setTimeout(() => navigate("/login"), 1500);
+      await signUpWithEmail(formData.email, formData.password, formData.name);
+      addToast("Account created successfully!", "success");
     } catch (error) {
-      addToast("Signup failed. Please try again.", "error");
+      // Error is handled by auth context
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handlePhoneSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!validatePhoneForm()) {
+      addToast("Please fix the errors below", "error");
+      return;
+    }
+
+    try {
+      await sendPhoneVerification(phoneNumber);
+      addToast("Verification code sent!", "success");
+    } catch (error) {
+      // Error is handled by auth context
+    }
+  };
+
+  const handleVerifyCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!validateVerificationCode()) {
+      addToast("Please fix the errors below", "error");
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      await verifyPhoneCode(verificationCode);
+      addToast("Account created successfully!", "success");
+    } catch (error) {
+      // Error is handled by auth context
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    try {
+      await signInWithGoogle();
+      addToast("Account created successfully!", "success");
+    } catch (error) {
+      // Error is handled by auth context
+    }
+  };
+
+  const handleFacebookSignIn = async () => {
+    try {
+      await signInWithFacebook();
+      addToast("Account created successfully!", "success");
+    } catch (error) {
+      // Error is handled by auth context
     }
   };
 
@@ -129,167 +242,397 @@ const Signup: React.FC = () => {
             </p>
           </div>
 
-          {/* Form */}
-          <form
-            onSubmit={handleSubmit}
-            className="flex flex-col gap-5 animate-scaleIn"
-          >
-            {/* Name Input */}
-            <div className="flex flex-col gap-2">
-              <label
-                className="text-sm font-medium ml-2 text-foreground"
-                htmlFor="name"
-              >
-                Full Name *
-              </label>
-              <input
-                id="name"
-                type="text"
-                name="name"
-                value={formData.name}
-                onChange={handleChange}
-                className={`w-full h-12 px-4 rounded-xl border ${
-                  errors.name
-                    ? "border-red-500 focus:ring-red-500"
-                    : "border-gray-200 dark:border-gray-800 focus:ring-primary"
-                } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
-                placeholder="John Doe"
-                disabled={isLoading}
-              />
-              {errors.name && (
-                <p className="text-xs text-red-500 ml-2">{errors.name}</p>
-              )}
-            </div>
-
-            {/* Email Input */}
-            <div className="flex flex-col gap-2">
-              <label
-                className="text-sm font-medium ml-2 text-foreground"
-                htmlFor="email"
-              >
-                Email Address *
-              </label>
-              <input
-                id="email"
-                type="email"
-                name="email"
-                value={formData.email}
-                onChange={handleChange}
-                className={`w-full h-12 px-4 rounded-xl border ${
-                  errors.email
-                    ? "border-red-500 focus:ring-red-500"
-                    : "border-gray-200 dark:border-gray-800 focus:ring-primary"
-                } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
-                placeholder="you@example.com"
-                disabled={isLoading}
-              />
-              {errors.email && (
-                <p className="text-xs text-red-500 ml-2">{errors.email}</p>
-              )}
-            </div>
-
-            {/* Password Input */}
-            <div className="flex flex-col gap-2">
-              <label
-                className="text-sm font-medium ml-2 text-foreground"
-                htmlFor="password"
-              >
-                Password *
-              </label>
-              <input
-                id="password"
-                type="password"
-                name="password"
-                value={formData.password}
-                onChange={handleChange}
-                className={`w-full h-12 px-4 rounded-xl border ${
-                  errors.password
-                    ? "border-red-500 focus:ring-red-500"
-                    : "border-gray-200 dark:border-gray-800 focus:ring-primary"
-                } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
-                placeholder="At least 8 characters"
-                disabled={isLoading}
-              />
-              {errors.password && (
-                <p className="text-xs text-red-500 ml-2">{errors.password}</p>
-              )}
-            </div>
-
-            {/* Confirm Password Input */}
-            <div className="flex flex-col gap-2">
-              <label
-                className="text-sm font-medium ml-2 text-foreground"
-                htmlFor="confirmPassword"
-              >
-                Confirm Password *
-              </label>
-              <input
-                id="confirmPassword"
-                type="password"
-                name="confirmPassword"
-                value={formData.confirmPassword}
-                onChange={handleChange}
-                className={`w-full h-12 px-4 rounded-xl border ${
-                  errors.confirmPassword
-                    ? "border-red-500 focus:ring-red-500"
-                    : "border-gray-200 dark:border-gray-800 focus:ring-primary"
-                } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
-                placeholder="Confirm your password"
-                disabled={isLoading}
-              />
-              {errors.confirmPassword && (
-                <p className="text-xs text-red-500 ml-2">
-                  {errors.confirmPassword}
-                </p>
-              )}
-            </div>
-
-            {/* Terms Agreement */}
-            <label className="flex items-center gap-2 cursor-pointer text-foreground hover:text-primary transition-colors duration-300 text-sm">
-              <input
-                type="checkbox"
-                className="rounded border-gray-200 dark:border-gray-800 transition-colors duration-200 cursor-pointer"
-                required
-              />
-              <span>
-                I agree to the{" "}
-                <Link to="/terms" className="text-primary hover:underline">
-                  Terms of Service
-                </Link>{" "}
-                and{" "}
-                <Link to="/privacy" className="text-primary hover:underline">
-                  Privacy Policy
-                </Link>
-              </span>
-            </label>
-
-            {/* Signup Button */}
+          {/* Auth Method Tabs */}
+          <div className="flex gap-2 mb-6 animate-scaleIn">
             <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100 disabled:hover:scale-100 flex items-center justify-center gap-2"
+              type="button"
+              onClick={() => setAuthMethod("email")}
+              className={`flex-1 flex items-center justify-center gap-2 h-12 rounded-xl border transition-all duration-300 ${
+                authMethod === "email"
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-card text-foreground border-gray-200 dark:border-gray-800 hover:border-primary"
+              }`}
             >
-              {isLoading ? (
-                <>
-                  <Spinner size="sm" />
-                  Creating Account...
-                </>
-              ) : (
-                "Create Account"
-              )}
+              <Mail className="w-4 h-4" />
+              <span className="text-sm font-medium">Email</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setAuthMethod("phone")}
+              className={`flex-1 flex items-center justify-center gap-2 h-12 rounded-xl border transition-all duration-300 ${
+                authMethod === "phone"
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-card text-foreground border-gray-200 dark:border-gray-800 hover:border-primary"
+              }`}
+            >
+              <Phone className="w-4 h-4" />
+              <span className="text-sm font-medium">Phone</span>
+            </button>
+          </div>
 
-            {/* Login Link */}
-            <p className="text-center text-sm text-muted-foreground mt-4">
-              Already have an account?{" "}
-              <Link
-                to="/login"
-                className="text-primary font-semibold hover:underline"
+          {/* Invisible reCAPTCHA container */}
+          <div id="recaptcha-container"></div>
+
+          {/* Email Signup Form */}
+          {authMethod === "email" && (
+            <form
+              onSubmit={handleEmailSubmit}
+              className="flex flex-col gap-5 animate-scaleIn"
+            >
+              {/* Name Input */}
+              <div className="flex flex-col gap-2">
+                <label
+                  className="text-sm font-medium ml-2 text-foreground"
+                  htmlFor="name"
+                >
+                  Full Name *
+                </label>
+                <input
+                  id="name"
+                  type="text"
+                  name="name"
+                  value={formData.name}
+                  onChange={handleChange}
+                  className={`w-full h-12 px-4 rounded-xl border ${
+                    errors.name
+                      ? "border-red-500 focus:ring-red-500"
+                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                  } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
+                  placeholder="John Doe"
+                  disabled={isLoading}
+                />
+                {errors.name && (
+                  <p className="text-xs text-red-500 ml-2">{errors.name}</p>
+                )}
+              </div>
+
+              {/* Email Input */}
+              <div className="flex flex-col gap-2">
+                <label
+                  className="text-sm font-medium ml-2 text-foreground"
+                  htmlFor="email"
+                >
+                  Email Address *
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  name="email"
+                  value={formData.email}
+                  onChange={handleChange}
+                  className={`w-full h-12 px-4 rounded-xl border ${
+                    errors.email
+                      ? "border-red-500 focus:ring-red-500"
+                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                  } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
+                  placeholder="you@example.com"
+                  disabled={isLoading}
+                />
+                {errors.email && (
+                  <p className="text-xs text-red-500 ml-2">{errors.email}</p>
+                )}
+              </div>
+
+              {/* Password Input */}
+              <div className="flex flex-col gap-2">
+                <label
+                  className="text-sm font-medium ml-2 text-foreground"
+                  htmlFor="password"
+                >
+                  Password *
+                </label>
+                <input
+                  id="password"
+                  type="password"
+                  name="password"
+                  value={formData.password}
+                  onChange={handleChange}
+                  className={`w-full h-12 px-4 rounded-xl border ${
+                    errors.password
+                      ? "border-red-500 focus:ring-red-500"
+                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                  } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
+                  placeholder="At least 8 characters"
+                  disabled={isLoading}
+                />
+                {errors.password && (
+                  <p className="text-xs text-red-500 ml-2">{errors.password}</p>
+                )}
+              </div>
+
+              {/* Confirm Password Input */}
+              <div className="flex flex-col gap-2">
+                <label
+                  className="text-sm font-medium ml-2 text-foreground"
+                  htmlFor="confirmPassword"
+                >
+                  Confirm Password *
+                </label>
+                <input
+                  id="confirmPassword"
+                  type="password"
+                  name="confirmPassword"
+                  value={formData.confirmPassword}
+                  onChange={handleChange}
+                  className={`w-full h-12 px-4 rounded-xl border ${
+                    errors.confirmPassword
+                      ? "border-red-500 focus:ring-red-500"
+                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                  } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
+                  placeholder="Confirm your password"
+                  disabled={isLoading}
+                />
+                {errors.confirmPassword && (
+                  <p className="text-xs text-red-500 ml-2">
+                    {errors.confirmPassword}
+                  </p>
+                )}
+              </div>
+
+              {/* Terms Agreement */}
+              <label className="flex items-center gap-2 cursor-pointer text-foreground hover:text-primary transition-colors duration-300 text-sm">
+                <input
+                  type="checkbox"
+                  className="rounded border-gray-200 dark:border-gray-800 transition-colors duration-200 cursor-pointer"
+                  required
+                />
+                <span>
+                  I agree to the{" "}
+                  <Link to="/terms" className="text-primary hover:underline">
+                    Terms of Service
+                  </Link>{" "}
+                  and{" "}
+                  <Link to="/privacy" className="text-primary hover:underline">
+                    Privacy Policy
+                  </Link>
+                </span>
+              </label>
+
+              {/* Signup Button */}
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100 disabled:hover:scale-100 flex items-center justify-center gap-2"
               >
-                Log in
-              </Link>
-            </p>
-          </form>
+                {isLoading ? (
+                  <>
+                    <Spinner size="sm" />
+                    Creating Account...
+                  </>
+                ) : (
+                  "Create Account"
+                )}
+              </button>
+            </form>
+          )}
+
+          {/* Phone Signup Form */}
+          {authMethod === "phone" && !isPhoneVerificationSent && (
+            <form
+              onSubmit={handlePhoneSubmit}
+              className="flex flex-col gap-5 animate-scaleIn"
+            >
+              {/* Phone Input */}
+              <div className="flex flex-col gap-2">
+                <label
+                  className="text-sm font-medium ml-2 text-foreground"
+                  htmlFor="phone"
+                >
+                  Phone Number
+                </label>
+                <input
+                  id="phone"
+                  type="tel"
+                  value={phoneNumber}
+                  onChange={(e) => {
+                    setPhoneNumber(e.target.value);
+                    if (errors.phone)
+                      setErrors({ ...errors, phone: undefined });
+                  }}
+                  className={`w-full h-12 px-4 rounded-xl border ${
+                    errors.phone
+                      ? "border-red-500 focus:ring-red-500"
+                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                  } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
+                  placeholder="+1234567890"
+                  disabled={phoneVerificationLoading}
+                />
+                {errors.phone && (
+                  <p className="text-xs text-red-500 ml-2">{errors.phone}</p>
+                )}
+                <p className="text-xs text-muted-foreground ml-2">
+                  Include country code (e.g., +1 for US, +63 for PH)
+                </p>
+              </div>
+
+              {/* Terms Agreement */}
+              <label className="flex items-center gap-2 cursor-pointer text-foreground hover:text-primary transition-colors duration-300 text-sm">
+                <input
+                  type="checkbox"
+                  className="rounded border-gray-200 dark:border-gray-800 transition-colors duration-200 cursor-pointer"
+                  required
+                />
+                <span>
+                  I agree to the{" "}
+                  <Link to="/terms" className="text-primary hover:underline">
+                    Terms of Service
+                  </Link>{" "}
+                  and{" "}
+                  <Link to="/privacy" className="text-primary hover:underline">
+                    Privacy Policy
+                  </Link>
+                </span>
+              </label>
+
+              {/* Send Code Button */}
+              <button
+                type="submit"
+                disabled={phoneVerificationLoading}
+                className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100 disabled:hover:scale-100 flex items-center justify-center gap-2"
+              >
+                {phoneVerificationLoading ? (
+                  <>
+                    <Spinner size="sm" />
+                    Sending code...
+                  </>
+                ) : (
+                  "Send Verification Code"
+                )}
+              </button>
+            </form>
+          )}
+
+          {/* Phone Verification Code Form */}
+          {authMethod === "phone" && isPhoneVerificationSent && (
+            <form
+              onSubmit={handleVerifyCode}
+              className="flex flex-col gap-5 animate-scaleIn"
+            >
+              <div className="flex flex-col gap-2">
+                <label
+                  className="text-sm font-medium ml-2 text-foreground"
+                  htmlFor="code"
+                >
+                  Verification Code
+                </label>
+                <input
+                  id="code"
+                  type="text"
+                  value={verificationCode}
+                  onChange={(e) => {
+                    const value = e.target.value.replace(/\D/g, "").slice(0, 6);
+                    setVerificationCode(value);
+                    if (errors.code) setErrors({ ...errors, code: undefined });
+                  }}
+                  className={`w-full h-12 px-4 rounded-xl border text-center text-2xl tracking-widest ${
+                    errors.code
+                      ? "border-red-500 focus:ring-red-500"
+                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                  } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
+                  placeholder="000000"
+                  maxLength={6}
+                  disabled={isLoading}
+                />
+                {errors.code && (
+                  <p className="text-xs text-red-500 ml-2">{errors.code}</p>
+                )}
+                <p className="text-xs text-muted-foreground ml-2">
+                  Enter the 6-digit code sent to {phoneNumber}
+                </p>
+              </div>
+
+              {/* Verify Button */}
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100 disabled:hover:scale-100 flex items-center justify-center gap-2"
+              >
+                {isLoading ? (
+                  <>
+                    <Spinner size="sm" />
+                    Verifying...
+                  </>
+                ) : (
+                  "Verify & Create Account"
+                )}
+              </button>
+
+              {/* Resend Code */}
+              <button
+                type="button"
+                onClick={() => sendPhoneVerification(phoneNumber)}
+                disabled={phoneVerificationLoading}
+                className="text-sm text-primary hover:underline transition-all duration-300 disabled:opacity-50"
+              >
+                Resend verification code
+              </button>
+            </form>
+          )}
+
+          {/* Divider */}
+          <div className="relative my-6">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-gray-200 dark:border-gray-800"></div>
+            </div>
+            <div className="relative flex justify-center text-sm">
+              <span className="px-4 bg-background text-muted-foreground">
+                Or sign up with
+              </span>
+            </div>
+          </div>
+
+          {/* Social Login Buttons */}
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              className="h-12 flex items-center justify-center gap-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-card text-foreground hover:border-primary hover:scale-105 transition-all duration-300"
+            >
+              <svg className="size-5" viewBox="0 0 24 24">
+                <path
+                  fill="#4285F4"
+                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                />
+              </svg>
+              <span className="text-sm font-medium">Google</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleFacebookSignIn}
+              className="h-12 flex items-center justify-center gap-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-card text-foreground hover:border-primary hover:scale-105 transition-all duration-300"
+            >
+              <svg className="size-5" viewBox="0 0 24 24">
+                <path
+                  fill="#1877F2"
+                  d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"
+                />
+              </svg>
+              <span className="text-sm font-medium">Facebook</span>
+            </button>
+          </div>
+
+          {/* Login Link */}
+          <p className="text-center text-sm text-muted-foreground mt-6">
+            Already have an account?{" "}
+            <Link
+              to="/login"
+              className="text-primary font-semibold hover:underline"
+            >
+              Log in
+            </Link>
+          </p>
         </div>
       </div>
 

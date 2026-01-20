@@ -1,20 +1,65 @@
-import React, { useState } from "react";
-import { Link } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import React, { useState, useEffect } from "react";
+import { Link, useNavigate, useLocation } from "react-router-dom";
+import { ArrowLeft, Phone, Mail } from "lucide-react";
 import { useToast } from "../context/ToastContext";
+import { useAuth } from "../context/AuthContext";
 import { Spinner } from "../components/ui/Loading";
+import ForgotPasswordModal from "../components/ForgotPasswordModal";
 import boatLogo from "../assets/KST LOGO.png";
 
+type AuthMethod = "email" | "phone";
+
 const Login: React.FC = () => {
+  const [authMethod, setAuthMethod] = useState<AuthMethod>("email");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [errors, setErrors] = useState<{ email?: string; password?: string }>(
-    {}
-  );
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
+  const [rememberMe, setRememberMe] = useState(true);
+  const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
+  const [errors, setErrors] = useState<{
+    email?: string;
+    password?: string;
+    phone?: string;
+    code?: string;
+  }>({});
   const [isLoading, setIsLoading] = useState(false);
-  const { addToast } = useToast();
 
-  const validateForm = () => {
+  const { addToast } = useToast();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const {
+    user,
+    signInWithEmail,
+    signInWithGoogle,
+    signInWithFacebook,
+    sendPhoneVerification,
+    verifyPhoneCode,
+    setAuthPersistence,
+    resetPassword,
+    isPhoneVerificationSent,
+    phoneVerificationLoading,
+    error: authError,
+    clearError,
+  } = useAuth();
+
+  // Redirect if already logged in
+  useEffect(() => {
+    if (user) {
+      const from = (location.state as any)?.from?.pathname || "/";
+      navigate(from, { replace: true });
+    }
+  }, [user, navigate, location]);
+
+  // Show auth errors as toasts
+  useEffect(() => {
+    if (authError) {
+      addToast(authError, "error");
+      clearError();
+    }
+  }, [authError, addToast, clearError]);
+
+  const validateEmailForm = () => {
     const newErrors: { email?: string; password?: string } = {};
 
     if (!email) {
@@ -33,24 +78,116 @@ const Login: React.FC = () => {
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const validatePhoneForm = () => {
+    const newErrors: { phone?: string } = {};
+
+    if (!phoneNumber) {
+      newErrors.phone = "Phone number is required";
+    } else if (!/^\+[1-9]\d{1,14}$/.test(phoneNumber)) {
+      newErrors.phone =
+        "Please enter a valid phone number with country code (e.g., +1234567890)";
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const validateVerificationCode = () => {
+    const newErrors: { code?: string } = {};
+
+    if (!verificationCode) {
+      newErrors.code = "Verification code is required";
+    } else if (!/^\d{6}$/.test(verificationCode)) {
+      newErrors.code = "Please enter a 6-digit code";
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!validateForm()) {
+    if (!validateEmailForm()) {
       addToast("Please fix the errors below", "error");
       return;
     }
 
     setIsLoading(true);
     try {
-      // Simulate API call
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await setAuthPersistence(rememberMe);
+      await signInWithEmail(email, password);
       addToast("Login successful!", "success");
-      // In real app, redirect to dashboard or home
     } catch (error) {
-      addToast("Login failed. Please try again.", "error");
+      // Error is handled by auth context
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handlePhoneSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!validatePhoneForm()) {
+      addToast("Please fix the errors below", "error");
+      return;
+    }
+
+    try {
+      await setAuthPersistence(rememberMe);
+      await sendPhoneVerification(phoneNumber);
+      addToast("Verification code sent!", "success");
+    } catch (error) {
+      // Error is handled by auth context
+    }
+  };
+
+  const handleVerifyCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!validateVerificationCode()) {
+      addToast("Please fix the errors below", "error");
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      await verifyPhoneCode(verificationCode);
+      addToast("Login successful!", "success");
+    } catch (error) {
+      // Error is handled by auth context
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    try {
+      await setAuthPersistence(rememberMe);
+      await signInWithGoogle();
+      addToast("Login successful!", "success");
+    } catch (error) {
+      // Error is handled by auth context
+    }
+  };
+
+  const handleFacebookSignIn = async () => {
+    try {
+      await setAuthPersistence(rememberMe);
+      await signInWithFacebook();
+      addToast("Login successful!", "success");
+    } catch (error) {
+      // Error is handled by auth context
+    }
+  };
+
+  const handleForgotPassword = async (email: string) => {
+    try {
+      await resetPassword(email);
+      addToast("Password reset email sent! Check your inbox.", "success");
+    } catch (error) {
+      addToast("Failed to send reset email. Please try again.", "error");
+      throw error;
     }
   };
 
@@ -94,163 +231,329 @@ const Login: React.FC = () => {
             </p>
           </div>
 
-          {/* Form */}
-          <form
-            onSubmit={handleSubmit}
-            className="flex flex-col gap-5 animate-scaleIn"
-          >
-            {/* Email Input */}
-            <div className="flex flex-col gap-2">
-              <label
-                className="text-sm font-medium ml-2 text-foreground"
-                htmlFor="email"
-              >
-                Email Address
-              </label>
-              <input
-                id="email"
-                type="email"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  if (errors.email) setErrors({ ...errors, email: undefined });
-                }}
-                className={`w-full h-12 px-4 rounded-xl border ${
-                  errors.email
-                    ? "border-red-500 focus:ring-red-500"
-                    : "border-gray-200 dark:border-gray-800 focus:ring-primary"
-                } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
-                placeholder="you@example.com"
-                disabled={isLoading}
-              />
-              {errors.email && (
-                <p className="text-xs text-red-500 ml-2">{errors.email}</p>
-              )}
-            </div>
-
-            {/* Password Input */}
-            <div className="flex flex-col gap-2">
-              <label
-                className="text-sm font-medium ml-2 text-foreground"
-                htmlFor="password"
-              >
-                Password
-              </label>
-              <input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (errors.password)
-                    setErrors({ ...errors, password: undefined });
-                }}
-                className={`w-full h-12 px-4 rounded-xl border ${
-                  errors.password
-                    ? "border-red-500 focus:ring-red-500"
-                    : "border-gray-200 dark:border-gray-800 focus:ring-primary"
-                } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
-                placeholder="Enter your password"
-                disabled={isLoading}
-              />
-              {errors.password && (
-                <p className="text-xs text-red-500 ml-2">{errors.password}</p>
-              )}
-            </div>
-
-            {/* Remember Me & Forgot Password */}
-            <div className="flex items-center justify-between">
-              <label className="flex items-center gap-2 cursor-pointer text-foreground hover:text-primary transition-colors duration-300">
-                <input
-                  type="checkbox"
-                  className="rounded border-gray-200 dark:border-gray-800 transition-colors duration-200 cursor-pointer"
-                />
-                <span className="text-sm">Remember me</span>
-              </label>
-              <a
-                href="#"
-                className="text-sm text-primary hover:underline transition-all duration-300"
-              >
-                Forgot password?
-              </a>
-            </div>
-
-            {/* Login Button */}
+          {/* Auth Method Tabs */}
+          <div className="flex gap-2 mb-6 animate-scaleIn">
             <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100 disabled:hover:scale-100 flex items-center justify-center gap-2"
+              type="button"
+              onClick={() => setAuthMethod("email")}
+              className={`flex-1 flex items-center justify-center gap-2 h-12 rounded-xl border transition-all duration-300 ${
+                authMethod === "email"
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-card text-foreground border-gray-200 dark:border-gray-800 hover:border-primary"
+              }`}
             >
-              {isLoading ? (
-                <>
-                  <Spinner size="sm" />
-                  Logging in...
-                </>
-              ) : (
-                "Log In"
-              )}
+              <Mail className="w-4 h-4" />
+              <span className="text-sm font-medium">Email</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setAuthMethod("phone")}
+              className={`flex-1 flex items-center justify-center gap-2 h-12 rounded-xl border transition-all duration-300 ${
+                authMethod === "phone"
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-card text-foreground border-gray-200 dark:border-gray-800 hover:border-primary"
+              }`}
+            >
+              <Phone className="w-4 h-4" />
+              <span className="text-sm font-medium">Phone</span>
+            </button>
+          </div>
 
-            {/* Divider */}
-            <div className="relative my-4">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-gray-200 dark:border-gray-800"></div>
-              </div>
-              <div className="relative flex justify-center text-sm">
-                <span className="px-4 bg-background text-muted-foreground">
-                  Or continue with
-                </span>
-              </div>
-            </div>
+          {/* Invisible reCAPTCHA container */}
+          <div id="recaptcha-container"></div>
 
-            {/* Social Login Buttons */}
-            <div className="grid grid-cols-2 gap-3">
+          {/* Email Login Form */}
+          {authMethod === "email" && (
+            <form
+              onSubmit={handleEmailSubmit}
+              className="flex flex-col gap-5 animate-scaleIn"
+            >
+              {/* Email Input */}
+              <div className="flex flex-col gap-2">
+                <label
+                  className="text-sm font-medium ml-2 text-foreground"
+                  htmlFor="email"
+                >
+                  Email Address
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (errors.email)
+                      setErrors({ ...errors, email: undefined });
+                  }}
+                  className={`w-full h-12 px-4 rounded-xl border ${
+                    errors.email
+                      ? "border-red-500 focus:ring-red-500"
+                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                  } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
+                  placeholder="you@example.com"
+                  disabled={isLoading}
+                />
+                {errors.email && (
+                  <p className="text-xs text-red-500 ml-2">{errors.email}</p>
+                )}
+              </div>
+
+              {/* Password Input */}
+              <div className="flex flex-col gap-2">
+                <label
+                  className="text-sm font-medium ml-2 text-foreground"
+                  htmlFor="password"
+                >
+                  Password
+                </label>
+                <input
+                  id="password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (errors.password)
+                      setErrors({ ...errors, password: undefined });
+                  }}
+                  className={`w-full h-12 px-4 rounded-xl border ${
+                    errors.password
+                      ? "border-red-500 focus:ring-red-500"
+                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                  } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
+                  placeholder="Enter your password"
+                  disabled={isLoading}
+                />
+                {errors.password && (
+                  <p className="text-xs text-red-500 ml-2">{errors.password}</p>
+                )}
+              </div>
+
+              {/* Remember Me & Forgot Password */}
+              <div className="flex items-center justify-between">
+                <label className="flex items-center gap-2 cursor-pointer text-foreground hover:text-primary transition-colors duration-300">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="rounded border-gray-200 dark:border-gray-800 transition-colors duration-200 cursor-pointer"
+                  />
+                  <span className="text-sm">Remember me</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setForgotPasswordOpen(true)}
+                  className="text-sm text-primary hover:underline transition-all duration-300"
+                >
+                  Forgot password?
+                </button>
+              </div>
+
+              {/* Login Button */}
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100 disabled:hover:scale-100 flex items-center justify-center gap-2"
+              >
+                {isLoading ? (
+                  <>
+                    <Spinner size="sm" />
+                    Logging in...
+                  </>
+                ) : (
+                  "Log In"
+                )}
+              </button>
+            </form>
+          )}
+
+          {/* Phone Login Form */}
+          {authMethod === "phone" && !isPhoneVerificationSent && (
+            <form
+              onSubmit={handlePhoneSubmit}
+              className="flex flex-col gap-5 animate-scaleIn"
+            >
+              {/* Phone Input */}
+              <div className="flex flex-col gap-2">
+                <label
+                  className="text-sm font-medium ml-2 text-foreground"
+                  htmlFor="phone"
+                >
+                  Phone Number
+                </label>
+                <input
+                  id="phone"
+                  type="tel"
+                  value={phoneNumber}
+                  onChange={(e) => {
+                    setPhoneNumber(e.target.value);
+                    if (errors.phone)
+                      setErrors({ ...errors, phone: undefined });
+                  }}
+                  className={`w-full h-12 px-4 rounded-xl border ${
+                    errors.phone
+                      ? "border-red-500 focus:ring-red-500"
+                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                  } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
+                  placeholder="+1234567890"
+                  disabled={phoneVerificationLoading}
+                />
+                {errors.phone && (
+                  <p className="text-xs text-red-500 ml-2">{errors.phone}</p>
+                )}
+                <p className="text-xs text-muted-foreground ml-2">
+                  Include country code (e.g., +1 for US, +63 for PH)
+                </p>
+              </div>
+
+              {/* Send Code Button */}
+              <button
+                type="submit"
+                disabled={phoneVerificationLoading}
+                className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100 disabled:hover:scale-100 flex items-center justify-center gap-2"
+              >
+                {phoneVerificationLoading ? (
+                  <>
+                    <Spinner size="sm" />
+                    Sending code...
+                  </>
+                ) : (
+                  "Send Verification Code"
+                )}
+              </button>
+            </form>
+          )}
+
+          {/* Phone Verification Code Form */}
+          {authMethod === "phone" && isPhoneVerificationSent && (
+            <form
+              onSubmit={handleVerifyCode}
+              className="flex flex-col gap-5 animate-scaleIn"
+            >
+              <div className="flex flex-col gap-2">
+                <label
+                  className="text-sm font-medium ml-2 text-foreground"
+                  htmlFor="code"
+                >
+                  Verification Code
+                </label>
+                <input
+                  id="code"
+                  type="text"
+                  value={verificationCode}
+                  onChange={(e) => {
+                    const value = e.target.value.replace(/\D/g, "").slice(0, 6);
+                    setVerificationCode(value);
+                    if (errors.code) setErrors({ ...errors, code: undefined });
+                  }}
+                  className={`w-full h-12 px-4 rounded-xl border text-center text-2xl tracking-widest ${
+                    errors.code
+                      ? "border-red-500 focus:ring-red-500"
+                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                  } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
+                  placeholder="000000"
+                  maxLength={6}
+                  disabled={isLoading}
+                />
+                {errors.code && (
+                  <p className="text-xs text-red-500 ml-2">{errors.code}</p>
+                )}
+                <p className="text-xs text-muted-foreground ml-2">
+                  Enter the 6-digit code sent to {phoneNumber}
+                </p>
+              </div>
+
+              {/* Verify Button */}
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100 disabled:hover:scale-100 flex items-center justify-center gap-2"
+              >
+                {isLoading ? (
+                  <>
+                    <Spinner size="sm" />
+                    Verifying...
+                  </>
+                ) : (
+                  "Verify & Log In"
+                )}
+              </button>
+
+              {/* Resend Code */}
               <button
                 type="button"
-                className="h-12 flex items-center justify-center gap-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-card text-foreground hover:border-primary hover:scale-105 transition-all duration-300"
+                onClick={() => sendPhoneVerification(phoneNumber)}
+                disabled={phoneVerificationLoading}
+                className="text-sm text-primary hover:underline transition-all duration-300 disabled:opacity-50"
               >
-                <svg className="size-5" viewBox="0 0 24 24">
-                  <path
-                    fill="currentColor"
-                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                  />
-                  <path
-                    fill="currentColor"
-                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                  />
-                  <path
-                    fill="currentColor"
-                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                  />
-                  <path
-                    fill="currentColor"
-                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                  />
-                </svg>
-                <span className="text-sm font-medium">Google</span>
+                Resend verification code
               </button>
-              <button
-                type="button"
-                className="h-12 flex items-center justify-center gap-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-card text-foreground hover:border-primary hover:scale-105 transition-all duration-300"
-              >
-                <svg className="size-5" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z" />
-                </svg>
-                <span className="text-sm font-medium">GitHub</span>
-              </button>
-            </div>
+            </form>
+          )}
 
-            {/* Sign Up Link */}
-            <p className="text-center text-sm text-muted-foreground mt-4">
-              Don't have an account?{" "}
-              <Link
-                to="/signup"
-                className="text-primary font-semibold hover:underline"
-              >
-                Sign up
-              </Link>
-            </p>
-          </form>
+          {/* Divider */}
+          <div className="relative my-6">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-gray-200 dark:border-gray-800"></div>
+            </div>
+            <div className="relative flex justify-center text-sm">
+              <span className="px-4 bg-background text-muted-foreground">
+                Or continue with
+              </span>
+            </div>
+          </div>
+
+          {/* Social Login Buttons */}
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              className="h-12 flex items-center justify-center gap-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-card text-foreground hover:border-primary hover:scale-105 transition-all duration-300"
+            >
+              <svg className="size-5" viewBox="0 0 24 24">
+                <path
+                  fill="#4285F4"
+                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                />
+              </svg>
+              <span className="text-sm font-medium">Google</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleFacebookSignIn}
+              className="h-12 flex items-center justify-center gap-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-card text-foreground hover:border-primary hover:scale-105 transition-all duration-300"
+            >
+              <svg className="size-5" viewBox="0 0 24 24">
+                <path
+                  fill="#1877F2"
+                  d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"
+                />
+              </svg>
+              <span className="text-sm font-medium">Facebook</span>
+            </button>
+          </div>
+
+          {/* Sign Up Link */}
+          <p className="text-center text-sm text-muted-foreground mt-6">
+            Don't have an account?{" "}
+            <Link
+              to="/signup"
+              className="text-primary font-semibold hover:underline"
+            >
+              Sign up
+            </Link>
+          </p>
         </div>
       </div>
 
@@ -266,6 +569,13 @@ const Login: React.FC = () => {
           </p>
         </div>
       </div>
+
+      {/* Forgot Password Modal */}
+      <ForgotPasswordModal
+        isOpen={forgotPasswordOpen}
+        onClose={() => setForgotPasswordOpen(false)}
+        onSubmit={handleForgotPassword}
+      />
     </div>
   );
 };

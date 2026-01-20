@@ -1,0 +1,421 @@
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+} from "react";
+import type { User, ConfirmationResult } from "firebase/auth";
+import {
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut as firebaseSignOut,
+  signInWithPopup,
+  signInWithPhoneNumber,
+  onIdTokenChanged,
+  sendPasswordResetEmail,
+  updateProfile,
+  RecaptchaVerifier,
+  setPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence,
+} from "firebase/auth";
+import {
+  auth,
+  googleProvider,
+  facebookProvider,
+  setupRecaptcha,
+} from "../config/firebase";
+import { apiService } from "../services/api";
+
+// Types
+interface AuthUser {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  phoneNumber: string | null;
+  photoURL: string | null;
+  emailVerified: boolean;
+  providerId: string;
+}
+
+interface AuthContextType {
+  user: AuthUser | null;
+  loading: boolean;
+  error: string | null;
+  // Email auth
+  signInWithEmail: (email: string, password: string) => Promise<void>;
+  signUpWithEmail: (
+    email: string,
+    password: string,
+    displayName: string,
+  ) => Promise<void>;
+  // Phone auth
+  sendPhoneVerification: (phoneNumber: string) => Promise<void>;
+  verifyPhoneCode: (code: string) => Promise<void>;
+  // OAuth providers
+  signInWithGoogle: () => Promise<void>;
+  signInWithFacebook: () => Promise<void>;
+  // Other auth methods
+  signOut: () => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
+  clearError: () => void;
+  // Session management
+  setAuthPersistence: (rememberMe: boolean) => Promise<void>;
+  // Phone verification state
+  isPhoneVerificationSent: boolean;
+  phoneVerificationLoading: boolean;
+}
+
+const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+// Firebase error interface
+interface FirebaseError {
+  code: string;
+  message: string;
+}
+
+// Type guard for Firebase errors
+const isFirebaseError = (error: unknown): error is FirebaseError => {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof (error as FirebaseError).code === "string"
+  );
+};
+
+// Helper to convert Firebase User to AuthUser
+const formatUser = (user: User): AuthUser => ({
+  uid: user.uid,
+  email: user.email,
+  displayName: user.displayName,
+  phoneNumber: user.phoneNumber,
+  photoURL: user.photoURL,
+  emailVerified: user.emailVerified,
+  providerId: user.providerData[0]?.providerId || "unknown",
+});
+
+export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
+  children,
+}) => {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmationResult, setConfirmationResult] =
+    useState<ConfirmationResult | null>(null);
+  const [recaptchaVerifier, setRecaptchaVerifier] =
+    useState<RecaptchaVerifier | null>(null);
+  const [isPhoneVerificationSent, setIsPhoneVerificationSent] = useState(false);
+  const [phoneVerificationLoading, setPhoneVerificationLoading] =
+    useState(false);
+
+  // Sync user profile with backend
+  const syncUserWithBackend = useCallback(async (firebaseUser: User) => {
+    try {
+      const idToken = await firebaseUser.getIdToken();
+      await apiService.syncUserProfile(idToken);
+    } catch (err) {
+      console.error("Failed to sync user with backend:", err);
+      // Don't throw - auth still succeeded even if sync failed
+    }
+  }, []);
+
+  // Listen for auth state and token changes
+  useEffect(() => {
+    // Use onIdTokenChanged to capture token refreshes
+    const unsubscribe = onIdTokenChanged(auth, async (firebaseUser) => {
+      if (firebaseUser) {
+        setUser(formatUser(firebaseUser));
+        await syncUserWithBackend(firebaseUser);
+      } else {
+        setUser(null);
+      }
+      setLoading(false);
+    });
+
+    // Multi-tab sync using BroadcastChannel
+    const channel = new BroadcastChannel("auth_channel");
+
+    channel.onmessage = (event) => {
+      if (event.data.type === "LOGOUT") {
+        // Logout in this tab when another tab logs out
+        firebaseSignOut(auth);
+      } else if (event.data.type === "LOGIN") {
+        // Force token refresh when another tab logs in
+        auth.currentUser?.getIdToken(true);
+      }
+    };
+
+    return () => {
+      unsubscribe();
+      channel.close();
+    };
+  }, [syncUserWithBackend]);
+
+  // Email Sign In
+  const signInWithEmail = async (email: string, password: string) => {
+    try {
+      setError(null);
+      setLoading(true);
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch (err: unknown) {
+      const errorCode = isFirebaseError(err) ? err.code : "unknown";
+      const errorMessage = getFirebaseErrorMessage(errorCode);
+      setError(errorMessage);
+      throw new Error(errorMessage);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Email Sign Up
+  const signUpWithEmail = async (
+    email: string,
+    password: string,
+    displayName: string,
+  ) => {
+    try {
+      setError(null);
+      setLoading(true);
+      const result = await createUserWithEmailAndPassword(
+        auth,
+        email,
+        password,
+      );
+      // Update display name
+      await updateProfile(result.user, { displayName });
+      setUser(formatUser(result.user));
+    } catch (err: unknown) {
+      const errorCode = isFirebaseError(err) ? err.code : "unknown";
+      const errorMessage = getFirebaseErrorMessage(errorCode);
+      setError(errorMessage);
+      throw new Error(errorMessage);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Phone verification - Step 1: Send code
+  const sendPhoneVerification = async (phoneNumber: string) => {
+    try {
+      setError(null);
+      setPhoneVerificationLoading(true);
+      setIsPhoneVerificationSent(false);
+
+      // Initialize reCAPTCHA if not already done
+      let verifier = recaptchaVerifier;
+      if (!verifier) {
+        verifier = setupRecaptcha("recaptcha-container");
+        setRecaptchaVerifier(verifier);
+      }
+
+      const result = await signInWithPhoneNumber(auth, phoneNumber, verifier);
+      setConfirmationResult(result);
+      setIsPhoneVerificationSent(true);
+    } catch (err: unknown) {
+      const errorCode = isFirebaseError(err) ? err.code : "unknown";
+      const errorMessage = getFirebaseErrorMessage(errorCode);
+      setError(errorMessage);
+      // Reset reCAPTCHA on error
+      if (recaptchaVerifier) {
+        recaptchaVerifier.clear();
+        setRecaptchaVerifier(null);
+      }
+      throw new Error(errorMessage);
+    } finally {
+      setPhoneVerificationLoading(false);
+    }
+  };
+
+  // Phone verification - Step 2: Verify code
+  const verifyPhoneCode = async (code: string) => {
+    try {
+      setError(null);
+      setLoading(true);
+
+      if (!confirmationResult) {
+        throw new Error("No verification code was sent");
+      }
+
+      await confirmationResult.confirm(code);
+      setIsPhoneVerificationSent(false);
+      setConfirmationResult(null);
+    } catch (err: unknown) {
+      const errorCode = isFirebaseError(err) ? err.code : "unknown";
+      const errorMessage = getFirebaseErrorMessage(errorCode);
+      setError(errorMessage);
+      throw new Error(errorMessage);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Google Sign In
+  const signInWithGoogle = async () => {
+    try {
+      setError(null);
+      setLoading(true);
+      await signInWithPopup(auth, googleProvider);
+    } catch (err: unknown) {
+      const errorCode = isFirebaseError(err) ? err.code : "unknown";
+      const errorMessage = getFirebaseErrorMessage(errorCode);
+      setError(errorMessage);
+      throw new Error(errorMessage);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Facebook Sign In
+  const signInWithFacebook = async () => {
+    try {
+      setError(null);
+      setLoading(true);
+      await signInWithPopup(auth, facebookProvider);
+    } catch (err: unknown) {
+      const errorCode = isFirebaseError(err) ? err.code : "unknown";
+      const errorMessage = getFirebaseErrorMessage(errorCode);
+      setError(errorMessage);
+      throw new Error(errorMessage);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Set auth persistence (Remember Me)
+  const setAuthPersistence = async (rememberMe: boolean) => {
+    try {
+      const persistence = rememberMe
+        ? browserLocalPersistence
+        : browserSessionPersistence;
+      await setPersistence(auth, persistence);
+    } catch (err: unknown) {
+      const errorCode = isFirebaseError(err) ? err.code : "unknown";
+      const errorMessage = getFirebaseErrorMessage(errorCode);
+      setError(errorMessage);
+      throw new Error(errorMessage);
+    }
+  };
+
+  // Sign Out
+  const signOut = async () => {
+    try {
+      setError(null);
+      // Broadcast logout to other tabs
+      const channel = new BroadcastChannel("auth_channel");
+      channel.postMessage({ type: "LOGOUT" });
+      channel.close();
+
+      await firebaseSignOut(auth);
+      setUser(null);
+    } catch (err: unknown) {
+      const errorCode = isFirebaseError(err) ? err.code : "unknown";
+      const errorMessage = getFirebaseErrorMessage(errorCode);
+      setError(errorMessage);
+      throw new Error(errorMessage);
+    }
+  };
+
+  // Reset Password
+  const resetPassword = async (email: string) => {
+    try {
+      setError(null);
+      await sendPasswordResetEmail(auth, email);
+    } catch (err: unknown) {
+      const errorCode = isFirebaseError(err) ? err.code : "unknown";
+      const errorMessage = getFirebaseErrorMessage(errorCode);
+      setError(errorMessage);
+      throw new Error(errorMessage);
+    }
+  };
+
+  const clearError = () => setError(null);
+
+  const value: AuthContextType = {
+    user,
+    loading,
+    error,
+    signInWithEmail,
+    signUpWithEmail,
+    sendPhoneVerification,
+    verifyPhoneCode,
+    signInWithGoogle,
+    signInWithFacebook,
+    signOut,
+    resetPassword,
+    setAuthPersistence,
+    clearError,
+    isPhoneVerificationSent,
+    phoneVerificationLoading,
+  };
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+};
+
+// Custom hook to use auth context
+export const useAuth = () => {
+  const context = useContext(AuthContext);
+  if (context === undefined) {
+    throw new Error("useAuth must be used within an AuthProvider");
+  }
+  return context;
+};
+
+// Helper function to get user-friendly error messages
+function getFirebaseErrorMessage(errorCode: string): string {
+  switch (errorCode) {
+    // Email/Password errors
+    case "auth/email-already-in-use":
+      return "This email is already registered. Please log in instead.";
+    case "auth/invalid-email":
+      return "Please enter a valid email address.";
+    case "auth/operation-not-allowed":
+      return "This sign-in method is not enabled.";
+    case "auth/weak-password":
+      return "Password should be at least 6 characters.";
+    case "auth/user-disabled":
+      return "This account has been disabled.";
+    case "auth/user-not-found":
+      return "No account found with this email.";
+    case "auth/wrong-password":
+      return "Incorrect password. Please try again.";
+    case "auth/invalid-credential":
+      return "Invalid email or password. Please try again.";
+
+    // Phone auth errors
+    case "auth/invalid-phone-number":
+      return "Please enter a valid phone number with country code.";
+    case "auth/missing-phone-number":
+      return "Please enter a phone number.";
+    case "auth/quota-exceeded":
+      return "Too many attempts. Please try again later.";
+    case "auth/invalid-verification-code":
+      return "Invalid verification code. Please try again.";
+    case "auth/code-expired":
+      return "Verification code has expired. Please request a new one.";
+
+    // OAuth errors
+    case "auth/popup-closed-by-user":
+      return "Sign-in was cancelled. Please try again.";
+    case "auth/popup-blocked":
+      return "Sign-in popup was blocked. Please allow popups and try again.";
+    case "auth/account-exists-with-different-credential":
+      return "An account already exists with this email using a different sign-in method.";
+    case "auth/cancelled-popup-request":
+      return "Only one popup request is allowed at a time.";
+
+    // General errors
+    case "auth/network-request-failed":
+      return "Network error. Please check your connection.";
+    case "auth/too-many-requests":
+      return "Too many failed attempts. Please try again later.";
+    case "auth/internal-error":
+      return "An internal error occurred. Please try again.";
+
+    default:
+      return "An error occurred. Please try again.";
+  }
+}
+
+export default AuthContext;

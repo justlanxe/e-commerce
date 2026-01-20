@@ -18,6 +18,10 @@ urlpatterns = [
     path('api/categories/', views.api_categories, name='api_categories'),
     path('api/categories/<slug:category_slug>/products/', views.api_category_products, name='api_category_products'),
     
+    # Auth endpoints
+    path('api/auth/sync-profile/', views.sync_user_profile, name='sync_user_profile'),
+    path('api/auth/profile/', views.get_user_profile, name='get_user_profile'),
+    
     # Template views (backward compatibility)
     path('login/', views.login, name='login'),
     path('home/', views.home, name='home'),

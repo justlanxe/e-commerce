@@ -1,8 +1,10 @@
 from django.shortcuts import render
+from django.contrib.auth.models import User
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
-from .serializers import ProductSerializer, CategorySerializer
+from .serializers import ProductSerializer, CategorySerializer, UserSerializer
 
 
 # API Views
@@ -104,6 +106,99 @@ def api_category_products(request, category_slug):
     
     serializer = ProductSerializer(products, many=True)
     return Response(serializer.data)
+
+
+# Auth Views
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def sync_user_profile(request):
+    """
+    Sync Firebase user with Django User model.
+    Called after successful Firebase authentication.
+    Creates a new user if one doesn't exist, or updates existing user info.
+    """
+    firebase_user = getattr(request, 'firebase_user', None)
+    
+    if not firebase_user:
+        return Response(
+            {'error': 'Firebase user data not found'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    
+    uid = firebase_user.get('uid')
+    email = firebase_user.get('email')
+    phone_number = firebase_user.get('phone_number')
+    name = firebase_user.get('name', '')
+    picture = firebase_user.get('picture')
+    
+    # Determine username (email or phone or uid)
+    if email:
+        username = email
+    elif phone_number:
+        username = phone_number
+    else:
+        username = uid
+    
+    # Split name into first and last
+    name_parts = name.split(' ', 1) if name else ['', '']
+    first_name = name_parts[0]
+    last_name = name_parts[1] if len(name_parts) > 1 else ''
+    
+    # Get or create user
+    try:
+        user = User.objects.get(username=username)
+        created = False
+        
+        # Update user info if changed
+        updated = False
+        if email and user.email != email:
+            user.email = email
+            updated = True
+        if first_name and user.first_name != first_name:
+            user.first_name = first_name
+            updated = True
+        if last_name and user.last_name != last_name:
+            user.last_name = last_name
+            updated = True
+        
+        if updated:
+            user.save()
+            
+    except User.DoesNotExist:
+        user = User.objects.create_user(
+            username=username,
+            email=email or '',
+            first_name=first_name,
+            last_name=last_name,
+        )
+        user.set_unusable_password()
+        user.save()
+        created = True
+    
+    serializer = UserSerializer(user)
+    return Response({
+        'user': serializer.data,
+        'created': created,
+        'firebase_uid': uid,
+    })
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_user_profile(request):
+    """
+    Get the current authenticated user's profile.
+    """
+    user = request.user
+    firebase_user = getattr(request, 'firebase_user', {})
+    
+    serializer = UserSerializer(user)
+    return Response({
+        'user': serializer.data,
+        'firebase_uid': firebase_user.get('uid'),
+        'email_verified': firebase_user.get('email_verified', False),
+        'provider': firebase_user.get('firebase', {}).get('sign_in_provider', 'unknown'),
+    })
 
 
 # Template Views (for backward compatibility)
