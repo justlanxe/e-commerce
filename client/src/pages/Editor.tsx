@@ -118,10 +118,10 @@ const Editor: React.FC = () => {
   const [fontSize, setFontSize] = useState(32);
   const [userColorDirty, setUserColorDirty] = useState(false);
   const [color, setColor] = useState(() =>
-    getCssVarHex("--foreground", "#111827")
+    getCssVarHex("--foreground", "#111827"),
   );
   const [canvasBg, setCanvasBg] = useState(() =>
-    getCssVarHex("--background", "#ffffff")
+    getCssVarHex("--background", "#ffffff"),
   );
 
   // Undo/Redo history state
@@ -153,7 +153,7 @@ const Editor: React.FC = () => {
 
   // Track active selection for live updates
   const [activeKind, setActiveKind] = useState<"none" | "text" | "image">(
-    "none"
+    "none",
   );
   const [activeTextValue, setActiveTextValue] = useState("");
   const [fontWeight, setFontWeight] = useState<400 | 500 | 600 | 700>(600);
@@ -170,11 +170,11 @@ const Editor: React.FC = () => {
     const immediate =
       normalizeProductType(fromQueryCategory) ||
       normalizeProductType(fromLocalStorage || "");
-    if (immediate) {
-      setProductType(immediate as ProductType);
-    }
 
     const fetchById = async () => {
+      if (immediate) {
+        setProductType(immediate as ProductType);
+      }
       if (!productIdStr) return;
       const id = Number(productIdStr);
       if (!Number.isFinite(id)) return;
@@ -221,7 +221,7 @@ const Editor: React.FC = () => {
 
   const canvasHint = useMemo(
     () => `${fontFamily} • ${fontSize}px • ${color.toUpperCase()}`,
-    [fontFamily, fontSize, color]
+    [fontFamily, fontSize, color],
   );
 
   const handleColorChange = (value: string) => {
@@ -234,7 +234,7 @@ const Editor: React.FC = () => {
     if (typeof window !== "undefined") {
       localStorage.setItem(
         "lastProductCategory",
-        key === "shirt" ? "shirts" : key === "tote" ? "tote-bags" : "mugs"
+        key === "shirt" ? "shirts" : key === "tote" ? "tote-bags" : "mugs",
       );
     }
   };
@@ -269,8 +269,8 @@ const Editor: React.FC = () => {
   const handleReplaceImage = async (file?: File | null) => {
     if (!file || !canvas) return;
     const active = canvas.getActiveObject();
-    if (!active || !(active as any).type?.includes("image")) return;
-    const { left = 0, top = 0, scaleX = 1, scaleY = 1 } = active as any;
+    if (!active || !active.type?.includes("image")) return;
+    const { left = 0, top = 0, scaleX = 1, scaleY = 1 } = active;
     canvas.remove(active);
     const img = await addImage(file);
     if (img) {
@@ -295,7 +295,8 @@ const Editor: React.FC = () => {
     if (!canvas) return;
     const active = canvas.getActiveObject();
     if (!active) return;
-    (active as any).clone().then((cloned: any) => {
+    // @ts-ignore - fabric.js clone method
+    active.clone().then((cloned) => {
       cloned.set({
         left: (active.left || 0) + 16,
         top: (active.top || 0) + 16,
@@ -311,9 +312,10 @@ const Editor: React.FC = () => {
   const getSafeBounds = () => {
     if (!canvas) return null;
     const objects = canvas.getObjects();
-    const safe = objects.find((o: any) => o.name === "printArea");
+    // @ts-ignore - accessing custom name property
+    const safe = objects.find((o) => o.name === "printArea");
     if (!safe) return null;
-    const b = (safe as any).getBoundingRect();
+    const b = safe.getBoundingRect();
     return b;
   };
 
@@ -357,15 +359,18 @@ const Editor: React.FC = () => {
   const saveToHistory = useCallback(() => {
     if (!canvas || isLoadingHistoryRef.current) return;
     const json = JSON.stringify(canvas.toJSON());
-    
+
     // Remove any future history if we're not at the end
     if (historyStepRef.current < historyRef.current.length - 1) {
-      historyRef.current = historyRef.current.slice(0, historyStepRef.current + 1);
+      historyRef.current = historyRef.current.slice(
+        0,
+        historyStepRef.current + 1,
+      );
     }
-    
+
     historyRef.current.push(json);
     historyStepRef.current = historyRef.current.length - 1;
-    
+
     // Update state to trigger re-renders
     setHistory([...historyRef.current]);
     setHistoryStep(historyStepRef.current);
@@ -373,10 +378,10 @@ const Editor: React.FC = () => {
 
   const undo = useCallback(() => {
     if (!canvas || historyStepRef.current <= 0) return;
-    
+
     isLoadingHistoryRef.current = true;
     historyStepRef.current -= 1;
-    
+
     const json = historyRef.current[historyStepRef.current];
     canvas.loadFromJSON(json, () => {
       canvas.renderAll();
@@ -386,11 +391,12 @@ const Editor: React.FC = () => {
   }, [canvas]);
 
   const redo = useCallback(() => {
-    if (!canvas || historyStepRef.current >= historyRef.current.length - 1) return;
-    
+    if (!canvas || historyStepRef.current >= historyRef.current.length - 1)
+      return;
+
     isLoadingHistoryRef.current = true;
     historyStepRef.current += 1;
-    
+
     const json = historyRef.current[historyStepRef.current];
     canvas.loadFromJSON(json, () => {
       canvas.renderAll();
@@ -403,7 +409,8 @@ const Editor: React.FC = () => {
   const updateSafeAreaToProductType = useCallback(() => {
     if (!canvas) return;
     const objects = canvas.getObjects();
-    const safe = objects.find((o: any) => o.name === "printArea");
+    // @ts-ignore - accessing custom name property
+    const safe = objects.find((o) => o.name === "printArea");
     if (!safe) return;
     const W = canvas.getWidth();
     const H = canvas.getHeight();
@@ -429,13 +436,13 @@ const Editor: React.FC = () => {
     const cfg = rects[productType] || rects.generic;
     const left = (W - cfg.width) / 2;
     const top = (H - cfg.height) / 2;
-    (safe as any).set({
+    safe.set({
       left,
       top,
       width: cfg.width,
       height: cfg.height,
     });
-    (safe as any).setCoords();
+    safe.setCoords();
     canvas.renderAll();
   }, [canvas, productType]);
 
@@ -453,11 +460,12 @@ const Editor: React.FC = () => {
         try {
           // Temporarily hide the print area guide
           const objects = canvas.getObjects();
-          const printArea = objects.find((o: any) => o.name === "printArea");
-          const originalVisible = printArea ? (printArea as any).visible : true;
+          // @ts-ignore - accessing custom name property
+          const printArea = objects.find((o) => o.name === "printArea");
+          const originalVisible = printArea ? printArea.visible : true;
 
           if (printArea) {
-            (printArea as any).set({ visible: false });
+            printArea.set({ visible: false });
           }
 
           canvas.renderAll();
@@ -470,7 +478,7 @@ const Editor: React.FC = () => {
 
           // Restore print area visibility
           if (printArea) {
-            (printArea as any).set({ visible: originalVisible });
+            printArea.set({ visible: originalVisible });
             canvas.renderAll();
           }
 
@@ -508,8 +516,11 @@ const Editor: React.FC = () => {
     const initialJson = JSON.stringify(canvas.toJSON());
     historyRef.current = [initialJson];
     historyStepRef.current = 0;
-    setHistory([initialJson]);
-    setHistoryStep(0);
+    // Use timeout to avoid synchronous setState in effect
+    requestAnimationFrame(() => {
+      setHistory([initialJson]);
+      setHistoryStep(0);
+    });
 
     const onObjectChange = () => {
       saveToHistory();
@@ -535,14 +546,24 @@ const Editor: React.FC = () => {
         setActiveKind("none");
         return;
       }
-      const type = (active as any).type || "";
+      const type = active.type || "";
       if (type.includes("i-text") || type.includes("text")) {
+        // @ts-ignore - IText properties
+        const textObj = active;
         setActiveKind("text");
-        setActiveTextValue((active as any).text || "");
-        setFontFamily((active as any).fontFamily || fontFamily);
-        setFontSize((active as any).fontSize || fontSize);
-        setFontWeight(((active as any).fontWeight as any) || fontWeight);
-        setColor((active as any).fill || color);
+        setActiveTextValue(textObj.text || "");
+        setFontFamily(textObj.fontFamily || fontFamily);
+        setFontSize(textObj.fontSize || fontSize);
+        setFontWeight(
+          (textObj.fontWeight as number) >= 700
+            ? 700
+            : (textObj.fontWeight as number) >= 600
+              ? 600
+              : (textObj.fontWeight as number) >= 500
+                ? 500
+                : 400,
+        );
+        setColor((textObj.fill as string) || color);
       } else if (type.includes("image")) {
         setActiveKind("image");
       } else {
@@ -558,20 +579,22 @@ const Editor: React.FC = () => {
       canvas.off("selection:updated", onSelect);
       canvas.off("selection:cleared", onClear);
     };
-  }, [canvas]);
+  }, [canvas, color, fontFamily, fontSize, fontWeight]);
 
   const applyActiveTextUpdates = () => {
     if (!canvas) return;
     const active = canvas.getActiveObject();
     if (!active) return;
-    (active as any).set({
+    // @ts-ignore - IText properties
+    const textObj = active;
+    textObj.set({
       text: activeTextValue,
       fontFamily,
       fontSize,
       fontWeight,
       fill: color,
     });
-    (active as any).setCoords();
+    textObj.setCoords();
     canvas.renderAll();
   };
 
@@ -880,7 +903,9 @@ const Editor: React.FC = () => {
                       aria-label="Font weight"
                       value={String(fontWeight)}
                       onChange={(e) =>
-                        setFontWeight(Number(e.target.value) as any)
+                        setFontWeight(
+                          Number(e.target.value) as 400 | 500 | 600 | 700,
+                        )
                       }
                       options={[
                         { label: "Regular", value: "400" },
@@ -1035,7 +1060,9 @@ const Editor: React.FC = () => {
                 <Select
                   aria-label="Paper size"
                   value={paperSize}
-                  onChange={(e) => setPaperSize(e.target.value as any)}
+                  onChange={(e) =>
+                    setPaperSize(e.target.value as "a4" | "letter")
+                  }
                   options={[
                     { label: "A4", value: "a4" },
                     { label: "Letter", value: "letter" },

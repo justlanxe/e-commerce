@@ -1,6 +1,23 @@
-import { useState } from "react";
-import { LogOut, Edit3, Download, Trash2, Plus } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useState, useEffect } from "react";
+import {
+  LogOut,
+  Edit3,
+  Download,
+  Trash2,
+  Plus,
+  User,
+  Package,
+  Palette,
+  Mail,
+  Phone,
+  MapPin,
+  Calendar,
+  ChevronRight,
+  ArrowLeft,
+} from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import Header from "../components/Header";
+import Footer from "../components/Footer";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 
@@ -72,9 +89,12 @@ const mockDesigns: SavedDesign[] = [
 ];
 
 const statusStyles = {
-  delivered: "bg-green-100 text-green-800",
-  processing: "bg-blue-100 text-blue-800",
-  shipped: "bg-yellow-100 text-yellow-800",
+  delivered:
+    "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400",
+  processing:
+    "bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400",
+  shipped:
+    "bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400",
 };
 
 export default function Dashboard() {
@@ -86,359 +106,477 @@ export default function Dashboard() {
   );
   const [deletingDesignId, setDeletingDesignId] = useState<string | null>(null);
 
+  // Scroll to top on page load
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
+
   const handleLogout = async () => {
     try {
       await signOut();
       addToast("Logged out successfully", "success");
       navigate("/login");
-    } catch (error) {
+    } catch {
       addToast("Failed to logout", "error");
     }
   };
 
   const handleEditDesign = (designId: string) => {
-    // In a real app, would load design state into editor
-    navigate(`/editor?design=${designId}`);
+    navigate(`/design?design=${designId}`);
   };
 
   const handleDeleteDesign = () => {
-    // In a real app, would make API call to delete
+    addToast("Design deleted successfully", "success");
     setDeletingDesignId(null);
   };
 
+  const tabs = [
+    { id: "profile" as const, label: "Profile", icon: User },
+    { id: "orders" as const, label: "Orders", icon: Package },
+    { id: "designs" as const, label: "Designs", icon: Palette },
+  ];
+
   return (
-    <div className="min-h-screen bg-gray-100">
-      {/* Header */}
-      <div className="bg-white shadow">
-        <div className="max-w-6xl mx-auto px-4 py-8">
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-3xl font-bold text-gray-900">
-                Account Dashboard
-              </h1>
-              <p className="text-gray-600 mt-1">
-                Welcome back, {user?.displayName || user?.email || "User"}!
-              </p>
-            </div>
-            <button
-              onClick={handleLogout}
-              className="flex items-center gap-2 bg-red-600 text-white px-4 py-2 rounded-md hover:bg-red-700 transition-colors"
+    <div className="relative flex min-h-screen flex-col bg-background">
+      <Header />
+
+      <main className="flex-1">
+        {/* Hero Section */}
+        <div className="bg-gradient-to-br from-primary/10 via-background to-background border-b border-gray-200 dark:border-gray-800">
+          <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12">
+            <Link
+              to="/"
+              className="inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors mb-6"
             >
-              <LogOut size={18} />
-              Logout
-            </button>
+              <ArrowLeft className="w-4 h-4" />
+              Back to Home
+            </Link>
+
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+              <div className="flex items-center gap-4">
+                <div className="size-16 md:size-20 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-2xl md:text-3xl font-bold shadow-lg">
+                  {user?.displayName?.charAt(0)?.toUpperCase() ||
+                    user?.email?.charAt(0)?.toUpperCase() ||
+                    "U"}
+                </div>
+                <div>
+                  <h1 className="text-2xl md:text-3xl font-bold text-foreground">
+                    {user?.displayName || "Welcome"}
+                  </h1>
+                  <p className="text-muted-foreground">
+                    {user?.email || "Manage your account"}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                onClick={handleLogout}
+                className="inline-flex items-center justify-center gap-2 h-11 px-6 rounded-full bg-red-500 hover:bg-red-600 text-white font-semibold transition-all hover:scale-105 active:scale-95"
+              >
+                <LogOut className="w-4 h-4" />
+                Logout
+              </button>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Tabs */}
-      <div className="bg-white border-b">
-        <div className="max-w-6xl mx-auto px-4">
-          <div className="flex gap-8">
-            {(["profile", "orders", "designs"] as const).map((tab) => (
-              <button
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                className={`py-4 px-2 font-medium border-b-2 transition-colors ${
-                  activeTab === tab
-                    ? "border-blue-600 text-blue-600"
-                    : "border-transparent text-gray-600 hover:text-gray-900"
-                }`}
-              >
-                {tab === "profile" && "Profile"}
-                {tab === "orders" && "Order History"}
-                {tab === "designs" && "Saved Designs"}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Content */}
-      <div className="max-w-6xl mx-auto px-4 py-8">
-        {/* Profile Tab */}
-        {activeTab === "profile" && (
-          <div className="bg-white rounded-lg shadow-md p-8">
-            <h2 className="text-2xl font-bold text-gray-900 mb-6">
-              Profile Information
-            </h2>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-              {/* User Info */}
-              <div>
-                <div className="mb-6">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Full Name
-                  </label>
-                  <input
-                    type="text"
-                    value={user?.displayName || "Not provided"}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50"
-                    disabled
-                  />
-                </div>
-
-                <div className="mb-6">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Email
-                  </label>
-                  <input
-                    type="email"
-                    value={user?.email || "Not provided"}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50"
-                    disabled
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Phone
-                  </label>
-                  <input
-                    type="tel"
-                    value={user?.phoneNumber || "Not provided"}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50"
-                    disabled
-                  />
-                </div>
-              </div>
-
-              {/* Address Info */}
-              <div>
-                <div className="mb-6">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Street Address
-                  </label>
-                  <input
-                    type="text"
-                    defaultValue="123 Main Street"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50"
-                    disabled
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-4 mb-6">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      City
-                    </label>
-                    <input
-                      type="text"
-                      defaultValue="New York"
-                      className="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50"
-                      disabled
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      ZIP Code
-                    </label>
-                    <input
-                      type="text"
-                      defaultValue="10001"
-                      className="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50"
-                      disabled
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Member Since
-                  </label>
-                  <input
-                    type="text"
-                    defaultValue="December 2023"
-                    className="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50"
-                    disabled
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-8 pt-8 border-t">
-              <button className="bg-blue-600 text-white px-6 py-2 rounded-md hover:bg-blue-700 transition-colors">
-                Edit Profile
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Orders Tab */}
-        {activeTab === "orders" && (
-          <div className="space-y-4">
-            <h2 className="text-2xl font-bold text-gray-900 mb-6">
-              Order History
-            </h2>
-
-            {mockOrders.length === 0 ? (
-              <div className="bg-white rounded-lg shadow-md p-8 text-center">
-                <p className="text-gray-600">No orders yet</p>
-              </div>
-            ) : (
-              mockOrders.map((order) => (
-                <div
-                  key={order.id}
-                  className="bg-white rounded-lg shadow-md p-6"
-                >
-                  <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-center">
-                    <div>
-                      <p className="text-sm text-gray-600">Order ID</p>
-                      <p className="font-semibold text-gray-900">{order.id}</p>
-                    </div>
-
-                    <div>
-                      <p className="text-sm text-gray-600">Date</p>
-                      <p className="font-semibold text-gray-900">
-                        {order.date}
-                      </p>
-                    </div>
-
-                    <div>
-                      <p className="text-sm text-gray-600">Items</p>
-                      <p className="font-semibold text-gray-900">
-                        {order.items}
-                      </p>
-                    </div>
-
-                    <div>
-                      <p className="text-sm text-gray-600">Total</p>
-                      <p className="font-semibold text-gray-900">
-                        ${order.total.toFixed(2)}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center justify-between">
-                      <span
-                        className={`px-3 py-1 rounded-full text-sm font-medium ${
-                          statusStyles[order.status]
-                        }`}
-                      >
-                        {order.status.charAt(0).toUpperCase() +
-                          order.status.slice(1)}
-                      </span>
-                      <button className="text-blue-600 hover:text-blue-800 font-medium">
-                        View
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-
-        {/* Designs Tab */}
-        {activeTab === "designs" && (
-          <div>
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-2xl font-bold text-gray-900">
-                Saved Designs
-              </h2>
-              <button
-                onClick={() => navigate("/editor")}
-                className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition-colors"
-              >
-                <Plus size={18} />
-                New Design
-              </button>
-            </div>
-
-            {mockDesigns.length === 0 ? (
-              <div className="bg-white rounded-lg shadow-md p-8 text-center">
-                <p className="text-gray-600 mb-4">No saved designs yet</p>
+        {/* Tabs */}
+        <div className="border-b border-gray-200 dark:border-gray-800 bg-card/50 backdrop-blur-sm sticky top-[72px] z-40">
+          <div className="max-w-7xl mx-auto px-4 md:px-10">
+            <div className="flex gap-1 md:gap-2 overflow-x-auto">
+              {tabs.map((tab) => (
                 <button
-                  onClick={() => navigate("/editor")}
-                  className="bg-blue-600 text-white px-6 py-2 rounded-md hover:bg-blue-700 transition-colors"
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex items-center gap-2 px-4 md:px-6 py-4 font-medium border-b-2 transition-all whitespace-nowrap ${
+                    activeTab === tab.id
+                      ? "border-primary text-primary"
+                      : "border-transparent text-muted-foreground hover:text-foreground hover:border-gray-300 dark:hover:border-gray-700"
+                  }`}
                 >
-                  Create Your First Design
+                  <tab.icon className="w-4 h-4" />
+                  <span className="hidden sm:inline">{tab.label}</span>
                 </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6">
-                {mockDesigns.map((design) => (
-                  <div
-                    key={design.id}
-                    className="bg-white rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow"
-                  >
-                    {/* Thumbnail */}
-                    <div className="relative aspect-square overflow-hidden bg-gray-200">
-                      <img
-                        src={design.thumbnail}
-                        alt={design.name}
-                        className="w-full h-full object-cover"
-                      />
+              ))}
+            </div>
+          </div>
+        </div>
 
-                      {/* Action Buttons */}
-                      <div className="absolute inset-0 bg-black bg-opacity-0 hover:bg-opacity-40 transition-all duration-200 flex items-center justify-center gap-2 opacity-0 hover:opacity-100">
-                        <button
-                          onClick={() => handleEditDesign(design.id)}
-                          className="p-2 bg-white rounded-full hover:bg-gray-100 transition-colors"
-                          title="Edit design"
-                        >
-                          <Edit3 size={18} className="text-blue-600" />
-                        </button>
-                        <button
-                          className="p-2 bg-white rounded-full hover:bg-gray-100 transition-colors"
-                          title="Download design"
-                        >
-                          <Download size={18} className="text-green-600" />
-                        </button>
-                        <button
-                          onClick={() => setDeletingDesignId(design.id)}
-                          className="p-2 bg-white rounded-full hover:bg-gray-100 transition-colors"
-                          title="Delete design"
-                        >
-                          <Trash2 size={18} className="text-red-600" />
-                        </button>
+        {/* Content */}
+        <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12">
+          {/* Profile Tab */}
+          {activeTab === "profile" && (
+            <div className="animate-fadeIn space-y-6">
+              <div className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6 md:p-8">
+                <h2 className="text-xl font-bold text-foreground mb-6">
+                  Profile Information
+                </h2>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                  {/* Personal Info */}
+                  <div className="space-y-5">
+                    <div className="flex items-center gap-4 p-4 rounded-xl bg-muted/50">
+                      <div className="size-10 rounded-full bg-primary/10 flex items-center justify-center">
+                        <User className="w-5 h-5 text-primary" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm text-muted-foreground">
+                          Full Name
+                        </p>
+                        <p className="font-medium text-foreground truncate">
+                          {user?.displayName || "Not provided"}
+                        </p>
                       </div>
                     </div>
 
-                    {/* Design Info */}
-                    <div className="p-4">
-                      <h3 className="font-semibold text-gray-900 line-clamp-2">
-                        {design.name}
-                      </h3>
-                      <p className="text-xs text-gray-500 mt-2">
-                        Modified: {design.modifiedAt}
-                      </p>
+                    <div className="flex items-center gap-4 p-4 rounded-xl bg-muted/50">
+                      <div className="size-10 rounded-full bg-primary/10 flex items-center justify-center">
+                        <Mail className="w-5 h-5 text-primary" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm text-muted-foreground">Email</p>
+                        <p className="font-medium text-foreground truncate">
+                          {user?.email || "Not provided"}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-4 p-4 rounded-xl bg-muted/50">
+                      <div className="size-10 rounded-full bg-primary/10 flex items-center justify-center">
+                        <Phone className="w-5 h-5 text-primary" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm text-muted-foreground">Phone</p>
+                        <p className="font-medium text-foreground truncate">
+                          {user?.phoneNumber || "Not provided"}
+                        </p>
+                      </div>
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
 
-            {/* Delete Confirmation Modal */}
-            {deletingDesignId && (
-              <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-                <div className="bg-white rounded-lg p-8 max-w-sm">
-                  <h3 className="text-xl font-bold text-gray-900 mb-4">
-                    Delete Design?
-                  </h3>
-                  <p className="text-gray-600 mb-6">
-                    Are you sure you want to delete this design? This action
-                    cannot be undone.
-                  </p>
-                  <div className="flex gap-4">
-                    <button
-                      onClick={() => setDeletingDesignId(null)}
-                      className="flex-1 px-4 py-2 border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      onClick={() => handleDeleteDesign()}
-                      className="flex-1 px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors"
-                    >
-                      Delete
-                    </button>
+                  {/* Address Info */}
+                  <div className="space-y-5">
+                    <div className="flex items-center gap-4 p-4 rounded-xl bg-muted/50">
+                      <div className="size-10 rounded-full bg-primary/10 flex items-center justify-center">
+                        <MapPin className="w-5 h-5 text-primary" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm text-muted-foreground">Address</p>
+                        <p className="font-medium text-foreground">
+                          123 Main Street, New York, NY 10001
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-4 p-4 rounded-xl bg-muted/50">
+                      <div className="size-10 rounded-full bg-primary/10 flex items-center justify-center">
+                        <Calendar className="w-5 h-5 text-primary" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm text-muted-foreground">
+                          Member Since
+                        </p>
+                        <p className="font-medium text-foreground">
+                          December 2023
+                        </p>
+                      </div>
+                    </div>
                   </div>
                 </div>
+
+                <div className="mt-8 pt-6 border-t border-gray-200 dark:border-gray-800">
+                  <button className="h-11 px-6 rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 hover:scale-105 transition-all active:scale-95">
+                    Edit Profile
+                  </button>
+                </div>
               </div>
-            )}
+
+              {/* Quick Stats */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-muted-foreground text-sm">
+                      Total Orders
+                    </span>
+                    <Package className="w-5 h-5 text-primary" />
+                  </div>
+                  <p className="text-3xl font-bold text-foreground">
+                    {mockOrders.length}
+                  </p>
+                </div>
+                <div className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-muted-foreground text-sm">
+                      Saved Designs
+                    </span>
+                    <Palette className="w-5 h-5 text-primary" />
+                  </div>
+                  <p className="text-3xl font-bold text-foreground">
+                    {mockDesigns.length}
+                  </p>
+                </div>
+                <div className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-muted-foreground text-sm">
+                      Total Spent
+                    </span>
+                    <span className="text-primary font-bold">$</span>
+                  </div>
+                  <p className="text-3xl font-bold text-foreground">
+                    {mockOrders
+                      .reduce((sum, order) => sum + order.total, 0)
+                      .toFixed(2)}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Orders Tab */}
+          {activeTab === "orders" && (
+            <div className="animate-fadeIn space-y-6">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl font-bold text-foreground">
+                  Order History
+                </h2>
+                <span className="text-sm text-muted-foreground">
+                  {mockOrders.length} orders
+                </span>
+              </div>
+
+              {mockOrders.length === 0 ? (
+                <div className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-12 text-center">
+                  <div className="size-16 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-4">
+                    <Package className="w-8 h-8 text-primary" />
+                  </div>
+                  <h3 className="text-lg font-semibold text-foreground mb-2">
+                    No orders yet
+                  </h3>
+                  <p className="text-muted-foreground mb-6">
+                    Start shopping to see your orders here.
+                  </p>
+                  <Link
+                    to="/category/all"
+                    className="inline-flex h-11 px-6 items-center justify-center rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 transition-all"
+                  >
+                    Browse Products
+                  </Link>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {mockOrders.map((order, idx) => (
+                    <div
+                      key={order.id}
+                      className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6 hover:border-primary hover:shadow-lg transition-all group"
+                      style={{
+                        animation: `slideInUp 0.4s ease-out ${
+                          idx * 0.1
+                        }s backwards`,
+                      }}
+                    >
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div className="flex flex-wrap items-center gap-4 md:gap-8">
+                          <div>
+                            <p className="text-xs text-muted-foreground uppercase tracking-wider">
+                              Order
+                            </p>
+                            <p className="font-semibold text-foreground">
+                              {order.id}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-muted-foreground uppercase tracking-wider">
+                              Date
+                            </p>
+                            <p className="font-medium text-foreground">
+                              {new Date(order.date).toLocaleDateString(
+                                "en-US",
+                                {
+                                  month: "short",
+                                  day: "numeric",
+                                  year: "numeric",
+                                },
+                              )}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-muted-foreground uppercase tracking-wider">
+                              Items
+                            </p>
+                            <p className="font-medium text-foreground">
+                              {order.items}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-muted-foreground uppercase tracking-wider">
+                              Total
+                            </p>
+                            <p className="font-bold text-foreground">
+                              ${order.total.toFixed(2)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-4">
+                          <span
+                            className={`px-4 py-1.5 rounded-full text-sm font-medium ${
+                              statusStyles[order.status]
+                            }`}
+                          >
+                            {order.status.charAt(0).toUpperCase() +
+                              order.status.slice(1)}
+                          </span>
+                          <button className="flex items-center gap-1 text-primary hover:underline font-medium group-hover:gap-2 transition-all">
+                            View Details
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Designs Tab */}
+          {activeTab === "designs" && (
+            <div className="animate-fadeIn space-y-6">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl font-bold text-foreground">
+                  Saved Designs
+                </h2>
+                <button
+                  onClick={() => navigate("/design")}
+                  className="inline-flex items-center gap-2 h-11 px-6 rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 hover:scale-105 transition-all active:scale-95"
+                >
+                  <Plus className="w-4 h-4" />
+                  New Design
+                </button>
+              </div>
+
+              {mockDesigns.length === 0 ? (
+                <div className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-12 text-center">
+                  <div className="size-16 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-4">
+                    <Palette className="w-8 h-8 text-primary" />
+                  </div>
+                  <h3 className="text-lg font-semibold text-foreground mb-2">
+                    No designs yet
+                  </h3>
+                  <p className="text-muted-foreground mb-6">
+                    Create your first design to see it here.
+                  </p>
+                  <button
+                    onClick={() => navigate("/design")}
+                    className="inline-flex h-11 px-6 items-center justify-center rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 transition-all"
+                  >
+                    Create Design
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                  {mockDesigns.map((design, idx) => (
+                    <div
+                      key={design.id}
+                      className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl overflow-hidden hover:border-primary hover:shadow-lg transition-all group"
+                      style={{
+                        animation: `slideInUp 0.4s ease-out ${
+                          idx * 0.1
+                        }s backwards`,
+                      }}
+                    >
+                      {/* Thumbnail */}
+                      <div className="relative aspect-square overflow-hidden bg-muted">
+                        <img
+                          src={design.thumbnail}
+                          alt={design.name}
+                          className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                        />
+
+                        {/* Action Buttons Overlay */}
+                        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/50 transition-all duration-300 flex items-center justify-center gap-3 opacity-0 group-hover:opacity-100">
+                          <button
+                            onClick={() => handleEditDesign(design.id)}
+                            className="size-10 rounded-full bg-white hover:bg-gray-100 transition-all flex items-center justify-center hover:scale-110"
+                            title="Edit design"
+                          >
+                            <Edit3 className="w-4 h-4 text-primary" />
+                          </button>
+                          <button
+                            className="size-10 rounded-full bg-white hover:bg-gray-100 transition-all flex items-center justify-center hover:scale-110"
+                            title="Download design"
+                          >
+                            <Download className="w-4 h-4 text-green-600" />
+                          </button>
+                          <button
+                            onClick={() => setDeletingDesignId(design.id)}
+                            className="size-10 rounded-full bg-white hover:bg-gray-100 transition-all flex items-center justify-center hover:scale-110"
+                            title="Delete design"
+                          >
+                            <Trash2 className="w-4 h-4 text-red-500" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Design Info */}
+                      <div className="p-4">
+                        <h3 className="font-semibold text-foreground line-clamp-1">
+                          {design.name}
+                        </h3>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Modified:{" "}
+                          {new Date(design.modifiedAt).toLocaleDateString(
+                            "en-US",
+                            {
+                              month: "short",
+                              day: "numeric",
+                              year: "numeric",
+                            },
+                          )}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </main>
+
+      <Footer />
+
+      {/* Delete Confirmation Modal */}
+      {deletingDesignId && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6 md:p-8 max-w-sm w-full animate-scaleIn">
+            <div className="size-12 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6 text-red-500" />
+            </div>
+            <h3 className="text-xl font-bold text-foreground text-center mb-2">
+              Delete Design?
+            </h3>
+            <p className="text-muted-foreground text-center mb-6">
+              Are you sure you want to delete this design? This action cannot be
+              undone.
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setDeletingDesignId(null)}
+                className="flex-1 h-11 rounded-full border border-gray-200 dark:border-gray-800 font-semibold text-foreground hover:bg-muted transition-all"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleDeleteDesign}
+                className="flex-1 h-11 rounded-full bg-red-500 hover:bg-red-600 text-white font-semibold transition-all"
+              >
+                Delete
+              </button>
+            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

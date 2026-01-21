@@ -46,7 +46,7 @@ const Login: React.FC = () => {
   // Redirect if already logged in
   useEffect(() => {
     if (user) {
-      const from = (location.state as any)?.from?.pathname || "/";
+      const from = (location.state as any)?.from?.pathname || "/category/all";
       navigate(from, { replace: true });
     }
   }, [user, navigate, location]);

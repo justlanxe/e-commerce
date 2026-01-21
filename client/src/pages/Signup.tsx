@@ -4,7 +4,6 @@ import { ArrowLeft, Phone, Mail } from "lucide-react";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import { Spinner } from "../components/ui/Loading";
-import boatLogo from "../assets/KST LOGO.png";
 
 type AuthMethod = "email" | "phone";
 
@@ -203,27 +202,12 @@ const Signup: React.FC = () => {
   };
 
   return (
-    <div className="flex min-h-screen w-full flex-row overflow-hidden">
+    <div className="flex h-screen w-full flex-row overflow-hidden">
       {/* Left Section: Form */}
-      <div className="flex w-full flex-col justify-center px-6 py-12 lg:w-[45%] lg:px-20 xl:px-32 bg-background relative animate-fadeIn">
-        {/* Logo Header */}
-        <div className="absolute top-8 left-8 lg:left-20 xl:left-32 flex items-center gap-3 animate-slideInLeft">
-          <img
-            src={boatLogo}
-            alt="KST Merchandising logo"
-            className="h-10 w-10 hover:scale-110 transition-transform duration-300"
-          />
-          <Link
-            to="/"
-            className="text-xl font-bold tracking-tight text-foreground hover:text-primary transition-colors duration-300"
-          >
-            KST Merchandising
-          </Link>
-        </div>
-
+      <div className="flex w-full flex-col justify-center px-6 lg:w-[45%] lg:px-20 xl:px-32 bg-background relative animate-fadeIn">
         {/* Back Button */}
         <Link
-          to="/"
+          to="/login"
           className="absolute top-8 right-8 lg:right-20 xl:right-32 inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors duration-300 animate-slideInRight"
           aria-label="Go back"
         >
@@ -231,9 +215,9 @@ const Signup: React.FC = () => {
           <span className="text-sm font-medium">Back</span>
         </Link>
 
-        <div className="flex flex-col max-w-[480px] w-full mx-auto mt-12 lg:mt-0">
+        <div className="flex flex-col max-w-[480px] w-full mx-auto">
           {/* Text Content */}
-          <div className="mb-10 animate-slideInUp">
+          <div className="mb-6 animate-slideInUp">
             <h1 className="text-4xl font-bold tracking-tight mb-3 text-foreground">
               Create Account
             </h1>
@@ -622,17 +606,6 @@ const Signup: React.FC = () => {
               <span className="text-sm font-medium">Facebook</span>
             </button>
           </div>
-
-          {/* Login Link */}
-          <p className="text-center text-sm text-muted-foreground mt-6">
-            Already have an account?{" "}
-            <Link
-              to="/login"
-              className="text-primary font-semibold hover:underline"
-            >
-              Log in
-            </Link>
-          </p>
         </div>
       </div>
 
