@@ -10,15 +10,17 @@ import {
   ShoppingBag,
   Grid,
   List,
+  Loader2,
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import { getProductById } from "../services/products";
 
 const Cart: React.FC = () => {
-  const { cartItems, updateQuantity, removeFromCart } = useCart();
+  const { cartItems, updateQuantity, removeFromCart, isLoading } = useCart();
   const { addToast } = useToast();
   const [viewMode, setViewMode] = useState<"grid" | "list">("list");
+  const [updatingItems, setUpdatingItems] = useState<Set<string>>(new Set());
 
   // Scroll to top on page load
   useEffect(() => {
@@ -33,16 +35,51 @@ const Cart: React.FC = () => {
   const tax = subtotal * 0.08;
   const total = subtotal + shipping + tax;
 
-  const handleRemove = (id: string) => {
-    removeFromCart(id);
-    addToast("Item removed from cart", "info");
+  const handleRemove = async (id: string) => {
+    setUpdatingItems(prev => new Set(prev).add(id));
+    try {
+      await removeFromCart(id);
+      addToast("Item removed from cart", "info");
+    } catch (error) {
+      addToast("Failed to remove item", "error");
+    } finally {
+      setUpdatingItems(prev => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  };
+
+  const handleUpdateQuantity = async (id: string, quantity: number) => {
+    setUpdatingItems(prev => new Set(prev).add(id));
+    try {
+      await updateQuantity(id, quantity);
+    } catch (error) {
+      addToast("Failed to update quantity", "error");
+    } finally {
+      setUpdatingItems(prev => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
   };
 
   return (
     <div className="relative flex min-h-screen flex-col">
       <Header />
 
-      <main className="flex-1 bg-background">
+      <main className="flex-1 bg-background relative">
+        {/* Loading overlay for initial cart sync */}
+        {isLoading && cartItems.length === 0 && (
+          <div className="absolute inset-0 bg-background/80 backdrop-blur-sm flex items-center justify-center z-10">
+            <div className="flex flex-col items-center gap-3">
+              <Loader2 className="w-8 h-8 text-primary animate-spin" />
+              <p className="text-muted-foreground">Loading your cart...</p>
+            </div>
+          </div>
+        )}
         <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-16">
           {/* Header */}
           <div className="mb-8">
@@ -194,22 +231,27 @@ const Cart: React.FC = () => {
                                 <div className="flex items-center gap-3">
                                   <button
                                     onClick={() =>
-                                      updateQuantity(item.id, item.quantity - 1)
+                                      handleUpdateQuantity(item.id, item.quantity - 1)
                                     }
-                                    disabled={item.quantity <= 1}
+                                    disabled={item.quantity <= 1 || updatingItems.has(item.id)}
                                     className="w-9 h-9 rounded-full border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
                                     aria-label="Decrease quantity"
                                   >
                                     <Minus className="w-4 h-4" />
                                   </button>
                                   <span className="w-12 text-center font-semibold text-foreground">
-                                    {item.quantity}
+                                    {updatingItems.has(item.id) ? (
+                                      <Loader2 className="w-4 h-4 animate-spin mx-auto" />
+                                    ) : (
+                                      item.quantity
+                                    )}
                                   </span>
                                   <button
                                     onClick={() =>
-                                      updateQuantity(item.id, item.quantity + 1)
+                                      handleUpdateQuantity(item.id, item.quantity + 1)
                                     }
-                                    className="w-9 h-9 rounded-full border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center"
+                                    disabled={updatingItems.has(item.id)}
+                                    className="w-9 h-9 rounded-full border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
                                     aria-label="Increase quantity"
                                   >
                                     <Plus className="w-4 h-4" />
@@ -316,22 +358,27 @@ const Cart: React.FC = () => {
                             <div className="flex items-center gap-2">
                               <button
                                 onClick={() =>
-                                  updateQuantity(item.id, item.quantity - 1)
+                                  handleUpdateQuantity(item.id, item.quantity - 1)
                                 }
-                                disabled={item.quantity <= 1}
+                                disabled={item.quantity <= 1 || updatingItems.has(item.id)}
                                 className="flex-1 h-9 rounded-lg border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
                                 aria-label="Decrease quantity"
                               >
                                 <Minus className="w-4 h-4" />
                               </button>
                               <span className="flex-1 text-center font-semibold text-foreground">
-                                {item.quantity}
+                                {updatingItems.has(item.id) ? (
+                                  <Loader2 className="w-4 h-4 animate-spin mx-auto" />
+                                ) : (
+                                  item.quantity
+                                )}
                               </span>
                               <button
                                 onClick={() =>
-                                  updateQuantity(item.id, item.quantity + 1)
+                                  handleUpdateQuantity(item.id, item.quantity + 1)
                                 }
-                                className="flex-1 h-9 rounded-lg border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center"
+                                disabled={updatingItems.has(item.id)}
+                                className="flex-1 h-9 rounded-lg border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
                                 aria-label="Increase quantity"
                               >
                                 <Plus className="w-4 h-4" />

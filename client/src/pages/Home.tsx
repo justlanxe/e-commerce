@@ -1,32 +1,58 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { Link } from "react-router-dom";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
+import { apiService } from "../services/api";
+import type { Product } from "../services/api";
 
 const Home: React.FC = () => {
   const { addToCart } = useCart();
   const { addToast } = useToast();
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
 
   // Scroll to top on page load
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
 
-  const handleAddToCart = (e: React.MouseEvent, productId: number) => {
+  // Fetch featured products
+  useEffect(() => {
+    const fetchProducts = async () => {
+      try {
+        setLoading(true);
+        const data = await apiService.getProducts({ page_size: 4 });
+        setProducts(data);
+      } catch (error) {
+        console.error("Error fetching products:", error);
+        addToast("Failed to load products", "error");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchProducts();
+  }, [addToast]);
+
+  const handleAddToCart = async (e: React.MouseEvent, product: Product) => {
     e.preventDefault();
     e.stopPropagation();
 
-    addToCart({
-      id: String(productId),
-      name: `Custom Product ${productId}`,
-      price: 29.99 + productId * 5,
-      quantity: 1,
-      image: "",
-    });
-
-    addToast("Added to cart!", "success");
+    try {
+      await addToCart({
+        id: product.id,
+        productId: parseInt(product.id),
+        name: product.name,
+        price: product.price,
+        quantity: 1,
+        image: product.image,
+      });
+      addToast("Added to cart!", "success");
+    } catch (error) {
+      addToast("Failed to add to cart", "error");
+    }
   };
 
   return (
@@ -122,51 +148,89 @@ const Home: React.FC = () => {
           </Link>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {[1, 2, 3, 4].map((i) => (
-            <Link
-              key={i}
-              to={`/product/${i}`}
-              className="group bg-card rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 hover:border-primary hover:shadow-lg hover:scale-105 transform transition-all duration-300"
-              style={{
-                animation: `slideInUp 0.6s ease-out ${
-                  0.4 + i * 0.1
-                }s backwards`,
-              }}
-            >
-              <div className="aspect-square bg-gradient-to-br from-primary/20 to-transparent group-hover:from-primary/30 transition-all duration-300"></div>
-              <div className="p-4">
-                <h3 className="font-semibold mb-1 text-foreground group-hover:text-primary transition-colors duration-300">
-                  Custom Product {i}
-                </h3>
-                <p className="text-sm text-muted-foreground mb-2">
-                  Personalized design
-                </p>
-                <div className="flex items-center justify-between">
-                  <p className="text-lg font-bold text-foreground">
-                    ${29.99 + i * 5}
-                  </p>
-                  <button
-                    onClick={(e) => handleAddToCart(e, i)}
-                    className="size-8 flex items-center justify-center rounded-full bg-primary/10 hover:bg-primary hover:text-primary-foreground hover:scale-110 transition-all duration-300"
-                  >
-                    <svg
-                      className="size-4"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M12 4v16m8-8H4"
-                      />
-                    </svg>
-                  </button>
+          {loading ? (
+            // Loading skeletons
+            [1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="bg-card rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 animate-pulse"
+              >
+                <div className="aspect-square bg-gray-200 dark:bg-gray-700"></div>
+                <div className="p-4 space-y-3">
+                  <div className="h-5 bg-gray-200 dark:bg-gray-700 rounded"></div>
+                  <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-2/3"></div>
+                  <div className="h-6 bg-gray-200 dark:bg-gray-700 rounded w-1/3"></div>
                 </div>
               </div>
-            </Link>
-          ))}
+            ))
+          ) : products.length > 0 ? (
+            products.slice(0, 4).map((product, idx) => (
+              <Link
+                key={product.id}
+                to={`/product/${product.id}`}
+                className="group bg-card rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 hover:border-primary hover:shadow-lg hover:scale-105 transform transition-all duration-300"
+                style={{
+                  animation: `slideInUp 0.6s ease-out ${
+                    0.4 + idx * 0.1
+                  }s backwards`,
+                }}
+              >
+                <div className="aspect-square bg-gradient-to-br from-primary/20 to-transparent group-hover:from-primary/30 transition-all duration-300 relative">
+                  {product.image ? (
+                    <img
+                      src={product.image}
+                      alt={product.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <span className="text-4xl font-black text-primary/30">
+                        {product.name.charAt(0)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+                <div className="p-4">
+                  <h3 className="font-semibold mb-1 text-foreground group-hover:text-primary transition-colors duration-300 line-clamp-1">
+                    {product.name}
+                  </h3>
+                  <p className="text-sm text-muted-foreground mb-2 line-clamp-1">
+                    {product.description}
+                  </p>
+                  <div className="flex items-center justify-between">
+                    <p className="text-lg font-bold text-foreground">
+                      ₱{(product.price * 56).toFixed(2)}
+                    </p>
+                    <button
+                      onClick={(e) => handleAddToCart(e, product)}
+                      className="size-8 flex items-center justify-center rounded-full bg-primary/10 hover:bg-primary hover:text-primary-foreground hover:scale-110 transition-all duration-300"
+                    >
+                      <svg
+                        className="size-4"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={2}
+                          d="M12 4v16m8-8H4"
+                        />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              </Link>
+            ))
+          ) : (
+            <div className="col-span-4 text-center py-12">
+              <p className="text-muted-foreground">No products available yet.</p>
+              <Link to="/admin/add-product" className="text-primary hover:underline mt-2 inline-block">
+                Add your first product
+              </Link>
+            </div>
+          )}
         </div>
       </section>
 

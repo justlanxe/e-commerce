@@ -6,15 +6,26 @@ The `urlpatterns` list routes URLs to views. For more information please see:
 """
 from django.contrib import admin
 from django.urls import path, include
+from rest_framework.routers import DefaultRouter
 from . import views
+from products.views import ProductViewSet, ProductVariantViewSet, CartViewSet, OrderViewSet, WishlistViewSet
+
+# Create router and register viewsets
+router = DefaultRouter()
+router.register(r'products', ProductViewSet, basename='product')
+router.register(r'variants', ProductVariantViewSet, basename='variant')
+router.register(r'cart', CartViewSet, basename='cart')
+router.register(r'orders', OrderViewSet, basename='order')
+router.register(r'wishlist', WishlistViewSet, basename='wishlist')
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     
-    # API endpoints
+    # API endpoints - DRF Router
+    path('api/', include(router.urls)),
+    
+    # Additional API endpoints
     path('api/health/', views.api_health, name='api_health'),
-    path('api/products/', views.api_products, name='api_products'),
-    path('api/products/<int:product_id>/', views.api_product_detail, name='api_product_detail'),
     path('api/categories/', views.api_categories, name='api_categories'),
     path('api/categories/<slug:category_slug>/products/', views.api_category_products, name='api_category_products'),
     

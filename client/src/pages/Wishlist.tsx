@@ -13,7 +13,6 @@ import {
 import { useWishlist } from "../context/WishlistContext";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
-import { getProductById } from "../services/products";
 
 const Wishlist: React.FC = () => {
   const { wishlistItems, removeFromWishlist } = useWishlist();
@@ -21,20 +20,30 @@ const Wishlist: React.FC = () => {
   const { addToast } = useToast();
   const [viewMode, setViewMode] = useState<"grid" | "list">("list");
 
-  const handleRemove = (id: string) => {
-    removeFromWishlist(id);
-    addToast("Item removed from wishlist", "info");
+  const handleRemove = async (id: string) => {
+    try {
+      await removeFromWishlist(id);
+      addToast("Item removed from wishlist", "info");
+    } catch (error) {
+      addToast("Failed to remove item", "error");
+    }
   };
 
-  const handleMoveToCart = (item: any) => {
-    addToCart({
-      id: item.id,
-      name: item.name,
-      price: item.price,
-      quantity: 1,
-      image: item.image,
-    });
-    addToast("Item moved to cart", "success");
+  const handleMoveToCart = async (item: any) => {
+    try {
+      const productId = typeof item.productId === 'number' ? item.productId : parseInt(item.id);
+      await addToCart({
+        id: item.id,
+        productId: productId,
+        name: item.name,
+        price: item.price,
+        quantity: 1,
+        image: item.image,
+      });
+      addToast("Item moved to cart", "success");
+    } catch (error) {
+      addToast("Failed to add to cart", "error");
+    }
   };
 
   return (
@@ -121,7 +130,6 @@ const Wishlist: React.FC = () => {
                   /* List View */
                   <div className="space-y-4">
                     {wishlistItems.map((item, idx) => {
-                      const product = getProductById(item.id);
                       return (
                         <div
                           key={item.id}
@@ -135,9 +143,9 @@ const Wishlist: React.FC = () => {
                           <div className="flex gap-6">
                             {/* Product Image */}
                             <div className="relative w-32 h-32 rounded-xl bg-gradient-to-br from-primary/20 to-primary/5 flex-shrink-0 overflow-hidden group">
-                              {product?.image ? (
+                              {item.image ? (
                                 <img
-                                  src={product.image}
+                                  src={item.image}
                                   alt={item.name}
                                   className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
                                 />
@@ -155,9 +163,9 @@ const Wishlist: React.FC = () => {
                                   <h3 className="text-lg font-bold text-foreground truncate">
                                     {item.name}
                                   </h3>
-                                  {product?.category && (
+                                  {item.category && (
                                     <p className="text-sm text-muted-foreground">
-                                      {product.category}
+                                      {item.category}
                                     </p>
                                   )}
                                 </div>

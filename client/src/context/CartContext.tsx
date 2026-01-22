@@ -1,7 +1,13 @@
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
+import { useAuth } from "./AuthContext";
+import { apiService } from "../services/api";
+import type { CartItemResponse, LocalCartItem } from "../services/api";
 
 export interface CartItem {
   id: string;
+  backendId?: number; // Backend cart item ID for authenticated users
+  productId: number;
+  variantId?: number;
   name: string;
   price: number;
   quantity: number;
@@ -11,71 +17,273 @@ export interface CartItem {
 
 interface CartContextType {
   cartItems: CartItem[];
-  addToCart: (item: CartItem) => void;
-  removeFromCart: (id: string) => void;
-  updateQuantity: (id: string, quantity: number) => void;
-  clearCart: () => void;
+  addToCart: (item: CartItem) => Promise<void>;
+  removeFromCart: (id: string) => Promise<void>;
+  updateQuantity: (id: string, quantity: number) => Promise<void>;
+  clearCart: () => Promise<void>;
   getCartTotal: () => number;
+  isLoading: boolean;
+  syncError: string | null;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
 const CART_STORAGE_KEY = "kst_cart";
 
+// Helper to generate unique cart item ID for localStorage
+const generateCartItemId = (productId: number, variantId?: number): string => {
+  return variantId ? `${productId}-${variantId}` : `${productId}`;
+};
+
+// Transform backend cart item to frontend format
+const transformBackendCartItem = (item: CartItemResponse): CartItem => ({
+  id: generateCartItemId(item.product_id, item.variant_id || undefined),
+  backendId: item.id,
+  productId: item.product_id,
+  variantId: item.variant_id || undefined,
+  name: item.product_name,
+  price: item.unit_price,
+  quantity: item.quantity,
+  image: item.product_image,
+  variant: item.variant_info || undefined,
+});
+
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const { user: currentUser, loading: authLoading } = useAuth();
+  const hasMerged = useRef(false);
+  const previousUserId = useRef<string | null>(null);
 
-  // Load cart from localStorage on mount
-  useEffect(() => {
+  // Load cart from localStorage (for guests)
+  const loadLocalCart = useCallback((): CartItem[] => {
     const stored = localStorage.getItem(CART_STORAGE_KEY);
     if (stored) {
       try {
-        setCartItems(JSON.parse(stored));
+        return JSON.parse(stored);
       } catch (error) {
         console.error("Failed to load cart from storage:", error);
       }
     }
+    return [];
   }, []);
 
-  // Save cart to localStorage whenever it changes
-  useEffect(() => {
-    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cartItems));
-  }, [cartItems]);
+  // Save cart to localStorage
+  const saveLocalCart = useCallback((items: CartItem[]) => {
+    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));
+  }, []);
 
-  const addToCart = (item: CartItem) => {
-    setCartItems((prev) => {
-      const existing = prev.find(
-        (i) => i.id === item.id && i.variant === item.variant
-      );
-      if (existing) {
-        return prev.map((i) =>
-          i.id === item.id && i.variant === item.variant
-            ? { ...i, quantity: i.quantity + item.quantity }
-            : i
-        );
-      }
-      return [...prev, item];
-    });
-  };
+  // Fetch cart from backend
+  const fetchBackendCart = useCallback(async () => {
+    if (!currentUser) return;
+    
+    setIsLoading(true);
+    setSyncError(null);
+    try {
+      const response = await apiService.getCart();
+      const transformedItems = response.items.map(transformBackendCartItem);
+      setCartItems(transformedItems);
+    } catch (error: any) {
+      console.error("Failed to fetch cart:", error);
+      setSyncError("Failed to load cart");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [currentUser]);
 
-  const removeFromCart = (id: string) => {
-    setCartItems((prev) => prev.filter((item) => item.id !== id));
-  };
-
-  const updateQuantity = (id: string, quantity: number) => {
-    if (quantity <= 0) {
-      removeFromCart(id);
+  // Merge localStorage cart with backend cart on login
+  const mergeCartsOnLogin = useCallback(async () => {
+    if (!currentUser || hasMerged.current) return;
+    
+    const localItems = loadLocalCart();
+    console.log('[CartContext] Merging cart on login. Local items:', localItems.length);
+    
+    if (localItems.length === 0) {
+      // No local items to merge, just fetch backend cart
+      console.log('[CartContext] No local items to merge, fetching backend cart');
+      await fetchBackendCart();
+      hasMerged.current = true;
       return;
     }
-    setCartItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, quantity } : item))
-    );
+
+    setIsLoading(true);
+    setSyncError(null);
+    try {
+      // Convert to backend format
+      const itemsToMerge: LocalCartItem[] = localItems.map(item => ({
+        product_id: item.productId,
+        variant_id: item.variantId,
+        quantity: item.quantity,
+      }));
+
+      console.log('[CartContext] Sending merge request with items:', itemsToMerge);
+      const response = await apiService.mergeCart(itemsToMerge);
+      const transformedItems = response.items.map(transformBackendCartItem);
+      setCartItems(transformedItems);
+      
+      // Clear localStorage after successful merge
+      localStorage.removeItem(CART_STORAGE_KEY);
+      hasMerged.current = true;
+      console.log('[CartContext] Cart merged successfully. Total items:', transformedItems.length);
+    } catch (error: any) {
+      console.error("[CartContext] Failed to merge cart:", error);
+      setSyncError("Failed to sync cart");
+      // Fallback: keep local cart
+      setCartItems(localItems);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [currentUser, loadLocalCart, fetchBackendCart]);
+
+  // Handle auth state changes
+  useEffect(() => {
+    if (authLoading) return;
+
+    const currentUserId = currentUser?.uid || null;
+    console.log('[CartContext] Auth state change. User ID:', currentUserId, 'Previous:', previousUserId.current);
+    
+    // User just logged in
+    if (currentUserId && !previousUserId.current) {
+      console.log('[CartContext] User logged in, triggering cart merge');
+      hasMerged.current = false;
+      mergeCartsOnLogin();
+    }
+    // User just logged out
+    else if (!currentUserId && previousUserId.current) {
+      console.log('[CartContext] User logged out, loading local cart');
+      hasMerged.current = false;
+      // Load local cart for guest
+      const localItems = loadLocalCart();
+      setCartItems(localItems);
+    }
+    // Initial load when not authenticated
+    else if (!currentUserId && !previousUserId.current) {
+      console.log('[CartContext] Initial load as guest');
+      const localItems = loadLocalCart();
+      setCartItems(localItems);
+    }
+
+    previousUserId.current = currentUserId;
+  }, [currentUser, authLoading, mergeCartsOnLogin, loadLocalCart]);
+
+  // Save to localStorage when cart changes (for guests only)
+  useEffect(() => {
+    if (!currentUser && !authLoading && cartItems.length >= 0) {
+      saveLocalCart(cartItems);
+    }
+  }, [cartItems, currentUser, authLoading, saveLocalCart]);
+
+  const addToCart = async (item: CartItem) => {
+    if (currentUser) {
+      // Authenticated: sync with backend
+      setIsLoading(true);
+      setSyncError(null);
+      try {
+        await apiService.addToCart(item.productId, item.quantity, item.variantId);
+        await fetchBackendCart(); // Refresh cart from backend
+      } catch (error: any) {
+        console.error("Failed to add to cart:", error);
+        setSyncError("Failed to add item");
+        throw error;
+      } finally {
+        setIsLoading(false);
+      }
+    } else {
+      // Guest: update localStorage
+      setCartItems((prev) => {
+        const itemId = generateCartItemId(item.productId, item.variantId);
+        const existing = prev.find((i) => i.id === itemId);
+        if (existing) {
+          return prev.map((i) =>
+            i.id === itemId
+              ? { ...i, quantity: i.quantity + item.quantity }
+              : i
+          );
+        }
+        return [...prev, { ...item, id: itemId }];
+      });
+    }
   };
 
-  const clearCart = () => {
-    setCartItems([]);
+  const removeFromCart = async (id: string) => {
+    if (currentUser) {
+      // Authenticated: sync with backend
+      const item = cartItems.find((i) => i.id === id);
+      if (!item?.backendId) return;
+
+      setIsLoading(true);
+      setSyncError(null);
+      try {
+        await apiService.removeCartItem(item.backendId);
+        setCartItems((prev) => prev.filter((item) => item.id !== id));
+      } catch (error: any) {
+        console.error("Failed to remove from cart:", error);
+        setSyncError("Failed to remove item");
+        throw error;
+      } finally {
+        setIsLoading(false);
+      }
+    } else {
+      // Guest: update localStorage
+      setCartItems((prev) => prev.filter((item) => item.id !== id));
+    }
+  };
+
+  const updateQuantity = async (id: string, quantity: number) => {
+    if (quantity <= 0) {
+      await removeFromCart(id);
+      return;
+    }
+
+    if (currentUser) {
+      // Authenticated: sync with backend
+      const item = cartItems.find((i) => i.id === id);
+      if (!item?.backendId) return;
+
+      setIsLoading(true);
+      setSyncError(null);
+      try {
+        await apiService.updateCartItem(item.backendId, quantity);
+        setCartItems((prev) =>
+          prev.map((item) => (item.id === id ? { ...item, quantity } : item))
+        );
+      } catch (error: any) {
+        console.error("Failed to update quantity:", error);
+        setSyncError("Failed to update quantity");
+        throw error;
+      } finally {
+        setIsLoading(false);
+      }
+    } else {
+      // Guest: update localStorage
+      setCartItems((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, quantity } : item))
+      );
+    }
+  };
+
+  const clearCart = async () => {
+    if (currentUser) {
+      // Authenticated: sync with backend
+      setIsLoading(true);
+      setSyncError(null);
+      try {
+        await apiService.clearCart();
+        setCartItems([]);
+      } catch (error: any) {
+        console.error("Failed to clear cart:", error);
+        setSyncError("Failed to clear cart");
+        throw error;
+      } finally {
+        setIsLoading(false);
+      }
+    } else {
+      // Guest: clear localStorage
+      setCartItems([]);
+    }
   };
 
   const getCartTotal = () => {
@@ -91,6 +299,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         updateQuantity,
         clearCart,
         getCartTotal,
+        isLoading,
+        syncError,
       }}
     >
       {children}

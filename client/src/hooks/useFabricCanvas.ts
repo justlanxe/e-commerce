@@ -1,6 +1,24 @@
-import type React from "react";
+﻿import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as fabric from "fabric";
+
+// Mug zone configuration for full wrap-around design
+export type MugZone = "left-wrap" | "front" | "right-wrap" | "back";
+
+export interface MugZoneConfig {
+  id: MugZone;
+  label: string;
+  startPercent: number; // 0-1 position on the panoramic canvas
+  endPercent: number;
+  color: string;
+}
+
+export const MUG_ZONES: MugZoneConfig[] = [
+  { id: "left-wrap", label: "Left", startPercent: 0, endPercent: 0.25, color: "#f59e0b" },
+  { id: "front", label: "Front", startPercent: 0.25, endPercent: 0.5, color: "#22c55e" },
+  { id: "right-wrap", label: "Right", startPercent: 0.5, endPercent: 0.75, color: "#3b82f6" },
+  { id: "back", label: "Back", startPercent: 0.75, endPercent: 1.0, color: "#a855f7" },
+];
 
 export interface UseFabricCanvasResult {
   containerRef: React.RefObject<HTMLDivElement | null>;
@@ -28,6 +46,16 @@ export interface UseFabricCanvasResult {
   redo: () => void;
   canUndo: boolean;
   canRedo: boolean;
+  setMugMode: (enabled: boolean) => void;
+  mugMode: boolean;
+  activeZone: MugZone | null;
+  setActiveZone: (zone: MugZone | null) => void;
+  scrollToZone: (zone: MugZone) => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  resetZoom: () => void;
+  zoomLevel: number;
+  isPanning: boolean;
 }
 
 type LayerHelpers = {
@@ -50,9 +78,16 @@ export const useFabricCanvas = (
   const [canvas, setCanvas] = useState<fabric.Canvas | null>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
+  const [mugMode, setMugModeState] = useState(false);
+  const [activeZone, setActiveZone] = useState<MugZone | null>("front");
+  const [zoomLevel, setZoomLevel] = useState(1);
+  const [isPanning, setIsPanning] = useState(false);
+  const lastPosRef = useRef<{ x: number; y: number } | null>(null);
   const historyRef = useRef<HistoryState[]>([]);
   const historyIndexRef = useRef<number>(-1);
   const safeAreaRef = useRef<fabric.Rect | null>(null);
+  const zoneGuidesRef = useRef<fabric.Line[]>([]);
+  const zoneLabelsRef = useRef<fabric.Text[]>([]);
   const addTextRef =
     useRef<
       (
@@ -477,12 +512,13 @@ export const useFabricCanvas = (
         const group = await new Promise<fabric.Group | fabric.FabricObject[]>(
           (resolve, reject) => {
             fabric.loadSVGFromString(dataUrl, (objects, _options) => {
-              if (!objects || objects.length === 0) {
+              const objArray = objects as unknown as fabric.FabricObject[];
+              if (!objArray || objArray.length === 0) {
                 reject(new Error("Failed to load SVG"));
                 return;
               }
               const grp = fabric.util.groupSVGElements(
-                objects as any,
+                objArray as any,
                 _options as any
               );
               resolve(grp as any);
@@ -692,6 +728,221 @@ export const useFabricCanvas = (
     };
   }, [canvas]);
 
+  // Mug mode zone management
+  const updateMugZoneGuides = useCallback(() => {
+    if (!canvas) return;
+
+    // Remove existing zone guides and labels
+    zoneGuidesRef.current.forEach((guide) => canvas.remove(guide));
+    zoneLabelsRef.current.forEach((label) => canvas.remove(label));
+    zoneGuidesRef.current = [];
+    zoneLabelsRef.current = [];
+
+    if (!mugMode || !safeAreaRef.current) return;
+
+    const safeBounds = safeAreaRef.current.getBoundingRect();
+    const safeWidth = safeBounds.width;
+    const safeHeight = safeBounds.height;
+    const safeLeft = safeBounds.left;
+    const safeTop = safeBounds.top;
+
+    // Create zone divider lines and labels
+    MUG_ZONES.forEach((zone, index) => {
+      // Add vertical divider at zone start (except for first zone)
+      if (index > 0) {
+        const xPos = safeLeft + safeWidth * zone.startPercent;
+        const line = new fabric.Line([xPos, safeTop, xPos, safeTop + safeHeight], {
+          stroke: zone.color,
+          strokeWidth: 2,
+          strokeDashArray: [8, 4],
+          selectable: false,
+          evented: false,
+          excludeFromExport: true,
+          name: `zoneGuide-${zone.id}`,
+        });
+        zoneGuidesRef.current.push(line);
+        canvas.add(line);
+      }
+
+      // Add zone label at top of each zone
+      const zoneCenterX = safeLeft + safeWidth * (zone.startPercent + zone.endPercent) / 2;
+      const label = new fabric.Text(zone.label, {
+        left: zoneCenterX,
+        top: safeTop - 24,
+        fontSize: 12,
+        fontFamily: "Inter",
+        fill: zone.color,
+        originX: "center",
+        originY: "center",
+        selectable: false,
+        evented: false,
+        excludeFromExport: true,
+        name: `zoneLabel-${zone.id}`,
+      });
+      zoneLabelsRef.current.push(label);
+      canvas.add(label);
+    });
+
+    // Send all guides behind user objects but in front of safe area
+    [...zoneGuidesRef.current, ...zoneLabelsRef.current].forEach((obj) => {
+      canvas.sendObjectToBack(obj);
+    });
+    if (safeAreaRef.current) {
+      canvas.sendObjectToBack(safeAreaRef.current);
+    }
+
+    canvas.renderAll();
+  }, [canvas, mugMode]);
+
+  // Set mug mode (enables panoramic canvas for full wrap editing)
+  const setMugMode = useCallback((enabled: boolean) => {
+    setMugModeState(enabled);
+    if (enabled) {
+      setActiveZone("front");
+    }
+  }, []);
+
+  // Scroll canvas viewport to center on a specific zone
+  const scrollToZone = useCallback((zone: MugZone) => {
+    if (!canvas || !safeAreaRef.current) return;
+
+    const zoneConfig = MUG_ZONES.find((z) => z.id === zone);
+    if (!zoneConfig) return;
+
+    setActiveZone(zone);
+
+    const safeBounds = safeAreaRef.current.getBoundingRect();
+    const zoneCenterX = safeBounds.left + safeBounds.width * (zoneConfig.startPercent + zoneConfig.endPercent) / 2;
+    const canvasWidth = canvas.getWidth();
+
+    // Calculate viewport transform to center the zone
+    const offsetX = canvasWidth / 2 - zoneCenterX;
+    const currentVpt = canvas.viewportTransform || [1, 0, 0, 1, 0, 0];
+
+    // Animate to the new position
+    const targetVpt: [number, number, number, number, number, number] = [
+      currentVpt[0],
+      currentVpt[1],
+      currentVpt[2],
+      currentVpt[3],
+      offsetX,
+      currentVpt[5],
+    ];
+
+    canvas.setViewportTransform(targetVpt);
+    canvas.renderAll();
+  }, [canvas]);
+
+  // Update zone guides when mug mode changes
+  useEffect(() => {
+    updateMugZoneGuides();
+  }, [mugMode, updateMugZoneGuides]);
+
+  // Zoom constants
+  const MIN_ZOOM = 0.5;
+  const MAX_ZOOM = 3;
+  const ZOOM_STEP = 0.25;
+
+  // Zoom in function
+  const zoomIn = useCallback(() => {
+    if (!canvas) return;
+    const newZoom = Math.min(zoomLevel + ZOOM_STEP, MAX_ZOOM);
+    const center = canvas.getCenter();
+    canvas.zoomToPoint(new fabric.Point(center.left, center.top), newZoom);
+    setZoomLevel(newZoom);
+    canvas.renderAll();
+  }, [canvas, zoomLevel]);
+
+  // Zoom out function
+  const zoomOut = useCallback(() => {
+    if (!canvas) return;
+    const newZoom = Math.max(zoomLevel - ZOOM_STEP, MIN_ZOOM);
+    const center = canvas.getCenter();
+    canvas.zoomToPoint(new fabric.Point(center.left, center.top), newZoom);
+    setZoomLevel(newZoom);
+    canvas.renderAll();
+  }, [canvas, zoomLevel]);
+
+  // Reset zoom function
+  const resetZoom = useCallback(() => {
+    if (!canvas) return;
+    canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+    setZoomLevel(1);
+    canvas.renderAll();
+  }, [canvas]);
+
+  // Mouse wheel zoom handler
+  useEffect(() => {
+    if (!canvas) return;
+
+    const handleWheel = (opt: fabric.TPointerEventInfo<WheelEvent>) => {
+      const e = opt.e;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const delta = e.deltaY;
+      let newZoom = canvas.getZoom();
+      newZoom *= 0.999 ** delta;
+      newZoom = Math.min(Math.max(MIN_ZOOM, newZoom), MAX_ZOOM);
+
+      canvas.zoomToPoint(new fabric.Point(e.offsetX, e.offsetY), newZoom);
+      setZoomLevel(newZoom);
+      canvas.renderAll();
+    };
+
+    canvas.on("mouse:wheel", handleWheel);
+    return () => {
+      canvas.off("mouse:wheel", handleWheel);
+    };
+  }, [canvas]);
+
+  // Pan functionality (middle mouse button or Alt+left click)
+  useEffect(() => {
+    if (!canvas) return;
+
+    const handleMouseDown = (opt: fabric.TPointerEventInfo<MouseEvent>) => {
+      const e = opt.e;
+      if (e.button === 1 || (e.altKey && e.button === 0)) {
+        setIsPanning(true);
+        canvas.selection = false;
+        lastPosRef.current = { x: e.clientX, y: e.clientY };
+        canvas.setCursor("grabbing");
+      }
+    };
+
+    const handleMouseMove = (opt: fabric.TPointerEventInfo<MouseEvent>) => {
+      if (!isPanning || !lastPosRef.current) return;
+      const e = opt.e;
+      const vpt = canvas.viewportTransform;
+      if (!vpt) return;
+
+      vpt[4] += e.clientX - lastPosRef.current.x;
+      vpt[5] += e.clientY - lastPosRef.current.y;
+      canvas.setViewportTransform(vpt);
+      lastPosRef.current = { x: e.clientX, y: e.clientY };
+      canvas.renderAll();
+    };
+
+    const handleMouseUp = () => {
+      if (isPanning) {
+        setIsPanning(false);
+        canvas.selection = true;
+        lastPosRef.current = null;
+        canvas.setCursor("default");
+      }
+    };
+
+    canvas.on("mouse:down", handleMouseDown);
+    canvas.on("mouse:move", handleMouseMove);
+    canvas.on("mouse:up", handleMouseUp);
+
+    return () => {
+      canvas.off("mouse:down", handleMouseDown);
+      canvas.off("mouse:move", handleMouseMove);
+      canvas.off("mouse:up", handleMouseUp);
+    };
+  }, [canvas, isPanning]);
+
   return {
     containerRef,
     canvasRef,
@@ -707,7 +958,25 @@ export const useFabricCanvas = (
     redo: performRedo,
     canUndo,
     canRedo,
+    setMugMode,
+    mugMode,
+    activeZone,
+    setActiveZone,
+    scrollToZone,
+    zoomIn,
+    zoomOut,
+    resetZoom,
+    zoomLevel,
+    isPanning,
   };
 };
 
 export default useFabricCanvas;
+
+
+
+
+
+
+
+

@@ -7,6 +7,8 @@ import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import { useWishlist } from "../context/WishlistContext";
 import { Heart } from "lucide-react";
+import { apiService } from "../services/api";
+import type { Product as ProductType } from "../services/api";
 
 const Product: React.FC = () => {
   const { productId = "1" } = useParams<{ productId: string }>();
@@ -14,8 +16,12 @@ const Product: React.FC = () => {
   const { addToast } = useToast();
   const { addToWishlist, removeFromWishlist, isInWishlist } = useWishlist();
 
-  const [selectedSize, setSelectedSize] = useState("Medium");
-  const [selectedColor, setSelectedColor] = useState("Black");
+  const [product, setProduct] = useState<ProductType | null>(null);
+  const [relatedProducts, setRelatedProducts] = useState<ProductType[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedSize, setSelectedSize] = useState<string>("");
+  const [selectedColor, setSelectedColor] = useState<string>("");
+  const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [isWishlisted, setIsWishlisted] = useState(isInWishlist(productId));
 
@@ -24,17 +30,105 @@ const Product: React.FC = () => {
     window.scrollTo(0, 0);
   }, [productId]);
 
-  // Determine product category from productId or mock data
-  const getProductCategory = () => {
-    // In a real app, this would come from API or route params
-    // For now, map productId to category type
-    const id = parseInt(productId);
-    if (id % 3 === 0) return "tote";
-    if (id % 3 === 1) return "mug";
-    return "shirt";
+  // Fetch product data
+  useEffect(() => {
+    const fetchProduct = async () => {
+      try {
+        setLoading(true);
+        const data = await apiService.getProductById(productId);
+        setProduct(data);
+        // Set default selections
+        if (data.sizes && data.sizes.length > 0) {
+          setSelectedSize(data.sizes[0]);
+        }
+        if (data.colors && data.colors.length > 0) {
+          setSelectedColor(data.colors[0]);
+        }
+        
+        // Fetch related products (same category, exclude current product)
+        try {
+          const related = await apiService.getProducts({ 
+            category: data.category, 
+            page_size: 5 
+          });
+          setRelatedProducts(related.filter(p => p.id !== data.id).slice(0, 4));
+        } catch {
+          // Fallback: get any products if category filter fails
+          const allProducts = await apiService.getProducts({ page_size: 5 });
+          setRelatedProducts(allProducts.filter(p => p.id !== data.id).slice(0, 4));
+        }
+      } catch (error) {
+        console.error("Error fetching product:", error);
+        addToast("Failed to load product", "error");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchProduct();
+  }, [productId, addToast]);
+
+  // Update wishlist state when productId changes
+  useEffect(() => {
+    setIsWishlisted(isInWishlist(productId));
+  }, [productId, isInWishlist]);
+
+  // Get all images (from images array or fallback to single image)
+  const getProductImages = (): string[] => {
+    if (!product) return [];
+    if (product.images && product.images.length > 0) {
+      return product.images;
+    }
+    if (product.image) {
+      return [product.image];
+    }
+    return [];
   };
 
-  const productCategory = getProductCategory();
+  const productImages = getProductImages();
+
+  if (loading) {
+    return (
+      <div className="relative flex min-h-screen flex-col">
+        <Header />
+        <section className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-16">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
+            <div className="space-y-4 animate-pulse">
+              <div className="aspect-square rounded-2xl bg-gray-200 dark:bg-gray-700"></div>
+              <div className="grid grid-cols-4 gap-4">
+                {[1, 2, 3, 4].map((i) => (
+                  <div key={i} className="aspect-square rounded-lg bg-gray-200 dark:bg-gray-700"></div>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-6 animate-pulse">
+              <div className="h-10 bg-gray-200 dark:bg-gray-700 rounded w-3/4"></div>
+              <div className="h-8 bg-gray-200 dark:bg-gray-700 rounded w-1/4"></div>
+              <div className="h-24 bg-gray-200 dark:bg-gray-700 rounded"></div>
+              <div className="h-12 bg-gray-200 dark:bg-gray-700 rounded w-1/2"></div>
+            </div>
+          </div>
+        </section>
+        <Footer />
+      </div>
+    );
+  }
+
+  if (!product) {
+    return (
+      <div className="relative flex min-h-screen flex-col">
+        <Header />
+        <section className="max-w-7xl mx-auto px-4 md:px-10 py-16 text-center">
+          <h1 className="text-2xl font-bold mb-4">Product Not Found</h1>
+          <p className="text-muted-foreground mb-6">The product you're looking for doesn't exist.</p>
+          <Link to="/category/all" className="text-primary hover:underline">
+            Browse all products
+          </Link>
+        </section>
+        <Footer />
+      </div>
+    );
+  }
 
   return (
     <div className="relative flex min-h-screen flex-col">
@@ -45,7 +139,7 @@ const Product: React.FC = () => {
           items={[
             { label: "Home", href: "/" },
             { label: "Products", href: "/category/all" },
-            { label: `Product ${productId}` },
+            { label: product.name },
           ]}
         />
       </section>
@@ -55,17 +149,43 @@ const Product: React.FC = () => {
           {/* Product Images */}
           <div className="space-y-4 animate-slideInLeft">
             <div className="aspect-square rounded-2xl bg-gradient-to-br from-primary/20 to-transparent border border-gray-200 dark:border-gray-800 overflow-hidden hover:shadow-lg transition-shadow duration-300">
-              <div className="w-full h-full flex items-center justify-center text-muted-foreground">
-                Product {productId} Image
-              </div>
+              {productImages.length > 0 ? (
+                <img
+                  src={productImages[selectedImageIndex]}
+                  alt={product.name}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center">
+                  <span className="text-6xl font-black text-primary/30">
+                    {product.name.charAt(0)}
+                  </span>
+                </div>
+              )}
             </div>
             <div className="grid grid-cols-4 gap-4">
-              {[1, 2, 3, 4].map((i) => (
-                <button
-                  key={i}
-                  className="aspect-square rounded-lg bg-gradient-to-br from-primary/10 to-transparent border border-gray-200 dark:border-gray-800 hover:border-primary hover:scale-105 transition-all duration-300"
-                ></button>
-              ))}
+              {productImages.length > 0 ? (
+                productImages.slice(0, 4).map((img, i) => (
+                  <button
+                    key={i}
+                    onClick={() => setSelectedImageIndex(i)}
+                    className={`aspect-square rounded-lg border overflow-hidden transition-all duration-300 ${
+                      selectedImageIndex === i
+                        ? "border-primary ring-2 ring-primary scale-105"
+                        : "border-gray-200 dark:border-gray-800 hover:border-primary hover:scale-105"
+                    }`}
+                  >
+                    <img src={img} alt={`${product.name} ${i + 1}`} className="w-full h-full object-cover" />
+                  </button>
+                ))
+              ) : (
+                [1, 2, 3, 4].map((i) => (
+                  <div
+                    key={i}
+                    className="aspect-square rounded-lg bg-gradient-to-br from-primary/10 to-transparent border border-gray-200 dark:border-gray-800"
+                  ></div>
+                ))
+              )}
             </div>
           </div>
 
@@ -73,83 +193,72 @@ const Product: React.FC = () => {
           <div className="space-y-6 animate-slideInRight">
             <div>
               <h1 className="text-3xl md:text-4xl font-bold mb-2 text-foreground">
-                Custom Personalized Product
+                {product.name}
               </h1>
-              <p className="text-2xl font-bold text-primary mb-4">$34.99</p>
+              <p className="text-2xl font-bold text-primary mb-4">₱{(product.price * 56).toFixed(2)}</p>
               <p className="text-muted-foreground leading-relaxed">
-                Create your own unique design with our high-quality customizable
-                products. Made with premium materials and built to last. Perfect
-                for gifts or personal use.
+                {product.description}
               </p>
             </div>
 
             {/* Size Selection */}
-            <div>
-              <h3 className="font-semibold mb-3 text-foreground">Size</h3>
-              <div className="flex flex-wrap gap-2">
-                {["Small", "Medium", "Large", "X-Large"].map((size) => (
-                  <button
-                    key={size}
-                    onClick={() => setSelectedSize(size)}
-                    className={`px-6 py-2 rounded-full border-2 font-medium transition-all duration-300 ${
-                      selectedSize === size
-                        ? "bg-primary text-primary-foreground border-primary scale-105"
-                        : "border-gray-200 dark:border-gray-800 text-foreground hover:border-primary hover:scale-105"
-                    }`}
-                  >
-                    {size}
-                  </button>
-                ))}
+            {product.sizes && product.sizes.length > 0 && (
+              <div>
+                <h3 className="font-semibold mb-3 text-foreground">Size</h3>
+                <div className="flex flex-wrap gap-2">
+                  {product.sizes.map((size) => (
+                    <button
+                      key={size}
+                      onClick={() => setSelectedSize(size)}
+                      className={`px-6 py-2 rounded-full border-2 font-medium transition-all duration-300 ${
+                        selectedSize === size
+                          ? "bg-primary text-primary-foreground border-primary scale-105"
+                          : "border-gray-200 dark:border-gray-800 text-foreground hover:border-primary hover:scale-105"
+                      }`}
+                    >
+                      {size}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Color Selection */}
-            <div>
-              <h3 className="font-semibold mb-3 text-foreground">Color</h3>
-              <div className="flex flex-wrap gap-3">
-                {[
-                  {
-                    name: "Black",
-                    bg: "bg-black",
-                    border: "border-black",
-                  },
-                  {
-                    name: "White",
-                    bg: "bg-white",
-                    border: "border-gray-300",
-                  },
-                  {
-                    name: "Blue",
-                    bg: "bg-blue-500",
-                    border: "border-blue-500",
-                  },
-                  {
-                    name: "Red",
-                    bg: "bg-red-500",
-                    border: "border-red-500",
-                  },
-                  {
-                    name: "Green",
-                    bg: "bg-green-500",
-                    border: "border-green-500",
-                  },
-                ].map((color) => (
-                  <button
-                    key={color.name}
-                    onClick={() => setSelectedColor(color.name)}
-                    className={`size-10 rounded-full border-2 transition-all duration-300 ${
-                      color.bg
-                    } ${color.border} ${
-                      selectedColor === color.name
-                        ? "ring-2 ring-offset-2 ring-primary scale-110"
-                        : "hover:scale-110 hover:ring-2 hover:ring-offset-2 hover:ring-primary/50"
-                    }`}
-                    aria-label={color.name}
-                    title={color.name}
-                  ></button>
-                ))}
+            {product.colors && product.colors.length > 0 && (
+              <div>
+                <h3 className="font-semibold mb-3 text-foreground">Color</h3>
+                <div className="flex flex-wrap gap-3">
+                  {product.colors.map((color) => {
+                    const colorMap: Record<string, { bg: string; border: string }> = {
+                      black: { bg: "bg-black", border: "border-black" },
+                      white: { bg: "bg-white", border: "border-gray-300" },
+                      blue: { bg: "bg-blue-500", border: "border-blue-500" },
+                      red: { bg: "bg-red-500", border: "border-red-500" },
+                      green: { bg: "bg-green-500", border: "border-green-500" },
+                      yellow: { bg: "bg-yellow-500", border: "border-yellow-500" },
+                      pink: { bg: "bg-pink-500", border: "border-pink-500" },
+                      gray: { bg: "bg-gray-500", border: "border-gray-500" },
+                      navy: { bg: "bg-blue-900", border: "border-blue-900" },
+                      natural: { bg: "bg-amber-100", border: "border-amber-200" },
+                    };
+                    const colorStyle = colorMap[color.toLowerCase()] || { bg: "bg-gray-400", border: "border-gray-400" };
+                    return (
+                      <button
+                        key={color}
+                        onClick={() => setSelectedColor(color)}
+                        className={`size-10 rounded-full border-2 transition-all duration-300 ${colorStyle.bg} ${colorStyle.border} ${
+                          selectedColor === color
+                            ? "ring-2 ring-offset-2 ring-primary scale-110"
+                            : "hover:scale-110 hover:ring-2 hover:ring-offset-2 hover:ring-primary/50"
+                        }`}
+                        aria-label={color}
+                        title={color}
+                      ></button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Quantity */}
             <div>
@@ -177,47 +286,63 @@ const Product: React.FC = () => {
             <div className="space-y-3 pt-4">
               <div className="flex gap-3">
                 <button
-                  onClick={() => {
-                    console.log("Add to cart clicked", {
-                      productId,
-                      quantity,
-                      selectedColor,
-                      selectedSize,
-                    });
+                  onClick={async () => {
+                    const variant = selectedColor && selectedSize 
+                      ? `${selectedColor} - ${selectedSize}` 
+                      : selectedColor || selectedSize || undefined;
+                    
+                    // Find the matching variant ID if variant is selected
+                    let variantId: number | undefined;
+                    if (product.variants && (selectedColor || selectedSize)) {
+                      const matchingVariant = product.variants.find(v => 
+                        (selectedColor ? v.color === selectedColor : !v.color) &&
+                        (selectedSize ? v.size === selectedSize : !v.size)
+                      );
+                      variantId = matchingVariant?.id;
+                    }
+                    
                     const itemToAdd = {
-                      id: productId,
-                      name: "Custom Personalized Product",
-                      price: 34.99,
+                      id: product.id,
+                      productId: parseInt(product.id),
+                      variantId,
+                      name: product.name,
+                      price: product.price,
                       quantity,
-                      variant: `${selectedColor} - ${selectedSize}`,
-                      image: "",
+                      variant,
+                      image: product.image,
                     };
-                    console.log("Adding item:", itemToAdd);
-                    addToCart(itemToAdd);
-                    console.log("Cart updated");
-                    addToast("Added to cart!", "success");
+                    try {
+                      await addToCart(itemToAdd);
+                      addToast("Added to cart!", "success");
+                    } catch (error) {
+                      addToast("Failed to add to cart", "error");
+                    }
                   }}
                   className="flex-1 h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300"
                 >
                   Add to Cart
                 </button>
                 <button
-                  onClick={() => {
+                  onClick={async () => {
                     const wishlistItem = {
-                      id: productId,
-                      name: "Custom Personalized Product",
-                      price: 34.99,
-                      image: "",
-                      productId: productId,
+                      id: product.id,
+                      name: product.name,
+                      price: product.price,
+                      image: product.image,
+                      productId: parseInt(product.id),
                     };
-                    if (isWishlisted) {
-                      removeFromWishlist(productId);
-                      setIsWishlisted(false);
-                      addToast("Removed from wishlist", "info");
-                    } else {
-                      addToWishlist(wishlistItem);
-                      setIsWishlisted(true);
-                      addToast("Added to wishlist!", "success");
+                    try {
+                      if (isWishlisted) {
+                        await removeFromWishlist(product.id);
+                        setIsWishlisted(false);
+                        addToast("Removed from wishlist", "info");
+                      } else {
+                        await addToWishlist(wishlistItem);
+                        setIsWishlisted(true);
+                        addToast("Added to wishlist!", "success");
+                      }
+                    } catch (error) {
+                      addToast("Failed to update wishlist", "error");
                     }
                   }}
                   className={`size-12 flex items-center justify-center rounded-full border-2 transition-all duration-300 ${
@@ -236,7 +361,7 @@ const Product: React.FC = () => {
                 </button>
               </div>
               <Link
-                to={`/design?category=${productCategory}&locked=true`}
+                to={`/design?category=${product.category}&locked=true`}
                 className="w-full h-12 rounded-full border-2 border-gray-200 dark:border-gray-800 text-foreground text-base font-semibold hover:border-primary hover:scale-105 transition-all duration-300 flex items-center justify-center"
               >
                 Customize Design
@@ -269,70 +394,90 @@ const Product: React.FC = () => {
         </div>
 
         {/* Related Products */}
-        <section className="mt-20">
-          <h2 className="text-2xl md:text-3xl font-bold mb-8 text-foreground animate-slideInUp">
-            You May Also Like
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {[1, 2, 3, 4].map((i) => {
-              const relatedProductId = String(
-                (parseInt(productId) + i) % 10 || 1
-              );
-              const isRelatedWishlisted = isInWishlist(relatedProductId);
+        {relatedProducts.length > 0 && (
+          <section className="mt-20">
+            <h2 className="text-2xl md:text-3xl font-bold mb-8 text-foreground animate-slideInUp">
+              You May Also Like
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              {relatedProducts.map((relatedProduct, i) => {
+                const isRelatedWishlisted = isInWishlist(relatedProduct.id);
 
-              return (
-                <div
-                  key={i}
-                  className="group bg-card rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 hover:border-primary hover:shadow-lg hover:scale-105 transform transition-all duration-300 cursor-pointer relative"
-                  style={{
-                    animation: `slideInUp 0.6s ease-out ${
-                      1.2 + i * 0.1
-                    }s backwards`,
-                  }}
-                >
-                  <div className="aspect-square bg-gradient-to-br from-primary/20 to-transparent group-hover:from-primary/30 transition-all duration-300"></div>
-                  <button
-                    onClick={() => {
-                      const wishlistItem = {
-                        id: relatedProductId,
-                        name: `Related Product ${i}`,
-                        price: 29.99 + i * 5,
-                        image: "",
-                        productId: relatedProductId,
-                      };
-                      if (isRelatedWishlisted) {
-                        removeFromWishlist(relatedProductId);
-                      } else {
-                        addToWishlist(wishlistItem);
-                      }
+                return (
+                  <Link
+                    key={relatedProduct.id}
+                    to={`/product/${relatedProduct.id}`}
+                    className="group bg-card rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 hover:border-primary hover:shadow-lg hover:scale-105 transform transition-all duration-300 cursor-pointer relative"
+                    style={{
+                      animation: `slideInUp 0.6s ease-out ${
+                        1.2 + i * 0.1
+                      }s backwards`,
                     }}
-                    className="absolute top-2 right-2 p-2 rounded-full bg-white dark:bg-gray-900 shadow-lg hover:scale-110 transition-all opacity-0 group-hover:opacity-100"
-                    aria-label="Add to wishlist"
                   >
-                    <Heart
-                      className={`size-5 transition-colors ${
-                        isRelatedWishlisted
-                          ? "fill-red-500 text-red-500"
-                          : "text-gray-400 hover:text-red-500"
-                      }`}
-                    />
-                  </button>
-                  <div className="p-4">
-                    <h3 className="font-semibold mb-1 text-foreground group-hover:text-primary transition-colors duration-300">
-                      Related Product {i}
-                    </h3>
-                    <p className="text-sm text-muted-foreground mb-2">
-                      Customizable
-                    </p>
-                    <p className="text-lg font-bold text-foreground">
-                      ${29.99 + i * 5}
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+                    <div className="aspect-square bg-gradient-to-br from-primary/20 to-transparent group-hover:from-primary/30 transition-all duration-300 relative overflow-hidden">
+                      {relatedProduct.image ? (
+                        <img
+                          src={relatedProduct.image}
+                          alt={relatedProduct.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="absolute inset-0 flex items-center justify-center">
+                          <span className="text-4xl font-black text-primary/30">
+                            {relatedProduct.name.charAt(0)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      onClick={async (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const wishlistItem = {
+                          id: relatedProduct.id,
+                          name: relatedProduct.name,
+                          price: relatedProduct.price,
+                          image: relatedProduct.image,
+                          productId: parseInt(relatedProduct.id),
+                        };
+                        try {
+                          if (isRelatedWishlisted) {
+                            await removeFromWishlist(relatedProduct.id);
+                          } else {
+                            await addToWishlist(wishlistItem);
+                          }
+                        } catch (error) {
+                          addToast("Failed to update wishlist", "error");
+                        }
+                      }}
+                      className="absolute top-2 right-2 p-2 rounded-full bg-white dark:bg-gray-900 shadow-lg hover:scale-110 transition-all opacity-0 group-hover:opacity-100"
+                      aria-label="Add to wishlist"
+                    >
+                      <Heart
+                        className={`size-5 transition-colors ${
+                          isRelatedWishlisted
+                            ? "fill-red-500 text-red-500"
+                            : "text-gray-400 hover:text-red-500"
+                        }`}
+                      />
+                    </button>
+                    <div className="p-4">
+                      <h3 className="font-semibold mb-1 text-foreground group-hover:text-primary transition-colors duration-300 line-clamp-1">
+                        {relatedProduct.name}
+                      </h3>
+                      <p className="text-sm text-muted-foreground mb-2 line-clamp-1">
+                        {relatedProduct.description}
+                      </p>
+                      <p className="text-lg font-bold text-foreground">
+                        ₱{(relatedProduct.price * 56).toFixed(2)}
+                      </p>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        )}
       </section>
 
       <Footer />

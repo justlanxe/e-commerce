@@ -10,7 +10,6 @@ import {
   Heart,
   User,
   LogOut,
-  Settings,
   ChevronDown,
 } from "lucide-react";
 import { Link, useNavigate, useLocation } from "react-router-dom";

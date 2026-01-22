@@ -1,4 +1,4 @@
-import React, {
+﻿import React, {
   useEffect,
   useMemo,
   useRef,
@@ -34,8 +34,9 @@ import {
   TabsList,
   TabsTrigger,
 } from "../components/ui/tabs";
-import { useFabricCanvas } from "../hooks/useFabricCanvas";
+import { useFabricCanvas, MUG_ZONES, type MugZone } from "../hooks/useFabricCanvas";
 import { apiService } from "../services/api";
+import { warpDesignForMug, type WarpAngle } from "../lib/warpUtils";
 // Lightweight DOM-to-image export for PNG
 import { toPng } from "html-to-image";
 // Lightweight PDF export from image
@@ -142,14 +143,80 @@ const Editor: React.FC = () => {
     bringToFront,
     sendToBack,
     canvas,
+    setMugMode,
+    mugMode,
+    activeZone,
+    setActiveZone,
+    scrollToZone,
+    zoomIn,
+    zoomOut,
+    resetZoom,
+    zoomLevel,
+    isPanning,
   } = useFabricCanvas({
     backgroundColor: canvasBg,
   });
+  
+  // Fullscreen state
+  const [isCanvasFullscreen, setIsCanvasFullscreen] = useState(false);
+  const [isPreviewFullscreen, setIsPreviewFullscreen] = useState(false);
+  const canvasContainerRef = useRef<HTMLDivElement | null>(null);
+  const previewContainerRef = useRef<HTMLDivElement | null>(null);
+  
+  // Fullscreen toggle functions
+  const toggleCanvasFullscreen = useCallback(() => {
+    if (!canvasContainerRef.current) return;
+    if (!document.fullscreenElement) {
+      canvasContainerRef.current.requestFullscreen().then(() => {
+        setIsCanvasFullscreen(true);
+      }).catch(console.error);
+    } else {
+      document.exitFullscreen().then(() => {
+        setIsCanvasFullscreen(false);
+      }).catch(console.error);
+    }
+  }, []);
+
+  const togglePreviewFullscreen = useCallback(() => {
+    if (!previewContainerRef.current) return;
+    if (!document.fullscreenElement) {
+      previewContainerRef.current.requestFullscreen().then(() => {
+        setIsPreviewFullscreen(true);
+      }).catch(console.error);
+    } else {
+      document.exitFullscreen().then(() => {
+        setIsPreviewFullscreen(false);
+      }).catch(console.error);
+    }
+  }, []);
+
+  // Listen for fullscreen changes
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement) {
+        setIsCanvasFullscreen(false);
+        setIsPreviewFullscreen(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, []);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const replaceFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // State for canvas preview on the product mockup
   const [canvasPreviewUrl, setCanvasPreviewUrl] = useState<string>("");
+
+  // Warped previews for mug angles (cylindrical distortion)
+  const [warpedPreviews, setWarpedPreviews] = useState<Record<WarpAngle, string>>({
+    front: "",
+    back: "",
+    left: "",
+    right: "",
+    detail: "",
+  });
+  const warpDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Track active selection for live updates
   const [activeKind, setActiveKind] = useState<"none" | "text" | "image">(
@@ -193,6 +260,15 @@ const Editor: React.FC = () => {
     fetchById();
   }, [searchParams]);
 
+  // Auto-enable mug mode when product type is mug
+  useEffect(() => {
+    if (productType === "mug") {
+      setMugMode(true);
+    } else {
+      setMugMode(false);
+    }
+  }, [productType, setMugMode]);
+
   useEffect(() => {
     const refreshThemeDefaults = () => {
       const nextText = getCssVarHex("--foreground", "#111827");
@@ -219,8 +295,26 @@ const Editor: React.FC = () => {
     }
   }, [canvas, canvasBg]);
 
+  // Sync active zone with preview angle for mugs
+  useEffect(() => {
+    if (!mugMode || productType !== "mug" || !activeZone) return;
+    
+    // Map zones to preview angles
+    const zoneToAngle: Record<MugZone, string> = {
+      "left-wrap": "left",
+      "front": "front",
+      "right-wrap": "right",
+      "back": "back",
+    };
+    
+    const mappedAngle = zoneToAngle[activeZone];
+    if (mappedAngle && mappedAngle !== selectedAngle) {
+      setSelectedAngle(mappedAngle);
+    }
+  }, [activeZone, mugMode, productType, selectedAngle]);
+
   const canvasHint = useMemo(
-    () => `${fontFamily} • ${fontSize}px • ${color.toUpperCase()}`,
+    () => `${fontFamily} â€¢ ${fontSize}px â€¢ ${color.toUpperCase()}`,
     [fontFamily, fontSize, color],
   );
 
@@ -414,13 +508,23 @@ const Editor: React.FC = () => {
     if (!safe) return;
     const W = canvas.getWidth();
     const H = canvas.getHeight();
+    
+    // For mugs in wrap mode, use panoramic dimensions (4:1 aspect ratio for full cylinder wrap)
+    // This allows editing across all 4 zones: Left Wrap (25%), Front (25%), Right Wrap (25%), Back (25%)
+    const mugPanoramic = mugMode && productType === "mug";
+    
     // Sizes derived from MockupSVG viewBox (1000x640) but centered for visual alignment
     const rects = {
       tote: {
         width: 0.4 * W,
         height: (280 / 640) * H,
       },
-      mug: {
+      mug: mugPanoramic ? {
+        // Panoramic mode: full width minus padding, maintains good height
+        width: W * 0.92,
+        height: H * 0.5,
+      } : {
+        // Single zone mode (legacy): smaller area for single angle editing
         width: 0.24 * W,
         height: (220 / 640) * H,
       },
@@ -444,11 +548,11 @@ const Editor: React.FC = () => {
     });
     safe.setCoords();
     canvas.renderAll();
-  }, [canvas, productType]);
+  }, [canvas, productType, mugMode]);
 
   useEffect(() => {
     updateSafeAreaToProductType();
-  }, [canvas, productType, updateSafeAreaToProductType]);
+  }, [canvas, productType, mugMode, updateSafeAreaToProductType]);
 
   // Update canvas preview whenever canvas changes
   useEffect(() => {
@@ -458,29 +562,41 @@ const Editor: React.FC = () => {
       // Small delay to ensure rendering is complete
       setTimeout(() => {
         try {
-          // Temporarily hide the print area guide
+          // Get the print area bounds for cropping
           const objects = canvas.getObjects();
           // @ts-ignore - accessing custom name property
           const printArea = objects.find((o) => o.name === "printArea");
-          const originalVisible = printArea ? printArea.visible : true;
-
-          if (printArea) {
-            printArea.set({ visible: false });
+          
+          if (!printArea) {
+            const dataUrl = canvas.toDataURL({ format: "png", quality: 1, multiplier: 2 });
+            setCanvasPreviewUrl(dataUrl);
+            return;
           }
 
+          // Hide all guides for clean export
+          const guidesAndLabels = objects.filter((o) => {
+            // @ts-ignore
+            const name = o.name || "";
+            return name === "printArea" || name.startsWith("zoneGuide-") || name.startsWith("zoneLabel-");
+          });
+          
+          const originalVisibility = guidesAndLabels.map((o) => o.visible);
+          guidesAndLabels.forEach((o) => o.set({ visible: false }));
           canvas.renderAll();
 
+          const safeBounds = printArea.getBoundingRect();
           const dataUrl = canvas.toDataURL({
             format: "png",
             quality: 1,
             multiplier: 2,
+            left: safeBounds.left,
+            top: safeBounds.top,
+            width: safeBounds.width,
+            height: safeBounds.height,
           });
 
-          // Restore print area visibility
-          if (printArea) {
-            printArea.set({ visible: originalVisible });
-            canvas.renderAll();
-          }
+          guidesAndLabels.forEach((o, i) => o.set({ visible: originalVisibility[i] }));
+          canvas.renderAll();
 
           setCanvasPreviewUrl(dataUrl);
         } catch (error) {
@@ -507,6 +623,58 @@ const Editor: React.FC = () => {
       canvas.off("selection:cleared", updatePreview);
     };
   }, [canvas]);
+
+  // Generate warped previews for mug product type
+  useEffect(() => {
+    if (productType !== "mug" || !canvasPreviewUrl) {
+      return;
+    }
+
+    // Debounce warp generation
+    if (warpDebounceRef.current) {
+      clearTimeout(warpDebounceRef.current);
+    }
+
+    warpDebounceRef.current = setTimeout(async () => {
+      const angles: WarpAngle[] = ["front", "back", "left", "right", "detail"];
+      const newPreviews: Record<WarpAngle, string> = {
+        front: "",
+        back: "",
+        left: "",
+        right: "",
+        detail: "",
+      };
+
+      try {
+        // Generate warped previews for all angles in parallel
+        const results = await Promise.all(
+          angles.map(async (angle) => {
+            const warped = await warpDesignForMug(
+              canvasPreviewUrl,
+              angle,
+              260, // Match the mug print area width
+              210  // Match the mug print area height
+            );
+            return { angle, warped };
+          })
+        );
+
+        results.forEach(({ angle, warped }) => {
+          newPreviews[angle] = warped;
+        });
+
+        setWarpedPreviews(newPreviews);
+      } catch (error) {
+        console.error("Error generating warped previews:", error);
+      }
+    }, 150);
+
+    return () => {
+      if (warpDebounceRef.current) {
+        clearTimeout(warpDebounceRef.current);
+      }
+    };
+  }, [canvasPreviewUrl, productType]);
 
   // Track canvas changes for undo/redo
   useEffect(() => {
@@ -709,7 +877,7 @@ const Editor: React.FC = () => {
                               {tpl.title}
                               {isLocked && (
                                 <span className="ml-2 text-xs text-muted-foreground">
-                                  🔒
+                                  ðŸ”’
                                 </span>
                               )}
                             </p>
@@ -851,21 +1019,139 @@ const Editor: React.FC = () => {
                   <span className="hidden sm:inline">Redo</span>
                 </Button>
               </div>
-              <div
-                ref={containerRef}
-                className={`relative h-[640px] w-full overflow-hidden rounded-2xl border border-dashed border-primary/40 bg-gradient-to-br from-background via-background to-muted/60 shadow-inner ${
-                  printPreview
-                    ? paperSize === "a4"
-                      ? "print-preview-a4"
-                      : "print-preview-letter"
-                    : ""
-                }`}
-              >
-                {/* Canvas editor layer */}
-                <canvas ref={canvasRef} className="block h-full w-full" />
-                <div className="pointer-events-none absolute inset-0 rounded-2xl bg-[radial-gradient(circle_at_1px_1px,_#e5e7eb_1px,_transparent_0)] [background-size:24px_24px] dark:bg-[radial-gradient(circle_at_1px_1px,_#1f2937_1px,_transparent_0)]" />
-                <div className="pointer-events-none absolute bottom-4 right-4 rounded-lg bg-background/90 px-4 py-2 text-xs text-muted-foreground shadow-sm">
-                  {canvasHint}
+
+              {/* Split view: Canvas on left, Mockup preview on right */}
+              <div className="flex w-full gap-6 h-[640px]">
+                {/* Canvas editor with mug zone selector */}
+                <div className="flex-1 min-w-0 flex flex-col gap-2">
+                  {/* Mug Zone Selector - Only shown when in mug mode */}
+                  {mugMode && productType === "mug" && (
+                    <div className="flex items-center gap-2 p-2 bg-card/80 rounded-xl border border-border">
+                      <span className="text-xs font-medium text-muted-foreground mr-2">Zones:</span>
+                      {MUG_ZONES.map((zone) => (
+                        <button
+                          key={zone.id}
+                          onClick={() => {
+                            setActiveZone(zone.id);
+                            scrollToZone(zone.id);
+                          }}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                            activeZone === zone.id
+                              ? "bg-primary text-primary-foreground shadow-sm"
+                              : "bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground"
+                          }`}
+                          style={{
+                            borderLeft: `3px solid ${zone.color}`,
+                          }}
+                        >
+                          <span
+                            className="w-2 h-2 rounded-full"
+                            style={{ backgroundColor: zone.color }}
+                          />
+                          {zone.label}
+                        </button>
+                      ))}
+                      <div className="ml-auto text-xs text-muted-foreground">
+                        Design wraps around entire mug
+                      </div>
+                    </div>
+                  )}
+                  
+                  <div
+                    ref={containerRef}
+                    className={`relative flex-1 min-w-0 overflow-hidden rounded-2xl border border-dashed border-primary/40 bg-gradient-to-br from-background via-background to-muted/60 shadow-inner ${
+                      printPreview
+                        ? paperSize === "a4"
+                          ? "print-preview-a4"
+                          : "print-preview-letter"
+                        : ""
+                    }`}
+                  >
+                    {/* Canvas editor layer */}
+                    <canvas ref={canvasRef} className="block h-full w-full" />
+                    <div className="pointer-events-none absolute inset-0 rounded-2xl bg-[radial-gradient(circle_at_1px_1px,_#e5e7eb_1px,_transparent_0)] [background-size:24px_24px] dark:bg-[radial-gradient(circle_at_1px_1px,_#1f2937_1px,_transparent_0)]" />
+                    <div className="pointer-events-none absolute bottom-4 right-4 rounded-lg bg-background/90 px-4 py-2 text-xs text-muted-foreground shadow-sm">
+                      {canvasHint}
+                    </div>
+                    
+                    {/* Zone indicator overlay for mug mode */}
+                    {mugMode && productType === "mug" && activeZone && (
+                      <div className="pointer-events-none absolute top-2 left-2 flex items-center gap-2 rounded-lg bg-background/95 px-3 py-1.5 shadow-sm border border-border">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full"
+                          style={{ 
+                            backgroundColor: MUG_ZONES.find(z => z.id === activeZone)?.color || "#22c55e" 
+                          }}
+                        />
+                        <span className="text-xs font-medium">
+                          Editing: {MUG_ZONES.find(z => z.id === activeZone)?.label || "Zone"}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Zoom controls */}
+                    <div className="absolute bottom-4 left-4 flex items-center gap-1 rounded-lg bg-background/95 px-2 py-1 shadow-sm border border-border">
+                      <button
+                        type="button"
+                        onClick={zoomOut}
+                        className="p-1.5 hover:bg-muted rounded transition-colors"
+                        title="Zoom out"
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <circle cx="11" cy="11" r="8"/>
+                          <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                          <line x1="8" y1="11" x2="14" y2="11"/>
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={resetZoom}
+                        className="px-2 py-1 text-xs font-medium hover:bg-muted rounded transition-colors min-w-[48px]"
+                        title="Reset zoom"
+                      >
+                        {Math.round(zoomLevel * 100)}%
+                      </button>
+                      <button
+                        type="button"
+                        onClick={zoomIn}
+                        className="p-1.5 hover:bg-muted rounded transition-colors"
+                        title="Zoom in"
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <circle cx="11" cy="11" r="8"/>
+                          <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                          <line x1="11" y1="8" x2="11" y2="14"/>
+                          <line x1="8" y1="11" x2="14" y2="11"/>
+                        </svg>
+                      </button>
+                      {isPanning && (
+                        <span className="ml-2 text-xs text-muted-foreground">Panning...</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live mockup preview */}
+                <div className="w-[380px] flex-shrink-0 rounded-2xl border border-border bg-card/50 p-4 flex flex-col">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      {selectedAngle.charAt(0).toUpperCase() + selectedAngle.slice(1)} Preview
+                    </h3>
+                    <span className="text-xs text-muted-foreground capitalize">
+                      {productType}
+                    </span>
+                  </div>
+                  <div className="flex-1 flex items-center justify-center bg-gradient-to-br from-muted/20 to-muted/5 rounded-xl overflow-hidden">
+                    <MockupSVG
+                      type={productType}
+                      angle={selectedAngle}
+                      canvasPreview={canvasPreviewUrl}
+                      warpedPreview={warpedPreviews[selectedAngle as WarpAngle]}
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground text-center mt-3">
+                    Live preview with cylindrical warp
+                  </p>
                 </div>
               </div>
             </div>
@@ -1093,6 +1379,7 @@ const Editor: React.FC = () => {
             productType={productType}
             selectedAngle={selectedAngle}
             canvasPreview={canvasPreviewUrl}
+            warpedPreviews={warpedPreviews}
             onAngleSelect={(angle) => {
               setSelectedAngle(angle);
               // Keep modal open after selecting an angle
@@ -1118,6 +1405,7 @@ interface AngleSelectorModalProps {
   productType: ProductType;
   selectedAngle: string;
   canvasPreview: string;
+  warpedPreviews: Record<WarpAngle, string>;
   onAngleSelect: (angle: string) => void;
   onClose: () => void;
 }
@@ -1126,6 +1414,7 @@ const AngleSelectorModal: React.FC<AngleSelectorModalProps> = ({
   productType,
   selectedAngle,
   canvasPreview,
+  warpedPreviews,
   onAngleSelect,
   onClose,
 }) => {
@@ -1201,6 +1490,7 @@ const AngleSelectorModal: React.FC<AngleSelectorModalProps> = ({
                   type={productType}
                   angle={selectedAngle}
                   canvasPreview={canvasPreview}
+                  warpedPreview={warpedPreviews[selectedAngle as WarpAngle]}
                 />
               </div>
             </div>
@@ -1210,7 +1500,7 @@ const AngleSelectorModal: React.FC<AngleSelectorModalProps> = ({
         {/* Footer */}
         <div className="flex items-center justify-between p-4 bg-card border-t border-gray-200 dark:border-gray-800">
           <p className="text-xs text-muted-foreground">
-            ✨ Tap any angle option to preview your design
+            âœ¨ Tap any angle option to preview your design
           </p>
           <button
             onClick={onClose}
@@ -1969,7 +2259,11 @@ const MockupSVG: React.FC<{
   type: "tote" | "mug" | "shirt" | "generic";
   angle?: string;
   canvasPreview?: string;
-}> = ({ type, angle = "front", canvasPreview }) => {
+  warpedPreview?: string;
+}> = ({ type, angle = "front", canvasPreview, warpedPreview }) => {
+  // For mugs, use warpedPreview if available (cylindrical distortion)
+  const mugDesignPreview = type === "mug" && warpedPreview ? warpedPreview : canvasPreview;
+  
   return (
     <svg
       className="pointer-events-none w-full h-full"
@@ -2070,8 +2364,8 @@ const MockupSVG: React.FC<{
             opacity="0.6"
           />
 
-          {/* Design area with perspective */}
-          {canvasPreview && (
+          {/* Design area with cylindrical warp */}
+          {mugDesignPreview && (
             <g>
               <defs>
                 <clipPath id="mug-front-clip">
@@ -2079,7 +2373,7 @@ const MockupSVG: React.FC<{
                 </clipPath>
               </defs>
               <image
-                href={canvasPreview}
+                href={mugDesignPreview}
                 x="370"
                 y="245"
                 width="260"
@@ -2153,7 +2447,7 @@ const MockupSVG: React.FC<{
             strokeLinecap="round"
           />
 
-          {canvasPreview && (
+          {mugDesignPreview && (
             <g>
               <defs>
                 <clipPath id="mug-back-clip">
@@ -2161,7 +2455,7 @@ const MockupSVG: React.FC<{
                 </clipPath>
               </defs>
               <image
-                href={canvasPreview}
+                href={mugDesignPreview}
                 x="370"
                 y="245"
                 width="260"
@@ -2225,7 +2519,7 @@ const MockupSVG: React.FC<{
             />
           )}
 
-          {canvasPreview && (
+          {mugDesignPreview && (
             <g>
               <defs>
                 <clipPath id="mug-side-clip">
@@ -2233,7 +2527,7 @@ const MockupSVG: React.FC<{
                 </clipPath>
               </defs>
               <image
-                href={canvasPreview}
+                href={mugDesignPreview}
                 x="420"
                 y="245"
                 width="160"
@@ -2666,3 +2960,12 @@ const MockupPreviewSVG: React.FC<{ type: "tote" | "mug" | "shirt" }> = ({
 };
 
 export default Editor;
+
+
+
+
+
+
+
+
+

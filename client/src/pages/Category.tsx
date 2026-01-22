@@ -4,6 +4,8 @@ import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
+import { apiService } from "../services/api";
+import type { Product } from "../services/api";
 import {
   Pagination,
   PaginationContent,
@@ -19,6 +21,9 @@ const Category: React.FC = () => {
   const { addToCart } = useCart();
   const { addToast } = useToast();
   const [currentPage, setCurrentPage] = useState(1);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [totalCount, setTotalCount] = useState(0);
   const itemsPerPage = 9;
 
   // Scroll to top when category changes or page changes
@@ -26,31 +31,45 @@ const Category: React.FC = () => {
     window.scrollTo(0, 0);
   }, [categoryName, currentPage]);
 
+  // Fetch products from API
+  useEffect(() => {
+    const fetchProducts = async () => {
+      try {
+        setLoading(true);
+        const category = categoryName === "all" ? undefined : categoryName;
+        const data = await apiService.getProducts({
+          category,
+          page: currentPage,
+          page_size: itemsPerPage,
+        });
+        setProducts(data);
+        // For now, estimate total count (backend will provide this with pagination)
+        setTotalCount(data.length > 0 ? data.length * 5 : 0);
+      } catch (error) {
+        console.error("Error fetching products:", error);
+        addToast("Failed to load products", "error");
+        setProducts([]);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchProducts();
+  }, [categoryName, currentPage, addToast]);
+
   const getCategoryTitle = () => {
     const titles: { [key: string]: string } = {
       "tote-bags": "Tote Bags",
       mugs: "Mugs",
       shirts: "Shirts",
+      hoodies: "Hoodies",
+      hats: "Hats",
       all: "All Products",
     };
     return titles[categoryName || ""] || "Products";
   };
 
-  const getTotalProducts = () => {
-    if (categoryName === "all") return 48;
-    return 36;
-  };
-
-  const totalPages = Math.ceil(getTotalProducts() / itemsPerPage);
-
-  const getCurrentPageProducts = () => {
-    const startIndex = (currentPage - 1) * itemsPerPage;
-    const endIndex = startIndex + itemsPerPage;
-    return Array.from({ length: getTotalProducts() }, (_, i) => i + 1).slice(
-      startIndex,
-      endIndex,
-    );
-  };
+  const totalPages = Math.max(1, Math.ceil(totalCount / itemsPerPage));
 
   const handlePageChange = (page: number) => {
     if (page >= 1 && page <= totalPages) {
@@ -89,19 +108,33 @@ const Category: React.FC = () => {
     return pages;
   };
 
-  const handleAddToCart = (e: React.MouseEvent, productId: number) => {
+  const handleAddToCart = async (e: React.MouseEvent, product: Product) => {
     e.preventDefault();
     e.stopPropagation();
 
-    addToCart({
-      id: String(productId),
-      name: `${getCategoryTitle().slice(0, -1)} Design ${productId}`,
-      price: 29.99 + productId * 3,
-      quantity: 1,
-      image: "",
-    });
+    try {
+      const productIdNum = parseInt(product.id);
+      if (isNaN(productIdNum)) {
+        console.error("Invalid product ID:", product.id);
+        addToast("Invalid product ID", "error");
+        return;
+      }
 
-    addToast("Added to cart!", "success");
+      const itemToAdd = {
+        id: product.id,
+        productId: productIdNum,
+        name: product.name,
+        price: product.price,
+        quantity: 1,
+        image: product.image,
+      };
+
+      await addToCart(itemToAdd);
+      addToast("Added to cart!", "success");
+    } catch (error) {
+      console.error("Error adding to cart:", error);
+      addToast("Failed to add to cart", "error");
+    }
   };
 
   return (
@@ -203,9 +236,15 @@ const Category: React.FC = () => {
             {/* Sort and View Options */}
             <div className="flex items-center justify-between mb-6 animate-slideInUp">
               <p className="text-sm text-muted-foreground">
-                Showing {(currentPage - 1) * itemsPerPage + 1}-
-                {Math.min(currentPage * itemsPerPage, getTotalProducts())} of{" "}
-                {getTotalProducts()} products
+                {loading ? (
+                  "Loading..."
+                ) : (
+                  <>
+                    Showing {products.length > 0 ? (currentPage - 1) * itemsPerPage + 1 : 0}-
+                    {Math.min(currentPage * itemsPerPage, totalCount)} of{" "}
+                    {totalCount} products
+                  </>
+                )}
               </p>
               <select className="bg-card border border-gray-200 dark:border-gray-800 text-foreground rounded-lg px-4 py-2 text-sm hover:border-primary transition-colors duration-300">
                 <option>Most Popular</option>
@@ -217,98 +256,132 @@ const Category: React.FC = () => {
 
             {/* Product Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
-              {getCurrentPageProducts().map((i, idx) => (
-                <div
-                  key={i}
-                  className="group bg-card rounded-2xl overflow-hidden border border-gray-200/60 dark:border-gray-700/60 hover:border-primary/60 hover:shadow-2xl hover:shadow-primary/10 transition-all duration-500"
-                  style={{
-                    animation: `slideInUp 0.6s ease-out ${
-                      0.1 + (idx % 3) * 0.1
-                    }s backwards`,
-                  }}
-                >
-                  <Link to={`/product/${i}`} className="block">
-                    <div className="aspect-square bg-gradient-to-br from-primary/5 via-primary/10 to-primary/5 relative overflow-hidden">
-                      {/* Decorative grid pattern */}
-                      <div
-                        className="absolute inset-0 opacity-[0.03]"
-                        style={{
-                          backgroundImage:
-                            "radial-gradient(circle, currentColor 1px, transparent 1px)",
-                          backgroundSize: "20px 20px",
-                        }}
-                      ></div>
-                      {/* Product image placeholder with text */}
-                      <div className="absolute inset-0 flex items-center justify-center">
-                        <div className="text-center p-6 transition-transform duration-500 group-hover:scale-110">
-                          <div className="relative inline-block">
-                            <div className="text-7xl font-black text-primary/30 mb-3 transition-colors duration-500 group-hover:text-primary/50">
-                              {i}
-                            </div>
-                            <div className="absolute -inset-2 bg-primary/5 rounded-full blur-xl -z-10 group-hover:bg-primary/10 transition-colors duration-500"></div>
-                          </div>
-                          <p className="text-sm font-semibold text-muted-foreground/70 uppercase tracking-wider">
-                            {getCategoryTitle().slice(0, -1)}
-                          </p>
-                        </div>
-                      </div>
-                      {/* Hover overlay */}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
-                    </div>
-                  </Link>
-                  <div className="p-5">
-                    <Link to={`/product/${i}`}>
-                      <h3 className="font-bold text-lg mb-1.5 text-foreground group-hover:text-primary transition-colors duration-300 line-clamp-1">
-                        {getCategoryTitle().slice(0, -1)} Design {i}
-                      </h3>
-                      <p className="text-sm text-muted-foreground mb-4 flex items-center gap-1.5">
-                        <svg
-                          className="w-4 h-4"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"
-                          />
-                        </svg>
-                        Fully Customizable
-                      </p>
-                    </Link>
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <p className="text-2xl font-bold text-foreground">
-                          ₱{((29.99 + i * 3) * 56).toFixed(2)}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          Free shipping
-                        </p>
-                      </div>
-                      <button
-                        onClick={(e) => handleAddToCart(e, i)}
-                        className="h-10 w-10 flex items-center justify-center rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25 active:scale-95 transition-all duration-300"
-                      >
-                        <svg
-                          className="size-5"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M12 4v16m8-8H4"
-                          />
-                        </svg>
-                      </button>
+              {loading ? (
+                // Loading skeletons
+                [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
+                  <div
+                    key={i}
+                    className="bg-card rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 animate-pulse"
+                  >
+                    <div className="aspect-square bg-gray-200 dark:bg-gray-700"></div>
+                    <div className="p-5 space-y-3">
+                      <div className="h-6 bg-gray-200 dark:bg-gray-700 rounded"></div>
+                      <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-2/3"></div>
+                      <div className="h-8 bg-gray-200 dark:bg-gray-700 rounded w-1/2"></div>
                     </div>
                   </div>
+                ))
+              ) : products.length > 0 ? (
+                products.map((product, idx) => (
+                  <div
+                    key={product.id}
+                    className="group bg-card rounded-2xl overflow-hidden border border-gray-200/60 dark:border-gray-700/60 hover:border-primary/60 hover:shadow-2xl hover:shadow-primary/10 transition-all duration-500"
+                    style={{
+                      animation: `slideInUp 0.6s ease-out ${
+                        0.1 + (idx % 3) * 0.1
+                      }s backwards`,
+                    }}
+                  >
+                    <Link to={`/product/${product.id}`} className="block">
+                      <div className="aspect-square bg-gradient-to-br from-primary/5 via-primary/10 to-primary/5 relative overflow-hidden">
+                        {product.image ? (
+                          <img
+                            src={product.image}
+                            alt={product.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <>
+                            {/* Decorative grid pattern */}
+                            <div
+                              className="absolute inset-0 opacity-[0.03]"
+                              style={{
+                                backgroundImage:
+                                  "radial-gradient(circle, currentColor 1px, transparent 1px)",
+                                backgroundSize: "20px 20px",
+                              }}
+                            ></div>
+                            {/* Product image placeholder with text */}
+                            <div className="absolute inset-0 flex items-center justify-center">
+                              <div className="text-center p-6 transition-transform duration-500 group-hover:scale-110">
+                                <div className="relative inline-block">
+                                  <div className="text-7xl font-black text-primary/30 mb-3 transition-colors duration-500 group-hover:text-primary/50">
+                                    {product.name.charAt(0)}
+                                  </div>
+                                  <div className="absolute -inset-2 bg-primary/5 rounded-full blur-xl -z-10 group-hover:bg-primary/10 transition-colors duration-500"></div>
+                                </div>
+                                <p className="text-sm font-semibold text-muted-foreground/70 uppercase tracking-wider">
+                                  {getCategoryTitle().slice(0, -1)}
+                                </p>
+                              </div>
+                            </div>
+                          </>
+                        )}
+                        {/* Hover overlay */}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
+                      </div>
+                    </Link>
+                    <div className="p-5">
+                      <Link to={`/product/${product.id}`}>
+                        <h3 className="font-bold text-lg mb-1.5 text-foreground group-hover:text-primary transition-colors duration-300 line-clamp-1">
+                          {product.name}
+                        </h3>
+                        <p className="text-sm text-muted-foreground mb-4 flex items-center gap-1.5 line-clamp-1">
+                          <svg
+                            className="w-4 h-4"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth={2}
+                              d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"
+                            />
+                          </svg>
+                          {product.description}
+                        </p>
+                      </Link>
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-2xl font-bold text-foreground">
+                            ₱{(product.price * 56).toFixed(2)}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            Free shipping
+                          </p>
+                        </div>
+                        <button
+                          onClick={(e) => handleAddToCart(e, product)}
+                          className="h-10 w-10 flex items-center justify-center rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25 active:scale-95 transition-all duration-300"
+                        >
+                          <svg
+                            className="size-5"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth={2}
+                              d="M12 4v16m8-8H4"
+                            />
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div className="col-span-3 text-center py-12">
+                  <p className="text-muted-foreground mb-2">No products found in this category.</p>
+                  <Link to="/admin/add-product" className="text-primary hover:underline">
+                    Add a product
+                  </Link>
                 </div>
-              ))}
+              )}
             </div>
 
             {/* Pagination */}
