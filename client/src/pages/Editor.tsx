@@ -160,14 +160,13 @@ const Editor: React.FC = () => {
   // Fullscreen state
   const [isCanvasFullscreen, setIsCanvasFullscreen] = useState(false);
   const [isPreviewFullscreen, setIsPreviewFullscreen] = useState(false);
-  const canvasContainerRef = useRef<HTMLDivElement | null>(null);
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
   
   // Fullscreen toggle functions
   const toggleCanvasFullscreen = useCallback(() => {
-    if (!canvasContainerRef.current) return;
+    if (!containerRef.current) return;
     if (!document.fullscreenElement) {
-      canvasContainerRef.current.requestFullscreen().then(() => {
+      containerRef.current.requestFullscreen().then(() => {
         setIsCanvasFullscreen(true);
       }).catch(console.error);
     } else {
@@ -1127,19 +1126,69 @@ const Editor: React.FC = () => {
                       {isPanning && (
                         <span className="ml-2 text-xs text-muted-foreground">Panning...</span>
                       )}
+                      <div className="w-px h-4 bg-border mx-1" />
+                      <button
+                        type="button"
+                        onClick={toggleCanvasFullscreen}
+                        className="p-1.5 hover:bg-muted rounded transition-colors"
+                        title={isCanvasFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                      >
+                        {isCanvasFullscreen ? (
+                          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <polyline points="4 14 10 14 10 20"/>
+                            <polyline points="20 10 14 10 14 4"/>
+                            <line x1="14" y1="10" x2="21" y2="3"/>
+                            <line x1="3" y1="21" x2="10" y2="14"/>
+                          </svg>
+                        ) : (
+                          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <polyline points="15 3 21 3 21 9"/>
+                            <polyline points="9 21 3 21 3 15"/>
+                            <line x1="21" y1="3" x2="14" y2="10"/>
+                            <line x1="3" y1="21" x2="10" y2="14"/>
+                          </svg>
+                        )}
+                      </button>
                     </div>
                   </div>
                 </div>
 
                 {/* Live mockup preview */}
-                <div className="w-[380px] flex-shrink-0 rounded-2xl border border-border bg-card/50 p-4 flex flex-col">
+                <div 
+                  ref={previewContainerRef}
+                  className={`w-[380px] flex-shrink-0 rounded-2xl border border-border bg-card/50 p-4 flex flex-col ${isPreviewFullscreen ? "fixed inset-0 z-50 w-full h-full" : ""}`}
+                >
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-semibold text-foreground">
                       {selectedAngle.charAt(0).toUpperCase() + selectedAngle.slice(1)} Preview
                     </h3>
-                    <span className="text-xs text-muted-foreground capitalize">
-                      {productType}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-muted-foreground capitalize">
+                        {productType}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={togglePreviewFullscreen}
+                        className="p-1 hover:bg-muted rounded transition-colors"
+                        title={isPreviewFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                      >
+                        {isPreviewFullscreen ? (
+                          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <polyline points="4 14 10 14 10 20"/>
+                            <polyline points="20 10 14 10 14 4"/>
+                            <line x1="14" y1="10" x2="21" y2="3"/>
+                            <line x1="3" y1="21" x2="10" y2="14"/>
+                          </svg>
+                        ) : (
+                          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <polyline points="15 3 21 3 21 9"/>
+                            <polyline points="9 21 3 21 3 15"/>
+                            <line x1="21" y1="3" x2="14" y2="10"/>
+                            <line x1="3" y1="21" x2="10" y2="14"/>
+                          </svg>
+                        )}
+                      </button>
+                    </div>
                   </div>
                   <div className="flex-1 flex items-center justify-center bg-gradient-to-br from-muted/20 to-muted/5 rounded-xl overflow-hidden">
                     <MockupSVG
@@ -2960,6 +3009,11 @@ const MockupPreviewSVG: React.FC<{ type: "tote" | "mug" | "shirt" }> = ({
 };
 
 export default Editor;
+
+
+
+
+
 
 
 
