@@ -42,6 +42,7 @@ import { toPng } from "html-to-image";
 // Lightweight PDF export from image
 import { jsPDF } from "jspdf";
 import Mug3DPreview from "../components/Mug3DPreview";
+import ToteBag3DPreview from "../components/ToteBag3DPreview";
 
 type ProductTemplateKey = "tote" | "mug" | "shirt";
 type ProductType = ProductTemplateKey | "generic";
@@ -1202,6 +1203,14 @@ const Editor: React.FC = () => {
                       <Mug3DPreview
                         designUrl={canvasPreviewUrl}
                         mugColor="#ffffff"
+                        autoRotate={true}
+                        enableZoom={true}
+                        height="100%"
+                      />
+                    ) : productType === "tote" ? (
+                      <ToteBag3DPreview
+                        designUrl={canvasPreviewUrl}
+                        bagColor="#f5f5f0"
                         autoRotate={true}
                         enableZoom={true}
                         height="100%"
