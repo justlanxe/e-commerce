@@ -41,6 +41,7 @@ import { warpDesignForMug, type WarpAngle } from "../lib/warpUtils";
 import { toPng } from "html-to-image";
 // Lightweight PDF export from image
 import { jsPDF } from "jspdf";
+import Mug3DPreview from "../components/Mug3DPreview";
 
 type ProductTemplateKey = "tote" | "mug" | "shirt";
 type ProductType = ProductTemplateKey | "generic";
@@ -566,8 +567,11 @@ const Editor: React.FC = () => {
           // @ts-ignore - accessing custom name property
           const printArea = objects.find((o) => o.name === "printArea");
           
+          console.log("[Editor] Generating canvas preview, printArea found:", !!printArea);
+          
           if (!printArea) {
             const dataUrl = canvas.toDataURL({ format: "png", quality: 1, multiplier: 2 });
+            console.log("[Editor] Canvas preview generated (full), length:", dataUrl.length);
             setCanvasPreviewUrl(dataUrl);
             return;
           }
@@ -584,6 +588,8 @@ const Editor: React.FC = () => {
           canvas.renderAll();
 
           const safeBounds = printArea.getBoundingRect();
+          console.log("[Editor] Safe bounds:", safeBounds);
+          
           const dataUrl = canvas.toDataURL({
             format: "png",
             quality: 1,
@@ -597,6 +603,7 @@ const Editor: React.FC = () => {
           guidesAndLabels.forEach((o, i) => o.set({ visible: originalVisibility[i] }));
           canvas.renderAll();
 
+          console.log("[Editor] Canvas preview generated (cropped), length:", dataUrl.length);
           setCanvasPreviewUrl(dataUrl);
         } catch (error) {
           console.error("Error generating canvas preview:", error);
@@ -1191,12 +1198,22 @@ const Editor: React.FC = () => {
                     </div>
                   </div>
                   <div className="flex-1 flex items-center justify-center bg-gradient-to-br from-muted/20 to-muted/5 rounded-xl overflow-hidden">
-                    <MockupSVG
-                      type={productType}
-                      angle={selectedAngle}
-                      canvasPreview={canvasPreviewUrl}
-                      warpedPreview={warpedPreviews[selectedAngle as WarpAngle]}
-                    />
+                    {productType === "mug" ? (
+                      <Mug3DPreview
+                        designUrl={canvasPreviewUrl}
+                        mugColor="#ffffff"
+                        autoRotate={true}
+                        enableZoom={true}
+                        height="100%"
+                      />
+                    ) : (
+                      <MockupSVG
+                        type={productType}
+                        angle={selectedAngle}
+                        canvasPreview={canvasPreviewUrl}
+                        warpedPreview={warpedPreviews[selectedAngle as WarpAngle]}
+                      />
+                    )}
                   </div>
                   <p className="text-xs text-muted-foreground text-center mt-3">
                     Live preview with cylindrical warp
