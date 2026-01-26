@@ -41,10 +41,10 @@ media/
 # Static files
 staticfiles/
 
-# Firebase Admin SDK credentials
-firebase-service-account.json
-firebase-credentials.json
-*-firebase-adminsdk-*.json
+# # Firebase Admin SDK credentials
+# firebase-service-account.json
+# firebase-credentials.json
+# *-firebase-adminsdk-*.json
 
 # Environment variables
 # .env
