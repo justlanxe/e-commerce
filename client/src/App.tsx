@@ -32,35 +32,34 @@ function App() {
           <Router>
             <SessionManager />
             <Routes>
-                <Route path="/" element={<Home />} />
-                <Route path="/search" element={<SearchResults />} />
-                <Route path="/category/:categoryName" element={<Category />} />
-                <Route path="/product/:productId" element={<Product />} />
-                <Route path="/login" element={<Login />} />
-                <Route path="/signup" element={<Signup />} />
-                <Route
-                  path="/dashboard"
-                  element={
-                    <ProtectedRoute>
-                      <Dashboard />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route path="/design" element={<Editor />} />
-                <Route path="/cart" element={<Cart />} />
-                <Route path="/checkout" element={<Checkout />} />
-                <Route path="/contact" element={<ContactUs />} />
-                <Route path="/shipping" element={<ShippingInfo />} />
-                <Route path="/returns" element={<Returns />} />
-                <Route path="/faq" element={<FAQ />} />
-                <Route path="/privacy" element={<PrivacyPolicy />} />
-                <Route path="/terms" element={<TermsOfService />} />
-                <Route path="/admin/add-product" element={<AddProductForm />} />
-                <Route path="/admin/products" element={<AllProductsPage />} />
-              </Routes>
-            </Router>
-          </CartProvider>
-
+              <Route path="/" element={<Home />} />
+              <Route path="/search" element={<SearchResults />} />
+              <Route path="/category/:categoryName" element={<Category />} />
+              <Route path="/product/:productId" element={<Product />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/signup" element={<Signup />} />
+              <Route
+                path="/dashboard"
+                element={
+                  <ProtectedRoute>
+                    <Dashboard />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="/design" element={<Editor />} />
+              <Route path="/cart" element={<Cart />} />
+              <Route path="/checkout" element={<Checkout />} />
+              <Route path="/contact" element={<ContactUs />} />
+              <Route path="/shipping" element={<ShippingInfo />} />
+              <Route path="/returns" element={<Returns />} />
+              <Route path="/faq" element={<FAQ />} />
+              <Route path="/privacy" element={<PrivacyPolicy />} />
+              <Route path="/terms" element={<TermsOfService />} />
+              <Route path="/admin/add-product" element={<AddProductForm />} />
+              <Route path="/admin/products" element={<AllProductsPage />} />
+            </Routes>
+          </Router>
+        </CartProvider>
       </AuthProvider>
     </ToastProvider>
   );

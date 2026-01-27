@@ -40,18 +40,22 @@ const Product: React.FC = () => {
         if (data.colors && data.colors.length > 0) {
           setSelectedColor(data.colors[0]);
         }
-        
+
         // Fetch related products (same category, exclude current product)
         try {
-          const related = await apiService.getProducts({ 
-            category: data.category, 
-            page_size: 5 
+          const related = await apiService.getProducts({
+            category: data.category,
+            page_size: 5,
           });
-          setRelatedProducts(related.filter(p => p.id !== data.id).slice(0, 4));
+          setRelatedProducts(
+            related.filter((p) => p.id !== data.id).slice(0, 4),
+          );
         } catch {
           // Fallback: get any products if category filter fails
           const allProducts = await apiService.getProducts({ page_size: 5 });
-          setRelatedProducts(allProducts.filter(p => p.id !== data.id).slice(0, 4));
+          setRelatedProducts(
+            allProducts.filter((p) => p.id !== data.id).slice(0, 4),
+          );
         }
       } catch (error) {
         console.error("Error fetching product:", error);
@@ -88,7 +92,10 @@ const Product: React.FC = () => {
               <div className="aspect-square rounded-2xl bg-gray-200 dark:bg-gray-700"></div>
               <div className="grid grid-cols-4 gap-4">
                 {[1, 2, 3, 4].map((i) => (
-                  <div key={i} className="aspect-square rounded-lg bg-gray-200 dark:bg-gray-700"></div>
+                  <div
+                    key={i}
+                    className="aspect-square rounded-lg bg-gray-200 dark:bg-gray-700"
+                  ></div>
                 ))}
               </div>
             </div>
@@ -111,7 +118,9 @@ const Product: React.FC = () => {
         <Header />
         <section className="max-w-7xl mx-auto px-4 md:px-10 py-16 text-center">
           <h1 className="text-2xl font-bold mb-4">Product Not Found</h1>
-          <p className="text-muted-foreground mb-6">The product you're looking for doesn't exist.</p>
+          <p className="text-muted-foreground mb-6">
+            The product you're looking for doesn't exist.
+          </p>
           <Link to="/category/all" className="text-primary hover:underline">
             Browse all products
           </Link>
@@ -155,28 +164,30 @@ const Product: React.FC = () => {
               )}
             </div>
             <div className="grid grid-cols-4 gap-4">
-              {productImages.length > 0 ? (
-                productImages.slice(0, 4).map((img, i) => (
-                  <button
-                    key={i}
-                    onClick={() => setSelectedImageIndex(i)}
-                    className={`aspect-square rounded-lg border overflow-hidden transition-all duration-300 ${
-                      selectedImageIndex === i
-                        ? "border-primary ring-2 ring-primary scale-105"
-                        : "border-gray-200 dark:border-gray-800 hover:border-primary hover:scale-105"
-                    }`}
-                  >
-                    <img src={img} alt={`${product.name} ${i + 1}`} className="w-full h-full object-cover" />
-                  </button>
-                ))
-              ) : (
-                [1, 2, 3, 4].map((i) => (
-                  <div
-                    key={i}
-                    className="aspect-square rounded-lg bg-gradient-to-br from-primary/10 to-transparent border border-gray-200 dark:border-gray-800"
-                  ></div>
-                ))
-              )}
+              {productImages.length > 0
+                ? productImages.slice(0, 4).map((img, i) => (
+                    <button
+                      key={i}
+                      onClick={() => setSelectedImageIndex(i)}
+                      className={`aspect-square rounded-lg border overflow-hidden transition-all duration-300 ${
+                        selectedImageIndex === i
+                          ? "border-primary ring-2 ring-primary scale-105"
+                          : "border-gray-200 dark:border-gray-800 hover:border-primary hover:scale-105"
+                      }`}
+                    >
+                      <img
+                        src={img}
+                        alt={`${product.name} ${i + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ))
+                : [1, 2, 3, 4].map((i) => (
+                    <div
+                      key={i}
+                      className="aspect-square rounded-lg bg-gradient-to-br from-primary/10 to-transparent border border-gray-200 dark:border-gray-800"
+                    ></div>
+                  ))}
             </div>
           </div>
 
@@ -186,7 +197,9 @@ const Product: React.FC = () => {
               <h1 className="text-3xl md:text-4xl font-bold mb-2 text-foreground">
                 {product.name}
               </h1>
-              <p className="text-2xl font-bold text-primary mb-4">₱{(product.price * 56).toFixed(2)}</p>
+              <p className="text-2xl font-bold text-primary mb-4">
+                ₱{(product.price * 56).toFixed(2)}
+              </p>
               <p className="text-muted-foreground leading-relaxed">
                 {product.description}
               </p>
@@ -220,19 +233,31 @@ const Product: React.FC = () => {
                 <h3 className="font-semibold mb-3 text-foreground">Color</h3>
                 <div className="flex flex-wrap gap-3">
                   {product.colors.map((color) => {
-                    const colorMap: Record<string, { bg: string; border: string }> = {
+                    const colorMap: Record<
+                      string,
+                      { bg: string; border: string }
+                    > = {
                       black: { bg: "bg-black", border: "border-black" },
                       white: { bg: "bg-white", border: "border-gray-300" },
                       blue: { bg: "bg-blue-500", border: "border-blue-500" },
                       red: { bg: "bg-red-500", border: "border-red-500" },
                       green: { bg: "bg-green-500", border: "border-green-500" },
-                      yellow: { bg: "bg-yellow-500", border: "border-yellow-500" },
+                      yellow: {
+                        bg: "bg-yellow-500",
+                        border: "border-yellow-500",
+                      },
                       pink: { bg: "bg-pink-500", border: "border-pink-500" },
                       gray: { bg: "bg-gray-500", border: "border-gray-500" },
                       navy: { bg: "bg-blue-900", border: "border-blue-900" },
-                      natural: { bg: "bg-amber-100", border: "border-amber-200" },
+                      natural: {
+                        bg: "bg-amber-100",
+                        border: "border-amber-200",
+                      },
                     };
-                    const colorStyle = colorMap[color.toLowerCase()] || { bg: "bg-gray-400", border: "border-gray-400" };
+                    const colorStyle = colorMap[color.toLowerCase()] || {
+                      bg: "bg-gray-400",
+                      border: "border-gray-400",
+                    };
                     return (
                       <button
                         key={color}
@@ -278,20 +303,24 @@ const Product: React.FC = () => {
               <div className="flex gap-3">
                 <button
                   onClick={async () => {
-                    const variant = selectedColor && selectedSize 
-                      ? `${selectedColor} - ${selectedSize}` 
-                      : selectedColor || selectedSize || undefined;
-                    
+                    const variant =
+                      selectedColor && selectedSize
+                        ? `${selectedColor} - ${selectedSize}`
+                        : selectedColor || selectedSize || undefined;
+
                     // Find the matching variant ID if variant is selected
                     let variantId: number | undefined;
                     if (product.variants && (selectedColor || selectedSize)) {
-                      const matchingVariant = product.variants.find(v => 
-                        (selectedColor ? v.color === selectedColor : !v.color) &&
-                        (selectedSize ? v.size === selectedSize : !v.size)
+                      const matchingVariant = product.variants.find(
+                        (v) =>
+                          (selectedColor
+                            ? v.color === selectedColor
+                            : !v.color) &&
+                          (selectedSize ? v.size === selectedSize : !v.size),
                       );
                       variantId = matchingVariant?.id;
                     }
-                    
+
                     const itemToAdd = {
                       id: product.id,
                       productId: parseInt(product.id),

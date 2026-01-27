@@ -151,6 +151,15 @@ body {
   animation: scaleIn 0.6s ease-out;
 }
 
+.scrollbar-hide {
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* Internet Explorer and Edge */
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none; /* Chrome, Safari, and Opera */
+}
+
 /* Print preview helpers for common paper sizes */
 .print-preview-a4 {
   aspect-ratio: 210 / 297; /* A4 portrait ratio */
