@@ -22,6 +22,7 @@ import TermsOfService from "./pages/TermsOfService";
 import SearchResults from "./pages/SearchResults";
 import AddProductForm from "./pages/admin/AddProductForm";
 import AllProductsPage from "./pages/admin/AllProductsPage";
+import { AdminLayout } from "./pages/admin/AdminLayout";
 import "./index.css";
 
 function App() {
@@ -55,6 +56,7 @@ function App() {
               <Route path="/faq" element={<FAQ />} />
               <Route path="/privacy" element={<PrivacyPolicy />} />
               <Route path="/terms" element={<TermsOfService />} />
+              <Route path="/admin" element={<AdminLayout />} />
               <Route path="/admin/add-product" element={<AddProductForm />} />
               <Route path="/admin/products" element={<AllProductsPage />} />
             </Routes>

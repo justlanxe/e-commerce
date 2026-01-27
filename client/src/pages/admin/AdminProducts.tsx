@@ -1,0 +1,102 @@
+import { useState } from "react";
+import { ProductTable } from "../../components/admin/ProductTable";
+import { ProductModal } from "../../components/admin/ProductModal";
+import type { Product, ProductFormData } from "../../types/admin";
+
+interface AdminProductsProps {
+  products: Product[];
+  onUpdateProduct: (productId: string, productData: ProductFormData) => void;
+  onDeleteProduct: (productId: string) => void;
+  onAddProduct: (productData: ProductFormData) => void;
+}
+
+export function AdminProducts({
+  products,
+  onUpdateProduct,
+  onDeleteProduct,
+  onAddProduct,
+}: AdminProductsProps) {
+  const [modalState, setModalState] = useState<{
+    isOpen: boolean;
+    mode: "add" | "edit" | "view";
+    product?: Product;
+  }>({
+    isOpen: false,
+    mode: "add",
+  });
+
+  const handleEdit = (product: Product) => {
+    setModalState({
+      isOpen: true,
+      mode: "edit",
+      product,
+    });
+  };
+
+  const handleView = (product: Product) => {
+    setModalState({
+      isOpen: true,
+      mode: "view",
+      product,
+    });
+  };
+
+  const handleAddProduct = () => {
+    setModalState({
+      isOpen: true,
+      mode: "add",
+    });
+  };
+
+  const handleCloseModal = () => {
+    setModalState({
+      isOpen: false,
+      mode: "add",
+    });
+  };
+
+  const handleSaveProduct = (productData: ProductFormData) => {
+    if (modalState.mode === "add") {
+      onAddProduct(productData);
+    } else if (modalState.mode === "edit" && modalState.product) {
+      onUpdateProduct(modalState.product.id, productData);
+    }
+    handleCloseModal();
+  };
+
+  const handleDelete = (productId: string) => {
+    if (window.confirm("Are you sure you want to delete this product?")) {
+      onDeleteProduct(productId);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div>
+        <h1 className="text-3xl font-bold text-foreground">Products</h1>
+        <p className="text-muted-foreground">
+          Manage your product inventory and listings.
+        </p>
+      </div>
+
+      {/* Product Table */}
+      <ProductTable
+        products={products}
+        onEdit={handleEdit}
+        onDelete={handleDelete}
+        onView={handleView}
+        onAddProduct={handleAddProduct}
+      />
+
+      {/* Product Modal */}
+      <ProductModal
+        isOpen={modalState.isOpen}
+        onClose={handleCloseModal}
+        onSave={handleSaveProduct}
+        product={modalState.product}
+        mode={modalState.mode}
+      />
+    </div>
+  );
+}

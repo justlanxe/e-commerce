@@ -11,6 +11,7 @@ import {
   User,
   LogOut,
   ChevronDown,
+  Shield,
 } from "lucide-react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useCart } from "../context/CartContext";
@@ -260,6 +261,14 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                       <User className="size-4" />
                       <span className="text-sm font-medium">Dashboard</span>
                     </Link>
+                    <Link
+                      to="/admin"
+                      className="flex items-center gap-3 px-4 py-3 hover:bg-primary/10 transition-colors"
+                      onClick={() => setUserMenuOpen(false)}
+                    >
+                      <Shield className="size-4" />
+                      <span className="text-sm font-medium">Admin Panel</span>
+                    </Link>
                     <button
                       onClick={handleLogout}
                       className="w-full flex items-center gap-3 px-4 py-3 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors text-red-600 dark:text-red-400"
@@ -353,6 +362,13 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                   >
                     <User className="size-4" />
                     Dashboard
+                  </Link>
+                  <Link
+                    to="/admin"
+                    className="flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-card border border-gray-200 dark:border-gray-800 text-sm font-medium hover:bg-primary/10 transition-colors"
+                  >
+                    <Shield className="size-4" />
+                    Admin
                   </Link>
                   <button
                     onClick={handleLogout}

@@ -1,0 +1,315 @@
+import { useState, useEffect } from "react";
+import { Search, Bell, Moon, Sun } from "lucide-react";
+import { AdminSidebar } from "../../components/admin/AdminSidebar";
+import { AdminDashboard } from "./AdminDashboard";
+import { AdminProducts } from "./AdminProducts";
+import { AdminUsers } from "./AdminUsers";
+import AdminWarehouses from "./AdminWarehouses";
+import { apiService } from "../../services/api";
+import {
+  mockSalesData,
+  mockRecentActivity,
+  mockNotifications,
+  mockUsers,
+} from "../../data/mockAdminData";
+import type {
+  Product,
+  ProductFormData,
+  User,
+  UserFormData,
+} from "../../types/admin";
+
+export function AdminLayout() {
+  const [activeSection, setActiveSection] = useState("dashboard");
+  const [products, setProducts] = useState<Product[]>([]);
+  const [users, setUsers] = useState<User[]>(mockUsers);
+  const [dashboardStats, setDashboardStats] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isDarkMode, setIsDarkMode] = useState(() => {
+    const stored = localStorage.getItem("theme");
+    if (stored) {
+      return stored === "dark";
+    }
+    return window.matchMedia("(prefers-color-scheme: dark)").matches;
+  });
+
+  // Fetch initial data
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        setLoading(true);
+        const [productsData, statsData] = await Promise.all([
+          apiService.admin.getAllProducts(),
+          apiService.admin.getDashboardStats(),
+        ]);
+
+        setProducts(productsData);
+        setDashboardStats(statsData);
+      } catch (error) {
+        console.error("Error fetching admin data:", error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchData();
+  }, []);
+
+  // Theme management
+  useEffect(() => {
+    if (isDarkMode) {
+      document.documentElement.classList.add("dark");
+      localStorage.setItem("theme", "dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+      localStorage.setItem("theme", "light");
+    }
+  }, [isDarkMode]);
+
+  const handleThemeToggle = () => {
+    setIsDarkMode(!isDarkMode);
+  };
+
+  // Product management handlers
+  const handleAddProduct = async (productData: ProductFormData) => {
+    try {
+      const newProduct = await apiService.admin.createProduct({
+        name: productData.name,
+        description: productData.description,
+        category: productData.category,
+        price: productData.price, // Use price, backend will map to base_price
+        image_url: productData.image || "",
+        is_active: productData.status === "active",
+      });
+      setProducts((prev) => [...prev, newProduct]);
+    } catch (error) {
+      console.error("Error adding product:", error);
+    }
+  };
+
+  const handleUpdateProduct = async (
+    productId: string,
+    productData: ProductFormData,
+  ) => {
+    try {
+      const updatedProduct = await apiService.admin.updateProduct(productId, {
+        name: productData.name,
+        description: productData.description,
+        category: productData.category,
+        price: productData.price, // Use price, backend will map to base_price
+        image_url: productData.image || "",
+        is_active: productData.status === "active",
+      });
+      setProducts((prev) =>
+        prev.map((product) =>
+          product.id === productId ? updatedProduct : product,
+        ),
+      );
+    } catch (error) {
+      console.error("Error updating product:", error);
+    }
+  };
+
+  const handleDeleteProduct = async (productId: string) => {
+    try {
+      await apiService.admin.deleteProduct(productId);
+      setProducts((prev) => prev.filter((product) => product.id !== productId));
+    } catch (error) {
+      console.error("Error deleting product:", error);
+    }
+  };
+
+  // User management handlers
+  const handleAddUser = (userData: UserFormData) => {
+    const newUser: User = {
+      ...userData,
+      id: Math.random().toString(36).substr(2, 9),
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    setUsers((prev) => [...prev, newUser]);
+  };
+
+  const handleUpdateUser = (userId: string, userData: UserFormData) => {
+    setUsers((prev) =>
+      prev.map((user) =>
+        user.id === userId
+          ? {
+              ...userData,
+              id: user.id,
+              createdAt: user.createdAt,
+              updatedAt: new Date().toISOString(),
+            }
+          : user,
+      ),
+    );
+  };
+
+  const handleDeleteUser = (userId: string) => {
+    setUsers((prev) => prev.filter((user) => user.id !== userId));
+  };
+
+  const renderContent = () => {
+    if (loading) {
+      return (
+        <div className="flex items-center justify-center h-64">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+        </div>
+      );
+    }
+
+    switch (activeSection) {
+      case "dashboard":
+        return (
+          <AdminDashboard
+            stats={dashboardStats}
+            salesData={mockSalesData}
+            recentActivity={mockRecentActivity}
+          />
+        );
+      case "products":
+        return (
+          <AdminProducts
+            products={products}
+            onAddProduct={handleAddProduct}
+            onUpdateProduct={handleUpdateProduct}
+            onDeleteProduct={handleDeleteProduct}
+          />
+        );
+      case "users":
+        return (
+          <AdminUsers
+            users={users}
+            onAddUser={handleAddUser}
+            onUpdateUser={handleUpdateUser}
+            onDeleteUser={handleDeleteUser}
+          />
+        );
+      case "warehouses":
+        return <AdminWarehouses />;
+      case "settings":
+        return (
+          <div className="bg-card rounded-xl border border-border p-12 text-center">
+            <h2 className="text-2xl font-bold text-foreground mb-4">
+              Settings
+            </h2>
+            <p className="text-muted-foreground">
+              Settings panel coming soon...
+            </p>
+          </div>
+        );
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-background flex">
+      {/* Sidebar */}
+      <AdminSidebar
+        activeSection={activeSection}
+        onSectionChange={setActiveSection}
+      />
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Bar */}
+        <div className="h-16 bg-background border-b border-border/50 flex items-center justify-between px-6">
+          {/* Left side - Search */}
+          <div className="flex items-center gap-6">
+            <div className="relative w-80">
+              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <input
+                type="text"
+                placeholder="Search products, orders, customers..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-10 pr-4 py-2 border border-input/30 rounded-lg bg-background text-sm focus:outline-none focus:ring-1 focus:ring-primary/30 focus:border-primary transition-all duration-200 placeholder:text-muted-foreground/50"
+              />
+            </div>
+          </div>
+
+          {/* Right side - Theme Toggle and Notifications */}
+          <div className="flex items-center gap-3">
+            {/* Theme Toggle */}
+            <button
+              onClick={handleThemeToggle}
+              className="p-2 hover:bg-muted/50 rounded-lg transition-all duration-200 group"
+              title={
+                isDarkMode ? "Switch to light mode" : "Switch to dark mode"
+              }
+            >
+              {isDarkMode ? (
+                <Sun className="w-5 h-5 text-muted-foreground group-hover:text-amber-500 transition-colors" />
+              ) : (
+                <Moon className="w-5 h-5 text-muted-foreground group-hover:text-blue-500 transition-colors" />
+              )}
+            </button>
+
+            {/* Notifications */}
+            <div className="relative">
+              <button
+                onClick={() => setShowNotifications(!showNotifications)}
+                className="relative p-2 hover:bg-muted/50 rounded-lg transition-all duration-200 group"
+              >
+                <Bell className="w-5 h-5 text-muted-foreground group-hover:text-blue-500 transition-colors" />
+                {mockNotifications.filter((n) => !n.read).length > 0 && (
+                  <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-xs rounded-full flex items-center justify-center font-semibold">
+                    {mockNotifications.filter((n) => !n.read).length > 9
+                      ? "9+"
+                      : mockNotifications.filter((n) => !n.read).length}
+                  </span>
+                )}
+              </button>
+
+              {/* Notifications Dropdown */}
+              {showNotifications && (
+                <div className="absolute right-0 top-full mt-2 w-80 bg-card border border-border rounded-lg shadow-lg z-50">
+                  <div className="p-4 border-b border-border">
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-semibold text-foreground">
+                        Notifications
+                      </h3>
+                      <span className="text-xs bg-red-100 text-red-700 dark:bg-red-900/20 dark:text-red-400 px-2 py-1 rounded-full">
+                        {mockNotifications.filter((n) => !n.read).length} new
+                      </span>
+                    </div>
+                  </div>
+                  <div className="max-h-96 overflow-y-auto">
+                    {mockNotifications.slice(0, 5).map((notification) => (
+                      <div
+                        key={notification.id}
+                        className="p-4 border-b border-border/30 last:border-0 hover:bg-muted/30"
+                      >
+                        <div className="flex items-start gap-3">
+                          <div
+                            className={`w-2 h-2 rounded-full mt-2 ${
+                              notification.read ? "bg-muted" : "bg-blue-500"
+                            }`}
+                          />
+                          <div className="flex-1">
+                            <p className="text-sm text-foreground">
+                              {notification.message}
+                            </p>
+                            <p className="text-xs text-muted-foreground mt-1">
+                              {notification.time}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Content */}
+        <main className="flex-1 p-6 overflow-auto">{renderContent()}</main>
+      </div>
+    </div>
+  );
+}

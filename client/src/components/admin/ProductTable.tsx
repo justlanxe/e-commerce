@@ -1,0 +1,310 @@
+import { useState } from "react";
+import {
+  Search,
+  Plus,
+  Edit,
+  Trash2,
+  Eye,
+  Package,
+  AlertCircle,
+} from "lucide-react";
+import type { Product } from "../../types/admin";
+
+interface ProductTableProps {
+  products: Product[];
+  onEdit: (product: Product) => void;
+  onDelete: (productId: string) => void;
+  onView: (product: Product) => void;
+  onAddProduct: () => void;
+}
+
+export function ProductTable({
+  products,
+  onEdit,
+  onDelete,
+  onView,
+  onAddProduct,
+}: ProductTableProps) {
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("all");
+  const [selectedStatus, setSelectedStatus] = useState("all");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const categories = Array.from(new Set(products.map((p) => p.category)));
+  const statuses = ["active", "inactive", "out-of-stock"];
+
+  const filteredProducts = products.filter((product) => {
+    const matchesSearch =
+      product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      product.sku.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesCategory =
+      selectedCategory === "all" || product.category === selectedCategory;
+    const matchesStatus =
+      selectedStatus === "all" || product.status === selectedStatus;
+
+    return matchesSearch && matchesCategory && matchesStatus;
+  });
+
+  const getStatusBadge = (status: string) => {
+    switch (status) {
+      case "active":
+        return (
+          <span className="px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-700 dark:bg-green-900/20 dark:text-green-400">
+            Active
+          </span>
+        );
+      case "inactive":
+        return (
+          <span className="px-2 py-1 text-xs font-medium rounded-full bg-gray-100 text-gray-700 dark:bg-gray-900/20 dark:text-gray-400">
+            Inactive
+          </span>
+        );
+      case "out-of-stock":
+        return (
+          <span className="px-2 py-1 text-xs font-medium rounded-full bg-red-100 text-red-700 dark:bg-red-900/20 dark:text-red-400">
+            Out of Stock
+          </span>
+        );
+      default:
+        return null;
+    }
+  };
+
+  const getStockStatus = (stock: number) => {
+    if (stock === 0) {
+      return (
+        <span className="flex items-center gap-1 text-red-600">
+          <AlertCircle className="w-3 h-3" />0
+        </span>
+      );
+    }
+    if (stock < 20) {
+      return (
+        <span className="flex items-center gap-1 text-yellow-600">
+          <AlertCircle className="w-3 h-3" />
+          {stock}
+        </span>
+      );
+    }
+    return <span className="text-foreground">{stock}</span>;
+  };
+
+  return (
+    <div className="bg-card/95 backdrop-blur-md rounded-2xl border border-border/50 shadow-xl overflow-hidden">
+      {/* Header */}
+      <div className="p-8 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
+        <div className="flex flex-col lg:flex-row gap-6 items-start lg:items-center justify-between">
+          <div className="space-y-2">
+            <h3 className="text-2xl font-bold text-foreground flex items-center gap-3">
+              <Package className="w-6 h-6 text-primary" />
+              Products Management
+            </h3>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Manage your product inventory, pricing, and availability
+            </p>
+          </div>
+          <button
+            onClick={onAddProduct}
+            className="flex items-center gap-3 px-6 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl font-semibold transition-all duration-200 hover:scale-105 hover:shadow-lg"
+          >
+            <Plus className="w-5 h-5" />
+            Add New Product
+          </button>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="p-6 border-b border-border bg-muted/30">
+        <div className="flex flex-col sm:flex-row gap-4">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <input
+              type="text"
+              placeholder="Search products..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-10 pr-4 py-2 border border-input rounded-lg bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+          </div>
+
+          <select
+            value={selectedCategory}
+            onChange={(e) => setSelectedCategory(e.target.value)}
+            className="px-3 py-2 border border-input rounded-lg bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+          >
+            <option value="all">All Categories</option>
+            {categories.map((category) => (
+              <option key={category} value={category}>
+                {category}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedStatus}
+            onChange={(e) => setSelectedStatus(e.target.value)}
+            className="px-3 py-2 border border-input rounded-lg bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+          >
+            <option value="all">All Status</option>
+            {statuses.map((status) => (
+              <option key={status} value={status}>
+                {status
+                  .split("-")
+                  .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+                  .join(" ")}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="overflow-x-auto">
+        <table className="w-full">
+          <thead className="bg-muted/30 border-b border-border">
+            <tr>
+              <th className="text-left p-4 font-medium text-sm text-muted-foreground">
+                Product
+              </th>
+              <th className="text-left p-4 font-medium text-sm text-muted-foreground">
+                Category
+              </th>
+              <th className="text-left p-4 font-medium text-sm text-muted-foreground">
+                Price
+              </th>
+              <th className="text-left p-4 font-medium text-sm text-muted-foreground">
+                Stock
+              </th>
+              <th className="text-left p-4 font-medium text-sm text-muted-foreground">
+                Status
+              </th>
+              <th className="text-left p-4 font-medium text-sm text-muted-foreground">
+                Actions
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {filteredProducts.map((product) => (
+              <tr
+                key={product.id}
+                className="hover:bg-muted/30 transition-colors"
+              >
+                <td className="p-4">
+                  <div className="flex items-center gap-3">
+                    <div className="size-10 rounded-lg overflow-hidden bg-muted">
+                      <img
+                        src={product.image}
+                        alt={product.name}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div>
+                      <p className="font-medium text-foreground">
+                        {product.name}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        SKU: {product.sku}
+                      </p>
+                    </div>
+                  </div>
+                </td>
+                <td className="p-4">
+                  <span className="text-sm text-foreground">
+                    {product.category}
+                  </span>
+                </td>
+                <td className="p-4">
+                  <div className="text-sm">
+                    {product.discountPrice ? (
+                      <div>
+                        <span className="font-medium text-foreground">
+                          ${product.discountPrice}
+                        </span>
+                        <span className="text-xs text-muted-foreground line-through ml-1">
+                          ${product.price}
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="font-medium text-foreground">
+                        ${product.price}
+                      </span>
+                    )}
+                  </div>
+                </td>
+                <td className="p-4">{getStockStatus(product.stock)}</td>
+                <td className="p-4">{getStatusBadge(product.status)}</td>
+                <td className="p-4">
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => onView(product)}
+                      className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
+                      title="View product"
+                    >
+                      <Eye className="w-4 h-4 text-blue-600 group-hover:text-blue-700" />
+                    </button>
+                    <button
+                      onClick={() => onEdit(product)}
+                      className="p-2 hover:bg-amber-50 dark:hover:bg-amber-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
+                      title="Edit product"
+                    >
+                      <Edit className="w-4 h-4 text-amber-600 group-hover:text-amber-700" />
+                    </button>
+                    <button
+                      onClick={async () => {
+                        if (
+                          window.confirm(
+                            `Are you sure you want to delete "${product.name}"? This action cannot be undone.`,
+                          )
+                        ) {
+                          try {
+                            setDeletingId(product.id);
+                            await onDelete(product.id);
+                          } catch (error) {
+                            console.error("Failed to delete product:", error);
+                            alert(
+                              "Failed to delete product. Please try again.",
+                            );
+                          } finally {
+                            setDeletingId(null);
+                          }
+                        }
+                      }}
+                      disabled={deletingId === product.id}
+                      className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all duration-200 hover:scale-105 group disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                      title="Delete product"
+                    >
+                      <Trash2
+                        className={`w-4 h-4 text-red-500 group-hover:text-red-600 ${deletingId === product.id ? "animate-spin" : ""}`}
+                      />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {filteredProducts.length === 0 && (
+        <div className="p-12 text-center">
+          <Package className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
+          <p className="text-foreground font-medium mb-1">No products found</p>
+          <p className="text-sm text-muted-foreground">
+            {searchTerm ||
+            selectedCategory !== "all" ||
+            selectedStatus !== "all"
+              ? "Try adjusting your filters"
+              : "Add your first product to get started"}
+          </p>
+        </div>
+      )}
+
+      {/* Pagination would go here */}
+      <div className="p-4 border-t border-border text-center">
+        <p className="text-sm text-muted-foreground">
+          Showing {filteredProducts.length} of {products.length} products
+        </p>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,438 @@
+import { useState } from "react";
+import { X, User, Mail, MapPin, Shield } from "lucide-react";
+import type { User as UserType, UserFormData } from "../../types/admin";
+
+interface UserModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSave: (userData: UserFormData) => void;
+  user?: UserType;
+  mode: "add" | "edit" | "view";
+}
+
+const defaultFormData: UserFormData = {
+  name: "",
+  email: "",
+  avatar: "",
+  status: "active",
+  role: "customer",
+  totalOrders: 0,
+  totalSpent: 0,
+  phoneNumber: "",
+  address: {
+    street: "",
+    city: "",
+    state: "",
+    zipCode: "",
+    country: "",
+  },
+};
+
+export function UserModal({
+  isOpen,
+  onClose,
+  onSave,
+  user,
+  mode,
+}: UserModalProps) {
+  const [formData, setFormData] = useState<UserFormData>(
+    user
+      ? {
+          name: user.name,
+          email: user.email,
+          avatar: user.avatar || "",
+          status: user.status,
+          role: user.role,
+          totalOrders: user.totalOrders,
+          totalSpent: user.totalSpent,
+          phoneNumber: user.phoneNumber || "",
+          address: user.address || {
+            street: "",
+            city: "",
+            state: "",
+            zipCode: "",
+            country: "",
+          },
+        }
+      : defaultFormData,
+  );
+
+  const isReadOnly = mode === "view";
+  const roles = ["customer", "admin", "manager", "super-admin"];
+  const statuses = ["active", "inactive", "suspended"];
+
+  if (!isOpen) return null;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (mode !== "view") {
+      onSave(formData);
+      onClose();
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+      <div className="bg-card rounded-xl border border-border w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+        {/* Header */}
+        <div className="flex items-center justify-between p-6 border-b border-border">
+          <div>
+            <h2 className="text-xl font-semibold text-foreground">
+              {mode === "add" && "Add User"}
+              {mode === "edit" && "Edit User"}
+              {mode === "view" && "User Details"}
+            </h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              {mode === "add" && "Create a new user account"}
+              {mode === "edit" && "Update user information"}
+              {mode === "view" && "View user information and statistics"}
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-2 hover:bg-muted rounded-lg transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Form */}
+        <form onSubmit={handleSubmit} className="p-6 space-y-8">
+          {/* Basic Information */}
+          <div className="space-y-4">
+            <h3 className="text-lg font-semibold text-foreground flex items-center gap-2">
+              <User className="w-5 h-5 text-primary" />
+              Basic Information
+            </h3>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  value={formData.name}
+                  onChange={(e) =>
+                    setFormData((prev) => ({ ...prev, name: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  required
+                  readOnly={isReadOnly}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  Email Address *
+                </label>
+                <input
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) =>
+                    setFormData((prev) => ({ ...prev, email: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  required
+                  readOnly={isReadOnly}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  Phone Number
+                </label>
+                <input
+                  type="tel"
+                  value={formData.phoneNumber}
+                  onChange={(e) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      phoneNumber: e.target.value,
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  readOnly={isReadOnly}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  Avatar URL
+                </label>
+                <input
+                  type="url"
+                  value={formData.avatar}
+                  onChange={(e) =>
+                    setFormData((prev) => ({ ...prev, avatar: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  readOnly={isReadOnly}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Role & Status */}
+          <div className="space-y-4">
+            <h3 className="text-lg font-semibold text-foreground flex items-center gap-2">
+              <Shield className="w-5 h-5 text-primary" />
+              Role & Status
+            </h3>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  Role
+                </label>
+                <select
+                  value={formData.role}
+                  onChange={(e) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      role: e.target.value as UserType["role"],
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  disabled={isReadOnly}
+                >
+                  {roles.map((role) => (
+                    <option key={role} value={role}>
+                      {role
+                        .split("-")
+                        .map(
+                          (word) =>
+                            word.charAt(0).toUpperCase() + word.slice(1),
+                        )
+                        .join(" ")}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  Status
+                </label>
+                <select
+                  value={formData.status}
+                  onChange={(e) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      status: e.target.value as UserType["status"],
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  disabled={isReadOnly}
+                >
+                  {statuses.map((status) => (
+                    <option key={status} value={status}>
+                      {status.charAt(0).toUpperCase() + status.slice(1)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Address Information */}
+          <div className="space-y-4">
+            <h3 className="text-lg font-semibold text-foreground flex items-center gap-2">
+              <MapPin className="w-5 h-5 text-primary" />
+              Address Information
+            </h3>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="md:col-span-2">
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  Street Address
+                </label>
+                <input
+                  type="text"
+                  value={formData.address?.street || ""}
+                  onChange={(e) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      address: { ...prev.address!, street: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  readOnly={isReadOnly}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  City
+                </label>
+                <input
+                  type="text"
+                  value={formData.address?.city || ""}
+                  onChange={(e) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      address: { ...prev.address!, city: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  readOnly={isReadOnly}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  State
+                </label>
+                <input
+                  type="text"
+                  value={formData.address?.state || ""}
+                  onChange={(e) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      address: { ...prev.address!, state: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  readOnly={isReadOnly}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  ZIP Code
+                </label>
+                <input
+                  type="text"
+                  value={formData.address?.zipCode || ""}
+                  onChange={(e) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      address: { ...prev.address!, zipCode: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  readOnly={isReadOnly}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  Country
+                </label>
+                <input
+                  type="text"
+                  value={formData.address?.country || ""}
+                  onChange={(e) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      address: { ...prev.address!, country: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  readOnly={isReadOnly}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Statistics (View only) */}
+          {mode === "view" && (
+            <div className="space-y-6 pt-6 border-t border-border">
+              <h3 className="text-lg font-medium text-foreground flex items-center gap-2">
+                📊 User Statistics
+              </h3>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
+                  <p className="text-sm font-medium text-muted-foreground mb-1">
+                    Total Orders
+                  </p>
+                  <p className="text-2xl font-bold text-blue-600">
+                    {formData.totalOrders}
+                  </p>
+                </div>
+                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
+                  <p className="text-sm font-medium text-muted-foreground mb-1">
+                    Total Spent
+                  </p>
+                  <p className="text-2xl font-bold text-green-600">
+                    ${formData.totalSpent.toFixed(2)}
+                  </p>
+                </div>
+                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
+                  <p className="text-sm font-medium text-muted-foreground mb-1">
+                    Status
+                  </p>
+                  <p
+                    className={`text-xl font-bold capitalize ${
+                      formData.status === "active"
+                        ? "text-green-600"
+                        : formData.status === "suspended"
+                          ? "text-red-600"
+                          : "text-gray-600"
+                    }`}
+                  >
+                    {formData.status}
+                  </p>
+                </div>
+                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
+                  <p className="text-sm font-medium text-muted-foreground mb-1">
+                    Role
+                  </p>
+                  <p className="text-xl font-bold text-purple-600 capitalize">
+                    {formData.role}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
+                  <p className="text-sm font-medium text-muted-foreground mb-1">
+                    Average Order
+                  </p>
+                  <p className="text-lg font-semibold text-foreground">
+                    $
+                    {formData.totalOrders > 0
+                      ? (formData.totalSpent / formData.totalOrders).toFixed(2)
+                      : "0.00"}
+                  </p>
+                </div>
+                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
+                  <p className="text-sm font-medium text-muted-foreground mb-1">
+                    Customer Type
+                  </p>
+                  <p className="text-lg font-semibold text-foreground">
+                    {formData.totalSpent > 1000
+                      ? "Premium"
+                      : formData.totalSpent > 500
+                        ? "Regular"
+                        : "New"}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Form Actions */}
+          <div className="flex justify-end gap-3 pt-6 border-t border-border">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 border border-border rounded-lg hover:bg-muted transition-colors"
+            >
+              {mode === "view" ? "Close" : "Cancel"}
+            </button>
+            {!isReadOnly && (
+              <button
+                type="submit"
+                className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
+              >
+                {mode === "add" ? "Create User" : "Update User"}
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

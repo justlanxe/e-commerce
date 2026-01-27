@@ -1,5 +1,6 @@
 import axios from "axios";
 import { auth } from "../config/firebase";
+import type { Product as AdminProduct, DashboardStats } from "../types/admin";
 
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api";
@@ -189,6 +190,30 @@ export function transformProduct(
   };
 }
 
+// Transform backend product to admin format
+function transformAdminProduct(
+  backendProduct: Record<string, any>,
+): AdminProduct {
+  return {
+    id: String(backendProduct.id),
+    name: backendProduct.name || "",
+    description: backendProduct.description || "",
+    category: backendProduct.category || "other",
+    price: parseFloat(backendProduct.base_price || backendProduct.price || 0),
+    discountPrice: backendProduct.discount_price
+      ? parseFloat(backendProduct.discount_price)
+      : undefined,
+    stock: backendProduct.stock_quantity || 0,
+    image: backendProduct.image_url || "",
+    images: backendProduct.images || [],
+    status: backendProduct.is_active !== false ? "active" : "inactive",
+    sku: backendProduct.sku || `PROD-${backendProduct.id}`,
+    createdAt: backendProduct.created_at || new Date().toISOString(),
+    updatedAt: backendProduct.updated_at || new Date().toISOString(),
+    tags: backendProduct.tags || [],
+  };
+}
+
 export interface Category {
   id: number;
   name: string;
@@ -358,7 +383,7 @@ export const apiService = {
   // Auth - Sync user profile with backend
   syncUserProfile: async (
     idToken?: string,
-  ): Promise<{ user: any; created: boolean }> => {
+  ): Promise<{ user: unknown; created: boolean }> => {
     const headers: Record<string, string> = {};
     if (idToken) {
       headers.Authorization = `Bearer ${idToken}`;
@@ -368,7 +393,7 @@ export const apiService = {
   },
 
   // Get current user profile from backend
-  getUserProfile: async (): Promise<any> => {
+  getUserProfile: async (): Promise<unknown> => {
     const response = await api.get("/auth/profile/");
     return response.data;
   },
@@ -427,6 +452,80 @@ export const apiService = {
   createOrder: async (shippingInfo: ShippingInfo): Promise<OrderResponse> => {
     const response = await api.post("/orders/", shippingInfo);
     return response.data;
+  },
+
+  // Admin API functions
+  admin: {
+    // Products management
+    getAllProducts: async (): Promise<AdminProduct[]> => {
+      const response = await api.get("/products/", {
+        params: { page_size: 1000 }, // Get all products for admin
+      });
+      const data = response.data;
+
+      if (data.results) {
+        return data.results.map(transformAdminProduct);
+      }
+
+      if (Array.isArray(data)) {
+        return data.map(transformAdminProduct);
+      }
+
+      return [];
+    },
+
+    createProduct: async (
+      productData: Record<string, unknown>,
+    ): Promise<AdminProduct> => {
+      const response = await api.post("/products/", productData);
+      return transformAdminProduct(response.data);
+    },
+
+    updateProduct: async (
+      id: string,
+      productData: Record<string, unknown>,
+    ): Promise<AdminProduct> => {
+      const response = await api.put(`/products/${id}/`, productData);
+      return transformAdminProduct(response.data);
+    },
+
+    deleteProduct: async (id: string): Promise<void> => {
+      await api.delete(`/products/${id}/`);
+    },
+
+    // Dashboard stats
+    getDashboardStats: async (): Promise<DashboardStats> => {
+      try {
+        // For now, calculate stats from products since we don't have dedicated endpoints
+        const products = await api.get("/products/", {
+          params: { page_size: 1000 },
+        });
+        const productData = products.data.results || products.data;
+
+        return {
+          totalProducts: productData.length,
+          totalSales: 0, // Would need orders data
+          revenue: 0, // Would need orders data
+          activeUsers: 0, // Would need user data
+          salesGrowth: 0,
+          revenueGrowth: 0,
+          productsGrowth: 0,
+          usersGrowth: 0,
+        };
+      } catch (error) {
+        console.error("Error fetching dashboard stats:", error);
+        return {
+          totalProducts: 0,
+          totalSales: 0,
+          revenue: 0,
+          activeUsers: 0,
+          salesGrowth: 0,
+          revenueGrowth: 0,
+          productsGrowth: 0,
+          usersGrowth: 0,
+        };
+      }
+    },
   },
 };
 
