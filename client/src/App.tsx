@@ -2,7 +2,6 @@ import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import { CartProvider } from "./context/CartContext";
 import { ToastProvider } from "./context/ToastContext";
-import { WishlistProvider } from "./context/WishlistContext";
 import ProtectedRoute from "./components/ProtectedRoute";
 import SessionManager from "./components/SessionManager";
 import Home from "./pages/Home";
@@ -13,7 +12,6 @@ import Signup from "./pages/Signup";
 import Editor from "./pages/Editor";
 import Cart from "./pages/Cart";
 import Checkout from "./pages/Checkout";
-import Wishlist from "./pages/Wishlist";
 import Dashboard from "./pages/Dashboard";
 import ContactUs from "./pages/ContactUs";
 import ShippingInfo from "./pages/ShippingInfo";
@@ -30,11 +28,10 @@ function App() {
   return (
     <ToastProvider>
       <AuthProvider>
-        <WishlistProvider>
-          <CartProvider>
-            <Router>
-              <SessionManager />
-              <Routes>
+        <CartProvider>
+          <Router>
+            <SessionManager />
+            <Routes>
                 <Route path="/" element={<Home />} />
                 <Route path="/search" element={<SearchResults />} />
                 <Route path="/category/:categoryName" element={<Category />} />
@@ -52,14 +49,6 @@ function App() {
                 <Route path="/design" element={<Editor />} />
                 <Route path="/cart" element={<Cart />} />
                 <Route path="/checkout" element={<Checkout />} />
-                <Route
-                  path="/wishlist"
-                  element={
-                    <ProtectedRoute>
-                      <Wishlist />
-                    </ProtectedRoute>
-                  }
-                />
                 <Route path="/contact" element={<ContactUs />} />
                 <Route path="/shipping" element={<ShippingInfo />} />
                 <Route path="/returns" element={<Returns />} />
@@ -71,7 +60,7 @@ function App() {
               </Routes>
             </Router>
           </CartProvider>
-        </WishlistProvider>
+
       </AuthProvider>
     </ToastProvider>
   );

@@ -224,28 +224,6 @@ export interface LocalCartItem {
   quantity: number;
 }
 
-// Wishlist types
-export interface WishlistItemResponse {
-  id: number;
-  product_id: number;
-  product_name: string;
-  product_image: string;
-  product_price: number;
-  product_category: string;
-  added_at: string;
-}
-
-export interface WishlistResponse {
-  id: number;
-  items: WishlistItemResponse[];
-  total_items: number;
-  updated_at: string;
-}
-
-export interface LocalWishlistItem {
-  product_id: number;
-}
-
 // Order types
 export interface OrderItemResponse {
   id: number;
@@ -432,38 +410,6 @@ export const apiService = {
 
   mergeCart: async (items: LocalCartItem[]): Promise<CartResponse> => {
     const response = await api.post("/cart/merge/", { items });
-    return response.data;
-  },
-
-  // Wishlist API
-  getWishlist: async (): Promise<WishlistResponse> => {
-    const response = await api.get("/wishlist/");
-    return response.data;
-  },
-
-  addToWishlist: async (productId: number): Promise<WishlistItemResponse> => {
-    const response = await api.post("/wishlist/items/", {
-      product_id: productId,
-    });
-    return response.data;
-  },
-
-  removeWishlistItem: async (itemId: number): Promise<void> => {
-    await api.delete(`/wishlist/items/${itemId}/remove/`);
-  },
-
-  removeWishlistItemByProduct: async (productId: number): Promise<void> => {
-    await api.delete(`/wishlist/items/by-product/${productId}/remove/`);
-  },
-
-  clearWishlist: async (): Promise<void> => {
-    await api.delete("/wishlist/clear/");
-  },
-
-  mergeWishlist: async (
-    items: LocalWishlistItem[],
-  ): Promise<WishlistResponse> => {
-    const response = await api.post("/wishlist/merge/", { items });
     return response.data;
   },
 

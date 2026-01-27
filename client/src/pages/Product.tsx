@@ -5,8 +5,6 @@ import Footer from "../components/Footer";
 import { Breadcrumb } from "../components/Breadcrumb";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
-import { useWishlist } from "../context/WishlistContext";
-import { Heart } from "lucide-react";
 import { apiService } from "../services/api";
 import type { Product as ProductType } from "../services/api";
 
@@ -14,7 +12,6 @@ const Product: React.FC = () => {
   const { productId = "1" } = useParams<{ productId: string }>();
   const { addToCart } = useCart();
   const { addToast } = useToast();
-  const { addToWishlist, removeFromWishlist, isInWishlist } = useWishlist();
 
   const [product, setProduct] = useState<ProductType | null>(null);
   const [relatedProducts, setRelatedProducts] = useState<ProductType[]>([]);
@@ -23,7 +20,6 @@ const Product: React.FC = () => {
   const [selectedColor, setSelectedColor] = useState<string>("");
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
-  const [isWishlisted, setIsWishlisted] = useState(isInWishlist(productId));
 
   // Scroll to top when productId changes
   useEffect(() => {
@@ -67,11 +63,6 @@ const Product: React.FC = () => {
 
     fetchProduct();
   }, [productId, addToast]);
-
-  // Update wishlist state when productId changes
-  useEffect(() => {
-    setIsWishlisted(isInWishlist(productId));
-  }, [productId, isInWishlist]);
 
   // Get all images (from images array or fallback to single image)
   const getProductImages = (): string[] => {
@@ -322,43 +313,6 @@ const Product: React.FC = () => {
                 >
                   Add to Cart
                 </button>
-                <button
-                  onClick={async () => {
-                    const wishlistItem = {
-                      id: product.id,
-                      name: product.name,
-                      price: product.price,
-                      image: product.image,
-                      productId: parseInt(product.id),
-                    };
-                    try {
-                      if (isWishlisted) {
-                        await removeFromWishlist(product.id);
-                        setIsWishlisted(false);
-                        addToast("Removed from wishlist", "info");
-                      } else {
-                        await addToWishlist(wishlistItem);
-                        setIsWishlisted(true);
-                        addToast("Added to wishlist!", "success");
-                      }
-                    } catch (error) {
-                      addToast("Failed to update wishlist", "error");
-                    }
-                  }}
-                  className={`size-12 flex items-center justify-center rounded-full border-2 transition-all duration-300 ${
-                    isWishlisted
-                      ? "bg-primary border-primary text-primary-foreground"
-                      : "border-gray-200 dark:border-gray-800 text-foreground hover:border-primary hover:scale-110"
-                  }`}
-                  aria-label="Add to wishlist"
-                  title={
-                    isWishlisted ? "Remove from wishlist" : "Add to wishlist"
-                  }
-                >
-                  <Heart
-                    className={`size-6 ${isWishlisted ? "fill-current" : ""}`}
-                  />
-                </button>
               </div>
               <Link
                 to={`/design?category=${product.category}&locked=true`}
@@ -401,8 +355,6 @@ const Product: React.FC = () => {
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
               {relatedProducts.map((relatedProduct, i) => {
-                const isRelatedWishlisted = isInWishlist(relatedProduct.id);
-
                 return (
                   <Link
                     key={relatedProduct.id}
@@ -429,38 +381,6 @@ const Product: React.FC = () => {
                         </div>
                       )}
                     </div>
-                    <button
-                      onClick={async (e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        const wishlistItem = {
-                          id: relatedProduct.id,
-                          name: relatedProduct.name,
-                          price: relatedProduct.price,
-                          image: relatedProduct.image,
-                          productId: parseInt(relatedProduct.id),
-                        };
-                        try {
-                          if (isRelatedWishlisted) {
-                            await removeFromWishlist(relatedProduct.id);
-                          } else {
-                            await addToWishlist(wishlistItem);
-                          }
-                        } catch (error) {
-                          addToast("Failed to update wishlist", "error");
-                        }
-                      }}
-                      className="absolute top-2 right-2 p-2 rounded-full bg-white dark:bg-gray-900 shadow-lg hover:scale-110 transition-all opacity-0 group-hover:opacity-100"
-                      aria-label="Add to wishlist"
-                    >
-                      <Heart
-                        className={`size-5 transition-colors ${
-                          isRelatedWishlisted
-                            ? "fill-red-500 text-red-500"
-                            : "text-gray-400 hover:text-red-500"
-                        }`}
-                      />
-                    </button>
                     <div className="p-4">
                       <h3 className="font-semibold mb-1 text-foreground group-hover:text-primary transition-colors duration-300 line-clamp-1">
                         {relatedProduct.name}
