@@ -1,6 +1,18 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import api from '../../services/api';
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
+import { Select } from "../../components/ui/select";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+} from "../../components/ui/pagination";
+import { Spinner } from "../../components/ui/Loading";
+import api from "../../services/api";
 
 interface Product {
   id: number;
@@ -35,153 +47,208 @@ interface ProductVariant {
   is_available: boolean;
 }
 
-interface PaginatedResponse {
-  count: number;
-  next: string | null;
-  previous: string | null;
-  results: Product[];
-}
-
 const CATEGORY_OPTIONS = [
-  { value: '', label: 'All Categories' },
-  { value: 'tote-bags', label: 'Tote Bags' },
-  { value: 'mugs', label: 'Mugs' },
-  { value: 'shirts', label: 'Shirts' },
-  { value: 'hoodies', label: 'Hoodies' },
-  { value: 'hats', label: 'Hats' },
-  { value: 'other', label: 'Other' },
+  { value: "", label: "All Categories" },
+  { value: "tote-bags", label: "Tote Bags" },
+  { value: "mugs", label: "Mugs" },
+  { value: "shirts", label: "Shirts" },
+  { value: "hoodies", label: "Hoodies" },
+  { value: "hats", label: "Hats" },
+  { value: "other", label: "Other" },
 ];
 
 const COLOR_OPTIONS = [
-  { value: 'natural', label: 'Natural' },
-  { value: 'black', label: 'Black' },
-  { value: 'white', label: 'White' },
-  { value: 'navy', label: 'Navy' },
-  { value: 'gray', label: 'Gray' },
-  { value: 'red', label: 'Red' },
-  { value: 'blue', label: 'Blue' },
-  { value: 'green', label: 'Green' },
-  { value: 'yellow', label: 'Yellow' },
-  { value: 'pink', label: 'Pink' },
+  { value: "natural", label: "Natural" },
+  { value: "black", label: "Black" },
+  { value: "white", label: "White" },
+  { value: "navy", label: "Navy" },
+  { value: "gray", label: "Gray" },
+  { value: "red", label: "Red" },
+  { value: "blue", label: "Blue" },
+  { value: "green", label: "Green" },
+  { value: "yellow", label: "Yellow" },
+  { value: "pink", label: "Pink" },
 ];
 
 const SIZE_OPTIONS = [
-  { value: 'XS', label: 'XS' },
-  { value: 'S', label: 'S' },
-  { value: 'M', label: 'M' },
-  { value: 'L', label: 'L' },
-  { value: 'XL', label: 'XL' },
-  { value: 'XXL', label: 'XXL' },
-  { value: 'One Size', label: 'One Size' },
+  { value: "XS", label: "XS" },
+  { value: "S", label: "S" },
+  { value: "M", label: "M" },
+  { value: "L", label: "L" },
+  { value: "XL", label: "XL" },
+  { value: "XXL", label: "XXL" },
+  { value: "One Size", label: "One Size" },
 ];
+
+const STATUS_OPTIONS = [
+  { value: "", label: "All statuses" },
+  { value: "active", label: "Active" },
+  { value: "inactive", label: "Inactive" },
+];
+
+const SORT_OPTIONS = [
+  { value: "-created_at", label: "Newest" },
+  { value: "created_at", label: "Oldest" },
+  { value: "base_price", label: "Price: Low to High" },
+  { value: "-base_price", label: "Price: High to Low" },
+  { value: "-rating", label: "Top Rated" },
+  { value: "name", label: "Name A-Z" },
+];
+
+const PAGE_SIZE = 10;
+
+const formatCurrency = (value?: number) => `₱${Number(value ?? 0).toFixed(2)}`;
+
+const getStockIndicatorColor = (stock: number) => {
+  if (stock === 0) return "#dc2626";
+  if (stock < 6) return "#d97706";
+  return "#16a34a";
+};
+
+const getStockIndicatorLabel = (stock: number) => {
+  if (stock === 0) return "Out";
+  if (stock < 6) return "Low";
+  return "In Stock";
+};
 
 const AllProductsPage = () => {
   const navigate = useNavigate();
+
   const [products, setProducts] = useState<Product[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [totalItems, setTotalItems] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  
-  // Pagination
-  const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalItems, setTotalItems] = useState(0);
-  const pageSize = 10;
-  
-  // Filters
-  const [searchQuery, setSearchQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('');
-  const [activeFilter, setActiveFilter] = useState<string>('all');
-  const [sortBy, setSortBy] = useState<string>('-created_at');
-  
-  // Editing state
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [activeFilter, setActiveFilter] = useState("");
+  const [sortBy, setSortBy] = useState("-created_at");
+
+  const [selectedProducts, setSelectedProducts] = useState<number[]>([]);
+  const [expandedProductId, setExpandedProductId] = useState<number | null>(
+    null,
+  );
+  const [variantsData, setVariantsData] = useState<
+    Record<number, ProductVariant[]>
+  >({});
+
   const [editingProductId, setEditingProductId] = useState<number | null>(null);
   const [editFormData, setEditFormData] = useState<Partial<Product>>({});
-  const [expandedProductId, setExpandedProductId] = useState<number | null>(null);
-  const [variantsData, setVariantsData] = useState<{ [key: number]: ProductVariant[] }>({});
+
   const [editingVariantId, setEditingVariantId] = useState<number | null>(null);
-  const [editVariantData, setEditVariantData] = useState<Partial<ProductVariant>>({});
-  
-  // New variant state
-  const [addingVariantForProduct, setAddingVariantForProduct] = useState<number | null>(null);
-  const [newVariantData, setNewVariantData] = useState<Partial<ProductVariant>>({
-    color: '',
-    size: '',
-    stock_quantity: 10,
-    price_adjustment: 0,
-    is_available: true,
-  });
-  
-  // Bulk actions
-  const [selectedProducts, setSelectedProducts] = useState<number[]>([]);
+  const [editVariantData, setEditVariantData] = useState<
+    Partial<ProductVariant>
+  >({});
 
-  useEffect(() => {
-    fetchProducts();
-  }, [currentPage, searchQuery, categoryFilter, activeFilter, sortBy]);
+  const [addingVariantForProduct, setAddingVariantForProduct] = useState<
+    number | null
+  >(null);
+  const [newVariantData, setNewVariantData] = useState<Partial<ProductVariant>>(
+    {
+      price_adjustment: 0,
+      stock_quantity: 10,
+      is_available: true,
+    },
+  );
 
-  const fetchProducts = async () => {
+  const totalPages = useMemo(
+    () => Math.max(1, Math.ceil(totalItems / PAGE_SIZE)),
+    [totalItems],
+  );
+
+  const fetchProducts = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setSuccess(null);
+
     try {
-      const params: any = {
+      const params: Record<string, string | number | undefined> = {
         page: currentPage,
-        page_size: pageSize,
+        page_size: PAGE_SIZE,
+        search: searchQuery || undefined,
+        category: categoryFilter || undefined,
         ordering: sortBy,
       };
-      
-      if (searchQuery) params.search = searchQuery;
-      if (categoryFilter) params.category = categoryFilter;
-      
-      const response = await api.get('/products/', { params });
-      
-      let productsData: Product[] = [];
-      let total = 0;
-      
-      if (response.data.results) {
-        // Paginated response
-        productsData = response.data.results;
-        total = response.data.count;
+
+      const response = await api.get("/products/", { params });
+      const data = response.data;
+
+      if (Array.isArray(data)) {
+        setProducts(data);
+        setTotalItems(data.length);
+      } else if (data && data.results) {
+        setProducts(data.results);
+        setTotalItems(data.count);
       } else {
-        // Array response
-        productsData = response.data;
-        total = productsData.length;
+        setProducts([]);
+        setTotalItems(0);
       }
-      
-      // Apply active filter on frontend if needed
-      if (activeFilter === 'active') {
-        productsData = productsData.filter(p => p.is_active);
-      } else if (activeFilter === 'inactive') {
-        productsData = productsData.filter(p => !p.is_active);
+
+      setSelectedProducts([]);
+    } catch (err: unknown) {
+      console.error("Failed to fetch products", err);
+      const fallback = "Unable to load products";
+      if (err && typeof err === "object") {
+        const message = (err as { message?: string }).message;
+        setError(message || fallback);
+      } else {
+        setError(fallback);
       }
-      
-      setProducts(productsData);
-      setTotalItems(total);
-      setTotalPages(Math.ceil(total / pageSize));
-    } catch (err: any) {
-      console.error('Error fetching products:', err);
-      setError(err.response?.data?.detail || 'Failed to fetch products');
     } finally {
       setLoading(false);
     }
-  };
+  }, [categoryFilter, currentPage, searchQuery, sortBy]);
 
-  const fetchProductVariants = async (productId: number) => {
-    try {
-      const response = await api.get(`/variants/?product=${productId}`);
-      setVariantsData(prev => ({ ...prev, [productId]: response.data }));
-    } catch (err) {
-      console.error('Error fetching variants:', err);
+  const loadVariants = useCallback(
+    async (productId: number) => {
+      if (variantsData[productId]) return;
+      try {
+        const response = await api.get("/variants/", {
+          params: { product: productId },
+        });
+        setVariantsData((prev) => ({ ...prev, [productId]: response.data }));
+      } catch (err: unknown) {
+        console.error("Failed to fetch variants", err);
+        setError("Unable to load variants for this product");
+      }
+    },
+    [variantsData],
+  );
+
+  useEffect(() => {
+    void fetchProducts();
+  }, [fetchProducts]);
+
+  const filteredProducts = useMemo(() => {
+    if (!activeFilter) return products;
+    return products.filter((product) =>
+      activeFilter === "active" ? product.is_active : !product.is_active,
+    );
+  }, [activeFilter, products]);
+
+  const handleToggleExpand = async (productId: number) => {
+    const nextId = expandedProductId === productId ? null : productId;
+    setExpandedProductId(nextId);
+    if (nextId) {
+      await loadVariants(nextId);
     }
   };
 
-  const handleToggleExpand = async (productId: number) => {
-    if (expandedProductId === productId) {
-      setExpandedProductId(null);
+  const handleToggleSelect = (productId: number) => {
+    setSelectedProducts((prev) =>
+      prev.includes(productId)
+        ? prev.filter((id) => id !== productId)
+        : [...prev, productId],
+    );
+  };
+
+  const handleSelectAll = () => {
+    if (selectedProducts.length === filteredProducts.length) {
+      setSelectedProducts([]);
     } else {
-      setExpandedProductId(productId);
-      if (!variantsData[productId]) {
-        await fetchProductVariants(productId);
-      }
+      setSelectedProducts(filteredProducts.map((p) => p.id));
     }
   };
 
@@ -189,9 +256,8 @@ const AllProductsPage = () => {
     setEditingProductId(product.id);
     setEditFormData({
       name: product.name,
-      description: product.description,
-      base_price: product.base_price || product.price,
       category: product.category,
+      base_price: product.base_price ?? product.price,
       is_active: product.is_active,
     });
   };
@@ -203,42 +269,64 @@ const AllProductsPage = () => {
 
   const handleSaveEdit = async (productId: number) => {
     try {
-      await api.patch(`/products/${productId}/`, editFormData);
-      setSuccess('Product updated successfully!');
-      setEditingProductId(null);
-      setEditFormData({});
-      fetchProducts();
-      setTimeout(() => setSuccess(null), 3000);
-    } catch (err: any) {
-      console.error('Error updating product:', err);
-      setError(err.response?.data?.detail || 'Failed to update product');
-      setTimeout(() => setError(null), 5000);
+      const payload = {
+        name: editFormData.name,
+        category: editFormData.category,
+        base_price: editFormData.base_price,
+        is_active: editFormData.is_active,
+      };
+      const response = await api.patch(`/products/${productId}/`, payload);
+      const updated = response.data as Product;
+      setProducts((prev) =>
+        prev.map((p) => (p.id === productId ? updated : p)),
+      );
+      setSuccess("Product updated");
+    } catch (err: unknown) {
+      console.error("Failed to update product", err);
+      setError("Could not update product");
+    } finally {
+      handleCancelEdit();
     }
   };
 
-  const handleDeleteProduct = async (productId: number, productName: string) => {
-    if (!window.confirm(`Are you sure you want to deactivate "${productName}"? This will set it as inactive but preserve order history.`)) {
-      return;
-    }
-    
+  const handleDeleteProduct = async (
+    productId: number,
+    productName: string,
+  ) => {
+    if (!confirm(`Deactivate ${productName}?`)) return;
     try {
-      // Soft delete - just set is_active to false
       await api.patch(`/products/${productId}/`, { is_active: false });
-      setSuccess('Product deactivated successfully!');
-      fetchProducts();
-      setTimeout(() => setSuccess(null), 3000);
-    } catch (err: any) {
-      console.error('Error deactivating product:', err);
-      setError(err.response?.data?.detail || 'Failed to deactivate product');
-      setTimeout(() => setError(null), 5000);
+      setProducts((prev) => prev.filter((p) => p.id !== productId));
+      setSuccess("Product deactivated");
+    } catch (err: unknown) {
+      console.error("Failed to deactivate product", err);
+      setError("Could not deactivate product");
+    }
+  };
+
+  const handleBulkUpdateStatus = async (status: boolean) => {
+    if (selectedProducts.length === 0) return;
+    try {
+      await Promise.all(
+        selectedProducts.map((id) =>
+          api.patch(`/products/${id}/`, { is_active: status }),
+        ),
+      );
+      await fetchProducts();
+      setSuccess(status ? "Products activated" : "Products deactivated");
+    } catch (err: unknown) {
+      console.error("Bulk status update failed", err);
+      setError("Bulk update failed");
     }
   };
 
   const handleEditVariantClick = (variant: ProductVariant) => {
     setEditingVariantId(variant.id);
     setEditVariantData({
-      stock_quantity: variant.stock_quantity,
+      color: variant.color,
+      size: variant.size,
       price_adjustment: variant.price_adjustment,
+      stock_quantity: variant.stock_quantity,
       is_available: variant.is_available,
     });
   };
@@ -248,1020 +336,847 @@ const AllProductsPage = () => {
     setEditVariantData({});
   };
 
-  const handleSaveVariantEdit = async (variantId: number, productId: number) => {
+  const handleSaveVariantEdit = async (
+    variantId: number,
+    productId: number,
+  ) => {
     try {
-      await api.patch(`/variants/${variantId}/`, editVariantData);
-      setSuccess('Variant updated successfully!');
-      setEditingVariantId(null);
-      setEditVariantData({});
-      await fetchProductVariants(productId);
-      setTimeout(() => setSuccess(null), 3000);
-    } catch (err: any) {
-      console.error('Error updating variant:', err);
-      setError(err.response?.data?.detail || 'Failed to update variant');
-      setTimeout(() => setError(null), 5000);
+      const payload = {
+        color: editVariantData.color || null,
+        size: editVariantData.size || null,
+        price_adjustment: editVariantData.price_adjustment,
+        stock_quantity: editVariantData.stock_quantity,
+        is_available: editVariantData.is_available,
+      };
+      const response = await api.patch(`/variants/${variantId}/`, payload);
+      const updated = response.data as ProductVariant;
+      setVariantsData((prev) => ({
+        ...prev,
+        [productId]: prev[productId].map((v) =>
+          v.id === variantId ? updated : v,
+        ),
+      }));
+      setSuccess("Variant updated");
+    } catch (err: unknown) {
+      console.error("Failed to update variant", err);
+      setError("Could not update variant");
+    } finally {
+      handleCancelVariantEdit();
     }
   };
 
   const handleAddVariantClick = (productId: number) => {
     setAddingVariantForProduct(productId);
     setNewVariantData({
-      color: '',
-      size: '',
-      stock_quantity: 10,
       price_adjustment: 0,
+      stock_quantity: 10,
       is_available: true,
     });
   };
 
   const handleCancelAddVariant = () => {
     setAddingVariantForProduct(null);
-    setNewVariantData({
-      color: '',
-      size: '',
-      stock_quantity: 10,
-      price_adjustment: 0,
-      is_available: true,
-    });
+    setNewVariantData({});
   };
 
   const handleSaveNewVariant = async (productId: number) => {
     try {
-      await api.post('/variants/', {
+      const payload = {
         product: productId,
         color: newVariantData.color || null,
         size: newVariantData.size || null,
-        stock_quantity: newVariantData.stock_quantity,
-        price_adjustment: newVariantData.price_adjustment,
-        is_available: newVariantData.is_available,
-      });
-      setSuccess('Variant added successfully!');
-      setAddingVariantForProduct(null);
-      setNewVariantData({
-        color: '',
-        size: '',
-        stock_quantity: 10,
-        price_adjustment: 0,
-        is_available: true,
-      });
-      await fetchProductVariants(productId);
-      setTimeout(() => setSuccess(null), 3000);
-    } catch (err: any) {
-      console.error('Error adding variant:', err);
-      setError(err.response?.data?.detail || 'Failed to add variant');
-      setTimeout(() => setError(null), 5000);
-    }
-  };
-
-  const handleToggleSelect = (productId: number) => {
-    setSelectedProducts(prev =>
-      prev.includes(productId)
-        ? prev.filter(id => id !== productId)
-        : [...prev, productId]
-    );
-  };
-
-  const handleSelectAll = () => {
-    if (selectedProducts.length === products.length) {
-      setSelectedProducts([]);
-    } else {
-      setSelectedProducts(products.map(p => p.id));
-    }
-  };
-
-  const handleBulkActivate = async () => {
-    if (selectedProducts.length === 0) return;
-    if (!window.confirm(`Activate ${selectedProducts.length} selected products?`)) return;
-    
-    try {
-      await Promise.all(
-        selectedProducts.map(id => api.patch(`/products/${id}/`, { is_active: true }))
+        price_adjustment: newVariantData.price_adjustment ?? 0,
+        stock_quantity: newVariantData.stock_quantity ?? 0,
+        is_available: newVariantData.is_available ?? true,
+      };
+      const response = await api.post("/variants/", payload);
+      const created = response.data as ProductVariant;
+      setVariantsData((prev) => ({
+        ...prev,
+        [productId]: [...(prev[productId] || []), created],
+      }));
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.id === productId
+            ? { ...p, variant_count: (p.variant_count || 0) + 1 }
+            : p,
+        ),
       );
-      setSuccess(`${selectedProducts.length} products activated!`);
-      setSelectedProducts([]);
-      fetchProducts();
-      setTimeout(() => setSuccess(null), 3000);
-    } catch (err: any) {
-      setError('Failed to activate some products');
-      setTimeout(() => setError(null), 5000);
+      setSuccess("Variant added");
+    } catch (err: unknown) {
+      console.error("Failed to add variant", err);
+      setError("Could not add variant");
+    } finally {
+      handleCancelAddVariant();
     }
-  };
-
-  const handleBulkDeactivate = async () => {
-    if (selectedProducts.length === 0) return;
-    if (!window.confirm(`Deactivate ${selectedProducts.length} selected products?`)) return;
-    
-    try {
-      await Promise.all(
-        selectedProducts.map(id => api.patch(`/products/${id}/`, { is_active: false }))
-      );
-      setSuccess(`${selectedProducts.length} products deactivated!`);
-      setSelectedProducts([]);
-      fetchProducts();
-      setTimeout(() => setSuccess(null), 3000);
-    } catch (err: any) {
-      setError('Failed to deactivate some products');
-      setTimeout(() => setError(null), 5000);
-    }
-  };
-
-  const getStockIndicatorColor = (stock: number): string => {
-    if (stock === 0) return '#dc3545'; // red
-    if (stock <= 5) return '#ffc107'; // yellow
-    return '#28a745'; // green
-  };
-
-  const getStockIndicatorLabel = (stock: number): string => {
-    if (stock === 0) return 'Out of Stock';
-    if (stock <= 5) return 'Low Stock';
-    return 'In Stock';
   };
 
   return (
-    <div style={{ maxWidth: '1400px', margin: '20px auto', padding: '20px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-        <h1 style={{ margin: 0 }}>All Products - Admin Management</h1>
-        <button
-          onClick={() => navigate('/admin/add-product')}
-          style={{
-            padding: '10px 20px',
-            background: '#28a745',
-            color: 'white',
-            border: 'none',
-            borderRadius: '4px',
-            cursor: 'pointer',
-            fontWeight: 'bold',
-          }}
-        >
-          + Add New Product
-        </button>
+    <div className="mx-auto max-w-6xl space-y-8 px-4 py-10">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div>
+          <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+            Inventory
+          </p>
+          <h1 className="text-2xl font-semibold text-foreground">
+            All Products
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            Manage listings, toggle availability, and adjust variants.
+          </p>
+        </div>
+        <div className="flex gap-3">
+          <Button
+            variant="outline"
+            onClick={() => navigate("/admin/add-product")}
+          >
+            Add product
+          </Button>
+          <Button variant="ghost" onClick={() => navigate("/")}>
+            View store
+          </Button>
+        </div>
       </div>
 
-      {/* Alerts */}
-      {error && (
-        <div style={{ padding: '12px', background: '#fee', color: '#c00', marginBottom: '15px', borderRadius: '4px' }}>
+      {error ? (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-destructive">
           {error}
         </div>
-      )}
-      {success && (
-        <div style={{ padding: '12px', background: '#efe', color: '#060', marginBottom: '15px', borderRadius: '4px' }}>
+      ) : null}
+      {success ? (
+        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-emerald-700">
           {success}
         </div>
-      )}
+      ) : null}
 
-      {/* Filters and Search */}
-      <div style={{ 
-        padding: '20px', 
-        background: '#f8f9fa', 
-        borderRadius: '8px', 
-        marginBottom: '20px',
-        display: 'flex',
-        gap: '15px',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-      }}>
-        <div>
-          <label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Search</label>
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setCurrentPage(1);
-            }}
-            placeholder="Search products..."
-            style={{ padding: '8px', width: '200px', borderRadius: '4px', border: '1px solid #ddd' }}
-          />
+      <section className="rounded-xl border border-border/60 bg-card shadow-sm">
+        <div className="grid gap-4 px-4 py-4 md:grid-cols-4">
+          <div className="space-y-1">
+            <label className="text-sm font-medium text-foreground">
+              Search
+            </label>
+            <Input
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
+              placeholder="Search products..."
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-sm font-medium text-foreground">
+              Category
+            </label>
+            <Select
+              value={categoryFilter}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+              options={CATEGORY_OPTIONS}
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-sm font-medium text-foreground">
+              Status
+            </label>
+            <Select
+              value={activeFilter}
+              onChange={(e) => {
+                setActiveFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+              options={STATUS_OPTIONS}
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-sm font-medium text-foreground">Sort</label>
+            <Select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              options={SORT_OPTIONS}
+            />
+          </div>
+          <div className="md:col-span-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/50 px-3 py-3">
+            <p className="text-sm text-muted-foreground">
+              {filteredProducts.length} showing of {totalItems} -{" "}
+              {selectedProducts.length} selected
+            </p>
+            {selectedProducts.length > 0 ? (
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleBulkUpdateStatus(true)}
+                >
+                  Activate ({selectedProducts.length})
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleBulkUpdateStatus(false)}
+                >
+                  Deactivate ({selectedProducts.length})
+                </Button>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Select rows to bulk activate/deactivate.
+              </p>
+            )}
+          </div>
         </div>
+      </section>
 
-        <div>
-          <label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Category</label>
-          <select
-            value={categoryFilter}
-            onChange={(e) => {
-              setCategoryFilter(e.target.value);
-              setCurrentPage(1);
-            }}
-            style={{ padding: '8px', width: '150px', borderRadius: '4px', border: '1px solid #ddd' }}
-          >
-            {CATEGORY_OPTIONS.map(cat => (
-              <option key={cat.value} value={cat.value}>{cat.label}</option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Status</label>
-          <select
-            value={activeFilter}
-            onChange={(e) => {
-              setActiveFilter(e.target.value);
-              setCurrentPage(1);
-            }}
-            style={{ padding: '8px', width: '120px', borderRadius: '4px', border: '1px solid #ddd' }}
-          >
-            <option value="all">All</option>
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
-          </select>
-        </div>
-
-        <div>
-          <label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Sort By</label>
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
-            style={{ padding: '8px', width: '150px', borderRadius: '4px', border: '1px solid #ddd' }}
-          >
-            <option value="-created_at">Newest First</option>
-            <option value="created_at">Oldest First</option>
-            <option value="name">Name (A-Z)</option>
-            <option value="-name">Name (Z-A)</option>
-            <option value="base_price">Price (Low to High)</option>
-            <option value="-base_price">Price (High to Low)</option>
-          </select>
-        </div>
-
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: '10px', alignItems: 'flex-end' }}>
-          {selectedProducts.length > 0 && (
-            <>
-              <button
-                onClick={handleBulkActivate}
-                style={{
-                  padding: '8px 16px',
-                  background: '#28a745',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '4px',
-                  cursor: 'pointer',
-                  fontSize: '14px',
-                }}
-              >
-                Activate ({selectedProducts.length})
-              </button>
-              <button
-                onClick={handleBulkDeactivate}
-                style={{
-                  padding: '8px 16px',
-                  background: '#dc3545',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '4px',
-                  cursor: 'pointer',
-                  fontSize: '14px',
-                }}
-              >
-                Deactivate ({selectedProducts.length})
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Summary */}
-      <div style={{ marginBottom: '15px', color: '#666', fontSize: '14px' }}>
-        Showing {products.length} of {totalItems} products
-        {selectedProducts.length > 0 && ` • ${selectedProducts.length} selected`}
-      </div>
-
-      {/* Products Table */}
-      {loading ? (
-        <div style={{ textAlign: 'center', padding: '40px', color: '#666' }}>Loading products...</div>
-      ) : products.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '40px', color: '#666' }}>No products found</div>
-      ) : (
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ 
-            width: '100%', 
-            borderCollapse: 'collapse', 
-            background: 'white',
-            boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
-          }}>
-            <thead>
-              <tr style={{ background: '#f8f9fa', borderBottom: '2px solid #ddd' }}>
-                <th style={{ padding: '12px', textAlign: 'left', width: '40px' }}>
-                  <input
-                    type="checkbox"
-                    checked={selectedProducts.length === products.length && products.length > 0}
-                    onChange={handleSelectAll}
-                    style={{ cursor: 'pointer' }}
-                  />
-                </th>
-                <th style={{ padding: '12px', textAlign: 'left', width: '60px' }}>Image</th>
-                <th style={{ padding: '12px', textAlign: 'left' }}>Name</th>
-                <th style={{ padding: '12px', textAlign: 'left' }}>Category</th>
-                <th style={{ padding: '12px', textAlign: 'right' }}>Price</th>
-                <th style={{ padding: '12px', textAlign: 'center' }}>Variants</th>
-                <th style={{ padding: '12px', textAlign: 'center' }}>Status</th>
-                <th style={{ padding: '12px', textAlign: 'center', width: '200px' }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {products.map((product) => (
-                <>
-                  {/* Main Product Row */}
-                  <tr 
-                    key={product.id}
-                    style={{ 
-                      borderBottom: '1px solid #eee',
-                      background: editingProductId === product.id ? '#fffef0' : 'white',
-                    }}
-                  >
-                    <td style={{ padding: '12px' }}>
-                      <input
-                        type="checkbox"
-                        checked={selectedProducts.includes(product.id)}
-                        onChange={() => handleToggleSelect(product.id)}
-                        style={{ cursor: 'pointer' }}
-                      />
-                    </td>
-                    <td style={{ padding: '12px' }}>
-                      {product.image_url ? (
-                        <img 
-                          src={product.image_url} 
-                          alt={product.name}
-                          style={{ width: '50px', height: '50px', objectFit: 'cover', borderRadius: '4px' }}
-                        />
-                      ) : (
-                        <div style={{ 
-                          width: '50px', 
-                          height: '50px', 
-                          background: '#f0f0f0', 
-                          borderRadius: '4px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: '10px',
-                          color: '#999',
-                        }}>
-                          No Image
-                        </div>
-                      )}
-                    </td>
-                    <td style={{ padding: '12px' }}>
-                      {editingProductId === product.id ? (
-                        <input
-                          type="text"
-                          value={editFormData.name || ''}
-                          onChange={(e) => setEditFormData({ ...editFormData, name: e.target.value })}
-                          style={{ width: '100%', padding: '6px', border: '1px solid #ddd', borderRadius: '4px' }}
-                        />
-                      ) : (
-                        <div>
-                          <div style={{ fontWeight: 'bold', marginBottom: '4px' }}>{product.name}</div>
-                          <div style={{ fontSize: '12px', color: '#666' }}>ID: {product.id}</div>
-                        </div>
-                      )}
-                    </td>
-                    <td style={{ padding: '12px' }}>
-                      {editingProductId === product.id ? (
-                        <select
-                          value={editFormData.category || ''}
-                          onChange={(e) => setEditFormData({ ...editFormData, category: e.target.value })}
-                          style={{ width: '100%', padding: '6px', border: '1px solid #ddd', borderRadius: '4px' }}
-                        >
-                          {CATEGORY_OPTIONS.filter(c => c.value).map(cat => (
-                            <option key={cat.value} value={cat.value}>{cat.label}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span style={{ 
-                          padding: '4px 8px', 
-                          background: '#e7f1ff', 
-                          borderRadius: '4px', 
-                          fontSize: '12px',
-                          display: 'inline-block',
-                        }}>
-                          {CATEGORY_OPTIONS.find(c => c.value === product.category)?.label || product.category}
-                        </span>
-                      )}
-                    </td>
-                    <td style={{ padding: '12px', textAlign: 'right' }}>
-                      {editingProductId === product.id ? (
-                        <input
-                          type="number"
-                          value={editFormData.base_price || ''}
-                          onChange={(e) => setEditFormData({ ...editFormData, base_price: parseFloat(e.target.value) })}
-                          step="0.01"
-                          style={{ width: '100px', padding: '6px', border: '1px solid #ddd', borderRadius: '4px' }}
-                        />
-                      ) : (
-                        <span style={{ fontWeight: 'bold' }}>₱{Number(product.base_price || product.price || 0).toFixed(2)}</span>
-                      )}
-                    </td>
-                    <td style={{ padding: '12px', textAlign: 'center' }}>
-                      <button
-                        onClick={() => handleToggleExpand(product.id)}
-                        style={{
-                          padding: '4px 12px',
-                          background: expandedProductId === product.id ? '#007bff' : '#6c757d',
-                          color: 'white',
-                          border: 'none',
-                          borderRadius: '4px',
-                          cursor: 'pointer',
-                          fontSize: '12px',
-                        }}
-                      >
-                        {product.variant_count ?? (variantsData[product.id]?.length || 0)} variants {expandedProductId === product.id ? '▲' : '▼'}
-                      </button>
-                    </td>
-                    <td style={{ padding: '12px', textAlign: 'center' }}>
-                      {editingProductId === product.id ? (
-                        <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+      <section className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm">
+        {loading ? (
+          <div className="flex items-center justify-center gap-3 px-6 py-16 text-muted-foreground">
+            <Spinner size="md" />
+            <span>Loading products...</span>
+          </div>
+        ) : filteredProducts.length === 0 ? (
+          <div className="px-6 py-16 text-center text-muted-foreground">
+            No products found.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead className="bg-muted/60 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="w-12 px-4 py-3">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 rounded border-input"
+                      checked={
+                        selectedProducts.length === filteredProducts.length &&
+                        filteredProducts.length > 0
+                      }
+                      onChange={handleSelectAll}
+                    />
+                  </th>
+                  <th className="w-16 px-4 py-3">Image</th>
+                  <th className="px-4 py-3">Name</th>
+                  <th className="px-4 py-3">Category</th>
+                  <th className="px-4 py-3 text-right">Price</th>
+                  <th className="px-4 py-3 text-center">Variants</th>
+                  <th className="px-4 py-3 text-center">Status</th>
+                  <th className="w-64 px-4 py-3 text-center">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/80">
+                {filteredProducts.map((product) => {
+                  const isEditing = editingProductId === product.id;
+                  const isExpanded = expandedProductId === product.id;
+                  return (
+                    <Fragment key={product.id}>
+                      <tr className={isEditing ? "bg-amber-50" : "bg-card"}>
+                        <td className="px-4 py-3">
                           <input
                             type="checkbox"
-                            checked={editFormData.is_active || false}
-                            onChange={(e) => setEditFormData({ ...editFormData, is_active: e.target.checked })}
-                            style={{ cursor: 'pointer' }}
+                            className="h-4 w-4 rounded border-input"
+                            checked={selectedProducts.includes(product.id)}
+                            onChange={() => handleToggleSelect(product.id)}
                           />
-                          Active
-                        </label>
-                      ) : (
-                        <span style={{
-                          padding: '4px 12px',
-                          background: product.is_active ? '#d4edda' : '#f8d7da',
-                          color: product.is_active ? '#155724' : '#721c24',
-                          borderRadius: '12px',
-                          fontSize: '12px',
-                          fontWeight: 'bold',
-                        }}>
-                          {product.is_active ? 'Active' : 'Inactive'}
-                        </span>
-                      )}
-                    </td>
-                    <td style={{ padding: '12px', textAlign: 'center' }}>
-                      {editingProductId === product.id ? (
-                        <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
-                          <button
-                            onClick={() => handleSaveEdit(product.id)}
-                            style={{
-                              padding: '6px 12px',
-                              background: '#28a745',
-                              color: 'white',
-                              border: 'none',
-                              borderRadius: '4px',
-                              cursor: 'pointer',
-                              fontSize: '12px',
-                            }}
-                          >
-                            Save
-                          </button>
-                          <button
-                            onClick={handleCancelEdit}
-                            style={{
-                              padding: '6px 12px',
-                              background: '#6c757d',
-                              color: 'white',
-                              border: 'none',
-                              borderRadius: '4px',
-                              cursor: 'pointer',
-                              fontSize: '12px',
-                            }}
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
-                          <button
-                            onClick={() => handleEditClick(product)}
-                            style={{
-                              padding: '6px 12px',
-                              background: '#007bff',
-                              color: 'white',
-                              border: 'none',
-                              borderRadius: '4px',
-                              cursor: 'pointer',
-                              fontSize: '12px',
-                            }}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => navigate(`/product/${product.id}`)}
-                            style={{
-                              padding: '6px 12px',
-                              background: '#17a2b8',
-                              color: 'white',
-                              border: 'none',
-                              borderRadius: '4px',
-                              cursor: 'pointer',
-                              fontSize: '12px',
-                            }}
-                          >
-                            View
-                          </button>
-                          <button
-                            onClick={() => handleDeleteProduct(product.id, product.name)}
-                            style={{
-                              padding: '6px 12px',
-                              background: '#dc3545',
-                              color: 'white',
-                              border: 'none',
-                              borderRadius: '4px',
-                              cursor: 'pointer',
-                              fontSize: '12px',
-                            }}
-                          >
-                            Deactivate
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-
-                  {/* Expanded Variants Section */}
-                  {expandedProductId === product.id && (
-                    <tr key={`${product.id}-variants`}>
-                      <td colSpan={8} style={{ padding: '0', background: '#f8f9fa' }}>
-                        <div style={{ padding: '20px' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
-                            <h3 style={{ margin: 0 }}>Variants for {product.name}</h3>
-                            <button
-                              onClick={() => handleAddVariantClick(product.id)}
-                              style={{
-                                padding: '8px 16px',
-                                background: '#28a745',
-                                color: 'white',
-                                border: 'none',
-                                borderRadius: '4px',
-                                cursor: 'pointer',
-                                fontSize: '13px',
-                              }}
-                            >
-                              + Add Variant
-                            </button>
-                          </div>
-
-                          {variantsData[product.id] && variantsData[product.id].length > 0 ? (
-                            <table style={{ 
-                              width: '100%', 
-                              borderCollapse: 'collapse',
-                              background: 'white',
-                              fontSize: '13px',
-                            }}>
-                              <thead>
-                                <tr style={{ background: '#e9ecef', borderBottom: '1px solid #ddd' }}>
-                                  <th style={{ padding: '10px', textAlign: 'left' }}>SKU</th>
-                                  <th style={{ padding: '10px', textAlign: 'left' }}>Color</th>
-                                  <th style={{ padding: '10px', textAlign: 'left' }}>Size</th>
-                                  <th style={{ padding: '10px', textAlign: 'right' }}>Price Adj.</th>
-                                  <th style={{ padding: '10px', textAlign: 'right' }}>Stock</th>
-                                  <th style={{ padding: '10px', textAlign: 'center' }}>Status</th>
-                                  <th style={{ padding: '10px', textAlign: 'center' }}>Available</th>
-                                  <th style={{ padding: '10px', textAlign: 'center', width: '120px' }}>Actions</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {variantsData[product.id].map((variant) => (
-                                  <tr 
-                                    key={variant.id}
-                                    style={{ 
-                                      borderBottom: '1px solid #eee',
-                                      background: editingVariantId === variant.id ? '#fffef0' : 'white',
-                                    }}
-                                  >
-                                    <td style={{ padding: '10px' }}>{variant.sku}</td>
-                                    <td style={{ padding: '10px' }}>
-                                      {variant.color ? (
-                                        <span style={{ 
-                                          display: 'inline-flex', 
-                                          alignItems: 'center', 
-                                          gap: '6px' 
-                                        }}>
-                                          <span
-                                            style={{
-                                              width: '16px',
-                                              height: '16px',
-                                              borderRadius: '50%',
-                                              background: variant.color === 'natural' ? '#f5f5dc' : variant.color,
-                                              border: variant.color === 'white' ? '1px solid #ddd' : 'none',
-                                              display: 'inline-block',
-                                            }}
-                                          />
-                                          {variant.color}
-                                        </span>
-                                      ) : (
-                                        <span style={{ color: '#999' }}>—</span>
-                                      )}
-                                    </td>
-                                    <td style={{ padding: '10px' }}>
-                                      {variant.size || <span style={{ color: '#999' }}>—</span>}
-                                    </td>
-                                    <td style={{ padding: '10px', textAlign: 'right' }}>
-                                      {editingVariantId === variant.id ? (
-                                        <input
-                                          type="number"
-                                          value={editVariantData.price_adjustment ?? ''}
-                                          onChange={(e) => setEditVariantData({ 
-                                            ...editVariantData, 
-                                            price_adjustment: parseFloat(e.target.value) 
-                                          })}
-                                          step="0.01"
-                                          style={{ 
-                                            width: '80px', 
-                                            padding: '4px', 
-                                            border: '1px solid #ddd', 
-                                            borderRadius: '4px' 
-                                          }}
-                                        />
-                                      ) : (
-                                        <span style={{ 
-                                          color: variant.price_adjustment > 0 ? '#28a745' : variant.price_adjustment < 0 ? '#dc3545' : '#666' 
-                                        }}>
-                                          {variant.price_adjustment > 0 ? '+' : ''}₱{variant.price_adjustment.toFixed(2)}
-                                        </span>
-                                      )}
-                                    </td>
-                                    <td style={{ padding: '10px', textAlign: 'right' }}>
-                                      {editingVariantId === variant.id ? (
-                                        <input
-                                          type="number"
-                                          value={editVariantData.stock_quantity ?? ''}
-                                          onChange={(e) => setEditVariantData({ 
-                                            ...editVariantData, 
-                                            stock_quantity: parseInt(e.target.value) 
-                                          })}
-                                          min="0"
-                                          style={{ 
-                                            width: '70px', 
-                                            padding: '4px', 
-                                            border: '1px solid #ddd', 
-                                            borderRadius: '4px' 
-                                          }}
-                                        />
-                                      ) : (
-                                        <span style={{ fontWeight: 'bold' }}>{variant.stock_quantity}</span>
-                                      )}
-                                    </td>
-                                    <td style={{ padding: '10px', textAlign: 'center' }}>
-                                      <span style={{
-                                        padding: '3px 8px',
-                                        background: getStockIndicatorColor(variant.stock_quantity),
-                                        color: 'white',
-                                        borderRadius: '10px',
-                                        fontSize: '11px',
-                                        fontWeight: 'bold',
-                                      }}>
-                                        {getStockIndicatorLabel(variant.stock_quantity)}
-                                      </span>
-                                    </td>
-                                    <td style={{ padding: '10px', textAlign: 'center' }}>
-                                      {editingVariantId === variant.id ? (
-                                        <input
-                                          type="checkbox"
-                                          checked={editVariantData.is_available ?? false}
-                                          onChange={(e) => setEditVariantData({ 
-                                            ...editVariantData, 
-                                            is_available: e.target.checked 
-                                          })}
-                                          style={{ cursor: 'pointer' }}
-                                        />
-                                      ) : (
-                                        <span style={{
-                                          color: variant.is_available ? '#28a745' : '#dc3545',
-                                          fontWeight: 'bold',
-                                        }}>
-                                          {variant.is_available ? '✓' : '✗'}
-                                        </span>
-                                      )}
-                                    </td>
-                                    <td style={{ padding: '10px', textAlign: 'center' }}>
-                                      {editingVariantId === variant.id ? (
-                                        <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
-                                          <button
-                                            onClick={() => handleSaveVariantEdit(variant.id, product.id)}
-                                            style={{
-                                              padding: '4px 8px',
-                                              background: '#28a745',
-                                              color: 'white',
-                                              border: 'none',
-                                              borderRadius: '3px',
-                                              cursor: 'pointer',
-                                              fontSize: '11px',
-                                            }}
-                                          >
-                                            Save
-                                          </button>
-                                          <button
-                                            onClick={handleCancelVariantEdit}
-                                            style={{
-                                              padding: '4px 8px',
-                                              background: '#6c757d',
-                                              color: 'white',
-                                              border: 'none',
-                                              borderRadius: '3px',
-                                              cursor: 'pointer',
-                                              fontSize: '11px',
-                                            }}
-                                          >
-                                            Cancel
-                                          </button>
-                                        </div>
-                                      ) : (
-                                        <button
-                                          onClick={() => handleEditVariantClick(variant)}
-                                          style={{
-                                            padding: '4px 8px',
-                                            background: '#007bff',
-                                            color: 'white',
-                                            border: 'none',
-                                            borderRadius: '3px',
-                                            cursor: 'pointer',
-                                            fontSize: '11px',
-                                          }}
-                                        >
-                                          Edit
-                                        </button>
-                                      )}
-                                    </td>
-                                  </tr>
-                                ))}
-
-                                {/* Add New Variant Row */}
-                                {addingVariantForProduct === product.id && (
-                                  <tr style={{ background: '#e7f9ed' }}>
-                                    <td style={{ padding: '10px', color: '#999' }}>Auto-generated</td>
-                                    <td style={{ padding: '10px' }}>
-                                      <select
-                                        value={newVariantData.color || ''}
-                                        onChange={(e) => setNewVariantData({ ...newVariantData, color: e.target.value })}
-                                        style={{ width: '100%', padding: '4px', border: '1px solid #ddd', borderRadius: '4px' }}
-                                      >
-                                        <option value="">No Color</option>
-                                        {COLOR_OPTIONS.map(color => (
-                                          <option key={color.value} value={color.value}>{color.label}</option>
-                                        ))}
-                                      </select>
-                                    </td>
-                                    <td style={{ padding: '10px' }}>
-                                      <select
-                                        value={newVariantData.size || ''}
-                                        onChange={(e) => setNewVariantData({ ...newVariantData, size: e.target.value })}
-                                        style={{ width: '100%', padding: '4px', border: '1px solid #ddd', borderRadius: '4px' }}
-                                      >
-                                        <option value="">No Size</option>
-                                        {SIZE_OPTIONS.map(size => (
-                                          <option key={size.value} value={size.value}>{size.label}</option>
-                                        ))}
-                                      </select>
-                                    </td>
-                                    <td style={{ padding: '10px', textAlign: 'right' }}>
-                                      <input
-                                        type="number"
-                                        value={newVariantData.price_adjustment ?? 0}
-                                        onChange={(e) => setNewVariantData({ 
-                                          ...newVariantData, 
-                                          price_adjustment: parseFloat(e.target.value) 
-                                        })}
-                                        step="0.01"
-                                        style={{ width: '80px', padding: '4px', border: '1px solid #ddd', borderRadius: '4px' }}
-                                      />
-                                    </td>
-                                    <td style={{ padding: '10px', textAlign: 'right' }}>
-                                      <input
-                                        type="number"
-                                        value={newVariantData.stock_quantity ?? 10}
-                                        onChange={(e) => setNewVariantData({ 
-                                          ...newVariantData, 
-                                          stock_quantity: parseInt(e.target.value) 
-                                        })}
-                                        min="0"
-                                        style={{ width: '70px', padding: '4px', border: '1px solid #ddd', borderRadius: '4px' }}
-                                      />
-                                    </td>
-                                    <td style={{ padding: '10px', textAlign: 'center' }}>—</td>
-                                    <td style={{ padding: '10px', textAlign: 'center' }}>
-                                      <input
-                                        type="checkbox"
-                                        checked={newVariantData.is_available ?? true}
-                                        onChange={(e) => setNewVariantData({ 
-                                          ...newVariantData, 
-                                          is_available: e.target.checked 
-                                        })}
-                                        style={{ cursor: 'pointer' }}
-                                      />
-                                    </td>
-                                    <td style={{ padding: '10px', textAlign: 'center' }}>
-                                      <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
-                                        <button
-                                          onClick={() => handleSaveNewVariant(product.id)}
-                                          style={{
-                                            padding: '4px 8px',
-                                            background: '#28a745',
-                                            color: 'white',
-                                            border: 'none',
-                                            borderRadius: '3px',
-                                            cursor: 'pointer',
-                                            fontSize: '11px',
-                                          }}
-                                        >
-                                          Add
-                                        </button>
-                                        <button
-                                          onClick={handleCancelAddVariant}
-                                          style={{
-                                            padding: '4px 8px',
-                                            background: '#6c757d',
-                                            color: 'white',
-                                            border: 'none',
-                                            borderRadius: '3px',
-                                            cursor: 'pointer',
-                                            fontSize: '11px',
-                                          }}
-                                        >
-                                          Cancel
-                                        </button>
-                                      </div>
-                                    </td>
-                                  </tr>
-                                )}
-                              </tbody>
-                            </table>
+                        </td>
+                        <td className="px-4 py-3">
+                          {product.image_url ? (
+                            <img
+                              src={product.image_url}
+                              alt={product.name}
+                              className="h-12 w-12 rounded-md object-cover"
+                            />
                           ) : (
-                            <table style={{ 
-                              width: '100%', 
-                              borderCollapse: 'collapse',
-                              background: 'white',
-                              fontSize: '13px',
-                            }}>
-                              <thead>
-                                <tr style={{ background: '#e9ecef', borderBottom: '1px solid #ddd' }}>
-                                  <th style={{ padding: '10px', textAlign: 'left' }}>SKU</th>
-                                  <th style={{ padding: '10px', textAlign: 'left' }}>Color</th>
-                                  <th style={{ padding: '10px', textAlign: 'left' }}>Size</th>
-                                  <th style={{ padding: '10px', textAlign: 'right' }}>Price Adj.</th>
-                                  <th style={{ padding: '10px', textAlign: 'right' }}>Stock</th>
-                                  <th style={{ padding: '10px', textAlign: 'center' }}>Status</th>
-                                  <th style={{ padding: '10px', textAlign: 'center' }}>Available</th>
-                                  <th style={{ padding: '10px', textAlign: 'center', width: '120px' }}>Actions</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {addingVariantForProduct !== product.id && (
-                                  <tr>
-                                    <td colSpan={8} style={{ padding: '20px', textAlign: 'center', color: '#666' }}>
-                                      No variants found. Click "Add Variant" above to create one.
-                                    </td>
-                                  </tr>
-                                )}
-
-                                {/* Add New Variant Row */}
-                                {addingVariantForProduct === product.id && (
-                                  <tr style={{ background: '#e7f9ed' }}>
-                                    <td style={{ padding: '10px', color: '#999' }}>Auto-generated</td>
-                                    <td style={{ padding: '10px' }}>
-                                      <select
-                                        value={newVariantData.color || ''}
-                                        onChange={(e) => setNewVariantData({ ...newVariantData, color: e.target.value })}
-                                        style={{ width: '100%', padding: '4px', border: '1px solid #ddd', borderRadius: '4px' }}
-                                      >
-                                        <option value="">No Color</option>
-                                        {COLOR_OPTIONS.map(color => (
-                                          <option key={color.value} value={color.value}>{color.label}</option>
-                                        ))}
-                                      </select>
-                                    </td>
-                                    <td style={{ padding: '10px' }}>
-                                      <select
-                                        value={newVariantData.size || ''}
-                                        onChange={(e) => setNewVariantData({ ...newVariantData, size: e.target.value })}
-                                        style={{ width: '100%', padding: '4px', border: '1px solid #ddd', borderRadius: '4px' }}
-                                      >
-                                        <option value="">No Size</option>
-                                        {SIZE_OPTIONS.map(size => (
-                                          <option key={size.value} value={size.value}>{size.label}</option>
-                                        ))}
-                                      </select>
-                                    </td>
-                                    <td style={{ padding: '10px', textAlign: 'right' }}>
-                                      <input
-                                        type="number"
-                                        value={newVariantData.price_adjustment ?? 0}
-                                        onChange={(e) => setNewVariantData({ 
-                                          ...newVariantData, 
-                                          price_adjustment: parseFloat(e.target.value) 
-                                        })}
-                                        step="0.01"
-                                        style={{ width: '80px', padding: '4px', border: '1px solid #ddd', borderRadius: '4px' }}
-                                      />
-                                    </td>
-                                    <td style={{ padding: '10px', textAlign: 'right' }}>
-                                      <input
-                                        type="number"
-                                        value={newVariantData.stock_quantity ?? 10}
-                                        onChange={(e) => setNewVariantData({ 
-                                          ...newVariantData, 
-                                          stock_quantity: parseInt(e.target.value) 
-                                        })}
-                                        min="0"
-                                        style={{ width: '70px', padding: '4px', border: '1px solid #ddd', borderRadius: '4px' }}
-                                      />
-                                    </td>
-                                    <td style={{ padding: '10px', textAlign: 'center' }}>—</td>
-                                    <td style={{ padding: '10px', textAlign: 'center' }}>
-                                      <input
-                                        type="checkbox"
-                                        checked={newVariantData.is_available ?? true}
-                                        onChange={(e) => setNewVariantData({ 
-                                          ...newVariantData, 
-                                          is_available: e.target.checked 
-                                        })}
-                                        style={{ cursor: 'pointer' }}
-                                      />
-                                    </td>
-                                    <td style={{ padding: '10px', textAlign: 'center' }}>
-                                      <div style={{ display: 'flex', gap: '4px', justifyContent: 'center' }}>
-                                        <button
-                                          onClick={() => handleSaveNewVariant(product.id)}
-                                          style={{
-                                            padding: '4px 8px',
-                                            background: '#28a745',
-                                            color: 'white',
-                                            border: 'none',
-                                            borderRadius: '3px',
-                                            cursor: 'pointer',
-                                            fontSize: '11px',
-                                          }}
-                                        >
-                                          Add
-                                        </button>
-                                        <button
-                                          onClick={handleCancelAddVariant}
-                                          style={{
-                                            padding: '4px 8px',
-                                            background: '#6c757d',
-                                            color: 'white',
-                                            border: 'none',
-                                            borderRadius: '3px',
-                                            cursor: 'pointer',
-                                            fontSize: '11px',
-                                          }}
-                                        >
-                                          Cancel
-                                        </button>
-                                      </div>
-                                    </td>
-                                  </tr>
-                                )}
-                              </tbody>
-                            </table>
+                            <div className="flex h-12 w-12 items-center justify-center rounded-md bg-muted text-[10px] text-muted-foreground">
+                              No image
+                            </div>
                           )}
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+                        </td>
+                        <td className="px-4 py-3">
+                          {isEditing ? (
+                            <Input
+                              value={editFormData.name || ""}
+                              onChange={(e) =>
+                                setEditFormData({
+                                  ...editFormData,
+                                  name: e.target.value,
+                                })
+                              }
+                              placeholder="Product name"
+                            />
+                          ) : (
+                            <div>
+                              <p className="font-semibold text-foreground">
+                                {product.name}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                ID: {product.id}
+                              </p>
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          {isEditing ? (
+                            <Select
+                              value={editFormData.category || ""}
+                              onChange={(e) =>
+                                setEditFormData({
+                                  ...editFormData,
+                                  category: e.target.value,
+                                })
+                              }
+                              options={CATEGORY_OPTIONS.filter((c) => c.value)}
+                            />
+                          ) : (
+                            <span className="inline-flex rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+                              {CATEGORY_OPTIONS.find(
+                                (c) => c.value === product.category,
+                              )?.label || product.category}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {isEditing ? (
+                            <Input
+                              type="number"
+                              value={
+                                editFormData.base_price ??
+                                product.base_price ??
+                                product.price ??
+                                0
+                              }
+                              onChange={(e) =>
+                                setEditFormData({
+                                  ...editFormData,
+                                  base_price: parseFloat(e.target.value),
+                                })
+                              }
+                              step="0.01"
+                              className="w-28"
+                            />
+                          ) : (
+                            <span className="font-semibold text-foreground">
+                              {formatCurrency(
+                                product.base_price || product.price,
+                              )}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <Button
+                            size="sm"
+                            variant={isExpanded ? "default" : "outline"}
+                            onClick={() => handleToggleExpand(product.id)}
+                          >
+                            {product.variant_count ??
+                              variantsData[product.id]?.length ??
+                              0}{" "}
+                            variants {isExpanded ? "- hide" : "- show"}
+                          </Button>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          {isEditing ? (
+                            <label className="inline-flex items-center gap-2 text-sm">
+                              <input
+                                type="checkbox"
+                                checked={editFormData.is_active ?? false}
+                                onChange={(e) =>
+                                  setEditFormData({
+                                    ...editFormData,
+                                    is_active: e.target.checked,
+                                  })
+                                }
+                                className="h-4 w-4 rounded border-input"
+                              />
+                              Active
+                            </label>
+                          ) : (
+                            <span
+                              className={
+                                product.is_active
+                                  ? "rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700"
+                                  : "rounded-full bg-rose-100 px-3 py-1 text-xs font-semibold text-rose-700"
+                              }
+                            >
+                              {product.is_active ? "Active" : "Inactive"}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          {isEditing ? (
+                            <div className="flex justify-center gap-2">
+                              <Button
+                                size="sm"
+                                onClick={() => handleSaveEdit(product.id)}
+                              >
+                                Save
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={handleCancelEdit}
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap justify-center gap-2">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleEditClick(product)}
+                              >
+                                Edit
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() =>
+                                  navigate(`/product/${product.id}`)
+                                }
+                              >
+                                View
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  handleDeleteProduct(product.id, product.name)
+                                }
+                              >
+                                Deactivate
+                              </Button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div style={{ 
-          marginTop: '30px', 
-          display: 'flex', 
-          justifyContent: 'center', 
-          alignItems: 'center',
-          gap: '10px',
-        }}>
-          <button
-            onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-            disabled={currentPage === 1}
-            style={{
-              padding: '8px 16px',
-              background: currentPage === 1 ? '#e9ecef' : '#007bff',
-              color: currentPage === 1 ? '#6c757d' : 'white',
-              border: 'none',
-              borderRadius: '4px',
-              cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
-            }}
-          >
-            Previous
-          </button>
+                      {isExpanded ? (
+                        <tr>
+                          <td
+                            colSpan={8}
+                            className="bg-muted/60 px-0 pb-6 pt-3"
+                          >
+                            <div className="space-y-4 px-6">
+                              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                <h3 className="text-base font-semibold text-foreground">
+                                  Variants for {product.name}
+                                </h3>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    handleAddVariantClick(product.id)
+                                  }
+                                >
+                                  + Add variant
+                                </Button>
+                              </div>
 
-          <span style={{ padding: '0 15px', color: '#666' }}>
-            Page {currentPage} of {totalPages}
-          </span>
+                              {variantsData[product.id] &&
+                              variantsData[product.id].length > 0 ? (
+                                <div className="overflow-x-auto rounded-lg border border-border/80 bg-card">
+                                  <table className="min-w-full text-xs">
+                                    <thead className="bg-muted/50 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+                                      <tr>
+                                        <th className="px-4 py-2">SKU</th>
+                                        <th className="px-4 py-2">Color</th>
+                                        <th className="px-4 py-2">Size</th>
+                                        <th className="px-4 py-2 text-right">
+                                          Price Adj.
+                                        </th>
+                                        <th className="px-4 py-2 text-right">
+                                          Stock
+                                        </th>
+                                        <th className="px-4 py-2 text-center">
+                                          Status
+                                        </th>
+                                        <th className="px-4 py-2 text-center">
+                                          Available
+                                        </th>
+                                        <th className="px-4 py-2 text-center">
+                                          Actions
+                                        </th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-border/80">
+                                      {variantsData[product.id].map(
+                                        (variant) => {
+                                          const variantEditing =
+                                            editingVariantId === variant.id;
+                                          return (
+                                            <tr
+                                              key={variant.id}
+                                              className={
+                                                variantEditing
+                                                  ? "bg-amber-50"
+                                                  : ""
+                                              }
+                                            >
+                                              <td className="px-4 py-2 font-medium text-foreground">
+                                                {variant.sku}
+                                              </td>
+                                              <td className="px-4 py-2">
+                                                {variant.color ? (
+                                                  <span className="inline-flex items-center gap-2">
+                                                    <span
+                                                      className="h-4 w-4 rounded-full border"
+                                                      style={{
+                                                        background:
+                                                          variant.color ===
+                                                          "natural"
+                                                            ? "#f5f5dc"
+                                                            : variant.color,
+                                                      }}
+                                                    />
+                                                    {variant.color}
+                                                  </span>
+                                                ) : (
+                                                  <span className="text-muted-foreground">
+                                                    --
+                                                  </span>
+                                                )}
+                                              </td>
+                                              <td className="px-4 py-2">
+                                                {variant.size || (
+                                                  <span className="text-muted-foreground">
+                                                    --
+                                                  </span>
+                                                )}
+                                              </td>
+                                              <td className="px-4 py-2 text-right">
+                                                {variantEditing ? (
+                                                  <Input
+                                                    type="number"
+                                                    value={
+                                                      editVariantData.price_adjustment ??
+                                                      variant.price_adjustment
+                                                    }
+                                                    onChange={(e) =>
+                                                      setEditVariantData({
+                                                        ...editVariantData,
+                                                        price_adjustment:
+                                                          parseFloat(
+                                                            e.target.value,
+                                                          ),
+                                                      })
+                                                    }
+                                                    step="0.01"
+                                                    className="w-24"
+                                                  />
+                                                ) : (
+                                                  <span
+                                                    className={
+                                                      variant.price_adjustment >
+                                                      0
+                                                        ? "text-emerald-600"
+                                                        : variant.price_adjustment <
+                                                            0
+                                                          ? "text-rose-600"
+                                                          : "text-muted-foreground"
+                                                    }
+                                                  >
+                                                    {variant.price_adjustment >
+                                                    0
+                                                      ? "+"
+                                                      : ""}
+                                                    {formatCurrency(
+                                                      variant.price_adjustment,
+                                                    )}
+                                                  </span>
+                                                )}
+                                              </td>
+                                              <td className="px-4 py-2 text-right">
+                                                {variantEditing ? (
+                                                  <Input
+                                                    type="number"
+                                                    value={
+                                                      editVariantData.stock_quantity ??
+                                                      variant.stock_quantity
+                                                    }
+                                                    onChange={(e) =>
+                                                      setEditVariantData({
+                                                        ...editVariantData,
+                                                        stock_quantity:
+                                                          parseInt(
+                                                            e.target.value,
+                                                            10,
+                                                          ),
+                                                      })
+                                                    }
+                                                    min={0}
+                                                    className="w-20"
+                                                  />
+                                                ) : (
+                                                  <span className="font-semibold">
+                                                    {variant.stock_quantity}
+                                                  </span>
+                                                )}
+                                              </td>
+                                              <td className="px-4 py-2 text-center">
+                                                <span
+                                                  className="inline-flex rounded-full px-3 py-1 text-[11px] font-semibold text-white"
+                                                  style={{
+                                                    backgroundColor:
+                                                      getStockIndicatorColor(
+                                                        variant.stock_quantity,
+                                                      ),
+                                                  }}
+                                                >
+                                                  {getStockIndicatorLabel(
+                                                    variant.stock_quantity,
+                                                  )}
+                                                </span>
+                                              </td>
+                                              <td className="px-4 py-2 text-center">
+                                                {variantEditing ? (
+                                                  <input
+                                                    type="checkbox"
+                                                    className="h-4 w-4 rounded border-input"
+                                                    checked={
+                                                      editVariantData.is_available ??
+                                                      variant.is_available
+                                                    }
+                                                    onChange={(e) =>
+                                                      setEditVariantData({
+                                                        ...editVariantData,
+                                                        is_available:
+                                                          e.target.checked,
+                                                      })
+                                                    }
+                                                  />
+                                                ) : (
+                                                  <span
+                                                    className={
+                                                      variant.is_available
+                                                        ? "text-emerald-600"
+                                                        : "text-rose-600"
+                                                    }
+                                                  >
+                                                    {variant.is_available
+                                                      ? "Yes"
+                                                      : "No"}
+                                                  </span>
+                                                )}
+                                              </td>
+                                              <td className="px-4 py-2 text-center">
+                                                {variantEditing ? (
+                                                  <div className="flex justify-center gap-2">
+                                                    <Button
+                                                      size="sm"
+                                                      onClick={() =>
+                                                        handleSaveVariantEdit(
+                                                          variant.id,
+                                                          product.id,
+                                                        )
+                                                      }
+                                                    >
+                                                      Save
+                                                    </Button>
+                                                    <Button
+                                                      size="sm"
+                                                      variant="outline"
+                                                      onClick={
+                                                        handleCancelVariantEdit
+                                                      }
+                                                    >
+                                                      Cancel
+                                                    </Button>
+                                                  </div>
+                                                ) : (
+                                                  <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    onClick={() =>
+                                                      handleEditVariantClick(
+                                                        variant,
+                                                      )
+                                                    }
+                                                  >
+                                                    Edit
+                                                  </Button>
+                                                )}
+                                              </td>
+                                            </tr>
+                                          );
+                                        },
+                                      )}
 
-          <button
-            onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-            disabled={currentPage === totalPages}
-            style={{
-              padding: '8px 16px',
-              background: currentPage === totalPages ? '#e9ecef' : '#007bff',
-              color: currentPage === totalPages ? '#6c757d' : 'white',
-              border: 'none',
-              borderRadius: '4px',
-              cursor: currentPage === totalPages ? 'not-allowed' : 'pointer',
-            }}
-          >
-            Next
-          </button>
-        </div>
-      )}
+                                      {addingVariantForProduct ===
+                                      product.id ? (
+                                        <tr className="bg-emerald-50">
+                                          <td className="px-4 py-2 text-muted-foreground">
+                                            Auto-generated
+                                          </td>
+                                          <td className="px-4 py-2">
+                                            <select
+                                              value={newVariantData.color || ""}
+                                              onChange={(e) =>
+                                                setNewVariantData({
+                                                  ...newVariantData,
+                                                  color: e.target.value,
+                                                })
+                                              }
+                                              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                                            >
+                                              <option value="">No Color</option>
+                                              {COLOR_OPTIONS.map((color) => (
+                                                <option
+                                                  key={color.value}
+                                                  value={color.value}
+                                                >
+                                                  {color.label}
+                                                </option>
+                                              ))}
+                                            </select>
+                                          </td>
+                                          <td className="px-4 py-2">
+                                            <select
+                                              value={newVariantData.size || ""}
+                                              onChange={(e) =>
+                                                setNewVariantData({
+                                                  ...newVariantData,
+                                                  size: e.target.value,
+                                                })
+                                              }
+                                              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                                            >
+                                              <option value="">No Size</option>
+                                              {SIZE_OPTIONS.map((size) => (
+                                                <option
+                                                  key={size.value}
+                                                  value={size.value}
+                                                >
+                                                  {size.label}
+                                                </option>
+                                              ))}
+                                            </select>
+                                          </td>
+                                          <td className="px-4 py-2 text-right">
+                                            <Input
+                                              type="number"
+                                              value={
+                                                newVariantData.price_adjustment ??
+                                                0
+                                              }
+                                              onChange={(e) =>
+                                                setNewVariantData({
+                                                  ...newVariantData,
+                                                  price_adjustment: parseFloat(
+                                                    e.target.value,
+                                                  ),
+                                                })
+                                              }
+                                              step="0.01"
+                                              className="w-24"
+                                            />
+                                          </td>
+                                          <td className="px-4 py-2 text-right">
+                                            <Input
+                                              type="number"
+                                              value={
+                                                newVariantData.stock_quantity ??
+                                                10
+                                              }
+                                              onChange={(e) =>
+                                                setNewVariantData({
+                                                  ...newVariantData,
+                                                  stock_quantity: parseInt(
+                                                    e.target.value,
+                                                    10,
+                                                  ),
+                                                })
+                                              }
+                                              min={0}
+                                              className="w-20"
+                                            />
+                                          </td>
+                                          <td className="px-4 py-2 text-center">
+                                            --
+                                          </td>
+                                          <td className="px-4 py-2 text-center">
+                                            <input
+                                              type="checkbox"
+                                              className="h-4 w-4 rounded border-input"
+                                              checked={
+                                                newVariantData.is_available ??
+                                                true
+                                              }
+                                              onChange={(e) =>
+                                                setNewVariantData({
+                                                  ...newVariantData,
+                                                  is_available:
+                                                    e.target.checked,
+                                                })
+                                              }
+                                            />
+                                          </td>
+                                          <td className="px-4 py-2 text-center">
+                                            <div className="flex justify-center gap-2">
+                                              <Button
+                                                size="sm"
+                                                onClick={() =>
+                                                  handleSaveNewVariant(
+                                                    product.id,
+                                                  )
+                                                }
+                                              >
+                                                Add
+                                              </Button>
+                                              <Button
+                                                size="sm"
+                                                variant="outline"
+                                                onClick={handleCancelAddVariant}
+                                              >
+                                                Cancel
+                                              </Button>
+                                            </div>
+                                          </td>
+                                        </tr>
+                                      ) : null}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              ) : (
+                                <div className="rounded-lg border border-dashed border-border/70 bg-card px-4 py-10 text-center text-sm text-muted-foreground">
+                                  No variants yet. Click "Add variant" to create
+                                  one.
+                                </div>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {totalPages > 1 ? (
+        <Pagination>
+          <PaginationContent>
+            <PaginationPrevious
+              onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+              disabled={currentPage === 1}
+            />
+            <PaginationItem>
+              <PaginationLink className="pointer-events-none">
+                Page {currentPage} of {totalPages}
+              </PaginationLink>
+            </PaginationItem>
+            <PaginationNext
+              onClick={() =>
+                setCurrentPage((prev) => Math.min(totalPages, prev + 1))
+              }
+              disabled={currentPage === totalPages}
+            />
+          </PaginationContent>
+        </Pagination>
+      ) : null}
     </div>
   );
 };

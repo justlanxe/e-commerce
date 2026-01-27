@@ -1,4 +1,11 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+} from "react";
 import { useAuth } from "./AuthContext";
 import { apiService } from "../services/api";
 import type { CartItemResponse, LocalCartItem } from "../services/api";
@@ -79,7 +86,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   // Fetch cart from backend
   const fetchBackendCart = useCallback(async () => {
     if (!currentUser) return;
-    
+
     setIsLoading(true);
     setSyncError(null);
     try {
@@ -88,7 +95,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       setCartItems(transformedItems);
     } catch (error: any) {
       console.error("Failed to fetch cart:", error);
-      setSyncError("Failed to load cart");
+      // Only show sync error for non-auth issues
+      if (error.response?.status !== 401) {
+        setSyncError("Failed to load cart");
+      } else {
+        // For auth errors, load local cart as fallback
+        const localItems = loadLocalCart();
+        setCartItems(localItems);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -97,13 +111,18 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   // Merge localStorage cart with backend cart on login
   const mergeCartsOnLogin = useCallback(async () => {
     if (!currentUser || hasMerged.current) return;
-    
+
     const localItems = loadLocalCart();
-    console.log('[CartContext] Merging cart on login. Local items:', localItems.length);
-    
+    console.log(
+      "[CartContext] Merging cart on login. Local items:",
+      localItems.length,
+    );
+
     if (localItems.length === 0) {
       // No local items to merge, just fetch backend cart
-      console.log('[CartContext] No local items to merge, fetching backend cart');
+      console.log(
+        "[CartContext] No local items to merge, fetching backend cart",
+      );
       await fetchBackendCart();
       hasMerged.current = true;
       return;
@@ -113,24 +132,33 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     setSyncError(null);
     try {
       // Convert to backend format
-      const itemsToMerge: LocalCartItem[] = localItems.map(item => ({
+      const itemsToMerge: LocalCartItem[] = localItems.map((item) => ({
         product_id: item.productId,
         variant_id: item.variantId,
         quantity: item.quantity,
       }));
 
-      console.log('[CartContext] Sending merge request with items:', itemsToMerge);
+      console.log(
+        "[CartContext] Sending merge request with items:",
+        itemsToMerge,
+      );
       const response = await apiService.mergeCart(itemsToMerge);
       const transformedItems = response.items.map(transformBackendCartItem);
       setCartItems(transformedItems);
-      
+
       // Clear localStorage after successful merge
       localStorage.removeItem(CART_STORAGE_KEY);
       hasMerged.current = true;
-      console.log('[CartContext] Cart merged successfully. Total items:', transformedItems.length);
+      console.log(
+        "[CartContext] Cart merged successfully. Total items:",
+        transformedItems.length,
+      );
     } catch (error: any) {
       console.error("[CartContext] Failed to merge cart:", error);
-      setSyncError("Failed to sync cart");
+      // Only show sync error for non-auth issues
+      if (error.response?.status !== 401) {
+        setSyncError("Failed to sync cart");
+      }
       // Fallback: keep local cart
       setCartItems(localItems);
     } finally {
@@ -143,17 +171,22 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     if (authLoading) return;
 
     const currentUserId = currentUser?.uid || null;
-    console.log('[CartContext] Auth state change. User ID:', currentUserId, 'Previous:', previousUserId.current);
-    
+    console.log(
+      "[CartContext] Auth state change. User ID:",
+      currentUserId,
+      "Previous:",
+      previousUserId.current,
+    );
+
     // User just logged in
     if (currentUserId && !previousUserId.current) {
-      console.log('[CartContext] User logged in, triggering cart merge');
+      console.log("[CartContext] User logged in, triggering cart merge");
       hasMerged.current = false;
       mergeCartsOnLogin();
     }
     // User just logged out
     else if (!currentUserId && previousUserId.current) {
-      console.log('[CartContext] User logged out, loading local cart');
+      console.log("[CartContext] User logged out, loading local cart");
       hasMerged.current = false;
       // Load local cart for guest
       const localItems = loadLocalCart();
@@ -161,7 +194,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     }
     // Initial load when not authenticated
     else if (!currentUserId && !previousUserId.current) {
-      console.log('[CartContext] Initial load as guest');
+      console.log("[CartContext] Initial load as guest");
       const localItems = loadLocalCart();
       setCartItems(localItems);
     }
@@ -182,12 +215,34 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       setIsLoading(true);
       setSyncError(null);
       try {
-        await apiService.addToCart(item.productId, item.quantity, item.variantId);
+        await apiService.addToCart(
+          item.productId,
+          item.quantity,
+          item.variantId,
+        );
         await fetchBackendCart(); // Refresh cart from backend
       } catch (error: any) {
         console.error("Failed to add to cart:", error);
-        setSyncError("Failed to add item");
-        throw error;
+        // Only show sync error for non-auth issues
+        if (error.response?.status !== 401) {
+          setSyncError("Failed to add item");
+          throw error;
+        } else {
+          // For auth errors, fall back to local storage
+          const itemId = generateCartItemId(item.productId, item.variantId);
+          const existing = cartItems.find((i) => i.id === itemId);
+          if (existing) {
+            setCartItems((prev) =>
+              prev.map((i) =>
+                i.id === itemId
+                  ? { ...i, quantity: i.quantity + item.quantity }
+                  : i,
+              ),
+            );
+          } else {
+            setCartItems((prev) => [...prev, { ...item, id: itemId }]);
+          }
+        }
       } finally {
         setIsLoading(false);
       }
@@ -200,7 +255,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           return prev.map((i) =>
             i.id === itemId
               ? { ...i, quantity: i.quantity + item.quantity }
-              : i
+              : i,
           );
         }
         return [...prev, { ...item, id: itemId }];
@@ -221,8 +276,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         setCartItems((prev) => prev.filter((item) => item.id !== id));
       } catch (error: any) {
         console.error("Failed to remove from cart:", error);
-        setSyncError("Failed to remove item");
-        throw error;
+        // Only show sync error for non-auth issues
+        if (error.response?.status !== 401) {
+          setSyncError("Failed to remove item");
+          throw error;
+        } else {
+          // For auth errors, remove locally
+          setCartItems((prev) => prev.filter((item) => item.id !== id));
+        }
       } finally {
         setIsLoading(false);
       }
@@ -248,19 +309,27 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       try {
         await apiService.updateCartItem(item.backendId, quantity);
         setCartItems((prev) =>
-          prev.map((item) => (item.id === id ? { ...item, quantity } : item))
+          prev.map((item) => (item.id === id ? { ...item, quantity } : item)),
         );
       } catch (error: any) {
         console.error("Failed to update quantity:", error);
-        setSyncError("Failed to update quantity");
-        throw error;
+        // Only show sync error for non-auth issues
+        if (error.response?.status !== 401) {
+          setSyncError("Failed to update quantity");
+          throw error;
+        } else {
+          // For auth errors, update locally
+          setCartItems((prev) =>
+            prev.map((item) => (item.id === id ? { ...item, quantity } : item)),
+          );
+        }
       } finally {
         setIsLoading(false);
       }
     } else {
       // Guest: update localStorage
       setCartItems((prev) =>
-        prev.map((item) => (item.id === id ? { ...item, quantity } : item))
+        prev.map((item) => (item.id === id ? { ...item, quantity } : item)),
       );
     }
   };
@@ -275,8 +344,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         setCartItems([]);
       } catch (error: any) {
         console.error("Failed to clear cart:", error);
-        setSyncError("Failed to clear cart");
-        throw error;
+        // Only show sync error for non-auth issues
+        if (error.response?.status !== 401) {
+          setSyncError("Failed to clear cart");
+          throw error;
+        } else {
+          // For auth errors, clear locally
+          setCartItems([]);
+        }
       } finally {
         setIsLoading(false);
       }

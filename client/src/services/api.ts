@@ -34,18 +34,52 @@ api.interceptors.request.use(
   },
 );
 
-// Response interceptor for handling auth errors
+// Token refresh utility
+const refreshToken = async () => {
+  try {
+    const user = auth.currentUser;
+    if (user) {
+      const token = await user.getIdToken(true); // Force refresh
+      return token;
+    }
+    return null;
+  } catch (error) {
+    console.error("Token refresh failed:", error);
+    return null;
+  }
+};
+
+// Response interceptor for handling auth errors with token refresh
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    if (error.response?.status === 401) {
-      // Token expired or invalid - sign out user
+    const originalRequest = error.config;
+
+    if (error.response?.status === 401 && !originalRequest._retry) {
+      originalRequest._retry = true;
+
       try {
-        await auth.signOut();
-      } catch (signOutError) {
-        console.error("Error signing out:", signOutError);
+        const newToken = await refreshToken();
+        if (newToken) {
+          originalRequest.headers.Authorization = `Bearer ${newToken}`;
+          return api(originalRequest);
+        } else {
+          // If refresh fails, sign out user
+          try {
+            await auth.signOut();
+          } catch (signOutError) {
+            console.error("Error signing out:", signOutError);
+          }
+        }
+      } catch (refreshError) {
+        try {
+          await auth.signOut();
+        } catch (signOutError) {
+          console.error("Error signing out:", signOutError);
+        }
       }
     }
+
     return Promise.reject(error);
   },
 );
@@ -125,19 +159,22 @@ export interface PaginatedResponse<T> {
 }
 
 // Transform backend product to frontend format
-export function transformProduct(backendProduct: BackendProduct | BackendProductDetail): Product {
+export function transformProduct(
+  backendProduct: BackendProduct | BackendProductDetail,
+): Product {
   // Extract image URLs from images array if available
-  const images = 'images' in backendProduct && backendProduct.images
-    ? backendProduct.images
-        .sort((a, b) => a.display_order - b.display_order)
-        .map(img => img.url)
-    : [];
-  
+  const images =
+    "images" in backendProduct && backendProduct.images
+      ? backendProduct.images
+          .sort((a, b) => a.display_order - b.display_order)
+          .map((img) => img.url)
+      : [];
+
   return {
     id: String(backendProduct.id),
     name: backendProduct.name,
     price: backendProduct.price,
-    image: backendProduct.image_url || (images.length > 0 ? images[0] : ''),
+    image: backendProduct.image_url || (images.length > 0 ? images[0] : ""),
     images: images.length > 0 ? images : undefined,
     category: backendProduct.category,
     description: backendProduct.description,
@@ -147,7 +184,8 @@ export function transformProduct(backendProduct: BackendProduct | BackendProduct
     colors: backendProduct.colors,
     sizes: backendProduct.sizes,
     slug: backendProduct.slug,
-    variants: 'variants' in backendProduct ? backendProduct.variants : undefined,
+    variants:
+      "variants" in backendProduct ? backendProduct.variants : undefined,
   };
 }
 
@@ -262,17 +300,17 @@ export const apiService = {
   }): Promise<Product[]> => {
     const response = await api.get("/products/", { params });
     const data = response.data;
-    
+
     // Handle paginated response
     if (data.results) {
       return data.results.map(transformProduct);
     }
-    
+
     // Handle non-paginated response (array)
     if (Array.isArray(data)) {
       return data.map(transformProduct);
     }
-    
+
     return [];
   },
 
@@ -285,7 +323,7 @@ export const apiService = {
   }): Promise<PaginatedResponse<Product>> => {
     const response = await api.get("/products/", { params });
     const data = response.data;
-    
+
     if (data.results) {
       return {
         count: data.count,
@@ -294,7 +332,7 @@ export const apiService = {
         results: data.results.map(transformProduct),
       };
     }
-    
+
     // Fallback for non-paginated response
     return {
       count: data.length,
@@ -315,24 +353,27 @@ export const apiService = {
     return response.data;
   },
 
-  getCategoryProducts: async (slug: string, params?: {
-    page?: number;
-    page_size?: number;
-  }): Promise<Product[]> => {
+  getCategoryProducts: async (
+    slug: string,
+    params?: {
+      page?: number;
+      page_size?: number;
+    },
+  ): Promise<Product[]> => {
     // For now, use the products endpoint with category filter
-    const response = await api.get("/products/", { 
-      params: { category: slug, ...params } 
+    const response = await api.get("/products/", {
+      params: { category: slug, ...params },
     });
     const data = response.data;
-    
+
     if (data.results) {
       return data.results.map(transformProduct);
     }
-    
+
     if (Array.isArray(data)) {
       return data.map(transformProduct);
     }
-    
+
     return [];
   },
 
@@ -360,7 +401,11 @@ export const apiService = {
     return response.data;
   },
 
-  addToCart: async (productId: number, quantity: number = 1, variantId?: number): Promise<CartItemResponse> => {
+  addToCart: async (
+    productId: number,
+    quantity: number = 1,
+    variantId?: number,
+  ): Promise<CartItemResponse> => {
     const response = await api.post("/cart/items/", {
       product_id: productId,
       quantity,
@@ -369,7 +414,10 @@ export const apiService = {
     return response.data;
   },
 
-  updateCartItem: async (itemId: number, quantity: number): Promise<CartItemResponse> => {
+  updateCartItem: async (
+    itemId: number,
+    quantity: number,
+  ): Promise<CartItemResponse> => {
     const response = await api.patch(`/cart/items/${itemId}/`, { quantity });
     return response.data;
   },
@@ -412,7 +460,9 @@ export const apiService = {
     await api.delete("/wishlist/clear/");
   },
 
-  mergeWishlist: async (items: LocalWishlistItem[]): Promise<WishlistResponse> => {
+  mergeWishlist: async (
+    items: LocalWishlistItem[],
+  ): Promise<WishlistResponse> => {
     const response = await api.post("/wishlist/merge/", { items });
     return response.data;
   },

@@ -14,10 +14,12 @@ import {
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
+import { useAuth } from "../context/AuthContext";
 import { getProductById } from "../services/products";
 
 const Cart: React.FC = () => {
   const { cartItems, updateQuantity, removeFromCart, isLoading } = useCart();
+  const { user } = useAuth();
   const { addToast } = useToast();
   const [viewMode, setViewMode] = useState<"grid" | "list">("list");
   const [updatingItems, setUpdatingItems] = useState<Set<string>>(new Set());
@@ -27,23 +29,40 @@ const Cart: React.FC = () => {
     window.scrollTo(0, 0);
   }, []);
 
-  const subtotal = cartItems.reduce(
-    (sum, item) => sum + item.price * item.quantity,
-    0
-  );
+  // Debug log to check cart items
+  useEffect(() => {
+    console.log("Cart items:", cartItems);
+    console.log("Is loading:", isLoading);
+  }, [cartItems, isLoading]);
+
+  const subtotal = cartItems.reduce((sum, item) => {
+    if (
+      !item ||
+      typeof item.price !== "number" ||
+      typeof item.quantity !== "number"
+    ) {
+      console.warn("Invalid cart item:", item);
+      return sum;
+    }
+    return sum + item.price * item.quantity;
+  }, 0);
   const shipping = subtotal > 50 ? 0 : 5.99;
   const tax = subtotal * 0.08;
   const total = subtotal + shipping + tax;
 
   const handleRemove = async (id: string) => {
-    setUpdatingItems(prev => new Set(prev).add(id));
+    setUpdatingItems((prev) => new Set(prev).add(id));
     try {
       await removeFromCart(id);
       addToast("Item removed from cart", "info");
-    } catch (error) {
-      addToast("Failed to remove item", "error");
+    } catch (error: unknown) {
+      // Only show error if user is authenticated (to avoid guest user errors)
+      const axiosError = error as { response?: { status?: number } };
+      if (user && axiosError.response?.status !== 401) {
+        addToast("Failed to remove item", "error");
+      }
     } finally {
-      setUpdatingItems(prev => {
+      setUpdatingItems((prev) => {
         const next = new Set(prev);
         next.delete(id);
         return next;
@@ -52,13 +71,17 @@ const Cart: React.FC = () => {
   };
 
   const handleUpdateQuantity = async (id: string, quantity: number) => {
-    setUpdatingItems(prev => new Set(prev).add(id));
+    setUpdatingItems((prev) => new Set(prev).add(id));
     try {
       await updateQuantity(id, quantity);
-    } catch (error) {
-      addToast("Failed to update quantity", "error");
+    } catch (error: unknown) {
+      // Only show error if user is authenticated (to avoid guest user errors)
+      const axiosError = error as { response?: { status?: number } };
+      if (user && axiosError.response?.status !== 401) {
+        addToast("Failed to update quantity", "error");
+      }
     } finally {
-      setUpdatingItems(prev => {
+      setUpdatingItems((prev) => {
         const next = new Set(prev);
         next.delete(id);
         return next;
@@ -159,7 +182,8 @@ const Cart: React.FC = () => {
                   /* List View */
                   <div className="space-y-4">
                     {cartItems.map((item, idx) => {
-                      const product = getProductById(item.id);
+                      const product = getProductById(String(item.productId));
+                      if (!item) return null; // Safety check
                       return (
                         <div
                           key={item.id}
@@ -191,7 +215,7 @@ const Cart: React.FC = () => {
                               <div className="flex items-start justify-between mb-2">
                                 <div className="flex-1">
                                   <Link
-                                    to={`/product/${item.id}`}
+                                    to={`/product/${item.productId}`}
                                     className="text-lg font-semibold text-foreground hover:text-primary transition-colors"
                                   >
                                     {item.name}
@@ -231,9 +255,15 @@ const Cart: React.FC = () => {
                                 <div className="flex items-center gap-3">
                                   <button
                                     onClick={() =>
-                                      handleUpdateQuantity(item.id, item.quantity - 1)
+                                      handleUpdateQuantity(
+                                        item.id,
+                                        item.quantity - 1,
+                                      )
                                     }
-                                    disabled={item.quantity <= 1 || updatingItems.has(item.id)}
+                                    disabled={
+                                      item.quantity <= 1 ||
+                                      updatingItems.has(item.id)
+                                    }
                                     className="w-9 h-9 rounded-full border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
                                     aria-label="Decrease quantity"
                                   >
@@ -248,7 +278,10 @@ const Cart: React.FC = () => {
                                   </span>
                                   <button
                                     onClick={() =>
-                                      handleUpdateQuantity(item.id, item.quantity + 1)
+                                      handleUpdateQuantity(
+                                        item.id,
+                                        item.quantity + 1,
+                                      )
                                     }
                                     disabled={updatingItems.has(item.id)}
                                     className="w-9 h-9 rounded-full border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
@@ -280,7 +313,8 @@ const Cart: React.FC = () => {
                   /* Grid View */
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {cartItems.map((item, idx) => {
-                      const product = getProductById(item.id);
+                      const product = getProductById(String(item.productId));
+                      if (!item) return null; // Safety check
                       return (
                         <div
                           key={item.id}
@@ -316,7 +350,7 @@ const Cart: React.FC = () => {
                           {/* Product Details */}
                           <div>
                             <Link
-                              to={`/product/${item.id}`}
+                              to={`/product/${item.productId}`}
                               className="text-base font-semibold text-foreground hover:text-primary transition-colors line-clamp-2 mb-1"
                             >
                               {item.name}
@@ -358,9 +392,15 @@ const Cart: React.FC = () => {
                             <div className="flex items-center gap-2">
                               <button
                                 onClick={() =>
-                                  handleUpdateQuantity(item.id, item.quantity - 1)
+                                  handleUpdateQuantity(
+                                    item.id,
+                                    item.quantity - 1,
+                                  )
                                 }
-                                disabled={item.quantity <= 1 || updatingItems.has(item.id)}
+                                disabled={
+                                  item.quantity <= 1 ||
+                                  updatingItems.has(item.id)
+                                }
                                 className="flex-1 h-9 rounded-lg border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
                                 aria-label="Decrease quantity"
                               >
@@ -375,7 +415,10 @@ const Cart: React.FC = () => {
                               </span>
                               <button
                                 onClick={() =>
-                                  handleUpdateQuantity(item.id, item.quantity + 1)
+                                  handleUpdateQuantity(
+                                    item.id,
+                                    item.quantity + 1,
+                                  )
                                 }
                                 disabled={updatingItems.has(item.id)}
                                 className="flex-1 h-9 rounded-lg border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
@@ -448,9 +491,12 @@ const Cart: React.FC = () => {
                     </div>
                   </div>
 
-                  <button className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all mb-3">
+                  <Link
+                    to="/checkout"
+                    className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all mb-3 flex items-center justify-center"
+                  >
                     Proceed to Checkout
-                  </button>
+                  </Link>
 
                   <Link
                     to="/"

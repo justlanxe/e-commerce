@@ -100,14 +100,14 @@ class FirebaseAuthentication(BaseAuthentication):
     
     def get_or_create_user(self, decoded_token):
         """
-        Get existing Django User if it exists, otherwise return a FirebaseUser.
+        Get or create a Django User from Firebase token.
         
-        User creation is now handled by the sync_user_profile view to ensure
-        welcome emails are sent properly.
+        Always returns a proper Django User object.
         """
         uid = decoded_token.get('uid')
         email = decoded_token.get('email')
         phone_number = decoded_token.get('phone_number')
+        name = decoded_token.get('name', '')
         
         # Determine username (email or phone or uid)
         if email:
@@ -122,9 +122,33 @@ class FirebaseAuthentication(BaseAuthentication):
             user = User.objects.get(username=username)
             return user
         except User.DoesNotExist:
-            # Return a FirebaseUser instead of creating Django user
-            # The sync_user_profile view will create the Django user and send welcome email
-            return FirebaseUser(decoded_token)
+            # Create the Django user directly to avoid model issues
+            try:
+                user = User.objects.create_user(
+                    username=username,
+                    email=email or '',
+                    first_name=name.split()[0] if name and ' ' in name else name,
+                    last_name=' '.join(name.split()[1:]) if name and ' ' in name else '',
+                )
+                # Store Firebase UID for reference
+                user.last_login = None  # Will be set on first actual login
+                user.save()
+                print(f"[FirebaseAuth] Created Django user for Firebase UID: {uid}")
+                return user
+            except IntegrityError as e:
+                # User might have been created concurrently
+                try:
+                    return User.objects.get(username=username)
+                except User.DoesNotExist:
+                    # Fallback: create with UID as username if email conflicts
+                    user = User.objects.create_user(
+                        username=f"firebase_{uid}",
+                        email=email or '',
+                        first_name=name.split()[0] if name and ' ' in name else name,
+                        last_name=' '.join(name.split()[1:]) if name and ' ' in name else '',
+                    )
+                    print(f"[FirebaseAuth] Created Django user with fallback username for Firebase UID: {uid}")
+                    return user
     
     def authenticate_header(self, request):
         """

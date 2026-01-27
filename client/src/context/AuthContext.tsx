@@ -118,12 +118,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const syncUserWithBackend = useCallback(async (firebaseUser: User) => {
     // Prevent duplicate syncs using module-level tracking
     if (syncInProgress) {
-      console.log('[AuthContext] Sync already in progress, skipping duplicate call');
+      console.log(
+        "[AuthContext] Sync already in progress, skipping duplicate call",
+      );
       return;
     }
-    
+
     if (syncedUsers.has(firebaseUser.uid)) {
-      console.log('[AuthContext] User already synced, skipping duplicate call');
+      console.log("[AuthContext] User already synced, skipping duplicate call");
       return;
     }
 
@@ -131,14 +133,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       syncInProgress = true;
       // Force token refresh to ensure we have a fresh, valid token
       const idToken = await firebaseUser.getIdToken(true);
-      console.log('[AuthContext] Syncing user profile with backend');
-      console.log('[AuthContext] Token (first 20 chars):', idToken.substring(0, 20));
-      console.log('[AuthContext] User email:', firebaseUser.email);
+      console.log("[AuthContext] Syncing user profile with backend");
+      console.log(
+        "[AuthContext] Token (first 20 chars):",
+        idToken.substring(0, 20),
+      );
+      console.log("[AuthContext] User email:", firebaseUser.email);
       await apiService.syncUserProfile(idToken);
       syncedUsers.add(firebaseUser.uid);
-      console.log('[AuthContext] User profile synced successfully');
-    } catch (err) {
+      console.log("[AuthContext] User profile synced successfully");
+    } catch (err: any) {
       console.error("Failed to sync user with backend:", err);
+      // Only log as error if it's not a 401 (which will be handled by token refresh)
+      if (err.response?.status === 401) {
+        console.log("[AuthContext] Token refresh will handle auth error");
+      }
       // Don't throw - auth still succeeded even if sync failed
     } finally {
       syncInProgress = false;

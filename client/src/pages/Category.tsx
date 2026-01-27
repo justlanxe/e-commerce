@@ -45,9 +45,12 @@ const Category: React.FC = () => {
         setProducts(data);
         // For now, estimate total count (backend will provide this with pagination)
         setTotalCount(data.length > 0 ? data.length * 5 : 0);
-      } catch (error) {
+      } catch (error: any) {
         console.error("Error fetching products:", error);
-        addToast("Failed to load products", "error");
+        // Only show error if it's not an auth issue (401)
+        if (error.response?.status !== 401) {
+          addToast("Failed to load products", "error");
+        }
         setProducts([]);
       } finally {
         setLoading(false);
@@ -240,8 +243,11 @@ const Category: React.FC = () => {
                   "Loading..."
                 ) : (
                   <>
-                    Showing {products.length > 0 ? (currentPage - 1) * itemsPerPage + 1 : 0}-
-                    {Math.min(currentPage * itemsPerPage, totalCount)} of{" "}
+                    Showing{" "}
+                    {products.length > 0
+                      ? (currentPage - 1) * itemsPerPage + 1
+                      : 0}
+                    -{Math.min(currentPage * itemsPerPage, totalCount)} of{" "}
                     {totalCount} products
                   </>
                 )}
@@ -376,8 +382,13 @@ const Category: React.FC = () => {
                 ))
               ) : (
                 <div className="col-span-3 text-center py-12">
-                  <p className="text-muted-foreground mb-2">No products found in this category.</p>
-                  <Link to="/admin/add-product" className="text-primary hover:underline">
+                  <p className="text-muted-foreground mb-2">
+                    No products found in this category.
+                  </p>
+                  <Link
+                    to="/admin/add-product"
+                    className="text-primary hover:underline"
+                  >
                     Add a product
                   </Link>
                 </div>

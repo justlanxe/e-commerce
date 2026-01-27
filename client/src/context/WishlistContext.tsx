@@ -1,4 +1,11 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+} from "react";
 import { useAuth } from "./AuthContext";
 import { apiService } from "../services/api";
 import type { WishlistItemResponse, LocalWishlistItem } from "../services/api";
@@ -24,7 +31,7 @@ interface WishlistContextType {
 }
 
 const WishlistContext = createContext<WishlistContextType | undefined>(
-  undefined
+  undefined,
 );
 
 const WISHLIST_STORAGE_KEY = "kst_wishlist";
@@ -35,12 +42,17 @@ const generateWishlistItemId = (productId: number): string => {
 };
 
 // Transform backend wishlist item to frontend format
-const transformBackendWishlistItem = (item: WishlistItemResponse): WishlistItem => ({
+const transformBackendWishlistItem = (
+  item: WishlistItemResponse,
+): WishlistItem => ({
   id: generateWishlistItemId(item.product_id),
   backendId: item.id,
   productId: item.product_id,
   name: item.product_name,
-  price: typeof item.product_price === 'string' ? parseFloat(item.product_price) : item.product_price,
+  price:
+    typeof item.product_price === "string"
+      ? parseFloat(item.product_price)
+      : item.product_price,
   image: item.product_image,
   category: item.product_category,
 });
@@ -76,7 +88,7 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
   // Fetch wishlist from backend
   const fetchBackendWishlist = useCallback(async () => {
     if (!currentUser) return;
-    
+
     setIsLoading(true);
     setSyncError(null);
     try {
@@ -85,7 +97,14 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
       setWishlistItems(transformedItems);
     } catch (error: any) {
       console.error("Failed to fetch wishlist:", error);
-      setSyncError("Failed to load wishlist");
+      // Only show sync error for non-auth issues
+      if (error.response?.status !== 401) {
+        setSyncError("Failed to load wishlist");
+      } else {
+        // For auth errors, load local wishlist as fallback
+        const localItems = loadLocalWishlist();
+        setWishlistItems(localItems);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -94,13 +113,18 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
   // Merge localStorage wishlist with backend wishlist on login
   const mergeWishlistOnLogin = useCallback(async () => {
     if (!currentUser || hasMerged.current) return;
-    
+
     const localItems = loadLocalWishlist();
-    console.log('[WishlistContext] Merging wishlist on login. Local items:', localItems.length);
-    
+    console.log(
+      "[WishlistContext] Merging wishlist on login. Local items:",
+      localItems.length,
+    );
+
     if (localItems.length === 0) {
       // No local items to merge, just fetch backend wishlist
-      console.log('[WishlistContext] No local items to merge, fetching backend wishlist');
+      console.log(
+        "[WishlistContext] No local items to merge, fetching backend wishlist",
+      );
       await fetchBackendWishlist();
       hasMerged.current = true;
       return;
@@ -110,22 +134,31 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
     setSyncError(null);
     try {
       // Convert to backend format
-      const itemsToMerge: LocalWishlistItem[] = localItems.map(item => ({
+      const itemsToMerge: LocalWishlistItem[] = localItems.map((item) => ({
         product_id: item.productId,
       }));
 
-      console.log('[WishlistContext] Sending merge request with items:', itemsToMerge);
+      console.log(
+        "[WishlistContext] Sending merge request with items:",
+        itemsToMerge,
+      );
       const response = await apiService.mergeWishlist(itemsToMerge);
       const transformedItems = response.items.map(transformBackendWishlistItem);
       setWishlistItems(transformedItems);
-      
+
       // Clear localStorage after successful merge
       localStorage.removeItem(WISHLIST_STORAGE_KEY);
       hasMerged.current = true;
-      console.log('[WishlistContext] Wishlist merged successfully. Total items:', transformedItems.length);
+      console.log(
+        "[WishlistContext] Wishlist merged successfully. Total items:",
+        transformedItems.length,
+      );
     } catch (error: any) {
       console.error("[WishlistContext] Failed to merge wishlist:", error);
-      setSyncError("Failed to sync wishlist");
+      // Only show sync error for non-auth issues
+      if (error.response?.status !== 401) {
+        setSyncError("Failed to sync wishlist");
+      }
       // Fallback: keep local wishlist
       setWishlistItems(localItems);
     } finally {
@@ -138,17 +171,24 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
     if (authLoading) return;
 
     const currentUserId = currentUser?.uid || null;
-    console.log('[WishlistContext] Auth state change. User ID:', currentUserId, 'Previous:', previousUserId.current);
-    
+    console.log(
+      "[WishlistContext] Auth state change. User ID:",
+      currentUserId,
+      "Previous:",
+      previousUserId.current,
+    );
+
     // User just logged in
     if (currentUserId && !previousUserId.current) {
-      console.log('[WishlistContext] User logged in, triggering wishlist merge');
+      console.log(
+        "[WishlistContext] User logged in, triggering wishlist merge",
+      );
       hasMerged.current = false;
       mergeWishlistOnLogin();
     }
     // User just logged out
     else if (!currentUserId && previousUserId.current) {
-      console.log('[WishlistContext] User logged out, loading local wishlist');
+      console.log("[WishlistContext] User logged out, loading local wishlist");
       hasMerged.current = false;
       // Load local wishlist for guest
       const localItems = loadLocalWishlist();
@@ -156,7 +196,7 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
     }
     // Initial load when not authenticated
     else if (!currentUserId && !previousUserId.current) {
-      console.log('[WishlistContext] Initial load as guest');
+      console.log("[WishlistContext] Initial load as guest");
       const localItems = loadLocalWishlist();
       setWishlistItems(localItems);
     }
@@ -262,7 +302,9 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const isInWishlist = (id: string): boolean => {
-    return wishlistItems.some((item) => item.id === id || item.productId === parseInt(id));
+    return wishlistItems.some(
+      (item) => item.id === id || item.productId === parseInt(id),
+    );
   };
 
   return (

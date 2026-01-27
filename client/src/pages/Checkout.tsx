@@ -1,0 +1,501 @@
+import React, { useState, useEffect } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  ArrowLeft,
+  CreditCard,
+  Building,
+  Smartphone,
+  Globe,
+  Lock,
+  CheckCircle,
+} from "lucide-react";
+import Header from "../components/Header";
+import Footer from "../components/Footer";
+import { useCart } from "../context/CartContext";
+import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
+
+const Checkout: React.FC = () => {
+  const { cartItems, getCartTotal } = useCart();
+  const { user } = useAuth();
+  const { addToast } = useToast();
+  const navigate = useNavigate();
+
+  // Form states
+  const [billingInfo, setBillingInfo] = useState({
+    firstName: "",
+    lastName: "",
+    email: user?.email || "",
+    phone: "",
+    address: "",
+    city: "",
+    province: "",
+    zipCode: "",
+    country: "Philippines",
+  });
+
+  const [paymentMethod, setPaymentMethod] = useState("gcash");
+  const [isProcessing, setIsProcessing] = useState(false);
+
+  // Redirect if cart is empty
+  useEffect(() => {
+    if (cartItems.length === 0) {
+      navigate("/cart");
+    }
+  }, [cartItems.length, navigate]);
+
+  // Scroll to top
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
+
+  const subtotal = getCartTotal();
+  const shipping = subtotal > 50 ? 0 : 5.99;
+  const tax = subtotal * 0.12; // 12% VAT in Philippines
+  const total = subtotal + shipping + tax;
+
+  const handleInputChange = (
+    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
+  ) => {
+    const { name, value } = e.target;
+    setBillingInfo((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsProcessing(true);
+
+    try {
+      // Simulate payment processing
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+
+      addToast(
+        "Order placed successfully! You will receive a confirmation email shortly.",
+        "success",
+      );
+      // In a real app, you would navigate to an order confirmation page
+      navigate("/dashboard");
+    } catch (error) {
+      addToast("Payment failed. Please try again.", "error");
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const philippinePaymentMethods = [
+    {
+      id: "gcash",
+      name: "GCash",
+      icon: Smartphone,
+      description: "Pay with your GCash wallet",
+      popular: true,
+    },
+    {
+      id: "paymaya",
+      name: "PayMaya",
+      icon: CreditCard,
+      description: "PayMaya digital wallet",
+    },
+    {
+      id: "bpi",
+      name: "BPI Online",
+      icon: Building,
+      description: "Bank of the Philippine Islands",
+    },
+    {
+      id: "bdo",
+      name: "BDO Online",
+      icon: Building,
+      description: "Banco de Oro",
+    },
+    {
+      id: "unionbank",
+      name: "UnionBank",
+      icon: Building,
+      description: "UnionBank of the Philippines",
+    },
+    {
+      id: "card",
+      name: "Credit/Debit Card",
+      icon: CreditCard,
+      description: "Visa, Mastercard, JCB",
+    },
+  ];
+
+  const philippineProvinces = [
+    "Metro Manila",
+    "Cebu",
+    "Davao del Sur",
+    "Laguna",
+    "Cavite",
+    "Bulacan",
+    "Rizal",
+    "Pampanga",
+    "Batangas",
+    "Pangasinan",
+    "Negros Occidental",
+    "Iloilo",
+    "Zambales",
+    "Nueva Ecija",
+    "Tarlac",
+    "Misamis Oriental",
+    "Bohol",
+    "Leyte",
+    "Cagayan de Oro",
+    "Albay",
+    "Camarines Sur",
+    "Ilocos Norte",
+    "Ilocos Sur",
+    "La Union",
+    "Benguet",
+  ];
+
+  return (
+    <div className="relative flex min-h-screen flex-col">
+      <Header />
+
+      <main className="flex-1 bg-background">
+        <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-16">
+          {/* Header */}
+          <div className="mb-8">
+            <Link
+              to="/cart"
+              className="inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors mb-4"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Back to Cart
+            </Link>
+            <h1 className="text-3xl md:text-4xl font-bold text-foreground">
+              Checkout
+            </h1>
+            <p className="text-muted-foreground mt-2">Complete your purchase</p>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            {/* Billing & Payment Form */}
+            <div className="lg:col-span-2">
+              <form onSubmit={handleSubmit} className="space-y-8">
+                {/* Billing Information */}
+                <div className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6">
+                  <h2 className="text-xl font-bold text-foreground mb-6">
+                    Billing Information
+                  </h2>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-foreground mb-2">
+                        First Name *
+                      </label>
+                      <input
+                        type="text"
+                        name="firstName"
+                        required
+                        value={billingInfo.firstName}
+                        onChange={handleInputChange}
+                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                        placeholder="Enter your first name"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-foreground mb-2">
+                        Last Name *
+                      </label>
+                      <input
+                        type="text"
+                        name="lastName"
+                        required
+                        value={billingInfo.lastName}
+                        onChange={handleInputChange}
+                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                        placeholder="Enter your last name"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-foreground mb-2">
+                        Email Address *
+                      </label>
+                      <input
+                        type="email"
+                        name="email"
+                        required
+                        value={billingInfo.email}
+                        onChange={handleInputChange}
+                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                        placeholder="Enter your email"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-foreground mb-2">
+                        Phone Number *
+                      </label>
+                      <input
+                        type="tel"
+                        name="phone"
+                        required
+                        value={billingInfo.phone}
+                        onChange={handleInputChange}
+                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                        placeholder="+63 xxx xxx xxxx"
+                      />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className="block text-sm font-medium text-foreground mb-2">
+                        Address *
+                      </label>
+                      <input
+                        type="text"
+                        name="address"
+                        required
+                        value={billingInfo.address}
+                        onChange={handleInputChange}
+                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                        placeholder="Enter your complete address"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-foreground mb-2">
+                        City *
+                      </label>
+                      <input
+                        type="text"
+                        name="city"
+                        required
+                        value={billingInfo.city}
+                        onChange={handleInputChange}
+                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                        placeholder="Enter your city"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-foreground mb-2">
+                        Province *
+                      </label>
+                      <select
+                        name="province"
+                        required
+                        value={billingInfo.province}
+                        onChange={handleInputChange}
+                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                      >
+                        <option value="">Select Province</option>
+                        {philippineProvinces.map((province) => (
+                          <option key={province} value={province}>
+                            {province}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-foreground mb-2">
+                        ZIP Code *
+                      </label>
+                      <input
+                        type="text"
+                        name="zipCode"
+                        required
+                        value={billingInfo.zipCode}
+                        onChange={handleInputChange}
+                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                        placeholder="Enter ZIP code"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-foreground mb-2">
+                        Country
+                      </label>
+                      <input
+                        type="text"
+                        name="country"
+                        value={billingInfo.country}
+                        readOnly
+                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-100 dark:bg-gray-800 text-muted-foreground"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Payment Method */}
+                <div className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6">
+                  <h2 className="text-xl font-bold text-foreground mb-6">
+                    Payment Method
+                  </h2>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {philippinePaymentMethods.map((method) => {
+                      const IconComponent = method.icon;
+                      return (
+                        <div
+                          key={method.id}
+                          className={`relative p-4 border-2 rounded-xl cursor-pointer transition-all ${
+                            paymentMethod === method.id
+                              ? "border-primary bg-primary/5"
+                              : "border-gray-200 dark:border-gray-800 hover:border-primary/50"
+                          }`}
+                          onClick={() => setPaymentMethod(method.id)}
+                        >
+                          {method.popular && (
+                            <div className="absolute -top-2 -right-2 bg-primary text-primary-foreground text-xs px-2 py-1 rounded-full">
+                              Popular
+                            </div>
+                          )}
+
+                          <div className="flex items-center gap-3">
+                            <IconComponent className="w-6 h-6 text-primary" />
+                            <div className="flex-1">
+                              <p className="font-semibold text-foreground">
+                                {method.name}
+                              </p>
+                              <p className="text-sm text-muted-foreground">
+                                {method.description}
+                              </p>
+                            </div>
+                            <div
+                              className={`w-4 h-4 rounded-full border-2 ${
+                                paymentMethod === method.id
+                                  ? "border-primary bg-primary"
+                                  : "border-gray-300"
+                              }`}
+                            >
+                              {paymentMethod === method.id && (
+                                <div className="w-full h-full rounded-full bg-primary flex items-center justify-center">
+                                  <div className="w-1.5 h-1.5 bg-white rounded-full"></div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Security Notice */}
+                <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-xl p-4">
+                  <div className="flex items-center gap-3">
+                    <Lock className="w-5 h-5 text-green-600" />
+                    <div>
+                      <p className="text-sm font-medium text-green-800 dark:text-green-300">
+                        Secure Payment
+                      </p>
+                      <p className="text-xs text-green-600 dark:text-green-400">
+                        Your payment information is encrypted and secure. We
+                        never store your payment details.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </form>
+            </div>
+
+            {/* Order Summary */}
+            <div className="lg:col-span-1">
+              <div className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6 sticky top-8">
+                <h2 className="text-xl font-bold text-foreground mb-6">
+                  Order Summary
+                </h2>
+
+                {/* Cart Items */}
+                <div className="space-y-4 mb-6">
+                  {cartItems.map((item) => (
+                    <div key={item.id} className="flex gap-3">
+                      <div className="w-16 h-16 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
+                        {item.image ? (
+                          <img
+                            src={item.image}
+                            alt={item.name}
+                            className="w-full h-full object-cover rounded-lg"
+                          />
+                        ) : (
+                          <div className="text-primary text-xs">IMG</div>
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-medium text-foreground text-sm truncate">
+                          {item.name}
+                        </p>
+                        {item.variant && (
+                          <p className="text-xs text-muted-foreground">
+                            {item.variant}
+                          </p>
+                        )}
+                        <div className="flex items-center justify-between mt-1">
+                          <span className="text-xs text-muted-foreground">
+                            Qty: {item.quantity}
+                          </span>
+                          <span className="font-medium text-sm">
+                            ${(item.price * item.quantity).toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Order Totals */}
+                <div className="space-y-3 mb-6">
+                  <div className="flex justify-between text-sm">
+                    <span className="text-muted-foreground">Subtotal</span>
+                    <span className="font-medium">${subtotal.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm">
+                    <span className="text-muted-foreground">Shipping</span>
+                    <span className="font-medium">${shipping.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm">
+                    <span className="text-muted-foreground">VAT (12%)</span>
+                    <span className="font-medium">${tax.toFixed(2)}</span>
+                  </div>
+                  <div className="border-t border-gray-200 dark:border-gray-800 pt-3">
+                    <div className="flex justify-between">
+                      <span className="text-lg font-bold">Total</span>
+                      <span className="text-xl font-bold text-primary">
+                        ${total.toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Place Order Button */}
+                <button
+                  type="submit"
+                  disabled={isProcessing}
+                  onClick={handleSubmit}
+                  className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all mb-3 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                >
+                  {isProcessing ? (
+                    <div className="flex items-center justify-center gap-2">
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                      Processing...
+                    </div>
+                  ) : (
+                    `Place Order - $${total.toFixed(2)}`
+                  )}
+                </button>
+
+                <p className="text-xs text-muted-foreground text-center">
+                  By placing your order, you agree to our Terms of Service and
+                  Privacy Policy.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <Footer />
+    </div>
+  );
+};
+
+export default Checkout;
