@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
+import OrderDetails from "./OrderDetails";
 
 interface Order {
   id: string;
@@ -98,6 +99,34 @@ type OrderStatus = keyof typeof statusLabels;
 
 export default function OrderTabs() {
   const [activeStatus, setActiveStatus] = useState<OrderStatus>("all");
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [showOrderDetails, setShowOrderDetails] = useState(false);
+
+  const handleViewDetails = (order: Order) => {
+    // Add additional properties for the detailed view
+    const orderWithDetails = {
+      ...order,
+      trackingNumber: "PH263277173859I",
+      estimatedDelivery: "30 Jan",
+      shippingAddress: {
+        name: "Ledon Bautista",
+        phone: "(+63) 976 250 1411",
+        address: "Pagoso Apartment #1 sa dulo ng Camia Street...",
+        city: "Manila",
+      },
+      shippingStatus: {
+        current: "out_for_delivery" as const,
+        timestamp: "30-01-2026 06:52",
+      },
+    };
+    setSelectedOrder(orderWithDetails);
+    setShowOrderDetails(true);
+  };
+
+  const closeOrderDetails = () => {
+    setShowOrderDetails(false);
+    setSelectedOrder(null);
+  };
 
   const getFilteredOrders = () => {
     if (activeStatus === "all") {
@@ -248,7 +277,10 @@ export default function OrderTabs() {
                           Buy Again
                         </button>
                       )}
-                      <button className="flex items-center gap-2 px-4 py-2 rounded-full border border-gray-200 dark:border-gray-800 text-foreground text-sm font-medium hover:bg-muted transition-all group-hover:border-primary">
+                      <button
+                        onClick={() => handleViewDetails(order)}
+                        className="flex items-center gap-2 px-4 py-2 rounded-full border border-gray-200 dark:border-gray-800 text-foreground text-sm font-medium hover:bg-muted transition-all group-hover:border-primary"
+                      >
                         View Details
                         <ChevronRight className="w-4 h-4" />
                       </button>
@@ -260,6 +292,15 @@ export default function OrderTabs() {
           ))
         )}
       </div>
+
+      {/* Order Details Modal */}
+      {selectedOrder && (
+        <OrderDetails
+          order={selectedOrder}
+          isOpen={showOrderDetails}
+          onClose={closeOrderDetails}
+        />
+      )}
     </div>
   );
 }

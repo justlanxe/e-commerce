@@ -46,7 +46,7 @@ const Home: React.FC = () => {
         productId: parseInt(product.id),
         name: product.name,
         price: product.price,
-        quantity: 1,
+        quantity: product.minimumQuantity || 1,
         image: product.image,
       });
       addToast("Added to cart!", "success");
@@ -225,8 +225,13 @@ const Home: React.FC = () => {
             ))
           ) : (
             <div className="col-span-4 text-center py-12">
-              <p className="text-muted-foreground">No products available yet.</p>
-              <Link to="/admin/add-product" className="text-primary hover:underline mt-2 inline-block">
+              <p className="text-muted-foreground">
+                No products available yet.
+              </p>
+              <Link
+                to="/admin/add-product"
+                className="text-primary hover:underline mt-2 inline-block"
+              >
                 Add your first product
               </Link>
             </div>

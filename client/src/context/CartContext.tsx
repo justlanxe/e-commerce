@@ -223,10 +223,13 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         await fetchBackendCart(); // Refresh cart from backend
       } catch (error: any) {
         console.error("Failed to add to cart:", error);
-        // Only show sync error for non-auth issues
-        if (error.response?.status !== 401) {
+        // Check for minimum quantity error
+        if (error.response?.data?.minimum_quantity) {
+          setSyncError(
+            `Minimum quantity: ${error.response.data.minimum_quantity}`,
+          );
+        } else if (error.response?.status !== 401) {
           setSyncError("Failed to add item");
-          throw error;
         } else {
           // For auth errors, fall back to local storage
           const itemId = generateCartItemId(item.productId, item.variantId);
@@ -243,6 +246,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
             setCartItems((prev) => [...prev, { ...item, id: itemId }]);
           }
         }
+        throw error;
       } finally {
         setIsLoading(false);
       }
@@ -313,16 +317,20 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         );
       } catch (error: any) {
         console.error("Failed to update quantity:", error);
-        // Only show sync error for non-auth issues
-        if (error.response?.status !== 401) {
+        // Check for minimum quantity error
+        if (error.response?.data?.minimum_quantity) {
+          setSyncError(
+            `Minimum quantity: ${error.response.data.minimum_quantity}`,
+          );
+        } else if (error.response?.status !== 401) {
           setSyncError("Failed to update quantity");
-          throw error;
         } else {
           // For auth errors, update locally
           setCartItems((prev) =>
             prev.map((item) => (item.id === id ? { ...item, quantity } : item)),
           );
         }
+        throw error;
       } finally {
         setIsLoading(false);
       }

@@ -16,6 +16,7 @@ const defaultFormData: ProductFormData = {
   category: "",
   price: 0,
   stock: 0,
+  minimumQuantity: 1,
   image: "",
   status: "active",
   sku: "",
@@ -38,6 +39,7 @@ export function ProductModal({
           price: product.price,
           discountPrice: product.discountPrice,
           stock: product.stock,
+          minimumQuantity: product.minimumQuantity || 1,
           image: product.image,
           images: product.images,
           status: product.status,
@@ -263,7 +265,7 @@ export function ProductModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-sm font-medium text-foreground mb-2">
                 Stock *
@@ -281,6 +283,29 @@ export function ProductModal({
                 required
                 readOnly={isReadOnly}
               />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Minimum Quantity *
+              </label>
+              <input
+                type="number"
+                min="1"
+                value={formData.minimumQuantity || 1}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    minimumQuantity: parseInt(e.target.value) || 1,
+                  }))
+                }
+                className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                required
+                readOnly={isReadOnly}
+              />
+              <p className="text-xs text-muted-foreground mt-1">
+                Customers must order at least this quantity
+              </p>
             </div>
 
             <div>

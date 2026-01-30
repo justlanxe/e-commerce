@@ -31,6 +31,11 @@ class Product(models.Model):
     
     # Stock and availability
     is_active = models.BooleanField(default=True)
+    minimum_quantity = models.PositiveIntegerField(
+        default=1, 
+        validators=[MinValueValidator(1)],
+        help_text="Minimum quantity required when adding this product to cart"
+    )
     
     # Ratings and reviews (aggregated)
     rating = models.DecimalField(

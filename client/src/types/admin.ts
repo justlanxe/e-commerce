@@ -36,6 +36,7 @@ export interface Product {
   price: number;
   discountPrice?: number;
   stock: number;
+  minimumQuantity: number;
   image: string;
   images?: string[];
   status: "active" | "inactive" | "out-of-stock";

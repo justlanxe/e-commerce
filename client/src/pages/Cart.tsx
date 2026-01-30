@@ -261,8 +261,11 @@ const Cart: React.FC = () => {
                                       )
                                     }
                                     disabled={
-                                      item.quantity <= 1 ||
-                                      updatingItems.has(item.id)
+                                      item.quantity <=
+                                        Math.max(
+                                          1,
+                                          product?.minimumQuantity || 1,
+                                        ) || updatingItems.has(item.id)
                                     }
                                     className="w-9 h-9 rounded-full border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
                                     aria-label="Decrease quantity"
@@ -290,6 +293,12 @@ const Cart: React.FC = () => {
                                     <Plus className="w-4 h-4" />
                                   </button>
                                 </div>
+                                {product?.minimumQuantity &&
+                                  product.minimumQuantity > 1 && (
+                                    <div className="text-xs text-muted-foreground">
+                                      Min: {product.minimumQuantity}
+                                    </div>
+                                  )}
 
                                 {/* Price */}
                                 <div className="text-right">
@@ -398,8 +407,11 @@ const Cart: React.FC = () => {
                                   )
                                 }
                                 disabled={
-                                  item.quantity <= 1 ||
-                                  updatingItems.has(item.id)
+                                  item.quantity <=
+                                    Math.max(
+                                      1,
+                                      product?.minimumQuantity || 1,
+                                    ) || updatingItems.has(item.id)
                                 }
                                 className="flex-1 h-9 rounded-lg border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
                                 aria-label="Decrease quantity"
@@ -427,6 +439,12 @@ const Cart: React.FC = () => {
                                 <Plus className="w-4 h-4" />
                               </button>
                             </div>
+                            {product?.minimumQuantity &&
+                              product.minimumQuantity > 1 && (
+                                <div className="text-xs text-muted-foreground text-center mt-1">
+                                  Min: {product.minimumQuantity}
+                                </div>
+                              )}
                           </div>
                         </div>
                       );
