@@ -261,14 +261,6 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                       <User className="size-4" />
                       <span className="text-sm font-medium">Dashboard</span>
                     </Link>
-                    <Link
-                      to="/admin"
-                      className="flex items-center gap-3 px-4 py-3 hover:bg-primary/10 transition-colors"
-                      onClick={() => setUserMenuOpen(false)}
-                    >
-                      <Shield className="size-4" />
-                      <span className="text-sm font-medium">Admin Panel</span>
-                    </Link>
                     <button
                       onClick={handleLogout}
                       className="w-full flex items-center gap-3 px-4 py-3 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors text-red-600 dark:text-red-400"
