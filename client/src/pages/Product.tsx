@@ -40,6 +40,10 @@ const Product: React.FC = () => {
         if (data.colors && data.colors.length > 0) {
           setSelectedColor(data.colors[0]);
         }
+        // Set initial quantity to minimum quantity
+        if (data.minimumQuantity && data.minimumQuantity > 1) {
+          setQuantity(data.minimumQuantity);
+        }
 
         // Fetch related products (same category, exclude current product)
         try {
@@ -278,11 +282,23 @@ const Product: React.FC = () => {
 
             {/* Quantity */}
             <div>
-              <h3 className="font-semibold mb-3 text-foreground">Quantity</h3>
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="font-semibold text-foreground">Quantity</h3>
+                {product?.minimumQuantity && product.minimumQuantity > 1 && (
+                  <span className="text-sm text-muted-foreground">
+                    Min: {product.minimumQuantity}
+                  </span>
+                )}
+              </div>
               <div className="flex items-center gap-4">
                 <button
-                  onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                  className="size-10 flex items-center justify-center rounded-full border-2 border-gray-200 dark:border-gray-800 text-foreground hover:border-primary hover:scale-110 transition-all duration-300"
+                  onClick={() =>
+                    setQuantity(
+                      Math.max(product?.minimumQuantity || 1, quantity - 1),
+                    )
+                  }
+                  disabled={quantity <= (product?.minimumQuantity || 1)}
+                  className="size-10 flex items-center justify-center rounded-full border-2 border-gray-200 dark:border-gray-800 text-foreground hover:border-primary hover:scale-110 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                 >
                   -
                 </button>
@@ -296,6 +312,13 @@ const Product: React.FC = () => {
                   +
                 </button>
               </div>
+              {product?.minimumQuantity &&
+                product.minimumQuantity > 1 &&
+                quantity < product.minimumQuantity && (
+                  <p className="text-sm text-red-500 mt-2">
+                    Minimum quantity required: {product.minimumQuantity}
+                  </p>
+                )}
             </div>
 
             {/* Action Buttons */}

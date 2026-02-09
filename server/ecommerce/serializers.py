@@ -44,7 +44,7 @@ class ProductListSerializer(serializers.ModelSerializer):
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'price', 'category', 
                   'image_url', 'in_stock', 'colors', 'sizes', 'rating', 'review_count', 
-                  'is_active', 'variant_count']
+                  'is_active', 'minimum_quantity', 'variant_count']
         read_only_fields = ['id', 'slug', 'in_stock', 'colors', 'sizes', 'variant_count']
 
 
@@ -60,7 +60,7 @@ class ProductCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'base_price', 'category', 
-                  'image_url', 'image_urls', 'rating', 'review_count', 'is_active']
+                  'image_url', 'image_urls', 'rating', 'review_count', 'minimum_quantity', 'is_active']
         read_only_fields = ['id', 'slug']
     
     def create(self, validated_data):
@@ -96,7 +96,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'price', 'category', 
                   'image_url', 'images', 'in_stock', 'colors', 'sizes', 'rating', 
-                  'review_count', 'variants', 'created_at', 'updated_at']
+                  'review_count', 'minimum_quantity', 'variants', 'created_at', 'updated_at']
         read_only_fields = ['id', 'slug', 'in_stock', 'colors', 'sizes', 
                            'created_at', 'updated_at']
 

@@ -110,6 +110,16 @@ class CartViewSet(viewsets.GenericViewSet):
         variant = serializer.validated_data.get('variant')
         quantity = serializer.validated_data['quantity']
         
+        # Check minimum quantity requirement
+        if quantity < product.minimum_quantity:
+            return Response(
+                {
+                    'error': f'Minimum quantity for {product.name} is {product.minimum_quantity}',
+                    'minimum_quantity': product.minimum_quantity
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
         # Check if item already exists in cart
         existing_item = CartItem.objects.filter(
             cart=cart,
@@ -118,7 +128,17 @@ class CartViewSet(viewsets.GenericViewSet):
         ).first()
         
         if existing_item:
-            existing_item.quantity += quantity
+            new_quantity = existing_item.quantity + quantity
+            # Check minimum quantity when updating existing item
+            if new_quantity < product.minimum_quantity:
+                return Response(
+                    {
+                        'error': f'Total quantity for {product.name} must be at least {product.minimum_quantity}',
+                        'minimum_quantity': product.minimum_quantity
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            existing_item.quantity = new_quantity
             existing_item.save()
             item_serializer = CartItemSerializer(existing_item)
         else:
@@ -149,6 +169,16 @@ class CartViewSet(viewsets.GenericViewSet):
         if quantity is None or not isinstance(quantity, int) or quantity < 1:
             return Response(
                 {'error': 'Valid quantity required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # Check minimum quantity requirement
+        if quantity < cart_item.product.minimum_quantity:
+            return Response(
+                {
+                    'error': f'Minimum quantity for {cart_item.product.name} is {cart_item.product.minimum_quantity}',
+                    'minimum_quantity': cart_item.product.minimum_quantity
+                },
                 status=status.HTTP_400_BAD_REQUEST
             )
         

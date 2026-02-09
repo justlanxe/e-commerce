@@ -99,6 +99,7 @@ export interface BackendProduct {
   sizes: string[];
   rating: number;
   review_count: number;
+  minimum_quantity: number;
   is_active: boolean;
 }
 
@@ -149,6 +150,7 @@ export interface Product {
   tags?: string[];
   slug?: string;
   variants?: ProductVariant[];
+  minimumQuantity: number;
 }
 
 // Paginated response from backend
@@ -187,6 +189,7 @@ export function transformProduct(
     slug: backendProduct.slug,
     variants:
       "variants" in backendProduct ? backendProduct.variants : undefined,
+    minimumQuantity: backendProduct.minimum_quantity,
   };
 }
 

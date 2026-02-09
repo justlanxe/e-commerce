@@ -27,14 +27,17 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { ScrollArea } from "../components/ui/scroll-area";
 import { Select } from "../components/ui/select";
-import { Separator } from "../components/ui/separator";
 import {
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
 } from "../components/ui/tabs";
-import { useFabricCanvas, MUG_ZONES, type MugZone } from "../hooks/useFabricCanvas";
+import {
+  useFabricCanvas,
+  MUG_ZONES,
+  type MugZone,
+} from "../hooks/useFabricCanvas";
 import { apiService } from "../services/api";
 import { warpDesignForMug, type WarpAngle } from "../lib/warpUtils";
 // Lightweight DOM-to-image export for PNG
@@ -136,6 +139,11 @@ const Editor: React.FC = () => {
   const [angleModalOpen, setAngleModalOpen] = useState(false);
   const [selectedAngle, setSelectedAngle] = useState<string>("front");
 
+  // Sidebar visibility states
+  const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
+  const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
+  const [showPreview, setShowPreview] = useState(true);
+
   const {
     containerRef,
     canvasRef,
@@ -159,36 +167,48 @@ const Editor: React.FC = () => {
   } = useFabricCanvas({
     backgroundColor: canvasBg,
   });
-  
+
   // Fullscreen state
   const [isCanvasFullscreen, setIsCanvasFullscreen] = useState(false);
   const [isPreviewFullscreen, setIsPreviewFullscreen] = useState(false);
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
-  
+
   // Fullscreen toggle functions
   const toggleCanvasFullscreen = useCallback(() => {
     if (!containerRef.current) return;
     if (!document.fullscreenElement) {
-      containerRef.current.requestFullscreen().then(() => {
-        setIsCanvasFullscreen(true);
-      }).catch(console.error);
+      containerRef.current
+        .requestFullscreen()
+        .then(() => {
+          setIsCanvasFullscreen(true);
+        })
+        .catch(console.error);
     } else {
-      document.exitFullscreen().then(() => {
-        setIsCanvasFullscreen(false);
-      }).catch(console.error);
+      document
+        .exitFullscreen()
+        .then(() => {
+          setIsCanvasFullscreen(false);
+        })
+        .catch(console.error);
     }
   }, []);
 
   const togglePreviewFullscreen = useCallback(() => {
     if (!previewContainerRef.current) return;
     if (!document.fullscreenElement) {
-      previewContainerRef.current.requestFullscreen().then(() => {
-        setIsPreviewFullscreen(true);
-      }).catch(console.error);
+      previewContainerRef.current
+        .requestFullscreen()
+        .then(() => {
+          setIsPreviewFullscreen(true);
+        })
+        .catch(console.error);
     } else {
-      document.exitFullscreen().then(() => {
-        setIsPreviewFullscreen(false);
-      }).catch(console.error);
+      document
+        .exitFullscreen()
+        .then(() => {
+          setIsPreviewFullscreen(false);
+        })
+        .catch(console.error);
     }
   }, []);
 
@@ -201,7 +221,46 @@ const Editor: React.FC = () => {
       }
     };
     document.addEventListener("fullscreenchange", handleFullscreenChange);
-    return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+    return () =>
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, []);
+
+  // Keyboard shortcuts for toggling panels
+  useEffect(() => {
+    const handleKeyPress = (e: KeyboardEvent) => {
+      // Toggle left sidebar with '1'
+      if (e.key === "1" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const activeElement = document.activeElement;
+        if (
+          activeElement?.tagName !== "INPUT" &&
+          activeElement?.tagName !== "TEXTAREA"
+        ) {
+          setLeftSidebarOpen((prev) => !prev);
+        }
+      }
+      // Toggle right sidebar with '2'
+      if (e.key === "2" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const activeElement = document.activeElement;
+        if (
+          activeElement?.tagName !== "INPUT" &&
+          activeElement?.tagName !== "TEXTAREA"
+        ) {
+          setRightSidebarOpen((prev) => !prev);
+        }
+      }
+      // Toggle preview with '3'
+      if (e.key === "3" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const activeElement = document.activeElement;
+        if (
+          activeElement?.tagName !== "INPUT" &&
+          activeElement?.tagName !== "TEXTAREA"
+        ) {
+          setShowPreview((prev) => !prev);
+        }
+      }
+    };
+    document.addEventListener("keydown", handleKeyPress);
+    return () => document.removeEventListener("keydown", handleKeyPress);
   }, []);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -211,7 +270,9 @@ const Editor: React.FC = () => {
   const [canvasPreviewUrl, setCanvasPreviewUrl] = useState<string>("");
 
   // Warped previews for mug angles (cylindrical distortion)
-  const [warpedPreviews, setWarpedPreviews] = useState<Record<WarpAngle, string>>({
+  const [warpedPreviews, setWarpedPreviews] = useState<
+    Record<WarpAngle, string>
+  >({
     front: "",
     back: "",
     left: "",
@@ -300,15 +361,15 @@ const Editor: React.FC = () => {
   // Sync active zone with preview angle for mugs
   useEffect(() => {
     if (!mugMode || productType !== "mug" || !activeZone) return;
-    
+
     // Map zones to preview angles
     const zoneToAngle: Record<MugZone, string> = {
       "left-wrap": "left",
-      "front": "front",
+      front: "front",
       "right-wrap": "right",
-      "back": "back",
+      back: "back",
     };
-    
+
     const mappedAngle = zoneToAngle[activeZone];
     if (mappedAngle && mappedAngle !== selectedAngle) {
       setSelectedAngle(mappedAngle);
@@ -316,7 +377,7 @@ const Editor: React.FC = () => {
   }, [activeZone, mugMode, productType, selectedAngle]);
 
   const canvasHint = useMemo(
-    () => `${fontFamily} â€¢ ${fontSize}px â€¢ ${color.toUpperCase()}`,
+    () => `${fontFamily} • ${fontSize}px • ${color.toUpperCase()}`,
     [fontFamily, fontSize, color],
   );
 
@@ -510,26 +571,28 @@ const Editor: React.FC = () => {
     if (!safe) return;
     const W = canvas.getWidth();
     const H = canvas.getHeight();
-    
+
     // For mugs in wrap mode, use panoramic dimensions (4:1 aspect ratio for full cylinder wrap)
     // This allows editing across all 4 zones: Left Wrap (25%), Front (25%), Right Wrap (25%), Back (25%)
     const mugPanoramic = mugMode && productType === "mug";
-    
+
     // Sizes derived from MockupSVG viewBox (1000x640) but centered for visual alignment
     const rects = {
       tote: {
         width: 0.4 * W,
         height: (280 / 640) * H,
       },
-      mug: mugPanoramic ? {
-        // Panoramic mode: full width minus padding, maintains good height
-        width: W * 0.92,
-        height: H * 0.5,
-      } : {
-        // Single zone mode (legacy): smaller area for single angle editing
-        width: 0.24 * W,
-        height: (220 / 640) * H,
-      },
+      mug: mugPanoramic
+        ? {
+            // Panoramic mode: full width minus padding, maintains good height
+            width: W * 0.92,
+            height: H * 0.5,
+          }
+        : {
+            // Single zone mode (legacy): smaller area for single angle editing
+            width: 0.24 * W,
+            height: (220 / 640) * H,
+          },
       shirt: {
         width: 0.24 * W,
         height: (220 / 640) * H,
@@ -568,12 +631,22 @@ const Editor: React.FC = () => {
           const objects = canvas.getObjects();
           // @ts-ignore - accessing custom name property
           const printArea = objects.find((o) => o.name === "printArea");
-          
-          console.log("[Editor] Generating canvas preview, printArea found:", !!printArea);
-          
+
+          console.log(
+            "[Editor] Generating canvas preview, printArea found:",
+            !!printArea,
+          );
+
           if (!printArea) {
-            const dataUrl = canvas.toDataURL({ format: "png", quality: 1, multiplier: 2 });
-            console.log("[Editor] Canvas preview generated (full), length:", dataUrl.length);
+            const dataUrl = canvas.toDataURL({
+              format: "png",
+              quality: 1,
+              multiplier: 2,
+            });
+            console.log(
+              "[Editor] Canvas preview generated (full), length:",
+              dataUrl.length,
+            );
             setCanvasPreviewUrl(dataUrl);
             return;
           }
@@ -582,16 +655,20 @@ const Editor: React.FC = () => {
           const guidesAndLabels = objects.filter((o) => {
             // @ts-ignore
             const name = o.name || "";
-            return name === "printArea" || name.startsWith("zoneGuide-") || name.startsWith("zoneLabel-");
+            return (
+              name === "printArea" ||
+              name.startsWith("zoneGuide-") ||
+              name.startsWith("zoneLabel-")
+            );
           });
-          
+
           const originalVisibility = guidesAndLabels.map((o) => o.visible);
           guidesAndLabels.forEach((o) => o.set({ visible: false }));
           canvas.renderAll();
 
           const safeBounds = printArea.getBoundingRect();
           console.log("[Editor] Safe bounds:", safeBounds);
-          
+
           const dataUrl = canvas.toDataURL({
             format: "png",
             quality: 1,
@@ -602,10 +679,15 @@ const Editor: React.FC = () => {
             height: safeBounds.height,
           });
 
-          guidesAndLabels.forEach((o, i) => o.set({ visible: originalVisibility[i] }));
+          guidesAndLabels.forEach((o, i) =>
+            o.set({ visible: originalVisibility[i] }),
+          );
           canvas.renderAll();
 
-          console.log("[Editor] Canvas preview generated (cropped), length:", dataUrl.length);
+          console.log(
+            "[Editor] Canvas preview generated (cropped), length:",
+            dataUrl.length,
+          );
           setCanvasPreviewUrl(dataUrl);
         } catch (error) {
           console.error("Error generating canvas preview:", error);
@@ -661,10 +743,10 @@ const Editor: React.FC = () => {
               canvasPreviewUrl,
               angle,
               260, // Match the mug print area width
-              210  // Match the mug print area height
+              210, // Match the mug print area height
             );
             return { angle, warped };
-          })
+          }),
         );
 
         results.forEach(({ angle, warped }) => {
@@ -824,218 +906,503 @@ const Editor: React.FC = () => {
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       <Header />
 
-      <div className="grid flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[260px_minmax(0,1fr)_340px] xl:grid-cols-[280px_minmax(0,1fr)_380px]">
-        <aside className="border-r border-border bg-card/70 backdrop-blur-sm">
-          <div className="p-4">
-            <Tabs
-              defaultValue="templates"
-              value={activeTab}
-              onValueChange={setActiveTab}
-              className="space-y-4"
-            >
-              <TabsList className="w-full">
-                <TabsTrigger value="templates">Templates</TabsTrigger>
-                <TabsTrigger value="text">Text</TabsTrigger>
-                <TabsTrigger value="uploads">Uploads</TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="templates">
-                <ScrollArea className="h-[calc(100vh-180px)]">
-                  <div className="space-y-3 pr-1">
-                    {productTemplates.map((tpl) => {
-                      const isLocked =
-                        isTemplateLocked && productType !== tpl.key;
-                      return (
-                        <button
-                          key={tpl.key}
-                          onClick={() =>
-                            !isLocked && handleProductSelect(tpl.key)
-                          }
-                          disabled={isLocked}
-                          className={`flex w-full items-center gap-3 rounded-xl border bg-background p-3 text-left transition ${
-                            isLocked
-                              ? "cursor-not-allowed opacity-50"
-                              : "hover:border-primary hover:shadow-sm"
-                          } ${
-                            productType === tpl.key
-                              ? "border-primary bg-primary/5 shadow-sm"
-                              : "border-border"
-                          }`}
-                        >
-                          <div className="size-12 shrink-0 rounded-md bg-muted/60 flex items-center justify-center relative">
-                            <MockupPreviewSVG type={tpl.key} />
-                            {isLocked && (
-                              <div className="absolute inset-0 flex items-center justify-center bg-background/80 rounded-md">
-                                <svg
-                                  className="w-5 h-5 text-muted-foreground"
-                                  fill="currentColor"
-                                  viewBox="0 0 20 20"
-                                >
-                                  <path
-                                    fillRule="evenodd"
-                                    d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z"
-                                    clipRule="evenodd"
-                                  />
-                                </svg>
-                              </div>
-                            )}
-                          </div>
-                          <div>
-                            <p className="text-sm font-semibold text-foreground">
-                              {tpl.title}
-                              {isLocked && (
-                                <span className="ml-2 text-xs text-muted-foreground">
-                                  ðŸ”’
-                                </span>
-                              )}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {isLocked
-                                ? "Locked for this product"
-                                : tpl.subtitle}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })}
+      <div className="relative flex flex-1 overflow-hidden">
+        {/* Left Sidebar - Collapsible */}
+        <aside
+          className={`border-r border-border bg-white dark:bg-card/70 transition-all duration-300 ease-in-out ${
+            leftSidebarOpen ? "w-[280px]" : "w-0"
+          } overflow-hidden`}
+        >
+          <div className="w-[280px] h-full">
+            {" "}
+            {/* Keep inner width fixed */}
+            <div className="p-5">
+              <div className="mb-6 space-y-2">
+                <div className="flex items-center gap-2">
+                  <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-purple-500 to-blue-500 flex items-center justify-center">
+                    <svg
+                      className="h-5 w-5 text-white"
+                      fill="currentColor"
+                      viewBox="0 0 20 20"
+                    >
+                      <path d="M10.75 2.75a.75.75 0 00-1.5 0v8.614L6.295 8.235a.75.75 0 10-1.09 1.03l4.25 4.5a.75.75 0 001.09 0l4.25-4.5a.75.75 0 00-1.09-1.03l-2.955 3.129V2.75z" />
+                      <path d="M3.5 12.75a.75.75 0 00-1.5 0v2.5A2.75 2.75 0 004.75 18h10.5A2.75 2.75 0 0018 15.25v-2.5a.75.75 0 00-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5z" />
+                    </svg>
                   </div>
-                </ScrollArea>
-              </TabsContent>
-
-              <TabsContent value="text">
-                <ScrollArea className="h-[calc(100vh-180px)]">
-                  <div className="space-y-4 pr-1">
-                    <Button className="w-full" onClick={() => handleAddText()}>
-                      Add Text
-                    </Button>
-
-                    {textBlocks.map((block) => (
-                      <div
-                        key={block.title}
-                        className="rounded-xl border border-border bg-background p-4"
-                      >
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <p className="text-sm font-semibold text-foreground">
-                              {block.title}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {block.description}
-                            </p>
-                          </div>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => handleAddText(block.title)}
-                          >
-                            Add
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-
-                    <div className="rounded-xl border border-dashed border-border bg-muted/50 p-4 text-center">
-                      <p className="text-sm font-semibold text-foreground">
-                        Smart Suggestions
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Coming soon: prompts for instant text ideas.
-                      </p>
-                    </div>
-                  </div>
-                </ScrollArea>
-              </TabsContent>
-
-              <TabsContent value="uploads">
-                <div className="h-[calc(100vh-180px)]">
-                  <div
-                    className="flex h-full flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-border bg-muted/50 p-4 text-center"
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={handleUploadDrop}
+                  <h2 className="text-xl font-bold text-foreground">Design</h2>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  Create something amazing
+                </p>
+              </div>
+              <Tabs
+                defaultValue="templates"
+                value={activeTab}
+                onValueChange={setActiveTab}
+                className="space-y-4"
+              >
+                <TabsList className="w-full grid grid-cols-3 gap-2 bg-transparent p-0">
+                  <TabsTrigger
+                    value="templates"
+                    className="flex flex-col items-center gap-1.5 py-3 rounded-xl data-[state=active]:bg-purple-50 dark:data-[state=active]:bg-purple-500/10 data-[state=active]:text-purple-600 dark:data-[state=active]:text-purple-400 data-[state=active]:shadow-sm"
                   >
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/png,image/jpeg"
-                      className="hidden"
-                      onChange={(e) =>
-                        handleFileChange(e.target.files?.[0] ?? null)
-                      }
-                    />
+                    <svg
+                      className="h-5 w-5"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M4 5a1 1 0 011-1h4a1 1 0 011 1v7a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM14 5a1 1 0 011-1h4a1 1 0 011 1v7a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 16a1 1 0 011-1h4a1 1 0 011 1v3a1 1 0 01-1 1H5a1 1 0 01-1-1v-3zM14 16a1 1 0 011-1h4a1 1 0 011 1v3a1 1 0 01-1 1h-4a1 1 0 01-1-1v-3z"
+                      />
+                    </svg>
+                    <span className="text-xs font-medium">Templates</span>
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="text"
+                    className="flex flex-col items-center gap-1.5 py-3 rounded-xl data-[state=active]:bg-blue-50 dark:data-[state=active]:bg-blue-500/10 data-[state=active]:text-blue-600 dark:data-[state=active]:text-blue-400 data-[state=active]:shadow-sm"
+                  >
+                    <svg
+                      className="h-5 w-5"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+                      />
+                    </svg>
+                    <span className="text-xs font-medium">Text</span>
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="uploads"
+                    className="flex flex-col items-center gap-1.5 py-3 rounded-xl data-[state=active]:bg-green-50 dark:data-[state=active]:bg-green-500/10 data-[state=active]:text-green-600 dark:data-[state=active]:text-green-400 data-[state=active]:shadow-sm"
+                  >
+                    <svg
+                      className="h-5 w-5"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
+                      />
+                    </svg>
+                    <span className="text-xs font-medium">Uploads</span>
+                  </TabsTrigger>
+                </TabsList>
 
-                    <div className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-                      <Upload className="h-5 w-5" />
+                <TabsContent value="templates">
+                  <ScrollArea className="h-[calc(100vh-180px)]">
+                    <div className="space-y-3 pr-1">
+                      {productTemplates.map((tpl) => {
+                        const isLocked =
+                          isTemplateLocked && productType !== tpl.key;
+                        return (
+                          <button
+                            key={tpl.key}
+                            onClick={() =>
+                              !isLocked && handleProductSelect(tpl.key)
+                            }
+                            disabled={isLocked}
+                            className={`group relative flex w-full items-center gap-3 rounded-2xl border bg-white dark:bg-background p-3 text-left transition-all duration-200 ${
+                              isLocked
+                                ? "cursor-not-allowed opacity-50"
+                                : "hover:border-purple-300 dark:hover:border-purple-500/60 hover:shadow-lg hover:scale-[1.02]"
+                            } ${
+                              productType === tpl.key
+                                ? "border-purple-500 bg-purple-50 dark:bg-purple-500/5 shadow-md ring-2 ring-purple-100 dark:ring-purple-500/20"
+                                : "border-border hover:bg-gray-50 dark:hover:bg-card"
+                            }`}
+                          >
+                            <div className="size-14 shrink-0 rounded-xl bg-gradient-to-br from-gray-100 to-gray-200 dark:from-muted/60 dark:to-muted/40 flex items-center justify-center relative shadow-sm">
+                              <MockupPreviewSVG type={tpl.key} />
+                              {isLocked && (
+                                <div className="absolute inset-0 flex items-center justify-center bg-background/80 rounded-md">
+                                  <svg
+                                    className="w-5 h-5 text-muted-foreground"
+                                    fill="currentColor"
+                                    viewBox="0 0 20 20"
+                                  >
+                                    <path
+                                      fillRule="evenodd"
+                                      d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z"
+                                      clipRule="evenodd"
+                                    />
+                                  </svg>
+                                </div>
+                              )}
+                            </div>
+                            <div>
+                              <p className="text-sm font-semibold text-foreground">
+                                {tpl.title}
+                                {isLocked && (
+                                  <span className="ml-2 text-xs text-muted-foreground">
+                                    🔒
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {isLocked
+                                  ? "Locked for this product"
+                                  : tpl.subtitle}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
-                    <div className="space-y-1">
-                      <p className="text-sm font-semibold text-foreground">
-                        Drop PNG or JPG
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Images are fitted to the print area automatically.
-                      </p>
-                    </div>
-                    <div className="flex gap-2">
-                      <Button size="sm" onClick={triggerFileInput}>
-                        Upload
-                      </Button>
+                  </ScrollArea>
+                </TabsContent>
+
+                <TabsContent value="text">
+                  <ScrollArea className="h-[calc(100vh-180px)]">
+                    <div className="space-y-3 pr-1">
                       <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={triggerFileInput}
+                        className="w-full h-12 rounded-xl bg-gradient-to-r from-blue-500 to-purple-500 hover:from-blue-600 hover:to-purple-600 text-white font-semibold shadow-md"
+                        onClick={() => handleAddText()}
                       >
-                        Browse files
+                        <svg
+                          className="h-5 w-5 mr-2"
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={2}
+                            d="M12 4v16m8-8H4"
+                          />
+                        </svg>
+                        Add Text
                       </Button>
+
+                      {textBlocks.map((block) => (
+                        <div
+                          key={block.title}
+                          className="group rounded-2xl border border-border bg-white dark:bg-background p-4 hover:shadow-md hover:border-blue-200 dark:hover:border-blue-500/40 transition-all duration-200"
+                        >
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <p className="text-sm font-semibold text-foreground">
+                                {block.title}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {block.description}
+                              </p>
+                            </div>
+                            <Button
+                              size="sm"
+                              className="rounded-lg bg-blue-500 text-white hover:bg-blue-600 font-medium px-4 opacity-0 group-hover:opacity-100 transition-opacity"
+                              onClick={() => handleAddText(block.title)}
+                            >
+                              Add
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+
+                      <div className="rounded-2xl border border-dashed border-purple-200 dark:border-purple-500/30 bg-gradient-to-br from-purple-50 to-blue-50 dark:from-purple-500/5 dark:to-blue-500/5 p-6 text-center">
+                        <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-purple-100 dark:bg-purple-500/20 mb-3">
+                          <svg
+                            className="h-6 w-6 text-purple-600 dark:text-purple-400"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth={2}
+                              d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"
+                            />
+                          </svg>
+                        </div>
+                        <p className="text-sm font-semibold text-foreground mb-1">
+                          AI Text Ideas
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Coming soon: Get instant creative suggestions
+                        </p>
+                      </div>
+                    </div>
+                  </ScrollArea>
+                </TabsContent>
+
+                <TabsContent value="uploads">
+                  <div className="h-[calc(100vh-180px)]">
+                    <div
+                      className="flex h-full flex-col items-center justify-center gap-5 rounded-2xl border-2 border-dashed border-green-300 dark:border-green-500/40 bg-gradient-to-br from-green-50 to-emerald-50 dark:from-green-500/5 dark:to-emerald-500/5 p-8 text-center transition-all hover:border-green-400 dark:hover:border-green-500/60 hover:bg-green-50 dark:hover:bg-green-500/10"
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={handleUploadDrop}
+                    >
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg"
+                        className="hidden"
+                        onChange={(e) =>
+                          handleFileChange(e.target.files?.[0] ?? null)
+                        }
+                      />
+
+                      <div className="flex size-16 items-center justify-center rounded-full bg-gradient-to-br from-green-400 to-emerald-500 text-white shadow-lg">
+                        <Upload className="h-8 w-8" />
+                      </div>
+                      <div className="space-y-2">
+                        <p className="text-base font-bold text-foreground">
+                          Drop your images here
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                          PNG, JPG up to 10MB • Auto-fitted to canvas
+                        </p>
+                      </div>
+                      <div className="flex gap-3">
+                        <Button
+                          className="rounded-xl bg-gradient-to-r from-green-500 to-emerald-500 hover:from-green-600 hover:to-emerald-600 text-white font-semibold px-6 shadow-md"
+                          onClick={triggerFileInput}
+                        >
+                          Upload Image
+                        </Button>
+                        <Button
+                          className="rounded-xl"
+                          variant="outline"
+                          onClick={triggerFileInput}
+                        >
+                          Browse
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                </TabsContent>
+              </Tabs>
+            </div>{" "}
+            {/* Close p-5 div */}
+          </div>{" "}
+          {/* Close w-[280px] h-full div */}
+        </aside>
+
+        {/* Main Canvas Area */}
+        <section className="flex min-w-0 flex-1 flex-col bg-gradient-to-br from-gray-50 via-white to-gray-50 dark:from-muted/30 dark:via-background dark:to-muted/30 relative">
+          {/* Floating Toggle Buttons */}
+          <div className="absolute top-4 left-4 z-10 flex gap-2">
+            <Button
+              onClick={() => setLeftSidebarOpen(!leftSidebarOpen)}
+              size="sm"
+              variant="outline"
+              className="rounded-full h-10 w-10 p-0 shadow-lg bg-white dark:bg-card hover:scale-110 transition-transform"
+              title={
+                leftSidebarOpen
+                  ? "Hide sidebar (Press 1)"
+                  : "Show sidebar (Press 1)"
+              }
+            >
+              <svg
+                className="h-5 w-5"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                {leftSidebarOpen ? (
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M11 19l-7-7 7-7m8 14l-7-7 7-7"
+                  />
+                ) : (
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M13 5l7 7-7 7M5 5l7 7-7 7"
+                  />
+                )}
+              </svg>
+            </Button>
+          </div>
+
+          <div className="absolute top-4 right-4 z-10 flex gap-2">
+            <Button
+              onClick={() => setShowPreview(!showPreview)}
+              size="sm"
+              variant="outline"
+              className="rounded-full h-10 px-4 shadow-lg bg-white dark:bg-card hover:scale-105 transition-transform"
+              title={
+                showPreview
+                  ? "Hide preview (Press 3)"
+                  : "Show preview (Press 3)"
+              }
+            >
+              <svg
+                className="h-4 w-4 mr-1.5"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                {showPreview ? (
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"
+                  />
+                ) : (
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M15 12a3 3 0 11-6 0 3 3 0 016 0z M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
+                  />
+                )}
+              </svg>
+              <span className="text-xs font-medium">
+                {showPreview ? "Hide" : "Show"}
+              </span>
+            </Button>
+            <Button
+              onClick={() => setRightSidebarOpen(!rightSidebarOpen)}
+              size="sm"
+              variant="outline"
+              className="rounded-full h-10 w-10 p-0 shadow-lg bg-white dark:bg-card hover:scale-110 transition-transform"
+              title={
+                rightSidebarOpen
+                  ? "Hide properties (Press 2)"
+                  : "Show properties (Press 2)"
+              }
+            >
+              <svg
+                className="h-5 w-5"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                {rightSidebarOpen ? (
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M13 5l7 7-7 7M5 5l7 7-7 7"
+                  />
+                ) : (
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M11 19l-7-7 7-7m8 14l-7-7 7-7"
+                  />
+                )}
+              </svg>
+            </Button>
+          </div>
+
+          <main className="flex flex-1 flex-col overflow-auto p-6 lg:p-8 xl:p-10">
+            <div className="mx-auto flex h-full w-full max-w-6xl flex-col items-center justify-center px-2 xl:max-w-7xl gap-4">
+              <div className="flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-white/90 dark:bg-background/80 p-4 shadow-lg backdrop-blur-xl">
+                <div className="flex items-center gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-purple-500 to-blue-500 flex items-center justify-center shadow-md">
+                      <span className="text-white font-bold text-lg">
+                        {productType.charAt(0).toUpperCase()}
+                      </span>
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-base font-bold text-foreground">
+                          {productType === "generic"
+                            ? "Custom Product"
+                            : productType.charAt(0).toUpperCase() +
+                              productType.slice(1)}
+                        </h3>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-green-100 dark:bg-green-500/20 px-2.5 py-0.5 text-[11px] font-medium text-green-700 dark:text-green-400">
+                          <span className="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse"></span>
+                          Saved
+                        </span>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Last edited just now
+                      </p>
                     </div>
                   </div>
                 </div>
-              </TabsContent>
-            </Tabs>
-          </div>
-        </aside>
-
-        <section className="flex min-w-0 flex-1 flex-col bg-muted/30">
-          <main className="flex flex-1 flex-col overflow-auto p-6 lg:p-6 xl:p-8">
-            <div className="mx-auto flex h-full w-full max-w-6xl flex-col items-center justify-center px-2 xl:max-w-7xl gap-4">
-              <div className="flex w-full gap-2">
-                <Button
-                  onClick={() => setAngleModalOpen(true)}
-                  variant="outline"
-                  size="sm"
-                >
-                  Change Angle
-                </Button>
-                <Button
-                  onClick={undo}
-                  disabled={historyStep <= 0}
-                  variant="outline"
-                  size="sm"
-                  title="Undo (Ctrl+Z)"
-                  className="gap-2"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  <span className="hidden sm:inline">Undo</span>
-                </Button>
-                <Button
-                  onClick={redo}
-                  disabled={historyStep >= history.length - 1}
-                  variant="outline"
-                  size="sm"
-                  title="Redo (Ctrl+Y)"
-                  className="gap-2"
-                >
-                  <RotateCw className="h-4 w-4" />
-                  <span className="hidden sm:inline">Redo</span>
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    onClick={() => setAngleModalOpen(true)}
+                    variant="outline"
+                    size="sm"
+                    className="rounded-xl border-purple-200 dark:border-purple-500/30 hover:bg-purple-50 dark:hover:bg-purple-500/10 hover:border-purple-300 dark:hover:border-purple-500/50"
+                  >
+                    <svg
+                      className="h-4 w-4 mr-1.5"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                      />
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
+                      />
+                    </svg>
+                    View
+                  </Button>
+                  <div className="h-6 w-px bg-border mx-1"></div>
+                  <Button
+                    onClick={undo}
+                    disabled={historyStep <= 0}
+                    variant="ghost"
+                    size="sm"
+                    title="Undo (Ctrl+Z)"
+                    className="gap-2 rounded-xl hover:bg-gray-100 dark:hover:bg-muted disabled:opacity-30"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    <span className="hidden sm:inline">Undo</span>
+                  </Button>
+                  <Button
+                    onClick={redo}
+                    disabled={historyStep >= history.length - 1}
+                    variant="ghost"
+                    size="sm"
+                    title="Redo (Ctrl+Y)"
+                    className="gap-2 rounded-xl hover:bg-gray-100 dark:hover:bg-muted disabled:opacity-30"
+                  >
+                    <RotateCw className="h-4 w-4" />
+                    <span className="hidden sm:inline">Redo</span>
+                  </Button>
+                </div>
               </div>
 
               {/* Split view: Canvas on left, Mockup preview on right */}
-              <div className="flex w-full gap-6 h-[640px]">
+              <div
+                className={`flex w-full gap-6 h-[640px] transition-all duration-300 ${!showPreview ? "justify-center" : ""}`}
+              >
                 {/* Canvas editor with mug zone selector */}
-                <div className="flex-1 min-w-0 flex flex-col gap-2">
+                <div
+                  className={`flex-1 ${!showPreview ? "max-w-5xl" : ""} min-w-0 flex flex-col gap-2`}
+                >
                   {/* Mug Zone Selector - Only shown when in mug mode */}
                   {mugMode && productType === "mug" && (
                     <div className="flex items-center gap-2 p-2 bg-card/80 rounded-xl border border-border">
-                      <span className="text-xs font-medium text-muted-foreground mr-2">Zones:</span>
+                      <span className="text-xs font-medium text-muted-foreground mr-2">
+                        Zones:
+                      </span>
                       {MUG_ZONES.map((zone) => (
                         <button
                           key={zone.id}
@@ -1064,10 +1431,10 @@ const Editor: React.FC = () => {
                       </div>
                     </div>
                   )}
-                  
+
                   <div
                     ref={containerRef}
-                    className={`relative flex-1 min-w-0 overflow-hidden rounded-2xl border border-dashed border-primary/40 bg-gradient-to-br from-background via-background to-muted/60 shadow-inner ${
+                    className={`relative flex-1 min-w-0 overflow-hidden rounded-3xl border border-dashed border-primary/40 bg-gradient-to-br from-background via-background to-muted/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] ${
                       printPreview
                         ? paperSize === "a4"
                           ? "print-preview-a4"
@@ -1081,18 +1448,22 @@ const Editor: React.FC = () => {
                     <div className="pointer-events-none absolute bottom-4 right-4 rounded-lg bg-background/90 px-4 py-2 text-xs text-muted-foreground shadow-sm">
                       {canvasHint}
                     </div>
-                    
+
                     {/* Zone indicator overlay for mug mode */}
                     {mugMode && productType === "mug" && activeZone && (
                       <div className="pointer-events-none absolute top-2 left-2 flex items-center gap-2 rounded-lg bg-background/95 px-3 py-1.5 shadow-sm border border-border">
                         <span
                           className="w-2.5 h-2.5 rounded-full"
-                          style={{ 
-                            backgroundColor: MUG_ZONES.find(z => z.id === activeZone)?.color || "#22c55e" 
+                          style={{
+                            backgroundColor:
+                              MUG_ZONES.find((z) => z.id === activeZone)
+                                ?.color || "#22c55e",
                           }}
                         />
                         <span className="text-xs font-medium">
-                          Editing: {MUG_ZONES.find(z => z.id === activeZone)?.label || "Zone"}
+                          Editing:{" "}
+                          {MUG_ZONES.find((z) => z.id === activeZone)?.label ||
+                            "Zone"}
                         </span>
                       </div>
                     )}
@@ -1105,10 +1476,20 @@ const Editor: React.FC = () => {
                         className="p-1.5 hover:bg-muted rounded transition-colors"
                         title="Zoom out"
                       >
-                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <circle cx="11" cy="11" r="8"/>
-                          <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-                          <line x1="8" y1="11" x2="14" y2="11"/>
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <circle cx="11" cy="11" r="8" />
+                          <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                          <line x1="8" y1="11" x2="14" y2="11" />
                         </svg>
                       </button>
                       <button
@@ -1125,36 +1506,70 @@ const Editor: React.FC = () => {
                         className="p-1.5 hover:bg-muted rounded transition-colors"
                         title="Zoom in"
                       >
-                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <circle cx="11" cy="11" r="8"/>
-                          <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-                          <line x1="11" y1="8" x2="11" y2="14"/>
-                          <line x1="8" y1="11" x2="14" y2="11"/>
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <circle cx="11" cy="11" r="8" />
+                          <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                          <line x1="11" y1="8" x2="11" y2="14" />
+                          <line x1="8" y1="11" x2="14" y2="11" />
                         </svg>
                       </button>
                       {isPanning && (
-                        <span className="ml-2 text-xs text-muted-foreground">Panning...</span>
+                        <span className="ml-2 text-xs text-muted-foreground">
+                          Panning...
+                        </span>
                       )}
                       <div className="w-px h-4 bg-border mx-1" />
                       <button
                         type="button"
                         onClick={toggleCanvasFullscreen}
                         className="p-1.5 hover:bg-muted rounded transition-colors"
-                        title={isCanvasFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                        title={
+                          isCanvasFullscreen ? "Exit fullscreen" : "Fullscreen"
+                        }
                       >
                         {isCanvasFullscreen ? (
-                          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <polyline points="4 14 10 14 10 20"/>
-                            <polyline points="20 10 14 10 14 4"/>
-                            <line x1="14" y1="10" x2="21" y2="3"/>
-                            <line x1="3" y1="21" x2="10" y2="14"/>
+                          <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <polyline points="4 14 10 14 10 20" />
+                            <polyline points="20 10 14 10 14 4" />
+                            <line x1="14" y1="10" x2="21" y2="3" />
+                            <line x1="3" y1="21" x2="10" y2="14" />
                           </svg>
                         ) : (
-                          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <polyline points="15 3 21 3 21 9"/>
-                            <polyline points="9 21 3 21 3 15"/>
-                            <line x1="21" y1="3" x2="14" y2="10"/>
-                            <line x1="3" y1="21" x2="10" y2="14"/>
+                          <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <polyline points="15 3 21 3 21 9" />
+                            <polyline points="9 21 3 21 3 15" />
+                            <line x1="21" y1="3" x2="14" y2="10" />
+                            <line x1="3" y1="21" x2="10" y2="14" />
                           </svg>
                         )}
                       </button>
@@ -1163,298 +1578,373 @@ const Editor: React.FC = () => {
                 </div>
 
                 {/* Live mockup preview */}
-                <div 
-                  ref={previewContainerRef}
-                  className={`w-[380px] flex-shrink-0 rounded-2xl border border-border bg-card/50 p-4 flex flex-col ${isPreviewFullscreen ? "fixed inset-0 z-50 w-full h-full" : ""}`}
-                >
-                  <div className="flex items-center justify-between mb-3">
-                    <h3 className="text-sm font-semibold text-foreground">
-                      {selectedAngle.charAt(0).toUpperCase() + selectedAngle.slice(1)} Preview
-                    </h3>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-muted-foreground capitalize">
-                        {productType}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={togglePreviewFullscreen}
-                        className="p-1 hover:bg-muted rounded transition-colors"
-                        title={isPreviewFullscreen ? "Exit fullscreen" : "Fullscreen"}
-                      >
-                        {isPreviewFullscreen ? (
-                          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <polyline points="4 14 10 14 10 20"/>
-                            <polyline points="20 10 14 10 14 4"/>
-                            <line x1="14" y1="10" x2="21" y2="3"/>
-                            <line x1="3" y1="21" x2="10" y2="14"/>
-                          </svg>
-                        ) : (
-                          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <polyline points="15 3 21 3 21 9"/>
-                            <polyline points="9 21 3 21 3 15"/>
-                            <line x1="21" y1="3" x2="14" y2="10"/>
-                            <line x1="3" y1="21" x2="10" y2="14"/>
-                          </svg>
-                        )}
-                      </button>
+                {showPreview && (
+                  <div
+                    ref={previewContainerRef}
+                    className={`w-[380px] flex-shrink-0 rounded-3xl border border-border bg-card/60 p-4 flex flex-col shadow-md transition-all duration-300 ${isPreviewFullscreen ? "fixed inset-0 z-50 w-full h-full" : ""}`}
+                  >
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="text-sm font-semibold text-foreground">
+                        {selectedAngle.charAt(0).toUpperCase() +
+                          selectedAngle.slice(1)}{" "}
+                        Preview
+                      </h3>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-muted-foreground capitalize">
+                          {productType}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={togglePreviewFullscreen}
+                          className="p-1 hover:bg-muted rounded transition-colors"
+                          title={
+                            isPreviewFullscreen
+                              ? "Exit fullscreen"
+                              : "Fullscreen"
+                          }
+                        >
+                          {isPreviewFullscreen ? (
+                            <svg
+                              xmlns="http://www.w3.org/2000/svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <polyline points="4 14 10 14 10 20" />
+                              <polyline points="20 10 14 10 14 4" />
+                              <line x1="14" y1="10" x2="21" y2="3" />
+                              <line x1="3" y1="21" x2="10" y2="14" />
+                            </svg>
+                          ) : (
+                            <svg
+                              xmlns="http://www.w3.org/2000/svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <polyline points="15 3 21 3 21 9" />
+                              <polyline points="9 21 3 21 3 15" />
+                              <line x1="21" y1="3" x2="14" y2="10" />
+                              <line x1="3" y1="21" x2="10" y2="14" />
+                            </svg>
+                          )}
+                        </button>
+                      </div>
                     </div>
+                    <div className="flex-1 flex items-center justify-center bg-gradient-to-br from-muted/20 to-muted/5 rounded-2xl overflow-hidden border border-border/40">
+                      {productType === "mug" ? (
+                        <Mug3DPreview
+                          designUrl={canvasPreviewUrl}
+                          mugColor="#ffffff"
+                          autoRotate={true}
+                          enableZoom={true}
+                          height="100%"
+                        />
+                      ) : productType === "tote" ? (
+                        <ToteBag3DPreview
+                          designUrl={canvasPreviewUrl}
+                          bagColor="#f5f5f0"
+                          autoRotate={true}
+                          enableZoom={true}
+                          height="100%"
+                        />
+                      ) : productType === "shirt" ? (
+                        <Shirt3DPreview
+                          designUrl={canvasPreviewUrl}
+                          shirtColor="#ffffff"
+                          autoRotate={true}
+                          enableZoom={true}
+                          height="100%"
+                        />
+                      ) : (
+                        <MockupSVG
+                          type={productType}
+                          angle={selectedAngle}
+                          canvasPreview={canvasPreviewUrl}
+                          warpedPreview={
+                            warpedPreviews[selectedAngle as WarpAngle]
+                          }
+                        />
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground text-center mt-3">
+                      Live preview with cylindrical warp
+                    </p>
                   </div>
-                  <div className="flex-1 flex items-center justify-center bg-gradient-to-br from-muted/20 to-muted/5 rounded-xl overflow-hidden">
-                    {productType === "mug" ? (
-                      <Mug3DPreview
-                        designUrl={canvasPreviewUrl}
-                        mugColor="#ffffff"
-                        autoRotate={true}
-                        enableZoom={true}
-                        height="100%"
-                      />
-                    ) : productType === "tote" ? (
-                      <ToteBag3DPreview
-                        designUrl={canvasPreviewUrl}
-                        bagColor="#f5f5f0"
-                        autoRotate={true}
-                        enableZoom={true}
-                        height="100%"
-                      />
-                    ) : productType === "shirt" ? (
-                      <Shirt3DPreview
-                        designUrl={canvasPreviewUrl}
-                        shirtColor="#ffffff"
-                        autoRotate={true}
-                        enableZoom={true}
-                        height="100%"
-                      />
-                    ) : (
-                      <MockupSVG
-                        type={productType}
-                        angle={selectedAngle}
-                        canvasPreview={canvasPreviewUrl}
-                        warpedPreview={warpedPreviews[selectedAngle as WarpAngle]}
-                      />
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground text-center mt-3">
-                    Live preview with cylindrical warp
-                  </p>
-                </div>
+                )}
               </div>
             </div>
           </main>
         </section>
 
-        <aside className="border-l border-border bg-card/70 backdrop-blur-sm">
-          <ScrollArea className="h-full">
-            <div className="flex flex-col gap-4 p-4">
-              <div className="space-y-3 rounded-xl border border-border bg-card/80 p-4 shadow-sm">
-                <div className="flex flex-wrap items-center gap-3">
-                  <Select
-                    aria-label="Font family"
-                    value={fontFamily}
-                    onChange={(e) => setFontFamily(e.target.value)}
-                    options={fontOptions}
-                    className="w-48"
-                  />
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground">Size</span>
-                    <Input
-                      type="number"
-                      min={8}
-                      max={120}
-                      value={fontSize}
-                      onChange={(e) => setFontSize(Number(e.target.value))}
-                      className="w-20"
-                    />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground">
-                      Weight
+        {/* Right Sidebar - Collapsible */}
+        <aside
+          className={`border-l border-border bg-white dark:bg-card/70 transition-all duration-300 ease-in-out ${
+            rightSidebarOpen ? "w-[340px]" : "w-0"
+          } overflow-hidden`}
+        >
+          <div className="w-[340px] h-full">
+            {" "}
+            {/* Keep inner width fixed */}
+            <ScrollArea className="h-full">
+              <div className="flex flex-col gap-4 p-4">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                      Typography
+                    </h4>
+                    <span className="text-[11px] text-muted-foreground">
+                      {activeKind === "none"
+                        ? "No selection"
+                        : `Editing ${activeKind}`}
                     </span>
+                  </div>
+                  <div className="space-y-3 rounded-2xl border border-border bg-card/80 p-4 shadow-sm">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Select
+                        aria-label="Font family"
+                        value={fontFamily}
+                        onChange={(e) => setFontFamily(e.target.value)}
+                        options={fontOptions}
+                        className="w-48"
+                      />
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-muted-foreground">
+                          Size
+                        </span>
+                        <Input
+                          type="number"
+                          min={8}
+                          max={120}
+                          value={fontSize}
+                          onChange={(e) => setFontSize(Number(e.target.value))}
+                          className="w-20"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-muted-foreground">
+                          Weight
+                        </span>
+                        <Select
+                          aria-label="Font weight"
+                          value={String(fontWeight)}
+                          onChange={(e) =>
+                            setFontWeight(
+                              Number(e.target.value) as 400 | 500 | 600 | 700,
+                            )
+                          }
+                          options={[
+                            { label: "Regular", value: "400" },
+                            { label: "Medium", value: "500" },
+                            { label: "Semibold", value: "600" },
+                            { label: "Bold", value: "700" },
+                          ]}
+                          className="w-32"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-muted-foreground">
+                          Color
+                        </span>
+                        <Input
+                          type="color"
+                          value={color}
+                          onChange={(e) => handleColorChange(e.target.value)}
+                          className="h-10 w-12 cursor-pointer"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-muted-foreground">
+                          Background
+                        </span>
+                        <Input
+                          type="color"
+                          value={canvasBg}
+                          onChange={(e) => setCanvasBg(e.target.value)}
+                          className="h-10 w-12 cursor-pointer"
+                        />
+                      </div>
+                      {activeKind === "text" && (
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-muted-foreground">
+                            Text
+                          </span>
+                          <Input
+                            type="text"
+                            value={activeTextValue}
+                            onChange={(e) => setActiveTextValue(e.target.value)}
+                            onBlur={applyActiveTextUpdates}
+                            className="w-56"
+                            placeholder="Edit selected text"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <h4 className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                    Alignment
+                  </h4>
+                  <div className="flex items-center gap-2 rounded-2xl border border-border bg-card/80 p-4 shadow-sm">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Align left"
+                      onClick={alignLeft}
+                    >
+                      <AlignLeft className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Align center"
+                      onClick={alignCenter}
+                    >
+                      <AlignCenter className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Align right"
+                      onClick={alignRight}
+                    >
+                      <AlignRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <h4 className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                    Layers & Order
+                  </h4>
+                  <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card/80 p-4 shadow-sm">
+                    <Button variant="secondary" size="sm" className="gap-2">
+                      <Layers className="h-4 w-4" /> Layers
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Bring forward"
+                      onClick={bringForward}
+                    >
+                      <ArrowUp className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Send backward"
+                      onClick={sendBackward}
+                    >
+                      <ArrowDown className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Bring to front"
+                      onClick={bringToFront}
+                    >
+                      <BringToFront className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Send to back"
+                      onClick={sendToBack}
+                    >
+                      <SendToBack className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Duplicate layer"
+                      onClick={duplicateActiveObject}
+                    >
+                      <Copy className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Delete layer"
+                      onClick={removeActiveObject}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                    {activeKind === "image" && (
+                      <>
+                        <input
+                          ref={replaceFileInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg"
+                          className="hidden"
+                          onChange={(e) =>
+                            handleReplaceImage(e.target.files?.[0] ?? null)
+                          }
+                        />
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => replaceFileInputRef.current?.click()}
+                        >
+                          Replace Image
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <h4 className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                    Export & Print
+                  </h4>
+                  <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card/80 p-4 shadow-sm">
                     <Select
-                      aria-label="Font weight"
-                      value={String(fontWeight)}
+                      aria-label="Paper size"
+                      value={paperSize}
                       onChange={(e) =>
-                        setFontWeight(
-                          Number(e.target.value) as 400 | 500 | 600 | 700,
-                        )
+                        setPaperSize(e.target.value as "a4" | "letter")
                       }
                       options={[
-                        { label: "Regular", value: "400" },
-                        { label: "Medium", value: "500" },
-                        { label: "Semibold", value: "600" },
-                        { label: "Bold", value: "700" },
+                        { label: "A4", value: "a4" },
+                        { label: "Letter", value: "letter" },
                       ]}
-                      className="w-32"
-                    />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground">Color</span>
-                    <Input
-                      type="color"
-                      value={color}
-                      onChange={(e) => handleColorChange(e.target.value)}
-                      className="h-10 w-12 cursor-pointer"
-                    />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground">
-                      Background
-                    </span>
-                    <Input
-                      type="color"
-                      value={canvasBg}
-                      onChange={(e) => setCanvasBg(e.target.value)}
-                      className="h-10 w-12 cursor-pointer"
-                    />
-                  </div>
-                  {activeKind === "text" && (
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-muted-foreground">
-                        Text
-                      </span>
-                      <Input
-                        type="text"
-                        value={activeTextValue}
-                        onChange={(e) => setActiveTextValue(e.target.value)}
-                        onBlur={applyActiveTextUpdates}
-                        className="w-56"
-                        placeholder="Edit selected text"
-                      />
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 rounded-xl border border-border bg-card/80 p-4 shadow-sm">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Align left"
-                  onClick={alignLeft}
-                >
-                  <AlignLeft className="h-4 w-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Align center"
-                  onClick={alignCenter}
-                >
-                  <AlignCenter className="h-4 w-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Align right"
-                  onClick={alignRight}
-                >
-                  <AlignRight className="h-4 w-4" />
-                </Button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card/80 p-4 shadow-sm">
-                <Button variant="secondary" size="sm" className="gap-2">
-                  <Layers className="h-4 w-4" /> Layers
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Bring forward"
-                  onClick={bringForward}
-                >
-                  <ArrowUp className="h-4 w-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Send backward"
-                  onClick={sendBackward}
-                >
-                  <ArrowDown className="h-4 w-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Bring to front"
-                  onClick={bringToFront}
-                >
-                  <BringToFront className="h-4 w-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Send to back"
-                  onClick={sendToBack}
-                >
-                  <SendToBack className="h-4 w-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Duplicate layer"
-                  onClick={duplicateActiveObject}
-                >
-                  <Copy className="h-4 w-4" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Delete layer"
-                  onClick={removeActiveObject}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-                {activeKind === "image" && (
-                  <>
-                    <input
-                      ref={replaceFileInputRef}
-                      type="file"
-                      accept="image/png,image/jpeg"
-                      className="hidden"
-                      onChange={(e) =>
-                        handleReplaceImage(e.target.files?.[0] ?? null)
-                      }
+                      className="w-28"
                     />
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => replaceFileInputRef.current?.click()}
+                      onClick={() => setPrintPreview((p) => !p)}
                     >
-                      Replace Image
+                      {printPreview ? "Exit Preview" : "Print Preview"}
                     </Button>
-                  </>
-                )}
-                <Separator
-                  orientation="vertical"
-                  className="hidden h-8 md:block"
-                />
-                <Select
-                  aria-label="Paper size"
-                  value={paperSize}
-                  onChange={(e) =>
-                    setPaperSize(e.target.value as "a4" | "letter")
-                  }
-                  options={[
-                    { label: "A4", value: "a4" },
-                    { label: "Letter", value: "letter" },
-                  ]}
-                  className="w-28"
-                />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setPrintPreview((p) => !p)}
-                >
-                  {printPreview ? "Exit Preview" : "Print Preview"}
-                </Button>
-                <Button size="sm" onClick={exportMockupPng}>
-                  Export PNG
-                </Button>
-                <Button size="sm" variant="secondary" onClick={exportMockupPdf}>
-                  Export PDF
-                </Button>
-              </div>
-            </div>
-          </ScrollArea>
+                    <Button size="sm" onClick={exportMockupPng}>
+                      Export PNG
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={exportMockupPdf}
+                    >
+                      Export PDF
+                    </Button>
+                  </div>
+                </div>
+              </div>{" "}
+              {/* Close flex flex-col gap-4 p-4 div */}
+            </ScrollArea>
+          </div>{" "}
+          {/* Close w-[340px] h-full div */}
         </aside>
 
         {/* Angle Selector Modal */}
@@ -1584,7 +2074,7 @@ const AngleSelectorModal: React.FC<AngleSelectorModalProps> = ({
         {/* Footer */}
         <div className="flex items-center justify-between p-4 bg-card border-t border-gray-200 dark:border-gray-800">
           <p className="text-xs text-muted-foreground">
-            âœ¨ Tap any angle option to preview your design
+            ✨ Tap any angle option to preview your design
           </p>
           <button
             onClick={onClose}
@@ -2346,8 +2836,9 @@ const MockupSVG: React.FC<{
   warpedPreview?: string;
 }> = ({ type, angle = "front", canvasPreview, warpedPreview }) => {
   // For mugs, use warpedPreview if available (cylindrical distortion)
-  const mugDesignPreview = type === "mug" && warpedPreview ? warpedPreview : canvasPreview;
-  
+  const mugDesignPreview =
+    type === "mug" && warpedPreview ? warpedPreview : canvasPreview;
+
   return (
     <svg
       className="pointer-events-none w-full h-full"
@@ -3044,17 +3535,3 @@ const MockupPreviewSVG: React.FC<{ type: "tote" | "mug" | "shirt" }> = ({
 };
 
 export default Editor;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
