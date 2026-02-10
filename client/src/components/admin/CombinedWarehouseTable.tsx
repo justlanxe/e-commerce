@@ -12,6 +12,7 @@ import {
   MapPin,
   User,
   AlertTriangle,
+  ChevronLeft,
 } from "lucide-react";
 import type { Warehouse, InventoryItem } from "../../types/admin";
 
@@ -40,6 +41,8 @@ export function CombinedWarehouseTable({
   const [expandedWarehouses, setExpandedWarehouses] = useState<Set<string>>(
     new Set(),
   );
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 6;
 
   // Filter warehouses based on search
   const filteredWarehouses = warehouses.filter(
@@ -49,6 +52,17 @@ export function CombinedWarehouseTable({
         .toLowerCase()
         .includes(searchTerm.toLowerCase()),
   );
+
+  // Pagination
+  const totalPages = Math.ceil(filteredWarehouses.length / itemsPerPage);
+  const startIndex = (currentPage - 1) * itemsPerPage;
+  const endIndex = startIndex + itemsPerPage;
+  const paginatedWarehouses = filteredWarehouses.slice(startIndex, endIndex);
+
+  // Reset page when search changes
+  React.useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm]);
 
   // Get inventory for a specific warehouse
   const getWarehouseInventory = (warehouseId: string) => {
@@ -125,7 +139,7 @@ export function CombinedWarehouseTable({
               </tr>
             </thead>
             <tbody className="[&_tr:last-child]:border-0">
-              {filteredWarehouses.map((warehouse) => {
+              {paginatedWarehouses.map((warehouse) => {
                 const warehouseInventory = getWarehouseInventory(warehouse.id);
                 const isExpanded = expandedWarehouses.has(warehouse.id);
                 const totalValue = warehouseInventory.reduce(
@@ -334,6 +348,64 @@ export function CombinedWarehouseTable({
           </table>
         </div>
       </div>
+
+      {/* Pagination */}
+      {filteredWarehouses.length > 0 && totalPages > 1 && (
+        <div className="flex items-center justify-between px-6 py-4 bg-card rounded-xl border border-border">
+          <div className="text-sm text-muted-foreground">
+            Showing <span className="font-medium text-foreground">{startIndex + 1}</span> to{" "}
+            <span className="font-medium text-foreground">{Math.min(endIndex, filteredWarehouses.length)}</span> of{" "}
+            <span className="font-medium text-foreground">{filteredWarehouses.length}</span> warehouses
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setCurrentPage(currentPage - 1)}
+              disabled={currentPage === 1}
+              className="p-2 rounded-lg border border-input bg-background hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center gap-1">
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => {
+                if (
+                  totalPages > 7 &&
+                  page > 2 &&
+                  page < totalPages - 1 &&
+                  Math.abs(currentPage - page) > 1
+                ) {
+                  if (page === currentPage - 2 || page === currentPage + 2) {
+                    return <span key={page} className="px-2 text-muted-foreground">...</span>;
+                  }
+                  return null;
+                }
+                return (
+                  <button
+                    key={page}
+                    onClick={() => setCurrentPage(page)}
+                    className={`min-w-[2.5rem] h-10 px-3 rounded-lg border transition-all ${
+                      currentPage === page
+                        ? "bg-primary text-primary-foreground border-primary shadow-md"
+                        : "bg-background border-input hover:bg-muted"
+                    }`}
+                  >
+                    {page}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              onClick={() => setCurrentPage(currentPage + 1)}
+              disabled={currentPage === totalPages}
+              className="p-2 rounded-lg border border-input bg-background hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {filteredWarehouses.length === 0 && (
         <div className="text-center py-12">

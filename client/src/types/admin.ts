@@ -147,3 +147,25 @@ export type InventoryFormData = Omit<
   | "lastRestocked"
   | "status"
 >;
+
+export interface Testimonial {
+  id: string;
+  customerName: string;
+  customerEmail: string;
+  customerAvatar?: string;
+  rating: 1 | 2 | 3 | 4 | 5;
+  title: string;
+  comment: string;
+  productId?: string;
+  productName?: string;
+  isApproved: boolean;
+  showOnLandingPage: boolean;
+  createdAt: string;
+  updatedAt: string;
+  status: "pending" | "approved" | "rejected";
+}
+
+export type TestimonialFormData = Omit<
+  Testimonial,
+  "id" | "createdAt" | "updatedAt"
+>;

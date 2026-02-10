@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
   Package,
@@ -10,8 +11,11 @@ import {
   ChevronRight,
   Warehouse,
   Package2,
+  MessageSquareQuote,
+  LogOut,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
+import { useAuth } from "../../context/AuthContext";
 
 interface SidebarProps {
   activeSection: string;
@@ -23,12 +27,24 @@ const menuItems = [
   { id: "products", label: "Products", icon: Package },
   { id: "users", label: "Users", icon: Users },
   { id: "warehouses", label: "Warehouses", icon: Warehouse },
+  { id: "testimonials", label: "Testimonials", icon: MessageSquareQuote },
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
 export function AdminSidebar({ activeSection, onSectionChange }: SidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const navigate = useNavigate();
+  const { signOut } = useAuth();
+
+  const handleLogout = async () => {
+    try {
+      await signOut();
+      navigate("/login");
+    } catch (error) {
+      console.error("Logout failed:", error);
+    }
+  };
 
   return (
     <>
@@ -51,17 +67,16 @@ export function AdminSidebar({ activeSection, onSectionChange }: SidebarProps) {
       {/* Sidebar */}
       <aside
         className={cn(
-          "fixed top-0 left-0 h-full bg-card/95 backdrop-blur-md border-r border-border/50 shadow-xl transition-all duration-300",
-          "lg:relative lg:shadow-none",
+          "fixed top-0 left-0 h-screen bg-card/95 backdrop-blur-md border-r border-border/50 shadow-xl transition-all duration-300 overflow-hidden z-40",
           isCollapsed ? "w-20" : "w-64",
           isMobileOpen
             ? "translate-x-0 z-50"
-            : "-translate-x-full lg:translate-x-0 lg:z-auto",
+            : "-translate-x-full lg:translate-x-0",
         )}
       >
         <div className="flex flex-col h-full">
           {/* Header */}
-          <div className="flex items-center justify-between p-6 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
+          <div className="flex items-center justify-between p-6 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent flex-shrink-0">
             {!isCollapsed && (
               <div className="flex items-center gap-4">
                 <div className="size-10 bg-gradient-to-br from-primary to-primary/70 rounded-xl flex items-center justify-center shadow-lg">
@@ -104,8 +119,8 @@ export function AdminSidebar({ activeSection, onSectionChange }: SidebarProps) {
           </div>
 
           {/* Navigation */}
-          <nav className="flex-1 p-4">
-            <ul className="space-y-2">
+          <nav className="flex-1 p-4 overflow-y-auto flex flex-col">
+            <ul className="space-y-1 flex-1">
               {menuItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeSection === item.id;
@@ -118,12 +133,13 @@ export function AdminSidebar({ activeSection, onSectionChange }: SidebarProps) {
                         setIsMobileOpen(false);
                       }}
                       className={cn(
-                        "w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200",
+                        "w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all duration-200 ease-out",
                         isActive
-                          ? "bg-primary text-primary-foreground shadow-sm"
-                          : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                          ? "bg-primary text-primary-foreground shadow-md"
+                          : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
                         isCollapsed && "justify-center px-2",
                       )}
+                      title={isCollapsed ? item.label : undefined}
                     >
                       <Icon
                         className={cn(
@@ -132,13 +148,35 @@ export function AdminSidebar({ activeSection, onSectionChange }: SidebarProps) {
                         )}
                       />
                       {!isCollapsed && (
-                        <span className="font-medium">{item.label}</span>
+                        <span className="font-medium text-sm truncate">{item.label}</span>
                       )}
                     </button>
                   </li>
                 );
               })}
             </ul>
+
+            {/* Logout Button */}
+            <div className="mt-4 pt-4 border-t border-border/50">
+              <button
+                onClick={handleLogout}
+                className={cn(
+                  "w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all duration-200 ease-out text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30",
+                  isCollapsed && "justify-center px-2",
+                )}
+                title={isCollapsed ? "Logout" : undefined}
+              >
+                <LogOut
+                  className={cn(
+                    "flex-shrink-0",
+                    isCollapsed ? "w-5 h-5" : "w-4 h-4",
+                  )}
+                />
+                {!isCollapsed && (
+                  <span className="font-medium text-sm truncate">Logout</span>
+                )}
+              </button>
+            </div>
           </nav>
         </div>
       </aside>

@@ -5,24 +5,29 @@ import { AdminDashboard } from "./AdminDashboard";
 import { AdminProducts } from "./AdminProducts";
 import { AdminUsers } from "./AdminUsers";
 import AdminWarehouses from "./AdminWarehouses";
+import AdminTestimonials from "./AdminTestimonials";
+import AdminSettings from "./AdminSettings";
 import { apiService } from "../../services/api";
 import {
   mockSalesData,
   mockRecentActivity,
   mockNotifications,
   mockUsers,
+  mockTestimonials,
 } from "../../data/mockAdminData";
 import type {
   Product,
   ProductFormData,
   User,
   UserFormData,
+  Testimonial,
 } from "../../types/admin";
 
 export function AdminLayout() {
   const [activeSection, setActiveSection] = useState("dashboard");
   const [products, setProducts] = useState<Product[]>([]);
   const [users, setUsers] = useState<User[]>(mockUsers);
+  const [testimonials, setTestimonials] = useState<Testimonial[]>(mockTestimonials);
   const [dashboardStats, setDashboardStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -151,6 +156,60 @@ export function AdminLayout() {
     setUsers((prev) => prev.filter((user) => user.id !== userId));
   };
 
+  // Testimonial management handlers
+  const handleToggleShowOnLanding = (testimonialId: string) => {
+    setTestimonials((prev) =>
+      prev.map((testimonial) =>
+        testimonial.id === testimonialId
+          ? {
+              ...testimonial,
+              showOnLandingPage: !testimonial.showOnLandingPage,
+              updatedAt: new Date().toISOString(),
+            }
+          : testimonial,
+      ),
+    );
+  };
+
+  const handleApproveTestimonial = (testimonialId: string) => {
+    setTestimonials((prev) =>
+      prev.map((testimonial) =>
+        testimonial.id === testimonialId
+          ? {
+              ...testimonial,
+              status: "approved" as const,
+              isApproved: true,
+              updatedAt: new Date().toISOString(),
+            }
+          : testimonial,
+      ),
+    );
+  };
+
+  const handleRejectTestimonial = (testimonialId: string) => {
+    setTestimonials((prev) =>
+      prev.map((testimonial) =>
+        testimonial.id === testimonialId
+          ? {
+              ...testimonial,
+              status: "rejected" as const,
+              isApproved: false,
+              showOnLandingPage: false,
+              updatedAt: new Date().toISOString(),
+            }
+          : testimonial,
+      ),
+    );
+  };
+
+  const handleDeleteTestimonial = (testimonialId: string) => {
+    if (window.confirm("Are you sure you want to delete this testimonial?")) {
+      setTestimonials((prev) =>
+        prev.filter((testimonial) => testimonial.id !== testimonialId),
+      );
+    }
+  };
+
   const renderContent = () => {
     if (loading) {
       return (
@@ -189,24 +248,25 @@ export function AdminLayout() {
         );
       case "warehouses":
         return <AdminWarehouses />;
-      case "settings":
+      case "testimonials":
         return (
-          <div className="bg-card rounded-xl border border-border p-12 text-center">
-            <h2 className="text-2xl font-bold text-foreground mb-4">
-              Settings
-            </h2>
-            <p className="text-muted-foreground">
-              Settings panel coming soon...
-            </p>
-          </div>
+          <AdminTestimonials
+            testimonials={testimonials}
+            onToggleShowOnLanding={handleToggleShowOnLanding}
+            onApprove={handleApproveTestimonial}
+            onReject={handleRejectTestimonial}
+            onDelete={handleDeleteTestimonial}
+          />
         );
+      case "settings":
+        return <AdminSettings />;
       default:
         return null;
     }
   };
 
   return (
-    <div className="min-h-screen bg-background flex">
+    <div className="h-screen bg-background overflow-hidden">
       {/* Sidebar */}
       <AdminSidebar
         activeSection={activeSection}
@@ -214,7 +274,7 @@ export function AdminLayout() {
       />
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 h-full lg:ml-64">
         {/* Top Bar */}
         <div className="h-16 bg-background border-b border-border/50 flex items-center justify-between px-6">
           {/* Left side - Search */}
@@ -308,7 +368,7 @@ export function AdminLayout() {
         </div>
 
         {/* Content */}
-        <main className="flex-1 p-6 overflow-auto">{renderContent()}</main>
+        <main className="flex-1 p-6 overflow-y-auto overflow-x-hidden">{renderContent()}</main>
       </div>
     </div>
   );

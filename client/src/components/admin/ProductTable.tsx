@@ -1,4 +1,4 @@
-import { useState } from "react";
+import React, { useState } from "react";
 import {
   Search,
   Plus,
@@ -7,6 +7,8 @@ import {
   Eye,
   Package,
   AlertCircle,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import type { Product } from "../../types/admin";
 
@@ -29,6 +31,8 @@ export function ProductTable({
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 8;
 
   const categories = Array.from(new Set(products.map((p) => p.category)));
   const statuses = ["active", "inactive", "out-of-stock"];
@@ -44,6 +48,17 @@ export function ProductTable({
 
     return matchesSearch && matchesCategory && matchesStatus;
   });
+
+  // Pagination
+  const totalPages = Math.ceil(filteredProducts.length / itemsPerPage);
+  const startIndex = (currentPage - 1) * itemsPerPage;
+  const endIndex = startIndex + itemsPerPage;
+  const paginatedProducts = filteredProducts.slice(startIndex, endIndex);
+
+  // Reset page when filters change
+  React.useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, selectedCategory, selectedStatus]);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -184,7 +199,7 @@ export function ProductTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {filteredProducts.map((product) => (
+            {paginatedProducts.map((product) => (
               <tr
                 key={product.id}
                 className="hover:bg-muted/30 transition-colors"
@@ -299,12 +314,63 @@ export function ProductTable({
         </div>
       )}
 
-      {/* Pagination would go here */}
-      <div className="p-4 border-t border-border text-center">
-        <p className="text-sm text-muted-foreground">
-          Showing {filteredProducts.length} of {products.length} products
-        </p>
-      </div>
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between px-6 py-4 border-t border-border bg-muted/30">
+          <div className="text-sm text-muted-foreground">
+            Showing <span className="font-medium text-foreground">{startIndex + 1}</span> to{" "}
+            <span className="font-medium text-foreground">{Math.min(endIndex, filteredProducts.length)}</span> of{" "}
+            <span className="font-medium text-foreground">{filteredProducts.length}</span> products
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setCurrentPage(currentPage - 1)}
+              disabled={currentPage === 1}
+              className="p-2 rounded-lg border border-input bg-background hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center gap-1">
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => {
+                if (
+                  totalPages > 7 &&
+                  page > 2 &&
+                  page < totalPages - 1 &&
+                  Math.abs(currentPage - page) > 1
+                ) {
+                  if (page === currentPage - 2 || page === currentPage + 2) {
+                    return <span key={page} className="px-2 text-muted-foreground">...</span>;
+                  }
+                  return null;
+                }
+                return (
+                  <button
+                    key={page}
+                    onClick={() => setCurrentPage(page)}
+                    className={`min-w-[2.5rem] h-10 px-3 rounded-lg border transition-all ${
+                      currentPage === page
+                        ? "bg-primary text-primary-foreground border-primary shadow-md"
+                        : "bg-background border-input hover:bg-muted"
+                    }`}
+                  >
+                    {page}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              onClick={() => setCurrentPage(currentPage + 1)}
+              disabled={currentPage === totalPages}
+              className="p-2 rounded-lg border border-input bg-background hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

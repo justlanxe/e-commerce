@@ -1,13 +1,13 @@
 import React, { useState, useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
-import { ArrowLeft, Phone, Mail } from "lucide-react";
+import { ArrowLeft, Phone, Mail, Shield } from "lucide-react";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import { Spinner } from "../components/ui/Loading";
 import ForgotPasswordModal from "../components/ForgotPasswordModal";
 import boatLogo from "../assets/KST LOGO.png";
 
-type AuthMethod = "email" | "phone";
+type AuthMethod = "email" | "phone" | "admin";
 
 const Login: React.FC = () => {
   const [authMethod, setAuthMethod] = useState<AuthMethod>("email");
@@ -46,10 +46,12 @@ const Login: React.FC = () => {
   // Redirect if already logged in
   useEffect(() => {
     if (user) {
-      const from = (location.state as any)?.from?.pathname || "/category/all";
+      // Redirect to admin dashboard if using admin login, otherwise go to category page
+      const defaultPath = authMethod === "admin" ? "/dashboard" : "/category/all";
+      const from = (location.state as any)?.from?.pathname || defaultPath;
       navigate(from, { replace: true });
     }
-  }, [user, navigate, location]);
+  }, [user, navigate, location, authMethod]);
 
   // Show auth errors as toasts
   useEffect(() => {
@@ -257,10 +259,39 @@ const Login: React.FC = () => {
               <Phone className="w-4 h-4" />
               <span className="text-sm font-medium">Phone</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setAuthMethod("admin")}
+              className={`flex-1 flex items-center justify-center gap-2 h-12 rounded-xl border transition-all duration-300 ${
+                authMethod === "admin"
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-card text-foreground border-gray-200 dark:border-gray-800 hover:border-primary"
+              }`}
+            >
+              <Shield className="w-4 h-4" />
+              <span className="text-sm font-medium">Admin</span>
+            </button>
           </div>
 
           {/* Invisible reCAPTCHA container */}
           <div id="recaptcha-container"></div>
+
+          {/* Admin Login Alert */}
+          {authMethod === "admin" && (
+            <div className="mb-4 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 animate-scaleIn">
+              <div className="flex items-start gap-3">
+                <Shield className="w-5 h-5 text-amber-600 dark:text-amber-500 flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-medium text-amber-900 dark:text-amber-100">
+                    Admin Access
+                  </p>
+                  <p className="text-xs text-amber-700 dark:text-amber-300 mt-1">
+                    This is a secure admin login. Only authorized personnel should access this area.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Email Login Form */}
           {authMethod === "email" && (
@@ -361,6 +392,106 @@ const Login: React.FC = () => {
                   </>
                 ) : (
                   "Log In"
+                )}
+              </button>
+            </form>
+          )}
+
+          {/* Admin Login Form */}
+          {authMethod === "admin" && (
+            <form
+              onSubmit={handleEmailSubmit}
+              className="flex flex-col gap-5 animate-scaleIn"
+            >
+              {/* Email Input */}
+              <div className="flex flex-col gap-2">
+                <label
+                  className="text-sm font-medium ml-2 text-foreground"
+                  htmlFor="admin-email"
+                >
+                  Admin Email
+                </label>
+                <input
+                  id="admin-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (errors.email)
+                      setErrors({ ...errors, email: undefined });
+                  }}
+                  className={`w-full h-12 px-4 rounded-xl border ${
+                    errors.email
+                      ? "border-red-500 focus:ring-red-500"
+                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                  } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
+                  placeholder="admin@kst-merch.com"
+                  disabled={isLoading}
+                />
+                {errors.email && (
+                  <p className="text-xs text-red-500 ml-2">{errors.email}</p>
+                )}
+              </div>
+
+              {/* Password Input */}
+              <div className="flex flex-col gap-2">
+                <label
+                  className="text-sm font-medium ml-2 text-foreground"
+                  htmlFor="admin-password"
+                >
+                  Admin Password
+                </label>
+                <input
+                  id="admin-password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (errors.password)
+                      setErrors({ ...errors, password: undefined });
+                  }}
+                  className={`w-full h-12 px-4 rounded-xl border ${
+                    errors.password
+                      ? "border-red-500 focus:ring-red-500"
+                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                  } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
+                  placeholder="Enter admin password"
+                  disabled={isLoading}
+                />
+                {errors.password && (
+                  <p className="text-xs text-red-500 ml-2">{errors.password}</p>
+                )}
+              </div>
+
+              {/* Remember Me */}
+              <div className="flex items-center justify-between">
+                <label className="flex items-center gap-2 cursor-pointer text-foreground hover:text-primary transition-colors duration-300">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="rounded border-gray-200 dark:border-gray-800 transition-colors duration-200 cursor-pointer"
+                  />
+                  <span className="text-sm">Remember me</span>
+                </label>
+              </div>
+
+              {/* Login Button */}
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100 disabled:hover:scale-100 flex items-center justify-center gap-2"
+              >
+                {isLoading ? (
+                  <>
+                    <Spinner size="sm" />
+                    Logging in...
+                  </>
+                ) : (
+                  <>
+                    <Shield className="w-4 h-4" />
+                    Admin Login
+                  </>
                 )}
               </button>
             </form>
@@ -490,20 +621,23 @@ const Login: React.FC = () => {
             </form>
           )}
 
-          {/* Divider */}
-          <div className="relative my-6">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-gray-200 dark:border-gray-800"></div>
+          {/* Divider - Only show for non-admin login */}
+          {authMethod !== "admin" && (
+            <div className="relative my-6">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-gray-200 dark:border-gray-800"></div>
+              </div>
+              <div className="relative flex justify-center text-sm">
+                <span className="px-4 bg-background text-muted-foreground">
+                  Or continue with
+                </span>
+              </div>
             </div>
-            <div className="relative flex justify-center text-sm">
-              <span className="px-4 bg-background text-muted-foreground">
-                Or continue with
-              </span>
-            </div>
-          </div>
+          )}
 
-          {/* Social Login Buttons */}
-          <div className="grid grid-cols-2 gap-3">
+          {/* Social Login Buttons - Only show for non-admin login */}
+          {authMethod !== "admin" && (
+            <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
               onClick={handleGoogleSignIn}
@@ -543,17 +677,20 @@ const Login: React.FC = () => {
               <span className="text-sm font-medium">Facebook</span>
             </button>
           </div>
+          )}
 
-          {/* Sign Up Link */}
-          <p className="text-center text-sm text-muted-foreground mt-6">
-            Don't have an account?{" "}
-            <Link
-              to="/signup"
-              className="text-primary font-semibold hover:underline"
-            >
-              Sign up
-            </Link>
-          </p>
+          {/* Sign Up Link - Only show for non-admin login */}
+          {authMethod !== "admin" && (
+            <p className="text-center text-sm text-muted-foreground mt-6">
+              Don't have an account?{" "}
+              <Link
+                to="/signup"
+                className="text-primary font-semibold hover:underline"
+              >
+                Sign up
+              </Link>
+            </p>
+          )}
         </div>
       </div>
 

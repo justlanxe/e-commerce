@@ -1,0 +1,1076 @@
+import { useState } from "react";
+import {
+  Settings,
+  Store,
+  Mail,
+  CreditCard,
+  Shield,
+  Bell,
+  Palette,
+  Save,
+  X,
+  Edit,
+  Check,
+  Globe,
+  Eye,
+  EyeOff,
+} from "lucide-react";
+import { Button } from "../../components/ui/button";
+
+type ModalType =
+  | "store"
+  | "email"
+  | "payment"
+  | "security"
+  | "notifications"
+  | "appearance"
+  | null;
+
+interface SettingsData {
+  store: {
+    name: string;
+    description: string;
+    email: string;
+    phone: string;
+    address: string;
+    currency: string;
+    timezone: string;
+  };
+  email: {
+    smtpHost: string;
+    smtpPort: string;
+    smtpUsername: string;
+    smtpPassword: string;
+    fromEmail: string;
+    fromName: string;
+  };
+  payment: {
+    stripeEnabled: boolean;
+    stripePublicKey: string;
+    stripeSecretKey: string;
+    paypalEnabled: boolean;
+    paypalClientId: string;
+    paypalSecret: string;
+  };
+  security: {
+    twoFactorEnabled: boolean;
+    sessionTimeout: number;
+    passwordMinLength: number;
+    requireSpecialChar: boolean;
+    maxLoginAttempts: number;
+  };
+  notifications: {
+    orderConfirmation: boolean;
+    orderShipped: boolean;
+    lowStock: boolean;
+    newUser: boolean;
+    productReviews: boolean;
+  };
+  appearance: {
+    theme: "light" | "dark" | "auto";
+    primaryColor: string;
+    sidebarCollapsed: boolean;
+  };
+}
+
+export default function AdminSettings() {
+  const [activeModal, setActiveModal] = useState<ModalType>(null);
+  const [settings, setSettings] = useState<SettingsData>({
+    store: {
+      name: "KST Merchandising",
+      description: "Custom merchandise and promotional products",
+      email: "support@kst-merch.com",
+      phone: "+1 (555) 123-4567",
+      address: "123 Business St, Los Angeles, CA 90001",
+      currency: "USD",
+      timezone: "America/Los_Angeles",
+    },
+    email: {
+      smtpHost: "smtp.gmail.com",
+      smtpPort: "587",
+      smtpUsername: "noreply@kst-merch.com",
+      smtpPassword: "********",
+      fromEmail: "noreply@kst-merch.com",
+      fromName: "KST Merchandising",
+    },
+    payment: {
+      stripeEnabled: true,
+      stripePublicKey: "pk_test_xxxxxxxxxxxxx",
+      stripeSecretKey: "sk_test_xxxxxxxxxxxxx",
+      paypalEnabled: false,
+      paypalClientId: "",
+      paypalSecret: "",
+    },
+    security: {
+      twoFactorEnabled: false,
+      sessionTimeout: 30,
+      passwordMinLength: 8,
+      requireSpecialChar: true,
+      maxLoginAttempts: 5,
+    },
+    notifications: {
+      orderConfirmation: true,
+      orderShipped: true,
+      lowStock: true,
+      newUser: false,
+      productReviews: true,
+    },
+    appearance: {
+      theme: "auto",
+      primaryColor: "#3b82f6",
+      sidebarCollapsed: false,
+    },
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [formData, setFormData] = useState<Record<string, any>>({});
+  const [showPassword, setShowPassword] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  const settingsSections = [
+    {
+      id: "store",
+      title: "Store Settings",
+      description: "Manage your store information and general settings",
+      icon: Store,
+      color: "text-blue-600",
+      bgColor: "bg-blue-100 dark:bg-blue-900/20",
+    },
+    {
+      id: "email",
+      title: "Email Configuration",
+      description: "Configure SMTP settings for sending emails",
+      icon: Mail,
+      color: "text-green-600",
+      bgColor: "bg-green-100 dark:bg-green-900/20",
+    },
+    {
+      id: "payment",
+      title: "Payment Settings",
+      description: "Manage payment gateways and methods",
+      icon: CreditCard,
+      color: "text-purple-600",
+      bgColor: "bg-purple-100 dark:bg-purple-900/20",
+    },
+    {
+      id: "security",
+      title: "Security & Privacy",
+      description: "Configure security policies and authentication",
+      icon: Shield,
+      color: "text-red-600",
+      bgColor: "bg-red-100 dark:bg-red-900/20",
+    },
+    {
+      id: "notifications",
+      title: "Notification Preferences",
+      description: "Manage email notification settings",
+      icon: Bell,
+      color: "text-amber-600",
+      bgColor: "bg-amber-100 dark:bg-amber-900/20",
+    },
+    {
+      id: "appearance",
+      title: "Appearance",
+      description: "Customize the look and feel of your admin panel",
+      icon: Palette,
+      color: "text-pink-600",
+      bgColor: "bg-pink-100 dark:bg-pink-900/20",
+    },
+  ];
+
+  const handleOpenModal = (type: ModalType) => {
+    if (type) {
+      setFormData({ ...settings[type] });
+    }
+    setActiveModal(type);
+  };
+
+  const handleSave = (type: keyof SettingsData) => {
+    setSettings({
+      ...settings,
+      [type]: formData,
+    });
+    setActiveModal(null);
+    setSaved(true);
+    setTimeout(() => setSaved(false), 3000);
+  };
+
+  const renderModalContent = () => {
+    switch (activeModal) {
+      case "store":
+        return (
+          <div className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Store Name *
+              </label>
+              <input
+                type="text"
+                required
+                className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                placeholder="Your Store Name"
+                value={formData.name || ""}
+                onChange={(e) =>
+                  setFormData({ ...formData, name: e.target.value })
+                }
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Description
+              </label>
+              <textarea
+                rows={3}
+                className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                placeholder="Brief description of your store"
+                value={formData.description || ""}
+                onChange={(e) =>
+                  setFormData({ ...formData, description: e.target.value })
+                }
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  Email *
+                </label>
+                <input
+                  type="email"
+                  required
+                  className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  value={formData.email || ""}
+                  onChange={(e) =>
+                    setFormData({ ...formData, email: e.target.value })
+                  }
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  Phone
+                </label>
+                <input
+                  type="tel"
+                  className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  value={formData.phone || ""}
+                  onChange={(e) =>
+                    setFormData({ ...formData, phone: e.target.value })
+                  }
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Address
+              </label>
+              <input
+                type="text"
+                className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                value={formData.address || ""}
+                onChange={(e) =>
+                  setFormData({ ...formData, address: e.target.value })
+                }
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  Currency
+                </label>
+                <select
+                  className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  value={formData.currency || "USD"}
+                  onChange={(e) =>
+                    setFormData({ ...formData, currency: e.target.value })
+                  }
+                >
+                  <option value="USD">USD - US Dollar</option>
+                  <option value="EUR">EUR - Euro</option>
+                  <option value="GBP">GBP - British Pound</option>
+                  <option value="JPY">JPY - Japanese Yen</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  Timezone
+                </label>
+                <select
+                  className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  value={formData.timezone || "America/Los_Angeles"}
+                  onChange={(e) =>
+                    setFormData({ ...formData, timezone: e.target.value })
+                  }
+                >
+                  <option value="America/Los_Angeles">Pacific Time</option>
+                  <option value="America/Denver">Mountain Time</option>
+                  <option value="America/Chicago">Central Time</option>
+                  <option value="America/New_York">Eastern Time</option>
+                  <option value="UTC">UTC</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        );
+
+      case "email":
+        return (
+          <div className="space-y-4">
+            <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
+              <p className="text-sm text-blue-900 dark:text-blue-100">
+                Configure your SMTP server to enable email notifications and
+                transactional emails.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  SMTP Host *
+                </label>
+                <input
+                  type="text"
+                  required
+                  className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  placeholder="smtp.gmail.com"
+                  value={formData.smtpHost || ""}
+                  onChange={(e) =>
+                    setFormData({ ...formData, smtpHost: e.target.value })
+                  }
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  SMTP Port *
+                </label>
+                <input
+                  type="text"
+                  required
+                  className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  placeholder="587"
+                  value={formData.smtpPort || ""}
+                  onChange={(e) =>
+                    setFormData({ ...formData, smtpPort: e.target.value })
+                  }
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Username
+              </label>
+              <input
+                type="text"
+                className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                value={formData.smtpUsername || ""}
+                onChange={(e) =>
+                  setFormData({ ...formData, smtpUsername: e.target.value })
+                }
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Password
+              </label>
+              <div className="relative">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  className="w-full px-4 py-2 pr-10 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  value={formData.smtpPassword || ""}
+                  onChange={(e) =>
+                    setFormData({ ...formData, smtpPassword: e.target.value })
+                  }
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  From Email *
+                </label>
+                <input
+                  type="email"
+                  required
+                  className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  value={formData.fromEmail || ""}
+                  onChange={(e) =>
+                    setFormData({ ...formData, fromEmail: e.target.value })
+                  }
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  From Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  value={formData.fromName || ""}
+                  onChange={(e) =>
+                    setFormData({ ...formData, fromName: e.target.value })
+                  }
+                />
+              </div>
+            </div>
+          </div>
+        );
+
+      case "payment":
+        return (
+          <div className="space-y-6">
+            {/* Stripe */}
+            <div className="border border-border rounded-lg p-4">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/20 rounded-lg flex items-center justify-center">
+                    <CreditCard className="w-5 h-5 text-blue-600" />
+                  </div>
+                  <div>
+                    <h4 className="font-semibold text-foreground">Stripe</h4>
+                    <p className="text-xs text-muted-foreground">
+                      Accept credit card payments
+                    </p>
+                  </div>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formData.stripeEnabled || false}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        stripeEnabled: e.target.checked,
+                      })
+                    }
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+                </label>
+              </div>
+
+              {formData.stripeEnabled && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-sm font-medium text-foreground mb-2">
+                      Publishable Key
+                    </label>
+                    <input
+                      type="text"
+                      className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                      placeholder="pk_test_..."
+                      value={formData.stripePublicKey || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          stripePublicKey: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground mb-2">
+                      Secret Key
+                    </label>
+                    <input
+                      type="password"
+                      className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                      placeholder="sk_test_..."
+                      value={formData.stripeSecretKey || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          stripeSecretKey: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* PayPal */}
+            <div className="border border-border rounded-lg p-4">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/20 rounded-lg flex items-center justify-center">
+                    <Globe className="w-5 h-5 text-blue-600" />
+                  </div>
+                  <div>
+                    <h4 className="font-semibold text-foreground">PayPal</h4>
+                    <p className="text-xs text-muted-foreground">
+                      Accept PayPal payments
+                    </p>
+                  </div>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formData.paypalEnabled || false}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        paypalEnabled: e.target.checked,
+                      })
+                    }
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+                </label>
+              </div>
+
+              {formData.paypalEnabled && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-sm font-medium text-foreground mb-2">
+                      Client ID
+                    </label>
+                    <input
+                      type="text"
+                      className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                      value={formData.paypalClientId || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          paypalClientId: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground mb-2">
+                      Secret
+                    </label>
+                    <input
+                      type="password"
+                      className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                      value={formData.paypalSecret || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          paypalSecret: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+
+      case "security":
+        return (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between p-4 border border-border rounded-lg">
+              <div>
+                <h4 className="font-medium text-foreground">
+                  Two-Factor Authentication
+                </h4>
+                <p className="text-sm text-muted-foreground">
+                  Add an extra layer of security to your account
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formData.twoFactorEnabled || false}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      twoFactorEnabled: e.target.checked,
+                    })
+                  }
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+              </label>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Session Timeout (minutes)
+              </label>
+              <input
+                type="number"
+                min="5"
+                max="120"
+                className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                value={formData.sessionTimeout || 30}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    sessionTimeout: parseInt(e.target.value),
+                  })
+                }
+              />
+              <p className="text-xs text-muted-foreground mt-1">
+                Users will be logged out after this period of inactivity
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Password Minimum Length
+              </label>
+              <input
+                type="number"
+                min="6"
+                max="32"
+                className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                value={formData.passwordMinLength || 8}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    passwordMinLength: parseInt(e.target.value),
+                  })
+                }
+              />
+            </div>
+
+            <div className="flex items-center justify-between p-4 border border-border rounded-lg">
+              <div>
+                <h4 className="font-medium text-foreground">
+                  Require Special Characters
+                </h4>
+                <p className="text-sm text-muted-foreground">
+                  Passwords must include special characters
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formData.requireSpecialChar || false}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      requireSpecialChar: e.target.checked,
+                    })
+                  }
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+              </label>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Max Login Attempts
+              </label>
+              <input
+                type="number"
+                min="3"
+                max="10"
+                className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                value={formData.maxLoginAttempts || 5}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    maxLoginAttempts: parseInt(e.target.value),
+                  })
+                }
+              />
+              <p className="text-xs text-muted-foreground mt-1">
+                Account will be temporarily locked after this many failed
+                attempts
+              </p>
+            </div>
+          </div>
+        );
+
+      case "notifications":
+        return (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between p-4 border border-border rounded-lg">
+              <div>
+                <h4 className="font-medium text-foreground">
+                  Order Confirmation
+                </h4>
+                <p className="text-sm text-muted-foreground">
+                  Send confirmation email when orders are placed
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formData.orderConfirmation !== false}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      orderConfirmation: e.target.checked,
+                    })
+                  }
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+              </label>
+            </div>
+
+            <div className="flex items-center justify-between p-4 border border-border rounded-lg">
+              <div>
+                <h4 className="font-medium text-foreground">Order Shipped</h4>
+                <p className="text-sm text-muted-foreground">
+                  Notify customers when their order is shipped
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formData.orderShipped !== false}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      orderShipped: e.target.checked,
+                    })
+                  }
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+              </label>
+            </div>
+
+            <div className="flex items-center justify-between p-4 border border-border rounded-lg">
+              <div>
+                <h4 className="font-medium text-foreground">Low Stock Alert</h4>
+                <p className="text-sm text-muted-foreground">
+                  Get notified when products are running low
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formData.lowStock !== false}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      lowStock: e.target.checked,
+                    })
+                  }
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+              </label>
+            </div>
+
+            <div className="flex items-center justify-between p-4 border border-border rounded-lg">
+              <div>
+                <h4 className="font-medium text-foreground">
+                  New User Registration
+                </h4>
+                <p className="text-sm text-muted-foreground">
+                  Get notified when new users sign up
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formData.newUser === true}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      newUser: e.target.checked,
+                    })
+                  }
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+              </label>
+            </div>
+
+            <div className="flex items-center justify-between p-4 border border-border rounded-lg">
+              <div>
+                <h4 className="font-medium text-foreground">Product Reviews</h4>
+                <p className="text-sm text-muted-foreground">
+                  Get notified about new product reviews
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formData.productReviews !== false}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      productReviews: e.target.checked,
+                    })
+                  }
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+              </label>
+            </div>
+          </div>
+        );
+
+      case "appearance":
+        return (
+          <div className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Theme
+              </label>
+              <div className="grid grid-cols-3 gap-3">
+                {["light", "dark", "auto"].map((theme) => (
+                  <button
+                    key={theme}
+                    onClick={() => setFormData({ ...formData, theme })}
+                    className={`p-4 border-2 rounded-lg transition-all ${
+                      formData.theme === theme
+                        ? "border-primary bg-primary/10"
+                        : "border-border hover:border-primary/50"
+                    }`}
+                  >
+                    <div className="text-center">
+                      <div className="text-2xl mb-2">
+                        {theme === "light"
+                          ? "☀️"
+                          : theme === "dark"
+                            ? "🌙"
+                            : "🔄"}
+                      </div>
+                      <p className="text-sm font-medium capitalize">{theme}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Primary Color
+              </label>
+              <div className="flex items-center gap-3">
+                <input
+                  type="color"
+                  className="w-20 h-10 rounded-lg border border-input cursor-pointer"
+                  value={formData.primaryColor || "#3b82f6"}
+                  onChange={(e) =>
+                    setFormData({ ...formData, primaryColor: e.target.value })
+                  }
+                />
+                <input
+                  type="text"
+                  className="flex-1 px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  value={formData.primaryColor || "#3b82f6"}
+                  onChange={(e) =>
+                    setFormData({ ...formData, primaryColor: e.target.value })
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between p-4 border border-border rounded-lg">
+              <div>
+                <h4 className="font-medium text-foreground">
+                  Collapse Sidebar by Default
+                </h4>
+                <p className="text-sm text-muted-foreground">
+                  Start with collapsed sidebar on login
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formData.sidebarCollapsed || false}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      sidebarCollapsed: e.target.checked,
+                    })
+                  }
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+              </label>
+            </div>
+          </div>
+        );
+
+      default:
+        return null;
+    }
+  };
+
+  const renderModal = () => {
+    if (!activeModal) return null;
+
+    const section = settingsSections.find((s) => s.id === activeModal);
+
+    return (
+      <div
+        className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) {
+            setActiveModal(null);
+          }
+        }}
+      >
+        <div
+          className="bg-card rounded-2xl border border-border shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between p-6 border-b border-border">
+            <div className="flex items-center gap-3">
+              <div
+                className={`size-10 rounded-lg ${section?.bgColor} flex items-center justify-center`}
+              >
+                {section && <section.icon className={`w-5 h-5 ${section.color}`} />}
+              </div>
+              <div>
+                <h2 className="text-xl font-semibold text-foreground">
+                  {section?.title}
+                </h2>
+                <p className="text-sm text-muted-foreground">
+                  {section?.description}
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setActiveModal(null)}
+              className="size-8 rounded-lg hover:bg-muted transition-colors flex items-center justify-center text-muted-foreground hover:text-foreground"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-6 overflow-y-auto max-h-[calc(90vh-180px)]">
+            {renderModalContent()}
+          </div>
+
+          <div className="flex gap-3 p-6 border-t border-border">
+            <Button
+              variant="outline"
+              className="flex-1"
+              onClick={() => setActiveModal(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              className="flex-1"
+              onClick={() => handleSave(activeModal as keyof SettingsData)}
+            >
+              <Save className="w-4 h-4 mr-2" />
+              Save Changes
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div>
+        <h1 className="text-3xl font-bold text-foreground flex items-center gap-3">
+          <Settings className="w-8 h-8" />
+          Settings
+        </h1>
+        <p className="text-muted-foreground mt-1">
+          Manage your store configuration and preferences
+        </p>
+      </div>
+
+      {/* Save Notification */}
+      {saved && (
+        <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4 flex items-center gap-3">
+          <Check className="w-5 h-5 text-green-600" />
+          <p className="text-sm text-green-900 dark:text-green-100 font-medium">
+            Settings saved successfully!
+          </p>
+        </div>
+      )}
+
+      {/* Settings Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {settingsSections.map((section) => {
+          const Icon = section.icon;
+          return (
+            <div
+              key={section.id}
+              className="bg-card rounded-xl border border-border p-6 hover:shadow-lg transition-all duration-200 cursor-pointer group"
+              onClick={() => handleOpenModal(section.id as ModalType)}
+            >
+              <div className="flex items-start justify-between mb-4">
+                <div
+                  className={`size-12 rounded-xl ${section.bgColor} flex items-center justify-center group-hover:scale-110 transition-transform`}
+                >
+                  <Icon className={`w-6 h-6 ${section.color}`} />
+                </div>
+                <Edit className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
+              </div>
+              <h3 className="font-semibold text-foreground mb-2">
+                {section.title}
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                {section.description}
+              </p>
+              <button className="mt-4 text-sm font-medium text-primary hover:underline">
+                Configure →
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Quick Info */}
+      <div className="bg-gradient-to-r from-blue-50 to-purple-50 dark:from-blue-950/30 dark:to-purple-950/30 border border-blue-200 dark:border-blue-800 rounded-xl p-6">
+        <div className="flex items-start gap-4">
+          <div className="size-10 rounded-lg bg-blue-600 dark:bg-blue-500 flex items-center justify-center flex-shrink-0">
+            <Settings className="w-5 h-5 text-white" />
+          </div>
+          <div>
+            <h3 className="text-lg font-semibold text-foreground mb-2">
+              Current Configuration
+            </h3>
+            <div className="grid md:grid-cols-2 gap-4 text-sm">
+              <div>
+                <p className="text-muted-foreground mb-1">Store Name</p>
+                <p className="font-medium text-foreground">{settings.store.name}</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground mb-1">Currency</p>
+                <p className="font-medium text-foreground">{settings.store.currency}</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground mb-1">Theme</p>
+                <p className="font-medium text-foreground capitalize">
+                  {settings.appearance.theme}
+                </p>
+              </div>
+              <div>
+                <p className="text-muted-foreground mb-1">2FA Status</p>
+                <p className="font-medium text-foreground">
+                  {settings.security.twoFactorEnabled ? "Enabled" : "Disabled"}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Modal */}
+      {renderModal()}
+    </div>
+  );
+}
