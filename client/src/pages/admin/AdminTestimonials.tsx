@@ -69,7 +69,10 @@ export default function AdminTestimonials({
   const totalPages = Math.ceil(filteredTestimonials.length / itemsPerPage);
   const startIndex = (currentPage - 1) * itemsPerPage;
   const endIndex = startIndex + itemsPerPage;
-  const paginatedTestimonials = filteredTestimonials.slice(startIndex, endIndex);
+  const paginatedTestimonials = filteredTestimonials.slice(
+    startIndex,
+    endIndex,
+  );
 
   // Reset page when filters change
   React.useEffect(() => {
@@ -437,9 +440,19 @@ export default function AdminTestimonials({
       {filteredTestimonials.length > 0 && totalPages > 1 && (
         <div className="flex items-center justify-between px-6 py-4 bg-card rounded-xl border border-border">
           <div className="text-sm text-muted-foreground">
-            Showing <span className="font-medium text-foreground">{startIndex + 1}</span> to{" "}
-            <span className="font-medium text-foreground">{Math.min(endIndex, filteredTestimonials.length)}</span> of{" "}
-            <span className="font-medium text-foreground">{filteredTestimonials.length}</span> testimonials
+            Showing{" "}
+            <span className="font-medium text-foreground">
+              {startIndex + 1}
+            </span>{" "}
+            to{" "}
+            <span className="font-medium text-foreground">
+              {Math.min(endIndex, filteredTestimonials.length)}
+            </span>{" "}
+            of{" "}
+            <span className="font-medium text-foreground">
+              {filteredTestimonials.length}
+            </span>{" "}
+            testimonials
           </div>
 
           <div className="flex items-center gap-2">
@@ -452,32 +465,38 @@ export default function AdminTestimonials({
             </button>
 
             <div className="flex items-center gap-1">
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => {
-                if (
-                  totalPages > 7 &&
-                  page > 2 &&
-                  page < totalPages - 1 &&
-                  Math.abs(currentPage - page) > 1
-                ) {
-                  if (page === currentPage - 2 || page === currentPage + 2) {
-                    return <span key={page} className="px-2 text-muted-foreground">...</span>;
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map(
+                (page) => {
+                  if (
+                    totalPages > 7 &&
+                    page > 2 &&
+                    page < totalPages - 1 &&
+                    Math.abs(currentPage - page) > 1
+                  ) {
+                    if (page === currentPage - 2 || page === currentPage + 2) {
+                      return (
+                        <span key={page} className="px-2 text-muted-foreground">
+                          ...
+                        </span>
+                      );
+                    }
+                    return null;
                   }
-                  return null;
-                }
-                return (
-                  <button
-                    key={page}
-                    onClick={() => setCurrentPage(page)}
-                    className={`min-w-[2.5rem] h-10 px-3 rounded-lg border transition-all ${
-                      currentPage === page
-                        ? "bg-primary text-primary-foreground border-primary shadow-md"
-                        : "bg-background border-input hover:bg-muted"
-                    }`}
-                  >
-                    {page}
-                  </button>
-                );
-              })}
+                  return (
+                    <button
+                      key={page}
+                      onClick={() => setCurrentPage(page)}
+                      className={`min-w-[2.5rem] h-10 px-3 rounded-lg border transition-all ${
+                        currentPage === page
+                          ? "bg-primary text-primary-foreground border-primary shadow-md"
+                          : "bg-background border-input hover:bg-muted"
+                      }`}
+                    >
+                      {page}
+                    </button>
+                  );
+                },
+              )}
             </div>
 
             <button

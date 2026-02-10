@@ -738,4 +738,3 @@ export const mockTestimonials: Testimonial[] = [
     status: "pending",
   },
 ];
-

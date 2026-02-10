@@ -318,9 +318,19 @@ export function ProductTable({
       {totalPages > 1 && (
         <div className="flex items-center justify-between px-6 py-4 border-t border-border bg-muted/30">
           <div className="text-sm text-muted-foreground">
-            Showing <span className="font-medium text-foreground">{startIndex + 1}</span> to{" "}
-            <span className="font-medium text-foreground">{Math.min(endIndex, filteredProducts.length)}</span> of{" "}
-            <span className="font-medium text-foreground">{filteredProducts.length}</span> products
+            Showing{" "}
+            <span className="font-medium text-foreground">
+              {startIndex + 1}
+            </span>{" "}
+            to{" "}
+            <span className="font-medium text-foreground">
+              {Math.min(endIndex, filteredProducts.length)}
+            </span>{" "}
+            of{" "}
+            <span className="font-medium text-foreground">
+              {filteredProducts.length}
+            </span>{" "}
+            products
           </div>
 
           <div className="flex items-center gap-2">
@@ -333,32 +343,38 @@ export function ProductTable({
             </button>
 
             <div className="flex items-center gap-1">
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => {
-                if (
-                  totalPages > 7 &&
-                  page > 2 &&
-                  page < totalPages - 1 &&
-                  Math.abs(currentPage - page) > 1
-                ) {
-                  if (page === currentPage - 2 || page === currentPage + 2) {
-                    return <span key={page} className="px-2 text-muted-foreground">...</span>;
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map(
+                (page) => {
+                  if (
+                    totalPages > 7 &&
+                    page > 2 &&
+                    page < totalPages - 1 &&
+                    Math.abs(currentPage - page) > 1
+                  ) {
+                    if (page === currentPage - 2 || page === currentPage + 2) {
+                      return (
+                        <span key={page} className="px-2 text-muted-foreground">
+                          ...
+                        </span>
+                      );
+                    }
+                    return null;
                   }
-                  return null;
-                }
-                return (
-                  <button
-                    key={page}
-                    onClick={() => setCurrentPage(page)}
-                    className={`min-w-[2.5rem] h-10 px-3 rounded-lg border transition-all ${
-                      currentPage === page
-                        ? "bg-primary text-primary-foreground border-primary shadow-md"
-                        : "bg-background border-input hover:bg-muted"
-                    }`}
-                  >
-                    {page}
-                  </button>
-                );
-              })}
+                  return (
+                    <button
+                      key={page}
+                      onClick={() => setCurrentPage(page)}
+                      className={`min-w-[2.5rem] h-10 px-3 rounded-lg border transition-all ${
+                        currentPage === page
+                          ? "bg-primary text-primary-foreground border-primary shadow-md"
+                          : "bg-background border-input hover:bg-muted"
+                      }`}
+                    >
+                      {page}
+                    </button>
+                  );
+                },
+              )}
             </div>
 
             <button

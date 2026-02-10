@@ -148,7 +148,9 @@ export function AdminSidebar({ activeSection, onSectionChange }: SidebarProps) {
                         )}
                       />
                       {!isCollapsed && (
-                        <span className="font-medium text-sm truncate">{item.label}</span>
+                        <span className="font-medium text-sm truncate">
+                          {item.label}
+                        </span>
                       )}
                     </button>
                   </li>

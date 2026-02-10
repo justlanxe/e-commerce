@@ -934,7 +934,9 @@ export default function AdminSettings() {
               <div
                 className={`size-10 rounded-lg ${section?.bgColor} flex items-center justify-center`}
               >
-                {section && <section.icon className={`w-5 h-5 ${section.color}`} />}
+                {section && (
+                  <section.icon className={`w-5 h-5 ${section.color}`} />
+                )}
               </div>
               <div>
                 <h2 className="text-xl font-semibold text-foreground">
@@ -1046,11 +1048,15 @@ export default function AdminSettings() {
             <div className="grid md:grid-cols-2 gap-4 text-sm">
               <div>
                 <p className="text-muted-foreground mb-1">Store Name</p>
-                <p className="font-medium text-foreground">{settings.store.name}</p>
+                <p className="font-medium text-foreground">
+                  {settings.store.name}
+                </p>
               </div>
               <div>
                 <p className="text-muted-foreground mb-1">Currency</p>
-                <p className="font-medium text-foreground">{settings.store.currency}</p>
+                <p className="font-medium text-foreground">
+                  {settings.store.currency}
+                </p>
               </div>
               <div>
                 <p className="text-muted-foreground mb-1">Theme</p>

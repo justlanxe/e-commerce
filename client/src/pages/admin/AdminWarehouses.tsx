@@ -179,7 +179,9 @@ export default function AdminWarehouses() {
                     }
                   >
                     <option value="">Select warehouse type</option>
-                    <option value="mighty-mart">Mighty Mart (Supplier Storage)</option>
+                    <option value="mighty-mart">
+                      Mighty Mart (Supplier Storage)
+                    </option>
                     <option value="kst">KST (Ready for Selling)</option>
                     <option value="storage">General Storage</option>
                   </select>
@@ -447,7 +449,9 @@ export default function AdminWarehouses() {
               <div className="bg-white/50 dark:bg-gray-900/50 rounded-lg p-4 border border-purple-200 dark:border-purple-800">
                 <div className="flex items-center gap-2 mb-2">
                   <Package className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                  <h4 className="font-semibold text-foreground">KST Warehouse</h4>
+                  <h4 className="font-semibold text-foreground">
+                    KST Warehouse
+                  </h4>
                 </div>
                 <p className="text-muted-foreground">
                   <strong>Purpose:</strong> Processing and fulfillment center

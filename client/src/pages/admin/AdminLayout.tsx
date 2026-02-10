@@ -27,7 +27,8 @@ export function AdminLayout() {
   const [activeSection, setActiveSection] = useState("dashboard");
   const [products, setProducts] = useState<Product[]>([]);
   const [users, setUsers] = useState<User[]>(mockUsers);
-  const [testimonials, setTestimonials] = useState<Testimonial[]>(mockTestimonials);
+  const [testimonials, setTestimonials] =
+    useState<Testimonial[]>(mockTestimonials);
   const [dashboardStats, setDashboardStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -368,7 +369,9 @@ export function AdminLayout() {
         </div>
 
         {/* Content */}
-        <main className="flex-1 p-6 overflow-y-auto overflow-x-hidden">{renderContent()}</main>
+        <main className="flex-1 p-6 overflow-y-auto overflow-x-hidden">
+          {renderContent()}
+        </main>
       </div>
     </div>
   );
