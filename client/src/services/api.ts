@@ -257,10 +257,12 @@ export interface OrderItemResponse {
   id: number;
   product_id: number | null;
   product_name: string;
+  product_image: string;
   variant_info: string;
   quantity: number;
   unit_price: number;
   line_total: number;
+  has_review: boolean;
 }
 
 export interface OrderResponse {
@@ -268,24 +270,109 @@ export interface OrderResponse {
   order_number: string;
   status: string;
   items: OrderItemResponse[];
-  total_amount: number;
-  shipping_name: string;
-  shipping_address: string;
+  subtotal: number;
+  shipping_cost: number;
+  tax: number;
+  total: number;
+  shipping_address_id: number | null;
+  shipping_recipient_name: string;
+  shipping_phone: string;
+  shipping_street_address: string;
+  shipping_barangay: string;
   shipping_city: string;
+  shipping_province: string;
+  shipping_region: string;
   shipping_postal_code: string;
   shipping_country: string;
-  shipping_phone: string;
+  shipping_full_address: string;
+  payment_method: string;
+  customer_notes: string;
+  created_at: string;
+  paid_at: string | null;
+  shipped_at: string | null;
+  delivered_at: string | null;
+}
+
+export interface ShippingInfo {
+  address_id: number;
+  customer_notes?: string;
+  payment_method?: string;
+}
+
+// Review types
+export interface ReviewResponse {
+  id: number;
+  user: number;
+  user_display_name: string;
+  product: number;
+  product_name: string;
+  order_item: number | null;
+  rating: number;
+  title: string;
+  comment: string;
+  image_url: string;
+  is_approved: boolean;
   created_at: string;
   updated_at: string;
 }
 
-export interface ShippingInfo {
-  shipping_name: string;
-  shipping_address: string;
-  shipping_city: string;
-  shipping_postal_code: string;
-  shipping_country: string;
-  shipping_phone?: string;
+export interface ReviewCreateInput {
+  order_item_id: number;
+  rating: number;
+  title?: string;
+  comment: string;
+  image_url?: string;
+}
+
+export interface ReviewUpdateInput {
+  rating?: number;
+  title?: string;
+  comment?: string;
+  image_url?: string;
+}
+
+// User Address types
+export interface UserAddress {
+  id: number;
+  label: string;
+  label_display: string;
+  recipient_name: string;
+  phone: string;
+  street_address: string;
+  barangay: string;
+  city: string;
+  province: string;
+  region: string;
+  postal_code: string;
+  country: string;
+  region_code: string;
+  province_code: string;
+  city_code: string;
+  barangay_code: string;
+  is_default: boolean;
+  notes: string;
+  full_address: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UserAddressInput {
+  label: string;
+  recipient_name: string;
+  phone: string;
+  street_address: string;
+  barangay: string;
+  city: string;
+  province: string;
+  region: string;
+  postal_code: string;
+  country?: string;
+  region_code: string;
+  province_code: string;
+  city_code: string;
+  barangay_code: string;
+  is_default?: boolean;
+  notes?: string;
 }
 
 // API functions
@@ -457,6 +544,11 @@ export const apiService = {
     return response.data;
   },
 
+  markOrderDelivered: async (orderId: number): Promise<OrderResponse> => {
+    const response = await api.post(`/orders/${orderId}/mark-delivered/`);
+    return response.data;
+  },
+
   // Admin API functions
   admin: {
     // Products management
@@ -528,6 +620,75 @@ export const apiService = {
           usersGrowth: 0,
         };
       }
+    },
+  },
+
+  // User Addresses
+  addresses: {
+    getAll: async (): Promise<UserAddress[]> => {
+      const response = await api.get("/addresses/");
+      return response.data;
+    },
+
+    getById: async (id: number): Promise<UserAddress> => {
+      const response = await api.get(`/addresses/${id}/`);
+      return response.data;
+    },
+
+    create: async (data: UserAddressInput): Promise<UserAddress> => {
+      const response = await api.post("/addresses/", data);
+      return response.data;
+    },
+
+    update: async (
+      id: number,
+      data: Partial<UserAddressInput>,
+    ): Promise<UserAddress> => {
+      const response = await api.patch(`/addresses/${id}/`, data);
+      return response.data;
+    },
+
+    delete: async (id: number): Promise<void> => {
+      await api.delete(`/addresses/${id}/`);
+    },
+
+    setDefault: async (id: number): Promise<UserAddress> => {
+      const response = await api.post(`/addresses/${id}/set-default/`);
+      return response.data;
+    },
+  },
+
+  // Reviews API
+  reviews: {
+    getByProduct: async (productId: number | string): Promise<ReviewResponse[]> => {
+      const response = await api.get('/reviews/', {
+        params: { product_id: productId },
+      });
+      return response.data;
+    },
+
+    create: async (data: ReviewCreateInput): Promise<ReviewResponse> => {
+      const response = await api.post('/reviews/', data);
+      return response.data;
+    },
+
+    update: async (id: number, data: ReviewUpdateInput): Promise<ReviewResponse> => {
+      const response = await api.put(`/reviews/${id}/`, data);
+      return response.data;
+    },
+
+    delete: async (id: number): Promise<void> => {
+      await api.delete(`/reviews/${id}/`);
+    },
+
+    getMyReviews: async (): Promise<ReviewResponse[]> => {
+      const response = await api.get('/reviews/my-reviews/');
+      return response.data;
+    },
+
+    getReviewableItems: async (): Promise<OrderItemResponse[]> => {
+      const response = await api.get('/reviews/reviewable/');
+      return response.data;
     },
   },
 };

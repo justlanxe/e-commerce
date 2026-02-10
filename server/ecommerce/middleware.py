@@ -11,6 +11,7 @@ from rest_framework.authentication import BaseAuthentication
 from rest_framework.exceptions import AuthenticationFailed
 from firebase_admin import auth as firebase_auth
 from .firebase import verify_id_token, get_firebase_app
+from users.models import UserProfile
 
 
 class FirebaseUser:
@@ -100,7 +101,10 @@ class FirebaseAuthentication(BaseAuthentication):
     
     def get_or_create_user(self, decoded_token):
         """
-        Get or create a Django User from Firebase token.
+        Get or create a Django User from Firebase token using UserProfile.
+        
+        This method uses firebase_uid as the primary identifier for reliable
+        user linking across Firebase and Django systems.
         
         Always returns a proper Django User object.
         """
@@ -108,47 +112,120 @@ class FirebaseAuthentication(BaseAuthentication):
         email = decoded_token.get('email')
         phone_number = decoded_token.get('phone_number')
         name = decoded_token.get('name', '')
+        picture = decoded_token.get('picture', '')
         
-        # Determine username (email or phone or uid)
-        if email:
-            username = email
-        elif phone_number:
-            username = phone_number
-        else:
-            username = uid
-        
+        # Step 1: Try to get user by Firebase UID (most reliable)
         try:
-            # Try to get existing user by username
-            user = User.objects.get(username=username)
+            profile = UserProfile.objects.select_related('user').get(firebase_uid=uid)
+            user = profile.user
+            
+            # Update profile info from Firebase token
+            updated = False
+            if phone_number and profile.phone_number != phone_number:
+                profile.phone_number = phone_number
+                updated = True
+            if picture and profile.photo_url != picture:
+                profile.photo_url = picture
+                updated = True
+            if updated:
+                profile.save()
+            
+            print(f"[FirebaseAuth] Found existing user via UserProfile: {user.username}")
             return user
-        except User.DoesNotExist:
-            # Create the Django user directly to avoid model issues
+            
+        except UserProfile.DoesNotExist:
+            print(f"[FirebaseAuth] No UserProfile found for Firebase UID: {uid}")
+            
+            # Step 2: Try to find existing Django user by username (migration path)
+            # Determine username (email or phone or uid)
+            if email:
+                username = email
+            elif phone_number:
+                username = phone_number
+            else:
+                username = uid
+            
             try:
-                user = User.objects.create_user(
-                    username=username,
-                    email=email or '',
-                    first_name=name.split()[0] if name and ' ' in name else name,
-                    last_name=' '.join(name.split()[1:]) if name and ' ' in name else '',
-                )
-                # Store Firebase UID for reference
-                user.last_login = None  # Will be set on first actual login
-                user.save()
-                print(f"[FirebaseAuth] Created Django user for Firebase UID: {uid}")
-                return user
-            except IntegrityError as e:
-                # User might have been created concurrently
+                user = User.objects.get(username=username)
+                print(f"[FirebaseAuth] Found legacy user by username: {username}")
+                
+                # Create UserProfile to link Firebase UID
                 try:
-                    return User.objects.get(username=username)
-                except User.DoesNotExist:
-                    # Fallback: create with UID as username if email conflicts
+                    profile = UserProfile.objects.create(
+                        user=user,
+                        firebase_uid=uid,
+                        phone_number=phone_number or '',
+                        photo_url=picture or ''
+                    )
+                    print(f"[FirebaseAuth] Created UserProfile for existing user: {username}")
+                except IntegrityError:
+                    # Profile might have been created concurrently
+                    profile = UserProfile.objects.get(firebase_uid=uid)
+                
+                return user
+                
+            except User.DoesNotExist:
+                # Step 3: Create new user and profile
+                print(f"[FirebaseAuth] Creating new user for Firebase UID: {uid}")
+                
+                try:
+                    # Create Django user
                     user = User.objects.create_user(
-                        username=f"firebase_{uid}",
+                        username=username,
                         email=email or '',
                         first_name=name.split()[0] if name and ' ' in name else name,
                         last_name=' '.join(name.split()[1:]) if name and ' ' in name else '',
                     )
-                    print(f"[FirebaseAuth] Created Django user with fallback username for Firebase UID: {uid}")
+                    
+                    # Create UserProfile
+                    profile = UserProfile.objects.create(
+                        user=user,
+                        firebase_uid=uid,
+                        phone_number=phone_number or '',
+                        photo_url=picture or ''
+                    )
+                    
+                    print(f"[FirebaseAuth] Created new Django user and profile: {username}")
                     return user
+                    
+                except IntegrityError as e:
+                    # Handle concurrent creation attempts
+                    print(f"[FirebaseAuth] IntegrityError during user creation: {e}")
+                    
+                    # Try to get the user that was created concurrently
+                    try:
+                        profile = UserProfile.objects.select_related('user').get(firebase_uid=uid)
+                        return profile.user
+                    except UserProfile.DoesNotExist:
+                        # Last resort: try by username
+                        try:
+                            user = User.objects.get(username=username)
+                            # Create profile if missing
+                            profile, created = UserProfile.objects.get_or_create(
+                                user=user,
+                                defaults={
+                                    'firebase_uid': uid,
+                                    'phone_number': phone_number or '',
+                                    'photo_url': picture or ''
+                                }
+                            )
+                            return user
+                        except User.DoesNotExist:
+                            # Fallback: create with UID-based username
+                            user = User.objects.create_user(
+                                username=f"firebase_{uid}",
+                                email=email or '',
+                                first_name=name.split()[0] if name and ' ' in name else name,
+                                last_name=' '.join(name.split()[1:]) if name and ' ' in name else '',
+                            )
+                            profile = UserProfile.objects.create(
+                                user=user,
+                                firebase_uid=uid,
+                                phone_number=phone_number or '',
+                                photo_url=picture or ''
+                            )
+                            print(f"[FirebaseAuth] Created user with fallback username: firebase_{uid}")
+                            return user
     
     def authenticate_header(self, request):
         """

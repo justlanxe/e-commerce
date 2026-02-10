@@ -1,22 +1,22 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   CreditCard,
   Building,
   Smartphone,
-  Globe,
   Lock,
-  CheckCircle,
+  Loader2,
 } from "lucide-react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
+import { apiService } from "../services/api";
 
 const Checkout: React.FC = () => {
-  const { cartItems, getCartTotal } = useCart();
+  const { cartItems, getCartTotal, clearCart, isLoading: cartLoading } = useCart();
   const { user } = useAuth();
   const { addToast } = useToast();
   const navigate = useNavigate();
@@ -34,20 +34,78 @@ const Checkout: React.FC = () => {
     country: "Philippines",
   });
 
+  const [selectedAddressId, setSelectedAddressId] = useState<number | null>(null);
+  const [addressLoading, setAddressLoading] = useState(true);
   const [paymentMethod, setPaymentMethod] = useState("gcash");
   const [isProcessing, setIsProcessing] = useState(false);
+  const orderPlacedRef = useRef(false);
 
-  // Redirect if cart is empty
+  // Redirect if cart is empty (after loading completes), but not after placing an order
   useEffect(() => {
-    if (cartItems.length === 0) {
+    if (!cartLoading && cartItems.length === 0 && !orderPlacedRef.current) {
       navigate("/cart");
     }
-  }, [cartItems.length, navigate]);
+  }, [cartItems.length, cartLoading, navigate]);
 
   // Scroll to top
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
+
+  // Load user's default address and pre-fill billing info
+  useEffect(() => {
+    const loadDefaultAddress = async () => {
+      try {
+        setAddressLoading(true);
+        const addresses = await apiService.addresses.getAll();
+        const defaultAddr = addresses.find((a) => a.is_default) || addresses[0];
+
+        if (defaultAddr) {
+          // Split recipient_name into first/last name
+          const nameParts = defaultAddr.recipient_name.trim().split(/\s+/);
+          const firstName = nameParts[0] || "";
+          const lastName = nameParts.slice(1).join(" ") || "";
+
+          setSelectedAddressId(defaultAddr.id);
+          setBillingInfo((prev) => ({
+            ...prev,
+            firstName,
+            lastName,
+            email: user?.email || prev.email,
+            phone: defaultAddr.phone || prev.phone,
+            address: defaultAddr.street_address
+              ? `${defaultAddr.street_address}, ${defaultAddr.barangay}`
+              : prev.address,
+            city: defaultAddr.city || prev.city,
+            province: defaultAddr.province || defaultAddr.region || prev.province,
+            zipCode: defaultAddr.postal_code || prev.zipCode,
+            country: defaultAddr.country || "Philippines",
+          }));
+        } else {
+          // No saved address — still pre-fill email
+          setBillingInfo((prev) => ({
+            ...prev,
+            email: user?.email || prev.email,
+          }));
+        }
+      } catch (error) {
+        console.error("Error loading default address:", error);
+        // Still pre-fill email even if address fetch fails
+        setBillingInfo((prev) => ({
+          ...prev,
+          email: user?.email || prev.email,
+        }));
+      } finally {
+        setAddressLoading(false);
+      }
+    };
+
+    if (user) {
+      loadDefaultAddress();
+    } else {
+      setAddressLoading(false);
+    }
+  }, [user]);
 
   const subtotal = getCartTotal();
   const shipping = subtotal > 50 ? 0 : 5.99;
@@ -64,22 +122,44 @@ const Checkout: React.FC = () => {
     }));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent | React.MouseEvent) => {
     e.preventDefault();
+
+    if (!selectedAddressId) {
+      addToast(
+        "No shipping address found. Please save an address in your profile first.",
+        "error",
+      );
+      return;
+    }
+
     setIsProcessing(true);
 
     try {
-      // Simulate payment processing
-      await new Promise((resolve) => setTimeout(resolve, 2000));
+      const order = await apiService.createOrder({
+        address_id: selectedAddressId,
+        payment_method: paymentMethod,
+        customer_notes: "",
+      });
+
+      // Prevent the empty-cart redirect from firing after clearCart
+      orderPlacedRef.current = true;
+
+      // Clear the frontend cart to stay in sync (backend already cleared it)
+      await clearCart();
 
       addToast(
-        "Order placed successfully! You will receive a confirmation email shortly.",
+        `Order ${order.order_number} placed successfully! You will receive a confirmation email shortly.`,
         "success",
       );
-      // In a real app, you would navigate to an order confirmation page
       navigate("/dashboard");
-    } catch (error) {
-      addToast("Payment failed. Please try again.", "error");
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { error?: string; detail?: string } } };
+      const message =
+        error?.response?.data?.error ||
+        error?.response?.data?.detail ||
+        "Payment failed. Please try again.";
+      addToast(message, "error");
     } finally {
       setIsProcessing(false);
     }
@@ -184,6 +264,12 @@ const Checkout: React.FC = () => {
                     Billing Information
                   </h2>
 
+                  {addressLoading ? (
+                    <div className="flex items-center justify-center py-8 gap-2 text-muted-foreground">
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                      <span>Loading your saved address...</span>
+                    </div>
+                  ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-sm font-medium text-foreground mb-2">
@@ -323,6 +409,7 @@ const Checkout: React.FC = () => {
                       />
                     </div>
                   </div>
+                  )}
                 </div>
 
                 {/* Payment Method */}
@@ -468,7 +555,7 @@ const Checkout: React.FC = () => {
 
                 {/* Place Order Button */}
                 <button
-                  type="submit"
+                  type="button"
                   disabled={isProcessing}
                   onClick={handleSubmit}
                   className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all mb-3 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"

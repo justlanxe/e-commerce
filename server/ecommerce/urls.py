@@ -8,7 +8,9 @@ from django.contrib import admin
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from . import views
-from products.views import ProductViewSet, ProductVariantViewSet, CartViewSet, OrderViewSet, WishlistViewSet
+from products.views import ProductViewSet, ProductVariantViewSet, WishlistViewSet, UserAddressViewSet
+from orders.views import CartViewSet, OrderViewSet
+from reviews.views import ReviewViewSet
 
 # Create router and register viewsets
 router = DefaultRouter()
@@ -17,6 +19,8 @@ router.register(r'variants', ProductVariantViewSet, basename='variant')
 router.register(r'cart', CartViewSet, basename='cart')
 router.register(r'orders', OrderViewSet, basename='order')
 router.register(r'wishlist', WishlistViewSet, basename='wishlist')
+router.register(r'addresses', UserAddressViewSet, basename='address')
+router.register(r'reviews', ReviewViewSet, basename='review')
 
 urlpatterns = [
     path('admin/', admin.site.urls),

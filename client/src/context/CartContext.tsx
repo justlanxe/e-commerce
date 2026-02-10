@@ -49,7 +49,7 @@ const transformBackendCartItem = (item: CartItemResponse): CartItem => ({
   productId: item.product_id,
   variantId: item.variant_id || undefined,
   name: item.product_name,
-  price: item.unit_price,
+  price: typeof item.unit_price === 'string' ? parseFloat(item.unit_price) : item.unit_price,
   quantity: item.quantity,
   image: item.product_image,
   variant: item.variant_info || undefined,
@@ -59,7 +59,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
   const { user: currentUser, loading: authLoading } = useAuth();
   const hasMerged = useRef(false);
@@ -94,7 +94,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       const transformedItems = response.items.map(transformBackendCartItem);
       setCartItems(transformedItems);
     } catch (error: any) {
-      console.error("Failed to fetch cart:", error);
+      console.error("[CartContext] Failed to fetch cart:", error);
       // Only show sync error for non-auth issues
       if (error.response?.status !== 401) {
         setSyncError("Failed to load cart");
@@ -113,16 +113,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     if (!currentUser || hasMerged.current) return;
 
     const localItems = loadLocalCart();
-    console.log(
-      "[CartContext] Merging cart on login. Local items:",
-      localItems.length,
-    );
 
     if (localItems.length === 0) {
       // No local items to merge, just fetch backend cart
-      console.log(
-        "[CartContext] No local items to merge, fetching backend cart",
-      );
       await fetchBackendCart();
       hasMerged.current = true;
       return;
@@ -138,10 +131,6 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         quantity: item.quantity,
       }));
 
-      console.log(
-        "[CartContext] Sending merge request with items:",
-        itemsToMerge,
-      );
       const response = await apiService.mergeCart(itemsToMerge);
       const transformedItems = response.items.map(transformBackendCartItem);
       setCartItems(transformedItems);
@@ -149,10 +138,6 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       // Clear localStorage after successful merge
       localStorage.removeItem(CART_STORAGE_KEY);
       hasMerged.current = true;
-      console.log(
-        "[CartContext] Cart merged successfully. Total items:",
-        transformedItems.length,
-      );
     } catch (error: any) {
       console.error("[CartContext] Failed to merge cart:", error);
       // Only show sync error for non-auth issues
@@ -171,36 +156,33 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     if (authLoading) return;
 
     const currentUserId = currentUser?.uid || null;
-    console.log(
-      "[CartContext] Auth state change. User ID:",
-      currentUserId,
-      "Previous:",
-      previousUserId.current,
-    );
 
     // User just logged in
     if (currentUserId && !previousUserId.current) {
-      console.log("[CartContext] User logged in, triggering cart merge");
       hasMerged.current = false;
       mergeCartsOnLogin();
     }
     // User just logged out
     else if (!currentUserId && previousUserId.current) {
-      console.log("[CartContext] User logged out, loading local cart");
       hasMerged.current = false;
       // Load local cart for guest
       const localItems = loadLocalCart();
       setCartItems(localItems);
+      setIsLoading(false);
     }
     // Initial load when not authenticated
     else if (!currentUserId && !previousUserId.current) {
-      console.log("[CartContext] Initial load as guest");
       const localItems = loadLocalCart();
       setCartItems(localItems);
+      setIsLoading(false);
+    }
+    // User remained authenticated
+    else if (currentUserId && previousUserId.current === currentUserId) {
+      fetchBackendCart();
     }
 
     previousUserId.current = currentUserId;
-  }, [currentUser, authLoading, mergeCartsOnLogin, loadLocalCart]);
+  }, [currentUser, authLoading, mergeCartsOnLogin, loadLocalCart, fetchBackendCart]);
 
   // Save to localStorage when cart changes (for guests only)
   useEffect(() => {

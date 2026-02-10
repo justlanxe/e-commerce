@@ -6,7 +6,8 @@ import { Breadcrumb } from "../components/Breadcrumb";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import { apiService } from "../services/api";
-import type { Product as ProductType } from "../services/api";
+import type { Product as ProductType, ReviewResponse } from "../services/api";
+import { Star, MessageSquare } from "lucide-react";
 
 const Product: React.FC = () => {
   const { productId = "1" } = useParams<{ productId: string }>();
@@ -15,6 +16,8 @@ const Product: React.FC = () => {
 
   const [product, setProduct] = useState<ProductType | null>(null);
   const [relatedProducts, setRelatedProducts] = useState<ProductType[]>([]);
+  const [reviews, setReviews] = useState<ReviewResponse[]>([]);
+  const [reviewsLoading, setReviewsLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [selectedSize, setSelectedSize] = useState<string>("");
   const [selectedColor, setSelectedColor] = useState<string>("");
@@ -72,6 +75,23 @@ const Product: React.FC = () => {
     fetchProduct();
   }, [productId, addToast]);
 
+  // Fetch reviews
+  useEffect(() => {
+    const fetchReviews = async () => {
+      try {
+        setReviewsLoading(true);
+        const data = await apiService.reviews.getByProduct(productId);
+        setReviews(data);
+      } catch (error) {
+        console.error("Error fetching reviews:", error);
+      } finally {
+        setReviewsLoading(false);
+      }
+    };
+
+    fetchReviews();
+  }, [productId]);
+
   // Get all images (from images array or fallback to single image)
   const getProductImages = (): string[] => {
     if (!product) return [];
@@ -85,6 +105,40 @@ const Product: React.FC = () => {
   };
 
   const productImages = getProductImages();
+
+  // Calculate average rating from reviews
+  const averageRating =
+    reviews.length > 0
+      ? reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length
+      : 0;
+
+  // Render star rating
+  const renderStars = (rating: number, size: "sm" | "md" = "md") => {
+    const sizeClass = size === "sm" ? "size-4" : "size-5";
+    return (
+      <div className="flex items-center gap-0.5">
+        {[1, 2, 3, 4, 5].map((star) => (
+          <Star
+            key={star}
+            className={`${sizeClass} ${
+              star <= Math.round(rating)
+                ? "fill-yellow-400 text-yellow-400"
+                : "fill-gray-200 text-gray-200 dark:fill-gray-700 dark:text-gray-700"
+            }`}
+          />
+        ))}
+      </div>
+    );
+  };
+
+  // Format date
+  const formatDate = (dateStr: string) => {
+    return new Date(dateStr).toLocaleDateString("en-US", {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    });
+  };
 
   if (loading) {
     return (
@@ -398,6 +452,109 @@ const Product: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {/* Customer Reviews */}
+        <section className="mt-20">
+          <div className="flex items-center justify-between mb-8">
+            <div>
+              <h2 className="text-2xl md:text-3xl font-bold text-foreground animate-slideInUp">
+                Customer Reviews
+              </h2>
+              {reviews.length > 0 && (
+                <div className="flex items-center gap-3 mt-2">
+                  {renderStars(averageRating)}
+                  <span className="text-lg font-semibold text-foreground">
+                    {averageRating.toFixed(1)}
+                  </span>
+                  <span className="text-muted-foreground">
+                    ({reviews.length} {reviews.length === 1 ? "review" : "reviews"})
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {reviewsLoading ? (
+            <div className="space-y-4 animate-pulse">
+              {[1, 2].map((i) => (
+                <div
+                  key={i}
+                  className="rounded-2xl border border-gray-200 dark:border-gray-800 p-6"
+                >
+                  <div className="flex items-center gap-3 mb-3">
+                    <div className="size-10 rounded-full bg-gray-200 dark:bg-gray-700" />
+                    <div className="space-y-2">
+                      <div className="h-4 w-24 bg-gray-200 dark:bg-gray-700 rounded" />
+                      <div className="h-3 w-20 bg-gray-200 dark:bg-gray-700 rounded" />
+                    </div>
+                  </div>
+                  <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-3/4" />
+                </div>
+              ))}
+            </div>
+          ) : reviews.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-gray-300 dark:border-gray-700 p-12 text-center">
+              <MessageSquare className="size-12 mx-auto mb-4 text-muted-foreground/40" />
+              <h3 className="text-lg font-semibold text-foreground mb-2">
+                No reviews yet
+              </h3>
+              <p className="text-muted-foreground">
+                Be the first to review this product! Purchase it and share your experience.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {reviews.map((review, i) => (
+                <div
+                  key={review.id}
+                  className="rounded-2xl border border-gray-200 dark:border-gray-800 p-6 hover:border-primary/30 transition-colors duration-300"
+                  style={{
+                    animation: `slideInUp 0.5s ease-out ${i * 0.08}s backwards`,
+                  }}
+                >
+                  <div className="flex items-start justify-between mb-3">
+                    <div className="flex items-center gap-3">
+                      <div className="size-10 rounded-full bg-primary/10 flex items-center justify-center">
+                        <span className="text-sm font-bold text-primary">
+                          {review.user_display_name.charAt(0).toUpperCase()}
+                        </span>
+                      </div>
+                      <div>
+                        <p className="font-semibold text-foreground">
+                          {review.user_display_name}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {formatDate(review.created_at)}
+                        </p>
+                      </div>
+                    </div>
+                    {renderStars(review.rating, "sm")}
+                  </div>
+
+                  {review.title && (
+                    <h4 className="font-semibold text-foreground mb-1">
+                      {review.title}
+                    </h4>
+                  )}
+
+                  <p className="text-muted-foreground leading-relaxed">
+                    {review.comment}
+                  </p>
+
+                  {review.image_url && (
+                    <div className="mt-3">
+                      <img
+                        src={review.image_url}
+                        alt="Review photo"
+                        className="max-w-[200px] rounded-lg border border-gray-200 dark:border-gray-800"
+                      />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
 
         {/* Related Products */}
         {relatedProducts.length > 0 && (

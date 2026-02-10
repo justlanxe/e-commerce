@@ -1,0 +1,193 @@
+from django.db import models
+from django.core.validators import MinValueValidator
+from django.contrib.auth.models import User
+from products.models import Product, ProductVariant
+from users.models import UserAddress
+from decimal import Decimal
+import uuid
+
+
+class Cart(models.Model):
+    """Shopping cart for authenticated users"""
+    
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='cart')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        db_table = 'products_cart'
+        indexes = [
+            models.Index(fields=['user']),
+        ]
+    
+    def __str__(self):
+        return f"Cart for {self.user.username}"
+    
+    @property
+    def total_items(self):
+        """Get total number of items in cart"""
+        return sum(item.quantity for item in self.items.all())
+    
+    @property
+    def subtotal(self):
+        """Calculate cart subtotal"""
+        return sum(item.line_total for item in self.items.all())
+
+
+class CartItem(models.Model):
+    """Individual items in a shopping cart"""
+    
+    cart = models.ForeignKey(Cart, on_delete=models.CASCADE, related_name='items')
+    product = models.ForeignKey(Product, on_delete=models.CASCADE)
+    variant = models.ForeignKey(ProductVariant, on_delete=models.SET_NULL, null=True, blank=True)
+    quantity = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
+    
+    # Timestamps
+    added_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        db_table = 'products_cartitem'
+        ordering = ['-added_at']
+        unique_together = ['cart', 'product', 'variant']
+        indexes = [
+            models.Index(fields=['cart', 'product']),
+        ]
+    
+    def __str__(self):
+        variant_str = f" ({self.variant})" if self.variant else ""
+        return f"{self.quantity}x {self.product.name}{variant_str}"
+    
+    @property
+    def unit_price(self):
+        """Get unit price (from variant if exists, else base price)"""
+        if self.variant:
+            return self.variant.price
+        return self.product.base_price
+    
+    @property
+    def line_total(self):
+        """Calculate line total for this item"""
+        return self.unit_price * self.quantity
+
+
+class Order(models.Model):
+    """Customer orders"""
+    
+    STATUS_CHOICES = [
+        ('pending', 'Pending'),
+        ('confirmed', 'Confirmed'),
+        ('paid', 'Paid'),
+        ('processing', 'Processing'),
+        ('shipped', 'Shipped'),
+        ('delivered', 'Delivered'),
+        ('cancelled', 'Cancelled'),
+        ('refunded', 'Refunded'),
+    ]
+    
+    # Order identification
+    order_number = models.CharField(max_length=32, unique=True, editable=False)
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='orders')
+    
+    # Order status
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
+    
+    # Pricing
+    subtotal = models.DecimalField(max_digits=10, decimal_places=2)
+    shipping_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    tax = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    total = models.DecimalField(max_digits=10, decimal_places=2)
+    
+    # Reference to saved address (nullable — address can be deleted later)
+    shipping_address = models.ForeignKey(
+        UserAddress, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='orders', help_text="Reference to saved address at time of order"
+    )
+    
+    # Shipping address snapshot (PSGC-aligned, preserved even if saved address is deleted)
+    shipping_recipient_name = models.CharField(max_length=200)
+    shipping_phone = models.CharField(max_length=20, blank=True, default='')
+    shipping_street_address = models.CharField(max_length=500)
+    shipping_barangay = models.CharField(max_length=200)
+    shipping_city = models.CharField(max_length=200)
+    shipping_province = models.CharField(max_length=200, blank=True, default='')
+    shipping_region = models.CharField(max_length=200)
+    shipping_postal_code = models.CharField(max_length=20)
+    shipping_country = models.CharField(max_length=100, default='Philippines')
+    
+    # Payment info
+    payment_method = models.CharField(max_length=50, blank=True, default='')
+    payment_id = models.CharField(max_length=255, blank=True, default='')
+    
+    # Notes
+    customer_notes = models.TextField(blank=True, default='')
+    admin_notes = models.TextField(blank=True, default='')
+    
+    # Timestamps
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    shipped_at = models.DateTimeField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    
+    class Meta:
+        db_table = 'orders_order'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['order_number']),
+            models.Index(fields=['user', 'status']),
+            models.Index(fields=['status']),
+            models.Index(fields=['created_at']),
+        ]
+    
+    def __str__(self):
+        return f"Order {self.order_number}"
+    
+    def save(self, *args, **kwargs):
+        """Auto-generate order number if not provided"""
+        if not self.order_number:
+            from django.utils import timezone
+            date_str = timezone.now().strftime('%Y%m%d')
+            unique_id = uuid.uuid4().hex[:8].upper()
+            self.order_number = f"ORD-{date_str}-{unique_id}"
+        super().save(*args, **kwargs)
+    
+    @property
+    def shipping_full_address(self):
+        """Return formatted full shipping address"""
+        parts = [self.shipping_street_address, self.shipping_barangay, self.shipping_city]
+        if self.shipping_province:
+            parts.append(self.shipping_province)
+        parts.extend([self.shipping_region, self.shipping_postal_code, self.shipping_country])
+        return ', '.join(filter(None, parts))
+
+
+class OrderItem(models.Model):
+    """Individual items in an order (snapshot of product at purchase time)"""
+    
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='items')
+    product = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True)
+    variant = models.ForeignKey(ProductVariant, on_delete=models.SET_NULL, null=True, blank=True)
+    
+    # Snapshot of product info at time of purchase
+    product_name = models.CharField(max_length=200)
+    product_image = models.URLField(max_length=500, blank=True, default='')
+    variant_info = models.CharField(max_length=100, blank=True, default='')
+    sku = models.CharField(max_length=100, blank=True, default='')
+    
+    # Pricing snapshot
+    unit_price = models.DecimalField(max_digits=10, decimal_places=2)
+    quantity = models.PositiveIntegerField(default=1)
+    line_total = models.DecimalField(max_digits=10, decimal_places=2)
+    
+    class Meta:
+        db_table = 'orders_orderitem'
+        ordering = ['id']
+    
+    def __str__(self):
+        return f"{self.quantity}x {self.product_name}"
+    
+    def save(self, *args, **kwargs):
+        """Calculate line total before saving"""
+        self.line_total = self.unit_price * self.quantity
+        super().save(*args, **kwargs)

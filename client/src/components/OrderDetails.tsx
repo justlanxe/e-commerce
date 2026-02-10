@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   X,
   ArrowLeft,
@@ -9,69 +9,105 @@ import {
   Package,
   CheckCircle,
   ChevronRight,
+  CreditCard,
+  Star,
+  Wrench,
+  Loader2,
 } from "lucide-react";
-
-interface Order {
-  id: string;
-  date: string;
-  total: number;
-  status:
-    | "all"
-    | "to_pay"
-    | "to_ship"
-    | "to_receive"
-    | "completed"
-    | "cancelled"
-    | "return_refund";
-  items: number;
-  productName?: string;
-  productImage?: string;
-  trackingNumber?: string;
-  estimatedDelivery?: string;
-  shippingAddress?: {
-    name: string;
-    phone: string;
-    address: string;
-    city: string;
-  };
-  products?: Array<{
-    name: string;
-    image: string;
-    price: number;
-    quantity: number;
-    variant?: string;
-  }>;
-  shippingStatus?: {
-    current: "shipped" | "out_for_delivery" | "delivered";
-    timestamp: string;
-  };
-}
+import type { OrderResponse, OrderItemResponse } from "../services/api";
+import ReviewModal from "./ReviewModal";
+import { apiService } from "../services/api";
+import { useToast } from "../context/ToastContext";
 
 interface OrderDetailsProps {
-  order: Order;
+  order: OrderResponse;
   isOpen: boolean;
   onClose: () => void;
+  onOrderUpdated?: () => void;
 }
+
+// Same status mapping used in OrderTabs
+const backendStatusToTab: Record<string, string> = {
+  pending: "to_pay",
+  confirmed: "to_pay",
+  paid: "to_ship",
+  processing: "to_ship",
+  shipped: "to_receive",
+  delivered: "completed",
+  cancelled: "cancelled",
+  refunded: "return_refund",
+};
+
+const statusLabels: Record<string, string> = {
+  pending: "Pending",
+  confirmed: "Confirmed",
+  paid: "Paid",
+  processing: "Processing",
+  shipped: "Shipped",
+  delivered: "Delivered",
+  cancelled: "Cancelled",
+  refunded: "Refunded",
+};
+
+const paymentMethodLabels: Record<string, string> = {
+  gcash: "GCash",
+  paymaya: "PayMaya",
+  bpi: "BPI Online",
+  bdo: "BDO Online",
+  unionbank: "UnionBank",
+  card: "Credit/Debit Card",
+};
 
 const OrderDetails: React.FC<OrderDetailsProps> = ({
   order,
   isOpen,
   onClose,
+  onOrderUpdated,
 }) => {
+  const [reviewingItem, setReviewingItem] = useState<OrderItemResponse | null>(
+    null,
+  );
+  const [markingDelivered, setMarkingDelivered] = useState(false);
+  const { addToast } = useToast();
+
   if (!isOpen) return null;
 
+  const handleMarkDelivered = async () => {
+    setMarkingDelivered(true);
+    try {
+      await apiService.markOrderDelivered(order.id);
+      addToast("Order marked as delivered", "success");
+      if (onOrderUpdated) {
+        onOrderUpdated();
+      }
+      onClose();
+    } catch (err) {
+      console.error("Failed to mark order as delivered:", err);
+      addToast("Failed to mark order as delivered", "error");
+    } finally {
+      setMarkingDelivered(false);
+    }
+  };
+
+  const handleReviewSuccess = () => {
+    if (onOrderUpdated) {
+      onOrderUpdated();
+    }
+    setReviewingItem(null);
+  };
+
+  const tabStatus = backendStatusToTab[order.status] || "to_pay";
   const showMap =
-    order.status === "to_receive" ||
-    order.status === "completed" ||
-    order.status === "cancelled";
+    tabStatus === "to_receive" ||
+    tabStatus === "completed" ||
+    tabStatus === "cancelled";
 
   const renderMap = () => {
-    const isCompleted = order.status === "completed";
-    const isCancelled = order.status === "cancelled";
+    const isCompleted = tabStatus === "completed";
+    const isCancelled = tabStatus === "cancelled";
 
     return (
       <div className="relative h-64 bg-gray-100 dark:bg-gray-800 rounded-xl overflow-hidden">
-        {/* Placeholder map - in real implementation, use Google Maps or similar */}
         <div
           className={`absolute inset-0 bg-gradient-to-br ${isCancelled ? "from-red-50 to-red-100 dark:from-red-900/20 dark:to-red-800/20" : "from-blue-50 to-green-50 dark:from-blue-900/20 dark:to-green-900/20"}`}
         >
@@ -101,7 +137,6 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
             </div>
           </div>
 
-          {/* Simulated delivery route */}
           <svg className="absolute inset-0 w-full h-full">
             <path
               d="M50 200 Q150 120 200 180 T250 160"
@@ -114,11 +149,12 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
               }
               strokeWidth="3"
               fill="none"
-              strokeDasharray={isCancelled ? "10,5" : isCompleted ? "0" : "5,5"}
+              strokeDasharray={
+                isCancelled ? "10,5" : isCompleted ? "0" : "5,5"
+              }
             />
           </svg>
 
-          {/* Delivery markers */}
           <div className="absolute top-12 left-12">
             <div
               className={`w-6 h-6 ${isCancelled ? "bg-red-500" : isCompleted ? "bg-green-500" : "bg-blue-500"} rounded-full flex items-center justify-center`}
@@ -147,7 +183,6 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
           </div>
         </div>
 
-        {/* Status overlay */}
         <div className="absolute bottom-4 left-4 bg-white dark:bg-gray-800 rounded-lg px-3 py-2 shadow-lg">
           <p
             className={`text-sm font-medium ${isCancelled ? "text-red-600" : isCompleted ? "text-green-600" : "text-blue-600"}`}
@@ -164,8 +199,8 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
   };
 
   const renderTrackingSteps = () => {
-    const isCompleted = order.status === "completed";
-    const isCancelled = order.status === "cancelled";
+    const isCompleted = tabStatus === "completed";
+    const isCancelled = tabStatus === "cancelled";
 
     const steps = [
       {
@@ -177,9 +212,10 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
       {
         label: "Out for Delivery",
         completed:
-          (order.status === "to_receive" || isCompleted) && !isCancelled,
+          (tabStatus === "to_receive" || isCompleted) && !isCancelled,
         icon: Truck,
-        current: order.status === "to_receive" && !isCompleted && !isCancelled,
+        current:
+          tabStatus === "to_receive" && !isCompleted && !isCancelled,
         cancelled: isCancelled,
       },
       {
@@ -232,39 +268,95 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
         <div className="flex items-center justify-between p-6 border-b border-border">
           <div className="flex items-center gap-3">
             <ArrowLeft className="w-5 h-5 text-muted-foreground" />
-            <h2 className="text-xl font-semibold text-foreground">
-              Order Details
-            </h2>
+            <div>
+              <h2 className="text-xl font-semibold text-foreground">
+                Order Details
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                {order.order_number}
+              </p>
+            </div>
           </div>
-          <button
-            onClick={onClose}
-            className="size-8 rounded-lg hover:bg-muted transition-colors flex items-center justify-center text-muted-foreground hover:text-foreground"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-3">
+            <span
+              className={`px-3 py-1 rounded-full text-xs font-medium ${
+                tabStatus === "completed"
+                  ? "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400"
+                  : tabStatus === "cancelled"
+                    ? "bg-gray-100 dark:bg-gray-900/30 text-gray-700 dark:text-gray-400"
+                    : tabStatus === "to_pay"
+                      ? "bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400"
+                      : "bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400"
+              }`}
+            >
+              {statusLabels[order.status] || order.status}
+            </span>
+            <button
+              onClick={onClose}
+              className="size-8 rounded-lg hover:bg-muted transition-colors flex items-center justify-center text-muted-foreground hover:text-foreground"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="p-6 overflow-y-auto max-h-[calc(90vh-120px)]">
-          {/* Estimated Delivery Banner */}
-          <div className="bg-green-500/10 border border-green-500/20 rounded-xl p-4 mb-6">
-            <div className="flex items-center gap-3">
-              <Clock className="w-5 h-5 text-green-600" />
-              <div>
-                <p className="font-medium text-green-700 dark:text-green-400">
-                  Estimated delivery date: {order.estimatedDelivery || "30 Jan"}
-                </p>
-                <p className="text-sm text-green-600/80 dark:text-green-400/80">
-                  Guaranteed On-Time Delivery: Get a ₱50 voucher if no delivery
-                  was attempted by {order.estimatedDelivery || "30-01-2026"}.
-                  <span className="text-blue-500 hover:text-blue-600 cursor-pointer ml-1">
-                    View More
-                  </span>
+          {/* Estimated Delivery Banner -- only for shipped/in-transit */}
+          {(tabStatus === "to_ship" || tabStatus === "to_receive") && (
+            <div className="bg-green-500/10 border border-green-500/20 rounded-xl p-4 mb-6">
+              <div className="flex items-center gap-3">
+                <Clock className="w-5 h-5 text-green-600" />
+                <div>
+                  <p className="font-medium text-green-700 dark:text-green-400">
+                    {tabStatus === "to_receive"
+                      ? "Your order is on its way!"
+                      : "Your order is being prepared for shipping."}
+                  </p>
+                  <p className="text-sm text-green-600/80 dark:text-green-400/80">
+                    Placed on{" "}
+                    {new Date(order.created_at).toLocaleDateString("en-US", {
+                      month: "long",
+                      day: "numeric",
+                      year: "numeric",
+                    })}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Delivered Banner */}
+          {tabStatus === "completed" && order.delivered_at && (
+            <div className="bg-green-500/10 border border-green-500/20 rounded-xl p-4 mb-6">
+              <div className="flex items-center gap-3">
+                <CheckCircle className="w-5 h-5 text-green-600" />
+                <div>
+                  <p className="font-medium text-green-700 dark:text-green-400">
+                    Delivered on{" "}
+                    {new Date(order.delivered_at).toLocaleDateString("en-US", {
+                      month: "long",
+                      day: "numeric",
+                      year: "numeric",
+                    })}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Cancelled Banner */}
+          {tabStatus === "cancelled" && (
+            <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-4 mb-6">
+              <div className="flex items-center gap-3">
+                <X className="w-5 h-5 text-red-600" />
+                <p className="font-medium text-red-700 dark:text-red-400">
+                  This order has been cancelled.
                 </p>
               </div>
             </div>
-          </div>
+          )}
 
-          {/* Map Section - Only show for 'to_receive' status */}
+          {/* Map Section */}
           {showMap && (
             <div className="mb-6">
               {renderMap()}
@@ -275,125 +367,169 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Shipping Information */}
             <div className="space-y-4">
-              <div>
-                <h3 className="font-semibold text-foreground mb-3 flex items-center gap-2">
-                  <Truck className="w-5 h-5" />
-                  Shipping Information
-                </h3>
-                <div className="bg-muted/30 rounded-lg p-4">
-                  <p className="text-sm font-medium text-foreground">
-                    SPX Express: {order.trackingNumber || "PH263277173859I"}
-                  </p>
-                  <div className="flex items-center gap-2 mt-2">
-                    <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                    <p className="text-sm text-green-600 font-medium">
-                      Parcel is out for delivery.
-                    </p>
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    {order.shippingStatus?.timestamp || "30-01-2026 06:52"}
-                  </p>
-                </div>
-              </div>
-
-              {/* Delivery Information */}
+              {/* Delivery Address */}
               <div>
                 <h3 className="font-semibold text-foreground mb-3 flex items-center gap-2">
                   <MapPin className="w-5 h-5" />
-                  Delivery Information
+                  Delivery Address
                 </h3>
                 <div className="bg-muted/30 rounded-lg p-4">
                   <div className="flex items-start gap-3">
                     <MapPin className="w-4 h-4 text-muted-foreground mt-1" />
                     <div>
                       <p className="font-medium text-foreground">
-                        {order.shippingAddress?.name || "Ledon Bautista"}
-                        <span className="text-muted-foreground ml-2">
-                          {order.shippingAddress?.phone || "(+63) 976 250 1411"}
-                        </span>
+                        {order.shipping_recipient_name}
+                        {order.shipping_phone && (
+                          <span className="text-muted-foreground ml-2">
+                            {order.shipping_phone}
+                          </span>
+                        )}
                       </p>
                       <p className="text-sm text-muted-foreground mt-1">
-                        {order.shippingAddress?.address ||
-                          "Pagoso Apartment #1 sa dulo ng Camia Street..."}
-                        <span className="text-blue-500 hover:text-blue-600 cursor-pointer ml-1">
-                          more
-                        </span>
+                        {order.shipping_full_address}
                       </p>
                     </div>
                   </div>
                 </div>
               </div>
+
+              {/* Payment Method */}
+              <div>
+                <h3 className="font-semibold text-foreground mb-3 flex items-center gap-2">
+                  <CreditCard className="w-5 h-5" />
+                  Payment Method
+                </h3>
+                <div className="bg-muted/30 rounded-lg p-4">
+                  <p className="font-medium text-foreground">
+                    {paymentMethodLabels[order.payment_method] ||
+                      order.payment_method ||
+                      "Not specified"}
+                  </p>
+                </div>
+              </div>
+
+              {/* Customer Notes */}
+              {order.customer_notes && (
+                <div>
+                  <h3 className="font-semibold text-foreground mb-3">
+                    Order Notes
+                  </h3>
+                  <div className="bg-muted/30 rounded-lg p-4">
+                    <p className="text-sm text-muted-foreground">
+                      {order.customer_notes}
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
 
-            {/* Product Details */}
+            {/* Order Items */}
             <div>
               <h3 className="font-semibold text-foreground mb-3 flex items-center gap-2">
                 <Package className="w-5 h-5" />
-                Order Items
+                Order Items ({order.items.length})
               </h3>
 
-              {/* Store Info */}
-              <div className="flex items-center gap-3 mb-4 p-3 bg-red-500/10 border border-red-500/20 rounded-lg">
-                <div className="w-8 h-8 bg-red-500 rounded text-white flex items-center justify-center text-xs font-bold">
-                  Mall
-                </div>
-                <div>
-                  <p className="font-medium text-foreground">
-                    Popcorn Philippines
-                  </p>
-                  <div className="flex items-center gap-1">
-                    <ChevronRight className="w-3 h-3 text-muted-foreground" />
-                  </div>
-                </div>
-              </div>
+              <div className="space-y-3">
+                {order.items.map((item) => (
+                  <div
+                    key={item.id}
+                    className="bg-card border border-border rounded-lg p-4"
+                  >
+                    <div className="flex gap-4">
+                      <div className="w-16 h-16 bg-muted rounded-lg overflow-hidden flex-shrink-0">
+                        {item.product_image ? (
+                          <img
+                            src={item.product_image}
+                            alt={item.product_name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center">
+                            <Package className="w-6 h-6 text-muted-foreground" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <h4 className="font-medium text-foreground text-sm truncate">
+                          {item.product_name}
+                        </h4>
+                        {item.variant_info && (
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            {item.variant_info}
+                          </p>
+                        )}
+                        <div className="flex items-center justify-between mt-2">
+                          <span className="text-sm text-muted-foreground">
+                            x{item.quantity}
+                          </span>
+                          <div className="text-right">
+                            <p className="font-medium text-foreground">
+                              ₱{parseFloat(String(item.line_total)).toFixed(2)}
+                            </p>
+                            {item.quantity > 1 && (
+                              <p className="text-xs text-muted-foreground">
+                                ₱{parseFloat(String(item.unit_price)).toFixed(2)}{" "}
+                                each
+                              </p>
+                            )}
+                          </div>
+                        </div>
 
-              {/* Product Item */}
-              <div className="bg-card border border-border rounded-lg p-4">
-                <div className="flex gap-4">
-                  <div className="w-16 h-16 bg-muted rounded-lg overflow-hidden">
-                    <img
-                      src={
-                        order.productImage ||
-                        "https://images.unsplash.com/photo-1583394838336-acd977736f90?w=100&h=100&fit=crop"
-                      }
-                      alt={order.productName}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="flex-1">
-                    <h4 className="font-medium text-foreground text-sm">
-                      {order.productName ||
-                        "Popcorn Bass X9 Pro Metal Dynamic..."}
-                    </h4>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      CARBON BLACK 3.5MM
-                    </p>
-                    <div className="flex items-center justify-between mt-2">
-                      <span className="text-sm text-muted-foreground">
-                        x{order.items}
-                      </span>
-                      <div className="text-right">
-                        <span className="text-xs text-muted-foreground line-through">
-                          ₱938
-                        </span>
-                        <p className="font-medium text-foreground">
-                          ₱{order.total.toFixed(0)}
-                        </p>
+                        {/* Review status and button */}
+                        {order.status === "delivered" && (
+                          <div className="mt-3 pt-3 border-t border-border">
+                            {item.has_review ? (
+                              <div className="flex items-center gap-2 text-sm text-green-600 dark:text-green-400">
+                                <CheckCircle className="w-4 h-4" />
+                                <span>Reviewed</span>
+                              </div>
+                            ) : (
+                              <button
+                                onClick={() => setReviewingItem(item)}
+                                className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-sm font-medium hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-all"
+                              >
+                                <Star className="w-4 h-4" />
+                                Write Review
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
-                </div>
+                ))}
               </div>
 
-              {/* Order Total */}
-              <div className="mt-4 p-4 bg-muted/30 rounded-lg">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium text-foreground">
-                    Order Total:
+              {/* Order Totals */}
+              <div className="mt-4 p-4 bg-muted/30 rounded-lg space-y-2">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-muted-foreground">Subtotal</span>
+                  <span className="text-foreground">
+                    ₱{parseFloat(String(order.subtotal)).toFixed(2)}
                   </span>
-                  <span className="text-lg font-bold text-foreground">
-                    ₱{Math.round(order.total * 15)}
+                </div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-muted-foreground">Shipping</span>
+                  <span className="text-foreground">
+                    ₱{parseFloat(String(order.shipping_cost)).toFixed(2)}
                   </span>
+                </div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-muted-foreground">Tax (VAT 12%)</span>
+                  <span className="text-foreground">
+                    ₱{parseFloat(String(order.tax)).toFixed(2)}
+                  </span>
+                </div>
+                <div className="border-t border-border pt-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-foreground">
+                      Order Total
+                    </span>
+                    <span className="text-lg font-bold text-primary">
+                      ₱{parseFloat(String(order.total)).toFixed(2)}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -404,7 +540,7 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
             <h3 className="font-semibold text-foreground mb-3">
               Support Center
             </h3>
-            <div className="flex items-center justify-between p-4 bg-muted/30 rounded-lg">
+            <div className="flex items-center justify-between p-4 bg-muted/30 rounded-lg cursor-pointer hover:bg-muted/50 transition-colors">
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 bg-red-500 rounded-full flex items-center justify-center">
                   <Phone className="w-4 h-4 text-white" />
@@ -419,15 +555,59 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
 
           {/* Action Buttons */}
           <div className="flex gap-3 mt-6">
-            <button className="flex-1 py-3 px-4 rounded-lg border border-border text-foreground font-medium hover:bg-muted transition-colors">
-              Order Received
-            </button>
-            <button className="flex-1 py-3 px-4 rounded-lg bg-primary text-primary-foreground font-medium hover:brightness-95 transition-all">
-              Track Order
+            {/* Dev-only Mark Delivered button */}
+            {import.meta.env.DEV &&
+              order.status !== "delivered" &&
+              order.status !== "cancelled" &&
+              order.status !== "refunded" && (
+                <button
+                  onClick={handleMarkDelivered}
+                  disabled={markingDelivered}
+                  className="flex items-center gap-2 py-3 px-4 rounded-lg bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 font-medium hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-all disabled:opacity-50"
+                >
+                  {markingDelivered ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Marking...
+                    </>
+                  ) : (
+                    <>
+                      <Wrench className="w-4 h-4" />
+                      Mark Delivered
+                    </>
+                  )}
+                </button>
+              )}
+
+            {tabStatus === "to_receive" && (
+              <button className="flex-1 py-3 px-4 rounded-lg bg-green-600 text-white font-medium hover:bg-green-700 transition-colors">
+                Order Received
+              </button>
+            )}
+            {tabStatus === "to_pay" && (
+              <button className="flex-1 py-3 px-4 rounded-lg bg-primary text-primary-foreground font-medium hover:brightness-95 transition-all">
+                Pay Now
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="flex-1 py-3 px-4 rounded-lg border border-border text-foreground font-medium hover:bg-muted transition-colors"
+            >
+              Close
             </button>
           </div>
         </div>
       </div>
+
+      {/* Review Modal */}
+      {reviewingItem && (
+        <ReviewModal
+          isOpen={!!reviewingItem}
+          onClose={() => setReviewingItem(null)}
+          orderItem={reviewingItem}
+          onSuccess={handleReviewSuccess}
+        />
+      )}
     </div>
   );
 };

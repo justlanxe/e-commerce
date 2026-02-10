@@ -1,0 +1,175 @@
+from rest_framework import serializers
+from .models import Cart, CartItem, Order, OrderItem
+from products.models import Product, ProductVariant
+from users.models import UserAddress
+
+
+# ============ Cart Serializers ============
+
+class CartItemSerializer(serializers.ModelSerializer):
+    """Serializer for cart items"""
+    product_id = serializers.IntegerField(source='product.id', read_only=True)
+    product_name = serializers.CharField(source='product.name', read_only=True)
+    product_image = serializers.CharField(source='product.image_url', read_only=True)
+    variant_id = serializers.IntegerField(source='variant.id', read_only=True, allow_null=True)
+    variant_info = serializers.SerializerMethodField()
+    unit_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    line_total = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    
+    class Meta:
+        model = CartItem
+        fields = ['id', 'product_id', 'product_name', 'product_image', 'variant_id', 
+                  'variant_info', 'quantity', 'unit_price', 'line_total', 'added_at']
+        read_only_fields = ['id', 'unit_price', 'line_total', 'added_at']
+    
+    def get_variant_info(self, obj):
+        if obj.variant:
+            parts = []
+            if obj.variant.color:
+                parts.append(obj.variant.color)
+            if obj.variant.size:
+                parts.append(obj.variant.size)
+            return ' - '.join(parts) if parts else None
+        return None
+
+
+class CartItemCreateSerializer(serializers.Serializer):
+    """Serializer for adding items to cart"""
+    product_id = serializers.IntegerField()
+    variant_id = serializers.IntegerField(required=False, allow_null=True)
+    quantity = serializers.IntegerField(min_value=1, default=1)
+    
+    def validate_product_id(self, value):
+        try:
+            Product.objects.get(id=value, is_active=True)
+        except Product.DoesNotExist:
+            raise serializers.ValidationError("Product not found or inactive.")
+        return value
+    
+    def validate_variant_id(self, value):
+        if value:
+            try:
+                ProductVariant.objects.get(id=value, is_available=True)
+            except ProductVariant.DoesNotExist:
+                raise serializers.ValidationError("Variant not found or unavailable.")
+        return value
+    
+    def validate(self, data):
+        """Transform IDs to objects for the view"""
+        product_id = data.get('product_id')
+        variant_id = data.get('variant_id')
+        
+        try:
+            data['product'] = Product.objects.get(id=product_id, is_active=True)
+        except Product.DoesNotExist:
+            raise serializers.ValidationError({"product_id": "Product not found or inactive."})
+        
+        if variant_id:
+            try:
+                variant = ProductVariant.objects.get(id=variant_id, is_available=True)
+                if variant.product_id != product_id:
+                    raise serializers.ValidationError({"variant_id": "Variant does not belong to this product."})
+                data['variant'] = variant
+            except ProductVariant.DoesNotExist:
+                raise serializers.ValidationError({"variant_id": "Variant not found or unavailable."})
+        else:
+            data['variant'] = None
+        
+        return data
+
+
+class CartSerializer(serializers.ModelSerializer):
+    """Serializer for the full cart"""
+    items = CartItemSerializer(many=True, read_only=True)
+    total_items = serializers.IntegerField(read_only=True)
+    subtotal = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    
+    class Meta:
+        model = Cart
+        fields = ['id', 'items', 'total_items', 'subtotal', 'updated_at']
+        read_only_fields = ['id', 'updated_at']
+
+
+class CartMergeSerializer(serializers.Serializer):
+    """Serializer for merging localStorage cart with backend cart"""
+    items = serializers.ListField(
+        child=serializers.DictField(),
+        required=True
+    )
+    
+    def validate_items(self, value):
+        for item in value:
+            if 'product_id' not in item and 'id' not in item:
+                raise serializers.ValidationError("Each item must have product_id or id.")
+            if 'quantity' not in item:
+                raise serializers.ValidationError("Each item must have quantity.")
+        return value
+
+
+# ============ Order Serializers ============
+
+class OrderItemSerializer(serializers.ModelSerializer):
+    """Serializer for order items"""
+    has_review = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = OrderItem
+        fields = ['id', 'product_id', 'product_name', 'product_image', 'variant_info', 
+                  'sku', 'unit_price', 'quantity', 'line_total', 'has_review']
+        read_only_fields = ['id']
+    
+    def get_has_review(self, obj):
+        """Check if this order item has been reviewed"""
+        return hasattr(obj, 'review') and obj.review is not None
+
+
+class OrderSerializer(serializers.ModelSerializer):
+    """Serializer for orders (read)"""
+    items = OrderItemSerializer(many=True, read_only=True)
+    shipping_full_address = serializers.CharField(read_only=True)
+    shipping_address_id = serializers.IntegerField(source='shipping_address.id', read_only=True, allow_null=True)
+    
+    class Meta:
+        model = Order
+        fields = [
+            'id', 'order_number', 'status', 'subtotal', 'shipping_cost',
+            'tax', 'total',
+            # Shipping address reference
+            'shipping_address_id',
+            # Shipping address snapshot
+            'shipping_recipient_name', 'shipping_phone',
+            'shipping_street_address', 'shipping_barangay',
+            'shipping_city', 'shipping_province', 'shipping_region',
+            'shipping_postal_code', 'shipping_country',
+            'shipping_full_address',
+            # Payment & notes
+            'payment_method', 'customer_notes',
+            # Items
+            'items',
+            # Timestamps
+            'created_at', 'paid_at', 'shipped_at', 'delivered_at',
+        ]
+        read_only_fields = [
+            'id', 'order_number', 'status', 'subtotal', 'shipping_cost',
+            'tax', 'total', 'created_at', 'paid_at', 'shipped_at', 'delivered_at',
+        ]
+
+
+class OrderCreateSerializer(serializers.Serializer):
+    """Serializer for creating an order from cart using a saved address"""
+    address_id = serializers.IntegerField(help_text="ID of a saved UserAddress")
+    customer_notes = serializers.CharField(required=False, allow_blank=True, default='')
+    payment_method = serializers.CharField(max_length=50, required=False, allow_blank=True, default='')
+    
+    def validate_address_id(self, value):
+        """Validate the address exists and belongs to the requesting user"""
+        request = self.context.get('request')
+        if not request or not request.user:
+            raise serializers.ValidationError("Authentication required.")
+        
+        try:
+            address = UserAddress.objects.get(id=value, user=request.user)
+        except UserAddress.DoesNotExist:
+            raise serializers.ValidationError("Address not found or does not belong to you.")
+        
+        return value

@@ -9,6 +9,8 @@ import {
   Package,
   Palette,
   ArrowLeft,
+  Mail,
+  Phone,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import Header from "../components/Header";
@@ -119,9 +121,20 @@ export default function Dashboard() {
                   <h1 className="text-2xl md:text-3xl font-bold text-foreground">
                     {user?.displayName || "Welcome"}
                   </h1>
-                  <p className="text-muted-foreground">
-                    {user?.email || "Manage your account"}
-                  </p>
+                  <div className="flex flex-col gap-1 mt-1">
+                    {user?.email && (
+                      <p className="text-sm text-muted-foreground flex items-center gap-2">
+                        <Mail className="w-4 h-4" />
+                        {user.email}
+                      </p>
+                    )}
+                    {user?.phoneNumber && (
+                      <p className="text-sm text-muted-foreground flex items-center gap-2">
+                        <Phone className="w-4 h-4" />
+                        {user.phoneNumber}
+                      </p>
+                    )}
+                  </div>
                 </div>
               </div>
 

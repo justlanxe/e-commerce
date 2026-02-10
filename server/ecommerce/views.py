@@ -1,11 +1,13 @@
 from django.shortcuts import render
 from django.contrib.auth.models import User
+from django.db import IntegrityError
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
-from .serializers import ProductSerializer, CategorySerializer, UserSerializer
+from .serializers import ProductSerializer, CategorySerializer, UserSerializer, UserAddressSerializer
 from .emails import send_welcome_email, send_login_notification_email
+from users.models import UserProfile
 import logging
 
 logger = logging.getLogger(__name__)
@@ -117,9 +119,9 @@ def api_category_products(request, category_slug):
 @permission_classes([IsAuthenticated])
 def sync_user_profile(request):
     """
-    Sync Firebase user with Django User model.
+    Sync Firebase user with Django User model and UserProfile.
     Called after successful Firebase authentication.
-    Creates a new user if one doesn't exist, or updates existing user info.
+    Creates a new user + profile if one doesn't exist, or updates existing user info.
     """
     firebase_user = getattr(request, 'firebase_user', None)
     
@@ -131,84 +133,149 @@ def sync_user_profile(request):
     
     uid = firebase_user.get('uid')
     email = firebase_user.get('email')
-    phone_number = firebase_user.get('phone_number')
+    phone_number = firebase_user.get('phone_number', '')
     name = firebase_user.get('name', '')
-    picture = firebase_user.get('picture')
+    picture = firebase_user.get('picture', '')
     
-    # Determine username (email or phone or uid)
-    if email:
-        username = email
-    elif phone_number:
-        username = phone_number
-    else:
-        username = uid
+    # Try to get UserProfile first (most reliable method)
+    user_created = False
+    profile_created = False
     
-    # Split name into first and last
-    name_parts = name.split(' ', 1) if name else ['', '']
-    first_name = name_parts[0]
-    last_name = name_parts[1] if len(name_parts) > 1 else ''
-    
-    # Get or create user
     try:
-        user = User.objects.get(username=username)
-        created = False
-        print(f"[sync_user_profile] Existing user found: {username}")
+        profile = UserProfile.objects.select_related('user').get(firebase_uid=uid)
+        user = profile.user
+        print(f"[sync_user_profile] Existing user found via UserProfile: {user.username}")
         
         # Update user info if changed
-        updated = False
+        user_updated = False
         if email and user.email != email:
             user.email = email
-            updated = True
+            user_updated = True
+        
+        name_parts = name.split(' ', 1) if name else ['', '']
+        first_name = name_parts[0]
+        last_name = name_parts[1] if len(name_parts) > 1 else ''
+        
         if first_name and user.first_name != first_name:
             user.first_name = first_name
-            updated = True
+            user_updated = True
         if last_name and user.last_name != last_name:
             user.last_name = last_name
-            updated = True
+            user_updated = True
         
-        if updated:
+        if user_updated:
             user.save()
-            print(f"[sync_user_profile] User info updated for {username}")
-            
-    except User.DoesNotExist:
-        print(f"[sync_user_profile] Creating NEW user: {username}")
-        user = User.objects.create_user(
-            username=username,
-            email=email or '',
-            first_name=first_name,
-            last_name=last_name,
-        )
-        user.set_unusable_password()
-        user.save()
-        created = True
-        print(f"[sync_user_profile] New user created successfully: {username}")
+            print(f"[sync_user_profile] User info updated for {user.username}")
         
-        # Send welcome email to new users
+        # Update profile info from Firebase
+        profile_updated = False
+        if phone_number and profile.phone_number != phone_number:
+            profile.phone_number = phone_number
+            profile_updated = True
+        if picture and profile.photo_url != picture:
+            profile.photo_url = picture
+            profile_updated = True
+        
+        if profile_updated:
+            profile.save()
+            print(f"[sync_user_profile] UserProfile updated for {user.username}")
+            
+    except UserProfile.DoesNotExist:
+        # UserProfile doesn't exist - check if User exists (legacy migration path)
+        # Determine username
         if email:
-            print(f"[Email] Attempting to send welcome email to NEW user: {email}")
-            try:
-                result = send_welcome_email(user)
-                print(f"[Email] Welcome email sent - Result: {result}")
-            except Exception as e:
-                print(f"[Email] FAILED to send welcome email: {str(e)}")
-                import traceback
-                traceback.print_exc()
-                logger.error(f"Failed to send welcome email to {email}: {str(e)}")
+            username = email
+        elif phone_number:
+            username = phone_number
         else:
-            print(f"[Email] No email address for new user {username}, skipping welcome email")
-    
-    # Send login notification for existing users (optional - can be commented out if too frequent)
-    # if not created and email:
-    #     try:
-    #         send_login_notification_email(user)
-    #     except Exception as e:
-    #         logger.error(f"Failed to send login notification to {email}: {str(e)}")
+            username = uid
+        
+        name_parts = name.split(' ', 1) if name else ['', '']
+        first_name = name_parts[0]
+        last_name = name_parts[1] if len(name_parts) > 1 else ''
+        
+        try:
+            user = User.objects.get(username=username)
+            print(f"[sync_user_profile] Found legacy user without profile: {username}")
+            
+            # Create UserProfile for existing user
+            try:
+                profile = UserProfile.objects.create(
+                    user=user,
+                    firebase_uid=uid,
+                    phone_number=phone_number,
+                    photo_url=picture
+                )
+                profile_created = True
+                print(f"[sync_user_profile] Created UserProfile for existing user: {username}")
+            except IntegrityError:
+                # Profile might have been created concurrently
+                profile = UserProfile.objects.get(firebase_uid=uid)
+                
+        except User.DoesNotExist:
+            # Create new user and profile
+            print(f"[sync_user_profile] Creating NEW user and profile: {username}")
+            
+            try:
+                user = User.objects.create_user(
+                    username=username,
+                    email=email or '',
+                    first_name=first_name,
+                    last_name=last_name,
+                )
+                user.set_unusable_password()
+                user.save()
+                user_created = True
+                
+                # Create UserProfile
+                profile = UserProfile.objects.create(
+                    user=user,
+                    firebase_uid=uid,
+                    phone_number=phone_number,
+                    photo_url=picture
+                )
+                profile_created = True
+                
+                print(f"[sync_user_profile] New user and profile created: {username}")
+                
+                # Send welcome email to new users
+                if email:
+                    print(f"[Email] Attempting to send welcome email to NEW user: {email}")
+                    try:
+                        result = send_welcome_email(user)
+                        print(f"[Email] Welcome email sent - Result: {result}")
+                    except Exception as e:
+                        print(f"[Email] FAILED to send welcome email: {str(e)}")
+                        import traceback
+                        traceback.print_exc()
+                        logger.error(f"Failed to send welcome email to {email}: {str(e)}")
+                else:
+                    print(f"[Email] No email address for new user {username}, skipping welcome email")
+                    
+            except IntegrityError:
+                # Handle concurrent creation - try to get by firebase_uid
+                try:
+                    profile = UserProfile.objects.select_related('user').get(firebase_uid=uid)
+                    user = profile.user
+                except UserProfile.DoesNotExist:
+                    # Last resort fallback
+                    user = User.objects.get(username=username)
+                    profile, _ = UserProfile.objects.get_or_create(
+                        user=user,
+                        defaults={
+                            'firebase_uid': uid,
+                            'phone_number': phone_number,
+                            'photo_url': picture
+                        }
+                    )
     
     serializer = UserSerializer(user)
     return Response({
         'user': serializer.data,
-        'created': created,
+        'created': user_created,
         'firebase_uid': uid,
+        'phone_number': phone_number,
+        'photo_url': picture,
     })
 
 
@@ -216,10 +283,24 @@ def sync_user_profile(request):
 @permission_classes([IsAuthenticated])
 def get_user_profile(request):
     """
-    Get the current authenticated user's profile.
+    Get the current authenticated user's profile with complete information.
+    Includes UserProfile data and addresses.
     """
     user = request.user
     firebase_user = getattr(request, 'firebase_user', {})
+    
+    # Get UserProfile if exists
+    try:
+        profile = user.profile
+        phone_number = profile.phone_number
+        photo_url = profile.photo_url
+    except UserProfile.DoesNotExist:
+        phone_number = ''
+        photo_url = ''
+    
+    # Get user addresses
+    addresses = user.addresses.all()
+    addresses_data = UserAddressSerializer(addresses, many=True).data
     
     serializer = UserSerializer(user)
     return Response({
@@ -227,6 +308,9 @@ def get_user_profile(request):
         'firebase_uid': firebase_user.get('uid'),
         'email_verified': firebase_user.get('email_verified', False),
         'provider': firebase_user.get('firebase', {}).get('sign_in_provider', 'unknown'),
+        'phone_number': phone_number,
+        'photo_url': photo_url,
+        'addresses': addresses_data,
     })
 
 

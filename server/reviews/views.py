@@ -1,0 +1,122 @@
+from rest_framework import viewsets, status
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from orders.models import OrderItem
+from .models import Review
+from .serializers import ReviewSerializer, ReviewCreateSerializer, ReviewUpdateSerializer
+
+
+class ReviewViewSet(viewsets.GenericViewSet):
+    """
+    ViewSet for managing product reviews.
+    - list: Public (filter by product_id query param)
+    - create: Authenticated + verified purchase
+    - update/destroy: Authenticated + review author only
+    """
+    serializer_class = ReviewSerializer
+    
+    def get_permissions(self):
+        if self.action in ['list', 'retrieve']:
+            return [AllowAny()]
+        return [IsAuthenticated()]
+    
+    def get_queryset(self):
+        """Filter reviews, optionally by product"""
+        queryset = Review.objects.filter(is_approved=True).select_related('user', 'product', 'order_item')
+        product_id = self.request.query_params.get('product_id')
+        if product_id:
+            queryset = queryset.filter(product_id=product_id)
+        return queryset
+    
+    def list(self, request):
+        """List reviews (public). Filter by ?product_id=<id>"""
+        queryset = self.get_queryset()
+        serializer = ReviewSerializer(queryset, many=True)
+        return Response(serializer.data)
+    
+    def retrieve(self, request, pk=None):
+        """Get a specific review"""
+        try:
+            review = Review.objects.get(pk=pk, is_approved=True)
+        except Review.DoesNotExist:
+            return Response({'error': 'Review not found'}, status=status.HTTP_404_NOT_FOUND)
+        
+        serializer = ReviewSerializer(review)
+        return Response(serializer.data)
+    
+    def create(self, request):
+        """Create a review for a verified purchase"""
+        serializer = ReviewCreateSerializer(data=request.data, context={'request': request})
+        
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        
+        order_item_id = serializer.validated_data['order_item_id']
+        order_item = OrderItem.objects.select_related('order', 'product').get(id=order_item_id)
+        
+        review = Review.objects.create(
+            user=request.user,
+            product=order_item.product,
+            order_item=order_item,
+            rating=serializer.validated_data['rating'],
+            title=serializer.validated_data.get('title', ''),
+            comment=serializer.validated_data['comment'],
+            image_url=serializer.validated_data.get('image_url', ''),
+        )
+        
+        response_serializer = ReviewSerializer(review)
+        return Response(response_serializer.data, status=status.HTTP_201_CREATED)
+    
+    def update(self, request, pk=None):
+        """Update a review (author only)"""
+        try:
+            review = Review.objects.get(pk=pk, user=request.user)
+        except Review.DoesNotExist:
+            return Response({'error': 'Review not found'}, status=status.HTTP_404_NOT_FOUND)
+        
+        serializer = ReviewUpdateSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        
+        for field, value in serializer.validated_data.items():
+            setattr(review, field, value)
+        review.save()
+        
+        response_serializer = ReviewSerializer(review)
+        return Response(response_serializer.data)
+    
+    def destroy(self, request, pk=None):
+        """Delete a review (author only)"""
+        try:
+            review = Review.objects.get(pk=pk, user=request.user)
+        except Review.DoesNotExist:
+            return Response({'error': 'Review not found'}, status=status.HTTP_404_NOT_FOUND)
+        
+        review.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+    
+    @action(detail=False, methods=['get'], url_path='my-reviews')
+    def my_reviews(self, request):
+        """Get all reviews by the authenticated user"""
+        reviews = Review.objects.filter(user=request.user).select_related('product', 'order_item')
+        serializer = ReviewSerializer(reviews, many=True)
+        return Response(serializer.data)
+    
+    @action(detail=False, methods=['get'], url_path='reviewable')
+    def reviewable_items(self, request):
+        """Get order items that the user can still review (delivered + not yet reviewed)"""
+        from orders.serializers import OrderItemSerializer
+        from orders.models import Order
+        
+        # Get delivered orders for this user
+        delivered_orders = Order.objects.filter(user=request.user, status='delivered')
+        
+        # Get order items from delivered orders that don't have reviews yet
+        reviewable = OrderItem.objects.filter(
+            order__in=delivered_orders,
+            review__isnull=True
+        ).select_related('product', 'variant', 'order')
+        
+        serializer = OrderItemSerializer(reviewable, many=True)
+        return Response(serializer.data)

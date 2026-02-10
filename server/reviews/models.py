@@ -1,0 +1,77 @@
+from django.db import models
+from django.core.validators import MinValueValidator, MaxValueValidator
+from django.contrib.auth.models import User
+from products.models import Product
+from orders.models import OrderItem
+
+
+class Review(models.Model):
+    """
+    Product reviews tied to verified purchases.
+    One review per order item — users can review the same product multiple times 
+    if they ordered it in separate orders.
+    """
+    
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='reviews')
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='reviews')
+    order_item = models.OneToOneField(
+        OrderItem, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='review',
+        help_text="The order item this review is for (verified purchase)"
+    )
+    
+    # Review content
+    rating = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(5)],
+        help_text="Rating from 1 to 5 stars"
+    )
+    title = models.CharField(max_length=200, blank=True, default='')
+    comment = models.TextField()
+    image_url = models.URLField(max_length=500, blank=True, default='',
+                                help_text="Optional review photo URL")
+    
+    # Moderation
+    is_approved = models.BooleanField(default=True, help_text="Set to False to hide this review")
+    
+    # Timestamps
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['product', '-created_at']),
+            models.Index(fields=['user']),
+            models.Index(fields=['is_approved']),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'order_item'],
+                name='unique_review_per_order_item',
+                condition=models.Q(order_item__isnull=False),
+            ),
+        ]
+    
+    def __str__(self):
+        return f"{self.user.username} - {self.product.name} ({self.rating}\u2605)"
+    
+    def clean(self):
+        """Validate that the review is for a verified purchase"""
+        from django.core.exceptions import ValidationError
+        
+        if self.order_item:
+            # Ensure the order item belongs to this user
+            if self.order_item.order.user != self.user:
+                raise ValidationError("You can only review products from your own orders.")
+            
+            # Ensure the order is delivered
+            if self.order_item.order.status != 'delivered':
+                raise ValidationError("You can only review products from delivered orders.")
+            
+            # Ensure the order item matches the product
+            if self.order_item.product and self.order_item.product != self.product:
+                raise ValidationError("The order item does not match the product being reviewed.")
+    
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)

@@ -5,11 +5,13 @@ import os
 import json
 import time
 import jwt
+from pathlib import Path
 from datetime import datetime, timedelta
 import firebase_admin
 from firebase_admin import auth, credentials
 from functools import lru_cache
 from decouple import config
+from django.conf import settings
 
 
 def _get_project_id() -> str | None:
@@ -42,14 +44,23 @@ def initialize_firebase():
 
     # Option 1: Service account file path
     service_account_path = config('FIREBASE_SERVICE_ACCOUNT_PATH', default=None)
-    print(f"[Firebase] Service account path: {service_account_path}")
-    if service_account_path and os.path.exists(service_account_path):
-        print(f"[Firebase] Loading service account from: {service_account_path}")
-        cred = credentials.Certificate(service_account_path)
-        options = {"projectId": project_id} if project_id else None
-        app = firebase_admin.initialize_app(cred, options)
-        print("[Firebase] Firebase initialized successfully")
-        return app
+    print(f"[Firebase] Service account path from config: {service_account_path}")
+    if service_account_path:
+        # Resolve relative paths against Django's BASE_DIR
+        path_obj = Path(service_account_path)
+        if not path_obj.is_absolute():
+            service_account_path = str(settings.BASE_DIR / service_account_path)
+            print(f"[Firebase] Resolved to absolute path: {service_account_path}")
+        
+        if os.path.exists(service_account_path):
+            print(f"[Firebase] Loading service account from: {service_account_path}")
+            cred = credentials.Certificate(service_account_path)
+            options = {"projectId": project_id} if project_id else None
+            app = firebase_admin.initialize_app(cred, options)
+            print("[Firebase] Firebase initialized successfully")
+            return app
+        else:
+            print(f"[Firebase] Service account file not found at: {service_account_path}")
     
     # Option 2: Service account JSON from environment variable
     service_account_json = config('FIREBASE_SERVICE_ACCOUNT_JSON', default=None)

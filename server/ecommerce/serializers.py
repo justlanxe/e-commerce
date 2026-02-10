@@ -1,6 +1,8 @@
 from rest_framework import serializers
 from django.contrib.auth.models import User
-from products.models import Product, ProductVariant, ProductImage, Cart, CartItem, Order, OrderItem, Wishlist, WishlistItem
+from products.models import Product, ProductVariant, ProductImage, Wishlist, WishlistItem
+from orders.models import Cart, CartItem, Order, OrderItem
+from users.models import UserAddress
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -222,41 +224,51 @@ class CartMergeSerializer(serializers.Serializer):
 
 class OrderItemSerializer(serializers.ModelSerializer):
     """Serializer for order items"""
+    has_review = serializers.SerializerMethodField()
     
     class Meta:
         model = OrderItem
-        fields = ['id', 'product_id', 'product_name', 'variant_info', 'sku', 
-                  'unit_price', 'quantity', 'line_total']
+        fields = ['id', 'product_id', 'product_name', 'product_image', 'variant_info', 
+                  'sku', 'unit_price', 'quantity', 'line_total', 'has_review']
         read_only_fields = ['id']
+    
+    def get_has_review(self, obj):
+        """Check if this order item has been reviewed"""
+        return hasattr(obj, 'review') and obj.review is not None
 
 
 class OrderSerializer(serializers.ModelSerializer):
     """Serializer for orders"""
     items = OrderItemSerializer(many=True, read_only=True)
+    shipping_full_address = serializers.CharField(read_only=True)
+    shipping_address_id = serializers.IntegerField(source='shipping_address.id', read_only=True, allow_null=True)
     
     class Meta:
         model = Order
-        fields = ['id', 'order_number', 'status', 'subtotal', 'shipping_cost', 
-                  'tax', 'total', 'shipping_name', 'shipping_address_line1', 
-                  'shipping_address_line2', 'shipping_city', 'shipping_state', 
-                  'shipping_postal_code', 'shipping_country', 'shipping_phone',
-                  'payment_method', 'customer_notes', 'items', 
-                  'created_at', 'paid_at', 'shipped_at', 'delivered_at']
-        read_only_fields = ['id', 'order_number', 'status', 'subtotal', 'shipping_cost', 
-                           'tax', 'total', 'created_at', 'paid_at', 'shipped_at', 'delivered_at']
+        fields = [
+            'id', 'order_number', 'status', 'subtotal', 'shipping_cost',
+            'tax', 'total',
+            'shipping_address_id',
+            'shipping_recipient_name', 'shipping_phone',
+            'shipping_street_address', 'shipping_barangay',
+            'shipping_city', 'shipping_province', 'shipping_region',
+            'shipping_postal_code', 'shipping_country',
+            'shipping_full_address',
+            'payment_method', 'customer_notes',
+            'items',
+            'created_at', 'paid_at', 'shipped_at', 'delivered_at',
+        ]
+        read_only_fields = [
+            'id', 'order_number', 'status', 'subtotal', 'shipping_cost',
+            'tax', 'total', 'created_at', 'paid_at', 'shipped_at', 'delivered_at',
+        ]
 
 
 class OrderCreateSerializer(serializers.Serializer):
-    """Serializer for creating an order from cart"""
-    shipping_name = serializers.CharField(max_length=200)
-    shipping_address_line1 = serializers.CharField(max_length=255)
-    shipping_address_line2 = serializers.CharField(max_length=255, required=False, allow_blank=True)
-    shipping_city = serializers.CharField(max_length=100)
-    shipping_state = serializers.CharField(max_length=100)
-    shipping_postal_code = serializers.CharField(max_length=20)
-    shipping_country = serializers.CharField(max_length=100, default='Philippines')
-    shipping_phone = serializers.CharField(max_length=20, required=False, allow_blank=True)
-    customer_notes = serializers.CharField(required=False, allow_blank=True)
+    """Serializer for creating an order from cart using a saved address"""
+    address_id = serializers.IntegerField(help_text="ID of a saved UserAddress")
+    customer_notes = serializers.CharField(required=False, allow_blank=True, default='')
+    payment_method = serializers.CharField(max_length=50, required=False, allow_blank=True, default='')
 
 
 # ============ Wishlist Serializers ============
@@ -322,3 +334,50 @@ class WishlistMergeSerializer(serializers.Serializer):
             if 'product_id' not in item and 'productId' not in item and 'id' not in item:
                 raise serializers.ValidationError("Each item must have product_id, productId, or id.")
         return value
+
+
+class UserAddressSerializer(serializers.ModelSerializer):
+    """Serializer for user addresses - read operations"""
+    label_display = serializers.CharField(source='get_label_display', read_only=True)
+    full_address = serializers.CharField(read_only=True)
+    
+    class Meta:
+        model = UserAddress
+        fields = [
+            'id', 'label', 'label_display', 'recipient_name', 'phone',
+            'street_address', 'barangay', 'city', 'province', 'region',
+            'postal_code', 'country', 'region_code', 'province_code',
+            'city_code', 'barangay_code', 'is_default', 'notes', 'full_address',
+            'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class UserAddressCreateUpdateSerializer(serializers.ModelSerializer):
+    """Serializer for creating/updating user addresses"""
+    
+    class Meta:
+        model = UserAddress
+        fields = [
+            'label', 'recipient_name', 'phone', 'street_address',
+            'barangay', 'city', 'province', 'region', 'postal_code',
+            'country', 'region_code', 'province_code', 'city_code',
+            'barangay_code', 'is_default', 'notes'
+        ]
+    
+    def validate_postal_code(self, value):
+        """Validate Philippine postal code format"""
+        if value and not value.isdigit():
+            raise serializers.ValidationError("Postal code must contain only digits.")
+        if value and len(value) != 4:
+            raise serializers.ValidationError("Philippine postal code must be 4 digits.")
+        return value
+    
+    def validate(self, data):
+        """Additional validation"""
+        # Ensure required fields
+        required_fields = ['recipient_name', 'phone', 'street_address', 'barangay', 'city', 'region', 'postal_code']
+        for field in required_fields:
+            if not data.get(field):
+                raise serializers.ValidationError({field: f"{field.replace('_', ' ').title()} is required."})
+        return data
