@@ -267,15 +267,13 @@ class OrderViewSet(viewsets.GenericViewSet):
             # Calculate pricing
             subtotal = sum(item.line_total for item in cart_items)
             shipping_cost = 0  # TODO: Calculate based on address/weight
-            tax = 0  # TODO: Calculate tax
-            total = subtotal + shipping_cost + tax
+            total = subtotal + shipping_cost
             
             # Create the order with PSGC address snapshot
             order = Order.objects.create(
                 user=request.user,
                 subtotal=subtotal,
                 shipping_cost=shipping_cost,
-                tax=tax,
                 total=total,
                 # Address reference
                 shipping_address=address,

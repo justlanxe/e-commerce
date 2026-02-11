@@ -95,7 +95,6 @@ class Order(models.Model):
     # Pricing
     subtotal = models.DecimalField(max_digits=10, decimal_places=2)
     shipping_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
-    tax = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     total = models.DecimalField(max_digits=10, decimal_places=2)
     
     # Reference to saved address (nullable — address can be deleted later)

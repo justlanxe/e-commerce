@@ -272,7 +272,6 @@ export interface OrderResponse {
   items: OrderItemResponse[];
   subtotal: number;
   shipping_cost: number;
-  tax: number;
   total: number;
   shipping_address_id: number | null;
   shipping_recipient_name: string;
@@ -329,6 +328,17 @@ export interface ReviewUpdateInput {
   title?: string;
   comment?: string;
   image_url?: string;
+}
+
+// Wishlist types
+export interface WishlistItem {
+  id: number;
+  product_id: number;
+  product_name: string;
+  product_price: number;
+  product_image?: string;
+  product_category?: string;
+  added_at: string;
 }
 
 // User Address types
@@ -549,6 +559,23 @@ export const apiService = {
     return response.data;
   },
 
+  // Wishlist API
+  getWishlist: async (): Promise<WishlistItem[]> => {
+    const response = await api.get("/wishlist/");
+    return response.data.items || [];
+  },
+
+  addToWishlist: async (productId: number): Promise<WishlistItem> => {
+    const response = await api.post("/wishlist/items/", {
+      product_id: productId,
+    });
+    return response.data;
+  },
+
+  removeFromWishlist: async (itemId: number): Promise<void> => {
+    await api.delete(`/wishlist/items/${itemId}/remove/`);
+  },
+
   // Admin API functions
   admin: {
     // Products management
@@ -660,19 +687,24 @@ export const apiService = {
 
   // Reviews API
   reviews: {
-    getByProduct: async (productId: number | string): Promise<ReviewResponse[]> => {
-      const response = await api.get('/reviews/', {
+    getByProduct: async (
+      productId: number | string,
+    ): Promise<ReviewResponse[]> => {
+      const response = await api.get("/reviews/", {
         params: { product_id: productId },
       });
       return response.data;
     },
 
     create: async (data: ReviewCreateInput): Promise<ReviewResponse> => {
-      const response = await api.post('/reviews/', data);
+      const response = await api.post("/reviews/", data);
       return response.data;
     },
 
-    update: async (id: number, data: ReviewUpdateInput): Promise<ReviewResponse> => {
+    update: async (
+      id: number,
+      data: ReviewUpdateInput,
+    ): Promise<ReviewResponse> => {
       const response = await api.put(`/reviews/${id}/`, data);
       return response.data;
     },
@@ -682,12 +714,12 @@ export const apiService = {
     },
 
     getMyReviews: async (): Promise<ReviewResponse[]> => {
-      const response = await api.get('/reviews/my-reviews/');
+      const response = await api.get("/reviews/my-reviews/");
       return response.data;
     },
 
     getReviewableItems: async (): Promise<OrderItemResponse[]> => {
-      const response = await api.get('/reviews/reviewable/');
+      const response = await api.get("/reviews/reviewable/");
       return response.data;
     },
   },

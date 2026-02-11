@@ -247,7 +247,7 @@ class OrderSerializer(serializers.ModelSerializer):
         model = Order
         fields = [
             'id', 'order_number', 'status', 'subtotal', 'shipping_cost',
-            'tax', 'total',
+            'total',
             'shipping_address_id',
             'shipping_recipient_name', 'shipping_phone',
             'shipping_street_address', 'shipping_barangay',
@@ -260,7 +260,7 @@ class OrderSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             'id', 'order_number', 'status', 'subtotal', 'shipping_cost',
-            'tax', 'total', 'created_at', 'paid_at', 'shipped_at', 'delivered_at',
+            'total', 'created_at', 'paid_at', 'shipped_at', 'delivered_at',
         ]
 
 

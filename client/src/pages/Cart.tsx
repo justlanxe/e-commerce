@@ -47,8 +47,7 @@ const Cart: React.FC = () => {
     return sum + item.price * item.quantity;
   }, 0);
   const shipping = subtotal > 50 ? 0 : 5.99;
-  const tax = subtotal * 0.08;
-  const total = subtotal + shipping + tax;
+  const total = subtotal + shipping;
 
   const handleRemove = async (id: string) => {
     setUpdatingItems((prev) => new Set(prev).add(id));
@@ -481,10 +480,6 @@ const Cart: React.FC = () => {
                           `$${shipping.toFixed(2)}`
                         )}
                       </span>
-                    </div>
-                    <div className="flex items-center justify-between text-foreground">
-                      <span>Tax</span>
-                      <span className="font-semibold">${tax.toFixed(2)}</span>
                     </div>
 
                     {shipping > 0 && (

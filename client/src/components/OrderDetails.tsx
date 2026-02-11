@@ -149,9 +149,7 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
               }
               strokeWidth="3"
               fill="none"
-              strokeDasharray={
-                isCancelled ? "10,5" : isCompleted ? "0" : "5,5"
-              }
+              strokeDasharray={isCancelled ? "10,5" : isCompleted ? "0" : "5,5"}
             />
           </svg>
 
@@ -211,11 +209,9 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
       },
       {
         label: "Out for Delivery",
-        completed:
-          (tabStatus === "to_receive" || isCompleted) && !isCancelled,
+        completed: (tabStatus === "to_receive" || isCompleted) && !isCancelled,
         icon: Truck,
-        current:
-          tabStatus === "to_receive" && !isCompleted && !isCancelled,
+        current: tabStatus === "to_receive" && !isCompleted && !isCancelled,
         cancelled: isCancelled,
       },
       {
@@ -469,7 +465,8 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
                             </p>
                             {item.quantity > 1 && (
                               <p className="text-xs text-muted-foreground">
-                                ₱{parseFloat(String(item.unit_price)).toFixed(2)}{" "}
+                                ₱
+                                {parseFloat(String(item.unit_price)).toFixed(2)}{" "}
                                 each
                               </p>
                             )}
@@ -513,12 +510,6 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
                   <span className="text-muted-foreground">Shipping</span>
                   <span className="text-foreground">
                     ₱{parseFloat(String(order.shipping_cost)).toFixed(2)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-muted-foreground">Tax (VAT 12%)</span>
-                  <span className="text-foreground">
-                    ₱{parseFloat(String(order.tax)).toFixed(2)}
                   </span>
                 </div>
                 <div className="border-t border-border pt-2">

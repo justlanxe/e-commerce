@@ -16,7 +16,12 @@ import { useToast } from "../context/ToastContext";
 import { apiService } from "../services/api";
 
 const Checkout: React.FC = () => {
-  const { cartItems, getCartTotal, clearCart, isLoading: cartLoading } = useCart();
+  const {
+    cartItems,
+    getCartTotal,
+    clearCart,
+    isLoading: cartLoading,
+  } = useCart();
   const { user } = useAuth();
   const { addToast } = useToast();
   const navigate = useNavigate();
@@ -34,7 +39,9 @@ const Checkout: React.FC = () => {
     country: "Philippines",
   });
 
-  const [selectedAddressId, setSelectedAddressId] = useState<number | null>(null);
+  const [selectedAddressId, setSelectedAddressId] = useState<number | null>(
+    null,
+  );
   const [addressLoading, setAddressLoading] = useState(true);
   const [paymentMethod, setPaymentMethod] = useState("gcash");
   const [isProcessing, setIsProcessing] = useState(false);
@@ -77,7 +84,8 @@ const Checkout: React.FC = () => {
               ? `${defaultAddr.street_address}, ${defaultAddr.barangay}`
               : prev.address,
             city: defaultAddr.city || prev.city,
-            province: defaultAddr.province || defaultAddr.region || prev.province,
+            province:
+              defaultAddr.province || defaultAddr.region || prev.province,
             zipCode: defaultAddr.postal_code || prev.zipCode,
             country: defaultAddr.country || "Philippines",
           }));
@@ -109,8 +117,7 @@ const Checkout: React.FC = () => {
 
   const subtotal = getCartTotal();
   const shipping = subtotal > 50 ? 0 : 5.99;
-  const tax = subtotal * 0.12; // 12% VAT in Philippines
-  const total = subtotal + shipping + tax;
+  const total = subtotal + shipping;
 
   const handleInputChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
@@ -154,7 +161,9 @@ const Checkout: React.FC = () => {
       );
       navigate("/dashboard");
     } catch (err: unknown) {
-      const error = err as { response?: { data?: { error?: string; detail?: string } } };
+      const error = err as {
+        response?: { data?: { error?: string; detail?: string } };
+      };
       const message =
         error?.response?.data?.error ||
         error?.response?.data?.detail ||
@@ -270,145 +279,145 @@ const Checkout: React.FC = () => {
                       <span>Loading your saved address...</span>
                     </div>
                   ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-foreground mb-2">
-                        First Name *
-                      </label>
-                      <input
-                        type="text"
-                        name="firstName"
-                        required
-                        value={billingInfo.firstName}
-                        onChange={handleInputChange}
-                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
-                        placeholder="Enter your first name"
-                      />
-                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-sm font-medium text-foreground mb-2">
+                          First Name *
+                        </label>
+                        <input
+                          type="text"
+                          name="firstName"
+                          required
+                          value={billingInfo.firstName}
+                          onChange={handleInputChange}
+                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                          placeholder="Enter your first name"
+                        />
+                      </div>
 
-                    <div>
-                      <label className="block text-sm font-medium text-foreground mb-2">
-                        Last Name *
-                      </label>
-                      <input
-                        type="text"
-                        name="lastName"
-                        required
-                        value={billingInfo.lastName}
-                        onChange={handleInputChange}
-                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
-                        placeholder="Enter your last name"
-                      />
-                    </div>
+                      <div>
+                        <label className="block text-sm font-medium text-foreground mb-2">
+                          Last Name *
+                        </label>
+                        <input
+                          type="text"
+                          name="lastName"
+                          required
+                          value={billingInfo.lastName}
+                          onChange={handleInputChange}
+                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                          placeholder="Enter your last name"
+                        />
+                      </div>
 
-                    <div>
-                      <label className="block text-sm font-medium text-foreground mb-2">
-                        Email Address *
-                      </label>
-                      <input
-                        type="email"
-                        name="email"
-                        required
-                        value={billingInfo.email}
-                        onChange={handleInputChange}
-                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
-                        placeholder="Enter your email"
-                      />
-                    </div>
+                      <div>
+                        <label className="block text-sm font-medium text-foreground mb-2">
+                          Email Address *
+                        </label>
+                        <input
+                          type="email"
+                          name="email"
+                          required
+                          value={billingInfo.email}
+                          onChange={handleInputChange}
+                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                          placeholder="Enter your email"
+                        />
+                      </div>
 
-                    <div>
-                      <label className="block text-sm font-medium text-foreground mb-2">
-                        Phone Number *
-                      </label>
-                      <input
-                        type="tel"
-                        name="phone"
-                        required
-                        value={billingInfo.phone}
-                        onChange={handleInputChange}
-                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
-                        placeholder="+63 xxx xxx xxxx"
-                      />
-                    </div>
+                      <div>
+                        <label className="block text-sm font-medium text-foreground mb-2">
+                          Phone Number *
+                        </label>
+                        <input
+                          type="tel"
+                          name="phone"
+                          required
+                          value={billingInfo.phone}
+                          onChange={handleInputChange}
+                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                          placeholder="+63 xxx xxx xxxx"
+                        />
+                      </div>
 
-                    <div className="md:col-span-2">
-                      <label className="block text-sm font-medium text-foreground mb-2">
-                        Address *
-                      </label>
-                      <input
-                        type="text"
-                        name="address"
-                        required
-                        value={billingInfo.address}
-                        onChange={handleInputChange}
-                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
-                        placeholder="Enter your complete address"
-                      />
-                    </div>
+                      <div className="md:col-span-2">
+                        <label className="block text-sm font-medium text-foreground mb-2">
+                          Address *
+                        </label>
+                        <input
+                          type="text"
+                          name="address"
+                          required
+                          value={billingInfo.address}
+                          onChange={handleInputChange}
+                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                          placeholder="Enter your complete address"
+                        />
+                      </div>
 
-                    <div>
-                      <label className="block text-sm font-medium text-foreground mb-2">
-                        City *
-                      </label>
-                      <input
-                        type="text"
-                        name="city"
-                        required
-                        value={billingInfo.city}
-                        onChange={handleInputChange}
-                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
-                        placeholder="Enter your city"
-                      />
-                    </div>
+                      <div>
+                        <label className="block text-sm font-medium text-foreground mb-2">
+                          City *
+                        </label>
+                        <input
+                          type="text"
+                          name="city"
+                          required
+                          value={billingInfo.city}
+                          onChange={handleInputChange}
+                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                          placeholder="Enter your city"
+                        />
+                      </div>
 
-                    <div>
-                      <label className="block text-sm font-medium text-foreground mb-2">
-                        Province *
-                      </label>
-                      <select
-                        name="province"
-                        required
-                        value={billingInfo.province}
-                        onChange={handleInputChange}
-                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
-                      >
-                        <option value="">Select Province</option>
-                        {philippineProvinces.map((province) => (
-                          <option key={province} value={province}>
-                            {province}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                      <div>
+                        <label className="block text-sm font-medium text-foreground mb-2">
+                          Province *
+                        </label>
+                        <select
+                          name="province"
+                          required
+                          value={billingInfo.province}
+                          onChange={handleInputChange}
+                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                        >
+                          <option value="">Select Province</option>
+                          {philippineProvinces.map((province) => (
+                            <option key={province} value={province}>
+                              {province}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
 
-                    <div>
-                      <label className="block text-sm font-medium text-foreground mb-2">
-                        ZIP Code *
-                      </label>
-                      <input
-                        type="text"
-                        name="zipCode"
-                        required
-                        value={billingInfo.zipCode}
-                        onChange={handleInputChange}
-                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
-                        placeholder="Enter ZIP code"
-                      />
-                    </div>
+                      <div>
+                        <label className="block text-sm font-medium text-foreground mb-2">
+                          ZIP Code *
+                        </label>
+                        <input
+                          type="text"
+                          name="zipCode"
+                          required
+                          value={billingInfo.zipCode}
+                          onChange={handleInputChange}
+                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                          placeholder="Enter ZIP code"
+                        />
+                      </div>
 
-                    <div>
-                      <label className="block text-sm font-medium text-foreground mb-2">
-                        Country
-                      </label>
-                      <input
-                        type="text"
-                        name="country"
-                        value={billingInfo.country}
-                        readOnly
-                        className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-100 dark:bg-gray-800 text-muted-foreground"
-                      />
+                      <div>
+                        <label className="block text-sm font-medium text-foreground mb-2">
+                          Country
+                        </label>
+                        <input
+                          type="text"
+                          name="country"
+                          value={billingInfo.country}
+                          readOnly
+                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-100 dark:bg-gray-800 text-muted-foreground"
+                        />
+                      </div>
                     </div>
-                  </div>
                   )}
                 </div>
 
@@ -538,10 +547,6 @@ const Checkout: React.FC = () => {
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Shipping</span>
                     <span className="font-medium">${shipping.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">VAT (12%)</span>
-                    <span className="font-medium">${tax.toFixed(2)}</span>
                   </div>
                   <div className="border-t border-gray-200 dark:border-gray-800 pt-3">
                     <div className="flex justify-between">

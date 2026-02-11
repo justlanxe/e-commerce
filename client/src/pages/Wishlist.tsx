@@ -1,0 +1,184 @@
+import React, { useEffect } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { Trash2, ShoppingCart, Heart } from "lucide-react";
+import Header from "../components/Header";
+import Footer from "../components/Footer";
+import { useWishlist } from "../context/WishlistContext";
+import { useCart } from "../context/CartContext";
+import { useToast } from "../context/ToastContext";
+
+const Wishlist: React.FC = () => {
+  const { wishlistItems, removeFromWishlist, isLoading } = useWishlist();
+  const { addToCart } = useCart();
+  const { addToast } = useToast();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
+
+  const handleRemove = async (itemId: number) => {
+    try {
+      await removeFromWishlist(itemId);
+      addToast("Removed from wishlist", "success");
+    } catch {
+      addToast("Failed to remove item", "error");
+    }
+  };
+
+  const handleAddToCart = async (item: {
+    product_id: number;
+    product_name: string;
+    product_price: number;
+    product_image?: string;
+  }) => {
+    try {
+      await addToCart({
+        id: `${item.product_id}`,
+        productId: item.product_id,
+        name: item.product_name,
+        price: item.product_price,
+        quantity: 1,
+        image: item.product_image,
+      });
+      addToast("Added to cart", "success");
+    } catch {
+      addToast("Failed to add to cart", "error");
+    }
+  };
+
+  const handleGoToProduct = (productId: number) => {
+    navigate(`/product/${productId}`);
+  };
+
+  if (isLoading) {
+    return (
+      <div className="relative flex min-h-screen flex-col">
+        <Header />
+        <div className="flex-grow flex justify-center items-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+        </div>
+        <Footer />
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative flex min-h-screen flex-col">
+      <Header />
+      <div className="flex-grow max-w-7xl mx-auto px-4 md:px-10 py-12 w-full">
+        <div className="mb-8">
+          <h1 className="text-3xl md:text-4xl font-bold text-foreground flex items-center gap-3">
+            My Wishlist
+          </h1>
+          <p className="text-muted-foreground mt-2">
+            {wishlistItems.length}{" "}
+            {wishlistItems.length === 1 ? "item" : "items"} saved
+          </p>
+        </div>
+
+        {wishlistItems.length === 0 ? (
+          <div className="text-center py-20 bg-card rounded-2xl border border-border">
+            <Heart className="mx-auto h-20 w-20 text-muted-foreground mb-6" />
+            <h2 className="text-2xl font-semibold text-foreground mb-2">
+              Your wishlist is empty
+            </h2>
+            <p className="text-muted-foreground mb-8">
+              Start adding products you love to your wishlist
+            </p>
+            <Link
+              to="/"
+              className="inline-flex items-center h-12 px-8 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300"
+            >
+              Continue Shopping
+            </Link>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            {wishlistItems.map((item) => (
+              <div
+                key={item.id}
+                className="group bg-card rounded-2xl border border-gray-200 dark:border-gray-800 overflow-hidden hover:shadow-xl hover:scale-[1.02] transition-all duration-300"
+              >
+                {/* Product Image */}
+                <div
+                  className="relative h-64 bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-800 cursor-pointer overflow-hidden"
+                  onClick={() => handleGoToProduct(item.product_id)}
+                >
+                  {item.product_image ? (
+                    <img
+                      src={item.product_image}
+                      alt={item.product_name}
+                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-muted-foreground">
+                      No Image
+                    </div>
+                  )}
+
+                  {/* Remove Button */}
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleRemove(item.id);
+                    }}
+                    className="absolute top-3 right-3 bg-white/90 dark:bg-gray-900/90 backdrop-blur-sm p-2.5 rounded-full shadow-lg hover:bg-red-50 dark:hover:bg-red-900/20 hover:scale-110 transition-all duration-300"
+                    aria-label="Remove from wishlist"
+                  >
+                    <Trash2 className="h-4 w-4 text-red-500" />
+                  </button>
+                </div>
+
+                {/* Product Info */}
+                <div className="p-5">
+                  <h3
+                    className="font-semibold text-foreground text-lg mb-2 cursor-pointer hover:text-primary transition-colors line-clamp-2 min-h-[3.5rem]"
+                    onClick={() => handleGoToProduct(item.product_id)}
+                  >
+                    {item.product_name}
+                  </h3>
+                  <p className="text-2xl font-bold text-primary mb-4">
+                    ${item.product_price.toFixed(2)}
+                  </p>
+
+                  {/* Actions */}
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => handleAddToCart(item)}
+                      className="flex-1 flex items-center justify-center gap-2 h-11 px-4 rounded-full bg-primary text-primary-foreground text-sm font-bold hover:brightness-95 hover:scale-105 transition-all duration-300"
+                    >
+                      <ShoppingCart className="h-4 w-4" />
+                      Add to Cart
+                    </button>
+                    <button
+                      onClick={() => handleGoToProduct(item.product_id)}
+                      className="h-11 px-5 rounded-full border-2 border-gray-200 dark:border-gray-800 hover:border-primary hover:scale-105 transition-all duration-300 text-foreground font-medium"
+                    >
+                      View
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Bottom Actions */}
+        {wishlistItems.length > 0 && (
+          <div className="mt-12 flex justify-center">
+            <Link
+              to="/"
+              className="h-12 px-8 flex items-center justify-center rounded-full border-2 border-gray-200 dark:border-gray-800 hover:border-primary hover:scale-105 transition-all duration-300 text-foreground font-medium"
+            >
+              Continue Shopping
+            </Link>
+          </div>
+        )}
+      </div>
+      <Footer />
+    </div>
+  );
+};
+
+export default Wishlist;

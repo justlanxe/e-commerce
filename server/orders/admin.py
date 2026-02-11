@@ -37,7 +37,7 @@ class OrderAdmin(admin.ModelAdmin):
             'fields': ('order_number', 'user', 'status')
         }),
         ('Pricing', {
-            'fields': ('subtotal', 'shipping_cost', 'tax', 'total')
+            'fields': ('subtotal', 'shipping_cost', 'total')
         }),
         ('Shipping Address', {
             'fields': (

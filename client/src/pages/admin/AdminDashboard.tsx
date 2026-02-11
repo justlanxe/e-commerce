@@ -144,7 +144,6 @@ export function AdminDashboard({
       breakdown: [
         { source: "Product Sales", amount: 0, percentage: 0 },
         { source: "Shipping", amount: 0, percentage: 0 },
-        { source: "Tax", amount: 0, percentage: 0 },
       ],
       trends: [
         { period: "This Month", amount: 0, change: 0 },

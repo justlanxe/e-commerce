@@ -325,6 +325,13 @@ const Category: React.FC = () => {
                         )}
                         {/* Hover overlay */}
                         <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
+
+                        {/* Out of Stock Indicator */}
+                        {!product.inStock && (
+                          <div className="absolute bottom-2 left-0 right-0 text-center text-red-500 text-sm font-bold tracking-wide drop-shadow-[0_0_10px_rgba(239,68,68,0.9)] z-10">
+                            Out of Stock
+                          </div>
+                        )}
                       </div>
                     </Link>
                     <div className="p-5">

@@ -28,7 +28,7 @@ const SearchResults: React.FC = () => {
     return allProducts.filter(
       (product) =>
         product.name.toLowerCase().includes(query.toLowerCase()) ||
-        product.category.toLowerCase().includes(query.toLowerCase())
+        product.category.toLowerCase().includes(query.toLowerCase()),
     );
   }, [query]);
 
@@ -107,7 +107,14 @@ const SearchResults: React.FC = () => {
                     to={`/product/${product.id}`}
                     className="group bg-card rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 hover:border-primary hover:shadow-lg hover:scale-105 transform transition-all duration-300"
                   >
-                    <div className="aspect-square bg-gradient-to-br from-primary/20 to-transparent group-hover:from-primary/30 transition-all duration-300"></div>
+                    <div className="aspect-square bg-gradient-to-br from-primary/20 to-transparent group-hover:from-primary/30 transition-all duration-300 relative">
+                      {/* Out of Stock Indicator */}
+                      {!product.inStock && (
+                        <div className="absolute bottom-2 left-0 right-0 text-center text-red-500 text-sm font-bold tracking-wide drop-shadow-[0_0_10px_rgba(239,68,68,0.9)] z-10">
+                          Out of Stock
+                        </div>
+                      )}
+                    </div>
                     <div className="p-4">
                       <h3 className="font-semibold mb-1 text-foreground group-hover:text-primary transition-colors duration-300">
                         {product.name}

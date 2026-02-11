@@ -4,14 +4,17 @@ import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { Breadcrumb } from "../components/Breadcrumb";
 import { useCart } from "../context/CartContext";
+import { useWishlist } from "../context/WishlistContext";
 import { useToast } from "../context/ToastContext";
 import { apiService } from "../services/api";
 import type { Product as ProductType, ReviewResponse } from "../services/api";
-import { Star, MessageSquare } from "lucide-react";
+import { Star, MessageSquare, Heart } from "lucide-react";
 
 const Product: React.FC = () => {
   const { productId = "1" } = useParams<{ productId: string }>();
   const { addToCart } = useCart();
+  const { addToWishlist, removeFromWishlist, isInWishlist, wishlistItems } =
+    useWishlist();
   const { addToast } = useToast();
 
   const [product, setProduct] = useState<ProductType | null>(null);
@@ -415,9 +418,49 @@ const Product: React.FC = () => {
                       addToast("Failed to add to cart", "error");
                     }
                   }}
-                  className="flex-1 h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300"
+                  disabled={!product.inStock}
+                  className="flex-1 h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                 >
-                  Add to Cart
+                  {product.inStock ? "Add to Cart" : "Out of Stock"}
+                </button>
+
+                {/* Wishlist Button */}
+                <button
+                  onClick={async () => {
+                    try {
+                      const productIdNum = parseInt(product.id);
+                      if (isInWishlist(productIdNum)) {
+                        const wishlistItem = wishlistItems.find(
+                          (item) => item.product_id === productIdNum,
+                        );
+                        if (wishlistItem) {
+                          await removeFromWishlist(wishlistItem.id);
+                          addToast("Removed from wishlist", "success");
+                        }
+                      } else {
+                        await addToWishlist(productIdNum);
+                        addToast("Added to wishlist!", "success");
+                      }
+                    } catch (error) {
+                      addToast("Failed to update wishlist", "error");
+                    }
+                  }}
+                  className={`h-12 w-12 rounded-full border-2 flex items-center justify-center hover:scale-105 transition-all duration-300 ${
+                    isInWishlist(parseInt(product.id))
+                      ? "bg-red-50 dark:bg-red-900/20 border-red-500 text-red-500"
+                      : "border-gray-200 dark:border-gray-800 text-foreground hover:border-red-500 hover:text-red-500"
+                  }`}
+                  aria-label={
+                    isInWishlist(parseInt(product.id))
+                      ? "Remove from wishlist"
+                      : "Add to wishlist"
+                  }
+                >
+                  <Heart
+                    className={`h-5 w-5 ${
+                      isInWishlist(parseInt(product.id)) ? "fill-current" : ""
+                    }`}
+                  />
                 </button>
               </div>
               <Link
@@ -467,7 +510,8 @@ const Product: React.FC = () => {
                     {averageRating.toFixed(1)}
                   </span>
                   <span className="text-muted-foreground">
-                    ({reviews.length} {reviews.length === 1 ? "review" : "reviews"})
+                    ({reviews.length}{" "}
+                    {reviews.length === 1 ? "review" : "reviews"})
                   </span>
                 </div>
               )}
@@ -499,7 +543,8 @@ const Product: React.FC = () => {
                 No reviews yet
               </h3>
               <p className="text-muted-foreground">
-                Be the first to review this product! Purchase it and share your experience.
+                Be the first to review this product! Purchase it and share your
+                experience.
               </p>
             </div>
           ) : (
@@ -587,6 +632,13 @@ const Product: React.FC = () => {
                           <span className="text-4xl font-black text-primary/30">
                             {relatedProduct.name.charAt(0)}
                           </span>
+                        </div>
+                      )}
+
+                      {/* Out of Stock Indicator */}
+                      {!relatedProduct.inStock && (
+                        <div className="absolute bottom-2 left-0 right-0 text-center text-red-500 text-sm font-bold tracking-wide drop-shadow-[0_0_10px_rgba(239,68,68,0.9)] z-10">
+                          Out of Stock
                         </div>
                       )}
                     </div>

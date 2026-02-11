@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useCart } from "../context/CartContext";
+import { useWishlist } from "../context/WishlistContext";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import boatLogo from "../assets/KST LOGO.png";
@@ -25,6 +26,7 @@ interface HeaderProps {
 
 const Header: React.FC<HeaderProps> = ({ activeNav }) => {
   const { cartItems, removeFromCart } = useCart();
+  const { wishlistItems } = useWishlist();
   const { addToast } = useToast();
   const { user, loading: authLoading, signOut } = useAuth();
   const navigate = useNavigate();
@@ -227,6 +229,21 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
               </span>
             )}
           </button>
+
+          {/* Wishlist */}
+          <Link
+            to="/wishlist"
+            className="relative flex items-center justify-center size-10 rounded-full bg-card hover:bg-accent transition-colors"
+            aria-label={`View wishlist (${wishlistItems.length} items)`}
+            title={`${wishlistItems.length} items in wishlist`}
+          >
+            <Heart className="size-5" />
+            {wishlistItems.length > 0 && (
+              <span className="absolute -top-1 -right-1 size-5 bg-red-500 text-white rounded-full border-2 border-background text-xs font-bold flex items-center justify-center">
+                {wishlistItems.length > 9 ? "9+" : wishlistItems.length}
+              </span>
+            )}
+          </Link>
 
           {/* User Menu / Login Button */}
           <div className="hidden sm:block relative">
