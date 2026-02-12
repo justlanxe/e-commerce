@@ -18,6 +18,7 @@ interface ProductTableProps {
   onDelete: (productId: string) => void;
   onView: (product: Product) => void;
   onAddProduct: () => void;
+  onTogglePersonalized: (productId: string, isPersonalized: boolean) => void;
 }
 
 export function ProductTable({
@@ -26,6 +27,7 @@ export function ProductTable({
   onDelete,
   onView,
   onAddProduct,
+  onTogglePersonalized,
 }: ProductTableProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
@@ -193,6 +195,9 @@ export function ProductTable({
               <th className="text-left p-4 font-medium text-sm text-muted-foreground">
                 Status
               </th>
+              <th className="text-center p-4 font-medium text-sm text-muted-foreground">
+                Personalized
+              </th>
               <th className="text-left p-4 font-medium text-sm text-muted-foreground">
                 Actions
               </th>
@@ -248,6 +253,46 @@ export function ProductTable({
                 </td>
                 <td className="p-4">{getStockStatus(product.stock)}</td>
                 <td className="p-4">{getStatusBadge(product.status)}</td>
+                <td className="p-4">
+                  <div className="flex items-center justify-center">
+                    <button
+                      onClick={async () => {
+                        try {
+                          await onTogglePersonalized(
+                            product.id,
+                            !product.isPersonalized,
+                          );
+                        } catch (error) {
+                          console.error(
+                            "Failed to toggle personalized status:",
+                            error,
+                          );
+                          alert(
+                            "Failed to update personalized status. Please try again.",
+                          );
+                        }
+                      }}
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                        product.isPersonalized
+                          ? "bg-primary"
+                          : "bg-gray-200 dark:bg-gray-700"
+                      }`}
+                      title={
+                        product.isPersonalized
+                          ? "Personalized (1 per order)"
+                          : "Not personalized"
+                      }
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                          product.isPersonalized
+                            ? "translate-x-6"
+                            : "translate-x-1"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </td>
                 <td className="p-4">
                   <div className="flex items-center gap-2">
                     <button
@@ -343,38 +388,28 @@ export function ProductTable({
             </button>
 
             <div className="flex items-center gap-1">
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map(
-                (page) => {
-                  if (
-                    totalPages > 7 &&
-                    page > 2 &&
-                    page < totalPages - 1 &&
-                    Math.abs(currentPage - page) > 1
-                  ) {
-                    if (page === currentPage - 2 || page === currentPage + 2) {
-                      return (
-                        <span key={page} className="px-2 text-muted-foreground">
-                          ...
-                        </span>
-                      );
-                    }
-                    return null;
-                  }
+              {Array.from({ length: totalPages }, (_, i) => i + 1)
+                .filter((page) => {
+                  // Show first page, last page, current page, and adjacent pages
                   return (
-                    <button
-                      key={page}
-                      onClick={() => setCurrentPage(page)}
-                      className={`min-w-[2.5rem] h-10 px-3 rounded-lg border transition-all ${
-                        currentPage === page
-                          ? "bg-primary text-primary-foreground border-primary shadow-md"
-                          : "bg-background border-input hover:bg-muted"
-                      }`}
-                    >
-                      {page}
-                    </button>
+                    page === 1 ||
+                    page === totalPages ||
+                    Math.abs(currentPage - page) <= 1
                   );
-                },
-              )}
+                })
+                .map((page) => (
+                  <button
+                    key={page}
+                    onClick={() => setCurrentPage(page)}
+                    className={`min-w-[2.5rem] h-10 px-3 rounded-lg border transition-all ${
+                      currentPage === page
+                        ? "bg-primary text-primary-foreground border-primary shadow-md"
+                        : "bg-background border-input hover:bg-muted"
+                    }`}
+                  >
+                    {page}
+                  </button>
+                ))}
             </div>
 
             <button

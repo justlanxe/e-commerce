@@ -44,6 +44,9 @@ export interface Product {
   createdAt: string;
   updatedAt: string;
   tags: string[];
+  isPersonalized?: boolean;
+  setOptions?: Array<{ label: string; value: string; priceAdjustment: number }>;
+  addOns?: Array<{ label: string; priceAdjustment: number }>;
 }
 
 export interface DashboardStats {

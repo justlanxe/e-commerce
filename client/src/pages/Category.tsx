@@ -145,12 +145,24 @@ const Category: React.FC = () => {
       <Header activeNav={categoryName} />
 
       {/* Category Hero */}
-      <section className="bg-gradient-to-br from-primary/10 via-background to-background border-b border-gray-200 dark:border-gray-800 animate-fadeIn">
-        <div className="max-w-7xl mx-auto px-4 md:px-10 py-12 md:py-16">
-          <h1 className="text-4xl md:text-5xl font-bold mb-4 text-foreground animate-slideInLeft">
+      <section className="relative bg-gradient-to-br from-primary/5 via-background to-background border-b border-border overflow-hidden">
+        <div className="absolute inset-0 pointer-events-none">
+          <div className="absolute top-0 right-0 w-96 h-96 bg-primary/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3"></div>
+        </div>
+        <div className="max-w-7xl mx-auto px-4 md:px-10 py-10 md:py-16 relative z-10">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground mb-4">
+            <Link to="/" className="hover:text-primary transition-colors">
+              Home
+            </Link>
+            <span>/</span>
+            <span className="text-foreground font-medium">
+              {getCategoryTitle()}
+            </span>
+          </div>
+          <h1 className="text-3xl md:text-4xl lg:text-5xl font-bold mb-3 text-foreground">
             {getCategoryTitle()}
           </h1>
-          <p className="text-lg text-muted-foreground max-w-2xl animate-slideInUp">
+          <p className="text-base md:text-lg text-muted-foreground max-w-2xl">
             Discover our collection of customizable{" "}
             {getCategoryTitle().toLowerCase()}. Each product is ready to be
             personalized with your unique design.
@@ -162,9 +174,14 @@ const Category: React.FC = () => {
       <section className="max-w-7xl mx-auto px-4 md:px-10 py-12">
         <div className="flex flex-col lg:flex-row gap-8">
           {/* Sidebar Filters */}
-          <aside className="lg:w-64 space-y-6 animate-slideInLeft">
-            <div className="bg-card rounded-2xl p-6 border border-gray-200 dark:border-gray-800 hover:shadow-lg transition-shadow duration-300">
-              <h3 className="font-bold mb-4 text-foreground">Filters</h3>
+          <aside className="lg:w-64 space-y-6">
+            <div className="bg-card rounded-2xl p-6 border border-border sticky top-24">
+              <div className="flex items-center justify-between mb-5">
+                <h3 className="font-bold text-foreground">Filters</h3>
+                <button className="text-xs text-primary hover:underline">
+                  Clear all
+                </button>
+              </div>
 
               {/* Price Range */}
               <div className="mb-6">
@@ -180,7 +197,7 @@ const Category: React.FC = () => {
                       >
                         <input
                           type="checkbox"
-                          className="rounded border-gray-200 dark:border-gray-800 transition-colors duration-200 cursor-pointer"
+                          className="rounded border-border text-primary focus:ring-primary transition-colors duration-200 cursor-pointer"
                         />
                         <span>{range}</span>
                       </label>
@@ -202,7 +219,7 @@ const Category: React.FC = () => {
                     >
                       <input
                         type="checkbox"
-                        className="rounded border-gray-200 dark:border-gray-800 transition-colors duration-200 cursor-pointer"
+                        className="rounded border-border text-primary focus:ring-primary transition-colors duration-200 cursor-pointer"
                       />
                       <span>{size}</span>
                     </label>
@@ -226,7 +243,7 @@ const Category: React.FC = () => {
                   ].map((color) => (
                     <button
                       key={color}
-                      className={`size-10 rounded-full ${color} border-2 border-gray-200 dark:border-gray-800 hover:border-primary hover:scale-110 transition-all duration-300`}
+                      className={`size-10 rounded-full ${color} border-2 border-border hover:border-primary hover:scale-110 transition-all duration-300 ring-offset-background focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2`}
                     ></button>
                   ))}
                 </div>
@@ -252,7 +269,7 @@ const Category: React.FC = () => {
                   </>
                 )}
               </p>
-              <select className="bg-card border border-gray-200 dark:border-gray-800 text-foreground rounded-lg px-4 py-2 text-sm hover:border-primary transition-colors duration-300">
+              <select className="bg-card border border-border text-foreground rounded-xl px-4 py-2.5 text-sm hover:border-primary focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all duration-300 outline-none cursor-pointer">
                 <option>Most Popular</option>
                 <option>Price: Low to High</option>
                 <option>Price: High to Low</option>
@@ -267,13 +284,13 @@ const Category: React.FC = () => {
                 [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
                   <div
                     key={i}
-                    className="bg-card rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 animate-pulse"
+                    className="bg-card rounded-2xl overflow-hidden border border-border animate-pulse"
                   >
-                    <div className="aspect-square bg-gray-200 dark:bg-gray-700"></div>
+                    <div className="aspect-square bg-muted/50"></div>
                     <div className="p-5 space-y-3">
-                      <div className="h-6 bg-gray-200 dark:bg-gray-700 rounded"></div>
-                      <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-2/3"></div>
-                      <div className="h-8 bg-gray-200 dark:bg-gray-700 rounded w-1/2"></div>
+                      <div className="h-5 bg-muted/50 rounded-lg"></div>
+                      <div className="h-4 bg-muted/50 rounded-lg w-2/3"></div>
+                      <div className="h-7 bg-muted/50 rounded-lg w-1/3"></div>
                     </div>
                   </div>
                 ))
@@ -281,20 +298,20 @@ const Category: React.FC = () => {
                 products.map((product, idx) => (
                   <div
                     key={product.id}
-                    className="group bg-card rounded-2xl overflow-hidden border border-gray-200/60 dark:border-gray-700/60 hover:border-primary/60 hover:shadow-2xl hover:shadow-primary/10 transition-all duration-500"
+                    className="group bg-card rounded-2xl overflow-hidden border border-border hover:border-primary/50 hover:shadow-xl hover:-translate-y-1 transform transition-all duration-300"
                     style={{
                       animation: `slideInUp 0.6s ease-out ${
                         0.1 + (idx % 3) * 0.1
                       }s backwards`,
                     }}
                   >
-                    <Link to={`/product/${product.id}`} className="block">
+                    <Link to={`/product/${product.slug}`} className="block">
                       <div className="aspect-square bg-gradient-to-br from-primary/5 via-primary/10 to-primary/5 relative overflow-hidden">
                         {product.image ? (
                           <img
                             src={product.image}
                             alt={product.name}
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
                           />
                         ) : (
                           <>
@@ -328,14 +345,14 @@ const Category: React.FC = () => {
 
                         {/* Out of Stock Indicator */}
                         {!product.inStock && (
-                          <div className="absolute bottom-2 left-0 right-0 text-center text-red-500 text-sm font-bold tracking-wide drop-shadow-[0_0_10px_rgba(239,68,68,0.9)] z-10">
+                          <div className="absolute top-4 right-4 px-3 py-1 rounded-full bg-red-500 text-white text-xs font-bold shadow-lg z-10">
                             Out of Stock
                           </div>
                         )}
                       </div>
                     </Link>
                     <div className="p-5">
-                      <Link to={`/product/${product.id}`}>
+                      <Link to={`/product/${product.slug}`}>
                         <h3 className="font-bold text-lg mb-1.5 text-foreground group-hover:text-primary transition-colors duration-300 line-clamp-1">
                           {product.name}
                         </h3>
@@ -367,7 +384,7 @@ const Category: React.FC = () => {
                         </div>
                         <button
                           onClick={(e) => handleAddToCart(e, product)}
-                          className="h-10 w-10 flex items-center justify-center rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25 active:scale-95 transition-all duration-300"
+                          className="size-10 flex items-center justify-center rounded-full bg-primary text-primary-foreground hover:scale-110 hover:shadow-lg hover:shadow-primary/25 active:scale-95 transition-all duration-300"
                         >
                           <svg
                             className="size-5"
@@ -388,15 +405,34 @@ const Category: React.FC = () => {
                   </div>
                 ))
               ) : (
-                <div className="col-span-3 text-center py-12">
-                  <p className="text-muted-foreground mb-2">
-                    No products found in this category.
+                <div className="col-span-3 flex flex-col items-center justify-center py-20 text-center">
+                  <div className="size-20 rounded-full bg-muted/50 flex items-center justify-center mb-5">
+                    <svg
+                      className="size-9 text-muted-foreground"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={1.5}
+                        d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"
+                      />
+                    </svg>
+                  </div>
+                  <h3 className="text-lg font-bold text-foreground mb-1">
+                    No products found
+                  </h3>
+                  <p className="text-muted-foreground mb-5 max-w-sm">
+                    We couldn't find any products in this category yet. Check
+                    back soon!
                   </p>
                   <Link
-                    to="/admin/add-product"
-                    className="text-primary hover:underline"
+                    to="/category/all"
+                    className="h-10 px-6 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:brightness-95 transition-all"
                   >
-                    Add a product
+                    Browse All Products
                   </Link>
                 </div>
               )}

@@ -46,6 +46,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     }
     return false;
   });
+  const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
     if (isDark) {
@@ -61,6 +62,12 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     setMobileMenuOpen(false);
     setUserMenuOpen(false);
   }, [location]);
+
+  useEffect(() => {
+    const handleScroll = () => setScrolled(window.scrollY > 10);
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
 
   const toggleDarkMode = () => {
     setIsDark(!isDark);
@@ -112,8 +119,10 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
   }, [cartOpen]);
 
   return (
-    <header className="sticky top-0 z-50 bg-background/80 backdrop-blur-md border-b border-gray-200 dark:border-gray-800">
-      <div className="px-4 md:px-10 py-4 flex items-center justify-between max-w-7xl mx-auto w-full">
+    <header
+      className={`sticky top-0 z-50 bg-background/80 backdrop-blur-md border-b transition-all duration-300 ${scrolled ? "border-border/60 shadow-sm" : "border-transparent"}`}
+    >
+      <div className="px-4 md:px-10 py-3 flex items-center justify-between max-w-7xl mx-auto w-full">
         <div className="flex items-center gap-8">
           {/* Logo */}
           <Link to="/" className="flex items-center gap-2 md:gap-4 shrink-0">
@@ -134,42 +143,41 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
               onMouseEnter={() => setItemsDropdownOpen(true)}
               onMouseLeave={() => setItemsDropdownOpen(false)}
             >
-              <button className="text-sm font-medium text-foreground hover:text-primary transition-colors">
+              <button className="flex items-center gap-1 text-sm font-medium text-foreground hover:text-primary transition-colors">
                 Products
+                <ChevronDown
+                  className={`size-3.5 transition-transform duration-200 ${itemsDropdownOpen ? "rotate-180" : ""}`}
+                />
               </button>
 
               {itemsDropdownOpen && (
-                <div className="absolute top-full left-0 pt-2 mt-0 w-48">
-                  <div className="bg-background border border-gray-200 dark:border-gray-800 rounded-lg shadow-lg z-50">
+                <div className="absolute top-full left-0 pt-3 w-52">
+                  <div className="bg-card border border-border rounded-xl shadow-xl p-1.5 z-50">
+                    {[
+                      { name: "Tote Bags", slug: "tote-bags", emoji: "👜" },
+                      { name: "Mugs", slug: "mugs", emoji: "☕" },
+                      { name: "Shirts", slug: "shirts", emoji: "👕" },
+                    ].map((cat) => (
+                      <Link
+                        key={cat.slug}
+                        to={`/category/${cat.slug}`}
+                        className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                          activeNav === cat.slug
+                            ? "bg-primary/10 text-primary"
+                            : "text-foreground hover:bg-muted"
+                        }`}
+                      >
+                        <span className="text-base">{cat.emoji}</span>
+                        {cat.name}
+                      </Link>
+                    ))}
+                    <div className="my-1.5 border-t border-border" />
                     <Link
-                      to="/category/tote-bags"
-                      className={`block w-full text-left px-4 py-2 text-sm font-medium hover:bg-primary/10 transition-colors ${
-                        activeNav === "tote-bags"
-                          ? "text-primary font-bold"
-                          : "text-foreground"
-                      }`}
+                      to="/category/all"
+                      className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-foreground hover:bg-muted transition-colors"
                     >
-                      Tote Bags
-                    </Link>
-                    <Link
-                      to="/category/mugs"
-                      className={`block w-full text-left px-4 py-2 text-sm font-medium hover:bg-primary/10 transition-colors ${
-                        activeNav === "mugs"
-                          ? "text-primary font-bold"
-                          : "text-foreground"
-                      }`}
-                    >
-                      Mugs
-                    </Link>
-                    <Link
-                      to="/category/shirts"
-                      className={`block w-full text-left px-4 py-2 text-sm font-medium hover:bg-primary/10 transition-colors ${
-                        activeNav === "shirts"
-                          ? "text-primary font-bold"
-                          : "text-foreground"
-                      }`}
-                    >
-                      Shirts
+                      <span className="text-base">🏷️</span>
+                      All Products
                     </Link>
                   </div>
                 </div>
@@ -189,7 +197,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
           {/* Search (Desktop) */}
           <form
             onSubmit={handleSearch}
-            className="hidden lg:flex w-64 items-center bg-card rounded-full h-10 px-3 border border-gray-200 dark:border-gray-800 focus-within:border-primary transition-colors"
+            className="hidden lg:flex w-64 items-center bg-card rounded-full h-10 px-3 border border-border focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 transition-all"
           >
             <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
             <input
@@ -204,7 +212,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
           {/* Dark Mode Toggle */}
           <button
             onClick={toggleDarkMode}
-            className="flex items-center justify-center size-10 rounded-full bg-card hover:bg-primary/10 transition-colors border border-gray-200 dark:border-gray-800 hover:border-primary"
+            className="flex items-center justify-center size-10 rounded-full bg-card hover:bg-primary/10 transition-all border border-border hover:border-primary hover:scale-105"
             aria-label={`Switch to ${isDark ? "light" : "dark"} mode`}
             title={`Switch to ${isDark ? "light" : "dark"} mode`}
           >
@@ -217,7 +225,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
 
           {/* Cart */}
           <button
-            className="relative flex items-center justify-center size-10 rounded-full bg-card hover:bg-accent transition-colors"
+            className="relative flex items-center justify-center size-10 rounded-full bg-card hover:bg-accent transition-all hover:scale-105"
             onClick={toggleCart}
             aria-label={`Open cart (${cartItems.length} items)`}
             title={`${cartItems.length} items in cart`}
@@ -233,7 +241,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
           {/* Wishlist */}
           <Link
             to="/wishlist"
-            className="relative flex items-center justify-center size-10 rounded-full bg-card hover:bg-accent transition-colors"
+            className="relative flex items-center justify-center size-10 rounded-full bg-card hover:bg-accent transition-all hover:scale-105"
             aria-label={`View wishlist (${wishlistItems.length} items)`}
             title={`${wishlistItems.length} items in wishlist`}
           >
@@ -255,7 +263,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
               <>
                 <button
                   onClick={() => setUserMenuOpen(!userMenuOpen)}
-                  className="h-10 px-4 flex items-center gap-2 rounded-full bg-card hover:bg-primary/10 transition-colors border border-gray-200 dark:border-gray-800"
+                  className="h-10 px-4 flex items-center gap-2 rounded-full bg-card hover:bg-primary/10 transition-all border border-border hover:border-primary/50"
                 >
                   <div className="size-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">
                     {user.displayName?.charAt(0)?.toUpperCase() ||
@@ -269,18 +277,27 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                 </button>
 
                 {userMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-48 bg-card border border-gray-200 dark:border-gray-800 rounded-lg shadow-lg overflow-hidden z-50">
+                  <div className="absolute right-0 mt-2 w-52 bg-card border border-border rounded-xl shadow-xl p-1.5 z-50">
                     <Link
                       to="/dashboard"
-                      className="flex items-center gap-3 px-4 py-3 hover:bg-primary/10 transition-colors"
+                      className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-muted transition-colors"
                       onClick={() => setUserMenuOpen(false)}
                     >
                       <User className="size-4" />
                       <span className="text-sm font-medium">Dashboard</span>
                     </Link>
+                    <Link
+                      to="/admin"
+                      className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-muted transition-colors"
+                      onClick={() => setUserMenuOpen(false)}
+                    >
+                      <Shield className="size-4" />
+                      <span className="text-sm font-medium">Admin Panel</span>
+                    </Link>
+                    <div className="my-1.5 border-t border-border" />
                     <button
                       onClick={handleLogout}
-                      className="w-full flex items-center gap-3 px-4 py-3 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors text-red-600 dark:text-red-400"
+                      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors text-red-600 dark:text-red-400"
                     >
                       <LogOut className="size-4" />
                       <span className="text-sm font-medium">Logout</span>
@@ -301,23 +318,27 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
           {/* Mobile Menu */}
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="md:hidden flex items-center justify-center size-10 rounded-full bg-card hover:bg-primary/10 transition-colors"
+            className="md:hidden flex items-center justify-center size-10 rounded-full bg-card hover:bg-primary/10 transition-all"
             aria-label="Toggle mobile menu"
             title="Toggle menu"
           >
-            <Menu className="w-5 h-5" />
+            {mobileMenuOpen ? (
+              <X className="w-5 h-5" />
+            ) : (
+              <Menu className="w-5 h-5" />
+            )}
           </button>
         </div>
       </div>
 
       {/* Mobile Menu */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-gray-200 dark:border-gray-800 bg-background/95">
+        <div className="md:hidden border-t border-border bg-background/95 backdrop-blur-md">
           <div className="px-4 py-4 space-y-3">
             {/* Mobile Search */}
             <form
               onSubmit={handleSearch}
-              className="flex items-center bg-card rounded-full h-9 px-3 border border-gray-200 dark:border-gray-800"
+              className="flex items-center bg-card rounded-full h-10 px-3 border border-border focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 transition-all"
             >
               <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
               <input
@@ -367,14 +388,14 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                 <>
                   <Link
                     to="/dashboard"
-                    className="flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-card border border-gray-200 dark:border-gray-800 text-sm font-medium hover:bg-primary/10 transition-colors"
+                    className="flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-card border border-border text-sm font-medium hover:bg-primary/10 transition-colors"
                   >
                     <User className="size-4" />
                     Dashboard
                   </Link>
                   <Link
                     to="/admin"
-                    className="flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-card border border-gray-200 dark:border-gray-800 text-sm font-medium hover:bg-primary/10 transition-colors"
+                    className="flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-card border border-border text-sm font-medium hover:bg-primary/10 transition-colors"
                   >
                     <Shield className="size-4" />
                     Admin
@@ -409,12 +430,12 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
           onClick={closeCart}
         >
           <div
-            className={`w-full max-w-sm h-full bg-background border-l border-gray-200 dark:border-gray-800 shadow-2xl flex flex-col transform transition-transform duration-300 ease-out ${
+            className={`w-full max-w-sm h-full bg-background border-l border-border shadow-2xl flex flex-col transform transition-transform duration-300 ease-out ${
               cartState.active ? "translate-x-0" : "translate-x-full"
             }`}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 dark:border-gray-800">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-border">
               <div>
                 <p className="text-sm text-muted-foreground">Your Cart</p>
                 <h3 className="text-lg font-semibold text-foreground">
@@ -431,10 +452,25 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
             </div>
 
             {cartItems.length === 0 ? (
-              <div className="flex-1 flex items-center justify-center">
-                <p className="text-muted-foreground text-sm">
-                  Your cart is empty
-                </p>
+              <div className="flex-1 flex flex-col items-center justify-center gap-4 px-6">
+                <div className="size-16 rounded-full bg-muted/50 flex items-center justify-center">
+                  <ShoppingBag className="size-7 text-muted-foreground" />
+                </div>
+                <div className="text-center">
+                  <p className="font-semibold text-foreground mb-1">
+                    Your cart is empty
+                  </p>
+                  <p className="text-muted-foreground text-sm">
+                    Start adding items to see them here
+                  </p>
+                </div>
+                <Link
+                  to="/category/all"
+                  onClick={closeCart}
+                  className="h-9 px-5 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:brightness-95 transition-all"
+                >
+                  Browse Products
+                </Link>
               </div>
             ) : (
               <>
@@ -442,7 +478,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                   {cartItems.map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-center gap-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-card/60 px-3 py-3"
+                      className="flex items-center gap-3 rounded-xl border border-border bg-card/60 px-3 py-3 hover:border-primary/30 transition-colors"
                     >
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-semibold text-foreground truncate">
@@ -474,25 +510,29 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                   ))}
                 </div>
 
-                <div className="px-5 py-4 border-t border-gray-200 dark:border-gray-800 space-y-3">
+                <div className="px-5 py-4 border-t border-border space-y-3">
                   <div className="flex items-center justify-between text-sm text-foreground">
                     <span>Subtotal</span>
-                    <span className="font-semibold">
+                    <span className="font-bold text-base">
                       ${cartTotal.toFixed(2)}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <Link
                       to="/cart"
-                      className="h-10 rounded-full border-2 border-gray-200 dark:border-gray-800 text-center text-sm font-semibold text-foreground flex items-center justify-center gap-2 hover:border-primary hover:bg-primary/5 transition-all"
+                      className="h-10 rounded-full border-2 border-border text-center text-sm font-semibold text-foreground flex items-center justify-center gap-2 hover:border-primary hover:bg-primary/5 transition-all"
                       onClick={closeCart}
                     >
                       <ShoppingBag className="w-4 h-4" />
                       View Cart
                     </Link>
-                    <button className="h-10 rounded-full bg-primary text-primary-foreground text-sm font-bold hover:brightness-95 hover:scale-105 transition-all">
+                    <Link
+                      to="/checkout"
+                      className="h-10 rounded-full bg-primary text-primary-foreground text-sm font-bold hover:brightness-95 hover:scale-105 transition-all flex items-center justify-center"
+                      onClick={closeCart}
+                    >
                       Checkout
-                    </button>
+                    </Link>
                   </div>
                 </div>
               </>

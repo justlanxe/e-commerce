@@ -6,39 +6,41 @@ import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import { apiService } from "../services/api";
 import type { Product } from "../services/api";
+import TestimonialLoop from "../components/TestimonialLoop";
+import { mockTestimonials } from "../data/mockTestimonials";
+import FlowingMenu from "../components/FlowingMenu";
 
 const Home: React.FC = () => {
   const { addToCart } = useCart();
   const { addToast } = useToast();
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
-  const [currentSlide, setCurrentSlide] = useState(0);
 
-  // Hero carousel items
-  const carouselItems = [
+  // FlowingMenu items
+  const menuItems = [
     {
-      title: "Custom Tote Bags",
+      link: "/category/tote-bags",
+      text: "Tote Bags",
       image:
-        "https://images.unsplash.com/photo-1591561954557-26941169b49e?w=800&h=800&fit=crop",
-      color: "from-blue-500/20 to-purple-500/20",
+        "https://images.unsplash.com/photo-1591561954557-26941169b49e?w=600&h=400&fit=crop",
     },
     {
-      title: "Personalized Mugs",
+      link: "/category/mugs",
+      text: "Mugs",
       image:
-        "https://images.unsplash.com/photo-1572119865084-43c285814d63?w=800&h=800&fit=crop",
-      color: "from-pink-500/20 to-orange-500/20",
+        "https://images.unsplash.com/photo-1572119865084-43c285814d63?w=600&h=400&fit=crop",
     },
     {
-      title: "Custom T-Shirts",
+      link: "/category/shirts",
+      text: "Shirts",
       image:
-        "https://images.unsplash.com/photo-1583743814966-8936f5b7be1a?w=800&h=800&fit=crop",
-      color: "from-green-500/20 to-teal-500/20",
+        "https://images.unsplash.com/photo-1583743814966-8936f5b7be1a?w=600&h=400&fit=crop",
     },
     {
-      title: "Phone Cases",
+      link: "/category/phone-cases",
+      text: "Phone Cases",
       image:
-        "https://images.unsplash.com/photo-1601784551446-20c9e07cdbdb?w=800&h=800&fit=crop",
-      color: "from-purple-500/20 to-pink-500/20",
+        "https://images.unsplash.com/photo-1601784551446-20c9e07cdbdb?w=600&h=400&fit=crop",
     },
   ];
 
@@ -46,14 +48,6 @@ const Home: React.FC = () => {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
-
-  // Auto-advance carousel
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setCurrentSlide((prev) => (prev + 1) % carouselItems.length);
-    }, 4000);
-    return () => clearInterval(interval);
-  }, [carouselItems.length]);
 
   // Fetch featured products
   useEffect(() => {
@@ -87,343 +81,622 @@ const Home: React.FC = () => {
         image: product.image,
       });
       addToast("Added to cart!", "success");
-    } catch (error) {
+    } catch {
       addToast("Failed to add to cart", "error");
     }
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col">
+    <div className="relative flex min-h-screen flex-col bg-background">
       <Header />
 
       {/* Hero Section */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-primary/10 via-background to-background">
-        <div className="max-w-7xl mx-auto px-4 md:px-10 py-20 md:py-32">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
-            <div className="space-y-6 animate-slideInLeft">
-              <h1 className="text-5xl md:text-7xl font-bold tracking-tight text-foreground">
-                Make It <span className="text-primary">Yours</span>
+      <section className="relative overflow-hidden bg-gradient-to-br from-primary/5 via-background to-background">
+        {/* Decorative background elements */}
+        <div className="absolute inset-0 overflow-hidden pointer-events-none">
+          <div className="absolute top-20 right-10 w-72 h-72 bg-primary/5 rounded-full blur-3xl"></div>
+          <div className="absolute bottom-20 left-10 w-96 h-96 bg-primary/3 rounded-full blur-3xl"></div>
+        </div>
+
+        <div className="max-w-7xl mx-auto px-4 md:px-10 py-16 md:py-28 relative z-10">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16 items-center">
+            <div className="space-y-8 animate-slideInLeft">
+              <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 border border-primary/20">
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-primary"></span>
+                </span>
+                <span className="text-sm font-medium text-foreground">
+                  Trusted by 50K+ Customers
+                </span>
+              </div>
+
+              <h1 className="text-5xl md:text-6xl lg:text-7xl font-bold tracking-tight text-foreground leading-tight">
+                Make It{" "}
+                <span className="text-primary relative inline-block">
+                  Yours
+                  <svg
+                    className="absolute -bottom-2 left-0 w-full"
+                    height="8"
+                    viewBox="0 0 200 8"
+                    fill="none"
+                  >
+                    <path
+                      d="M1 5.5C40 2.5 80 1 120 2.5C160 4 180 5.5 199 6"
+                      stroke="currentColor"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </span>
               </h1>
-              <p className="text-xl text-muted-foreground max-w-lg">
+
+              <p className="text-lg md:text-xl text-muted-foreground max-w-lg leading-relaxed">
                 Design personalized products that express your unique style.
                 From tote bags to mugs, create something special today.
               </p>
-              <div className="flex flex-wrap gap-4">
+
+              <div className="flex flex-wrap gap-4 pt-2">
                 <Link
                   to="/design"
-                  className="h-12 px-8 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300"
+                  className="group h-14 px-8 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-base font-bold hover:shadow-lg hover:shadow-primary/50 hover:scale-105 transition-all duration-300 relative overflow-hidden"
                 >
-                  Start Designing
+                  <span className="relative z-10 flex items-center gap-2">
+                    Start Designing
+                    <svg
+                      className="w-5 h-5 group-hover:translate-x-1 transition-transform"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M13 7l5 5m0 0l-5 5m5-5H6"
+                      />
+                    </svg>
+                  </span>
                 </Link>
                 <Link
                   to="/category/all"
-                  className="h-12 px-8 flex items-center justify-center rounded-full bg-card border border-gray-200 dark:border-gray-800 text-foreground hover:border-primary hover:scale-105 transition-all duration-300"
+                  className="h-14 px-8 flex items-center justify-center rounded-full bg-background border-2 border-border text-foreground hover:border-primary hover:bg-primary/5 hover:scale-105 transition-all duration-300 font-semibold"
                 >
                   Browse Products
                 </Link>
               </div>
-            </div>
-            <div className="relative h-96 lg:h-[500px] rounded-2xl overflow-hidden animate-slideInRight">
-              {/* Carousel slides */}
-              <div
-                className="flex h-full transition-transform duration-700 ease-in-out"
-                style={{ transform: `translateX(-${currentSlide * 100}%)` }}
-              >
-                {carouselItems.map((item, index) => (
-                  <div
-                    key={index}
-                    className="min-w-full h-full relative flex-shrink-0"
-                  >
-                    <div
-                      className={`absolute inset-0 bg-gradient-to-br ${item.color}`}
-                    />
-                    <img
-                      src={item.image}
-                      alt={item.title}
-                      className="w-full h-full object-cover mix-blend-overlay"
-                    />
+
+              {/* Quick stats */}
+              <div className="flex flex-wrap items-center gap-8 pt-4 border-t border-border/50">
+                <div className="flex items-center gap-3">
+                  <div className="flex -space-x-2.5">
+                    {[
+                      "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=64&h=64&fit=crop&crop=face",
+                      "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=64&h=64&fit=crop&crop=face",
+                      "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=64&h=64&fit=crop&crop=face",
+                      "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=64&h=64&fit=crop&crop=face",
+                    ].map((src, i) => (
+                      <img
+                        key={i}
+                        src={src}
+                        alt=""
+                        className="w-8 h-8 rounded-full object-cover border-2 border-background ring-1 ring-border/30"
+                      />
+                    ))}
+                    <div className="w-8 h-8 rounded-full bg-primary/10 border-2 border-background flex items-center justify-center">
+                      <span className="text-[10px] font-bold text-primary">
+                        +50K
+                      </span>
+                    </div>
                   </div>
-                ))}
+                  <div className="text-sm">
+                    <p className="font-semibold text-foreground">50,000+</p>
+                    <p className="text-muted-foreground text-xs">
+                      Happy Creators
+                    </p>
+                  </div>
+                </div>
+                <div className="h-8 w-px bg-border/50 hidden sm:block"></div>
+                <div className="flex items-center gap-2">
+                  <div className="flex gap-0.5">
+                    {[1, 2, 3, 4, 5].map((i) => (
+                      <svg
+                        key={i}
+                        className="w-4 h-4 fill-yellow-400"
+                        viewBox="0 0 20 20"
+                      >
+                        <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                      </svg>
+                    ))}
+                  </div>
+                  <div className="text-sm">
+                    <p className="font-semibold text-foreground">4.9/5</p>
+                    <p className="text-muted-foreground text-xs">Avg. Rating</p>
+                  </div>
+                </div>
               </div>
-
-              {/* Carousel indicators */}
-              <div className="absolute bottom-20 left-1/2 -translate-x-1/2 flex gap-2 z-10">
-                {carouselItems.map((_, index) => (
-                  <button
-                    key={index}
-                    onClick={() => setCurrentSlide(index)}
-                    className={`h-2 rounded-full transition-all duration-300 ${
-                      index === currentSlide
-                        ? "w-8 bg-primary"
-                        : "w-2 bg-muted-foreground/30 hover:bg-muted-foreground/50"
-                    }`}
-                    aria-label={`Go to slide ${index + 1}`}
-                  />
-                ))}
-              </div>
-
-              {/* Navigation arrows */}
-              <button
-                onClick={() =>
-                  setCurrentSlide(
-                    (prev) =>
-                      (prev - 1 + carouselItems.length) % carouselItems.length,
-                  )
-                }
-                className="absolute left-4 top-1/2 -translate-y-1/2 size-10 rounded-full bg-background/80 backdrop-blur-sm border border-border flex items-center justify-center hover:bg-background hover:scale-110 transition-all duration-300 z-10"
-                aria-label="Previous slide"
-              >
-                <svg
-                  className="size-5"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M15 19l-7-7 7-7"
-                  />
-                </svg>
-              </button>
-              <button
-                onClick={() =>
-                  setCurrentSlide((prev) => (prev + 1) % carouselItems.length)
-                }
-                className="absolute right-4 top-1/2 -translate-y-1/2 size-10 rounded-full bg-background/80 backdrop-blur-sm border border-border flex items-center justify-center hover:bg-background hover:scale-110 transition-all duration-300 z-10"
-                aria-label="Next slide"
-              >
-                <svg
-                  className="size-5"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M9 5l7 7-7 7"
-                  />
-                </svg>
-              </button>
+            </div>
+            <div className="relative h-96 lg:h-[550px] rounded-3xl overflow-hidden animate-slideInRight shadow-2xl">
+              <FlowingMenu
+                items={menuItems}
+                speed={15}
+                textColor="#ffffff"
+                bgColor="hsl(222.2 84% 4.9%)"
+                marqueeBgColor="hsl(var(--primary))"
+                marqueeTextColor="hsl(var(--primary-foreground))"
+                borderColor="hsl(222.2 84% 15%)"
+              />
             </div>
           </div>
         </div>
       </section>
 
-      {/* Featured Categories */}
+      {/* How it Works Section */}
       <section className="max-w-7xl mx-auto px-4 md:px-10 py-16 md:py-24">
-        <h2 className="text-3xl md:text-4xl font-bold mb-12 text-foreground">
-          Shop by Category
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="text-center mb-14">
+          <span className="inline-block text-xs font-bold tracking-[0.2em] uppercase text-primary mb-3">
+            How It Works
+          </span>
+          <h2 className="text-3xl md:text-5xl font-bold mb-4 text-foreground">
+            Create in 3 Simple Steps
+          </h2>
+          <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
+            From idea to your doorstep — designing custom products has never
+            been easier
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 relative">
+          {/* Connecting line (desktop only) */}
+          <div className="hidden md:block absolute top-[52px] left-[calc(16.67%+32px)] right-[calc(16.67%+32px)] h-[2px] bg-gradient-to-r from-primary/30 via-primary/20 to-primary/30"></div>
+
           {[
             {
-              name: "Tote Bags",
-              slug: "tote-bags",
-              desc: "Carry your style everywhere",
+              step: "01",
+              icon: (
+                <svg
+                  className="w-7 h-7"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"
+                  />
+                </svg>
+              ),
+              title: "Choose & Design",
+              description:
+                "Pick a product and use our intuitive editor to upload art, add text, and customize colors",
             },
             {
-              name: "Mugs",
-              slug: "mugs",
-              desc: "Start your day with personality",
+              step: "02",
+              icon: (
+                <svg
+                  className="w-7 h-7"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"
+                  />
+                </svg>
+              ),
+              title: "We Print & Craft",
+              description:
+                "Our team prints your design on premium materials with industry-leading quality",
             },
             {
-              name: "Shirts",
-              slug: "shirts",
-              desc: "Wear what makes you unique",
+              step: "03",
+              icon: (
+                <svg
+                  className="w-7 h-7"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M13 10V3L4 14h7v7l9-11h-7z"
+                  />
+                </svg>
+              ),
+              title: "Fast Delivery",
+              description:
+                "Receive your one-of-a-kind product at your door within days, not weeks",
             },
-          ].map((category, idx) => (
-            <Link
-              key={category.slug}
-              to={`/category/${category.slug}`}
-              className="group relative overflow-hidden rounded-2xl bg-card border border-gray-200 dark:border-gray-800 hover:border-primary transition-all p-8 h-64 flex flex-col justify-end hover:shadow-lg hover:scale-105 transform duration-300"
-              style={{
-                animation: `slideInUp 0.6s ease-out ${idx * 0.1}s backwards`,
-              }}
-            >
-              <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-              <h3 className="text-2xl font-bold mb-2 relative z-10 text-foreground">
-                {category.name}
+          ].map((feature, idx) => (
+            <div key={idx} className="group relative text-center">
+              {/* Step number circle */}
+              <div className="relative mx-auto mb-6 w-[104px] h-[104px]">
+                <div className="absolute inset-0 rounded-full bg-primary/5 group-hover:bg-primary/10 transition-colors duration-300"></div>
+                <div className="absolute inset-3 rounded-full bg-card border-2 border-border group-hover:border-primary/50 shadow-sm group-hover:shadow-lg flex items-center justify-center text-primary transition-all duration-300">
+                  {feature.icon}
+                </div>
+                <span className="absolute -top-1 -right-1 w-8 h-8 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center shadow-md">
+                  {feature.step}
+                </span>
+              </div>
+              <h3 className="text-xl font-bold mb-2 text-foreground">
+                {feature.title}
               </h3>
-              <p className="text-muted-foreground relative z-10">
-                {category.desc}
+              <p className="text-muted-foreground leading-relaxed max-w-xs mx-auto text-sm">
+                {feature.description}
               </p>
-            </Link>
+            </div>
           ))}
         </div>
       </section>
 
-      {/* Testimonials Section */}
-      <section className="max-w-7xl mx-auto px-4 md:px-10 py-16 md:py-24">
-        <div className="text-center mb-12">
-          <h2 className="text-3xl md:text-4xl font-bold mb-4 text-foreground">
-            What Our Customers Say
-          </h2>
-          <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-            Join thousands of happy customers who've brought their ideas to life
-          </p>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {[
-            {
-              name: "Sarah Mitchell",
-              role: "Small Business Owner",
-              rating: 5,
-              text: "The quality exceeded my expectations! My custom tote bags are perfect for my store. The design process was so easy and intuitive.",
-              avatar:
-                "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&h=100&fit=crop",
-            },
-            {
-              name: "James Chen",
-              role: "Content Creator",
-              rating: 5,
-              text: "I've ordered multiple times and every product is consistently amazing. The mugs are high-quality and the prints are vibrant and long-lasting.",
-              avatar:
-                "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&fit=crop",
-            },
-            {
-              name: "Maria Rodriguez",
-              role: "Event Coordinator",
-              rating: 5,
-              text: "Perfect for our company events! Fast shipping, excellent customer service, and the customization options are endless. Highly recommend!",
-              avatar:
-                "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=100&h=100&fit=crop",
-            },
-          ].map((testimonial, idx) => (
-            <div
-              key={idx}
-              className="group relative rounded-2xl bg-card border border-gray-200 dark:border-gray-800 p-6 hover:shadow-xl hover:scale-105 transition-all duration-300"
-              style={{
-                animation: `slideInUp 0.6s ease-out ${0.2 + idx * 0.1}s backwards`,
-              }}
-            >
-              <div className="absolute inset-0 bg-gradient-to-br from-primary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 rounded-2xl"></div>
+      {/* Featured Categories */}
+      <section className="relative py-16 md:py-24 bg-muted/20">
+        <div className="max-w-7xl mx-auto px-4 md:px-10">
+          <div className="text-center mb-14">
+            <span className="inline-block text-xs font-bold tracking-[0.2em] uppercase text-primary mb-3">
+              Collections
+            </span>
+            <h2 className="text-3xl md:text-5xl font-bold mb-4 text-foreground">
+              Shop by Category
+            </h2>
+            <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
+              Explore our wide range of customizable products
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {[
+              {
+                name: "Tote Bags",
+                slug: "tote-bags",
+                desc: "Carry your style everywhere",
+                image:
+                  "https://images.unsplash.com/photo-1597633425046-08f5110420b5?w=600&h=400&fit=crop",
+              },
+              {
+                name: "Mugs",
+                slug: "mugs",
+                desc: "Start your day with personality",
+                image:
+                  "https://images.unsplash.com/photo-1514228742587-6b1558fcca3d?w=600&h=400&fit=crop",
+              },
+              {
+                name: "Shirts",
+                slug: "shirts",
+                desc: "Wear what makes you unique",
+                image:
+                  "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=600&h=400&fit=crop",
+              },
+            ].map((category, idx) => (
+              <Link
+                key={category.slug}
+                to={`/category/${category.slug}`}
+                className="group relative overflow-hidden rounded-2xl h-72 flex flex-col justify-end"
+                style={{
+                  animation: `slideInUp 0.6s ease-out ${idx * 0.1}s backwards`,
+                }}
+              >
+                {/* Background image */}
+                <img
+                  src={category.image}
+                  alt={category.name}
+                  className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
+                />
+                {/* Dark gradient overlay */}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/5 group-hover:from-black/85 transition-all duration-300"></div>
 
-              {/* Rating stars */}
-              <div className="flex gap-1 mb-4 relative z-10">
-                {[...Array(testimonial.rating)].map((_, i) => (
+                {/* Content */}
+                <div className="relative z-10 p-6 pb-7">
+                  <h3 className="text-2xl font-bold mb-1 text-white">
+                    {category.name}
+                  </h3>
+                  <p className="text-white/70 text-sm mb-4">{category.desc}</p>
+                  <div className="inline-flex items-center gap-2 text-white text-sm font-semibold group-hover:gap-3 transition-all duration-300">
+                    Shop Now
+                    <svg
+                      className="w-4 h-4 group-hover:translate-x-1 transition-transform duration-300"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M17 8l4 4m0 0l-4 4m4-4H3"
+                      />
+                    </svg>
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Testimonials Section */}
+      <section className="relative py-16 md:py-24 overflow-hidden bg-gradient-to-b from-muted/30 via-background to-background">
+        {/* Decorative elements */}
+        <div className="absolute inset-0 overflow-hidden pointer-events-none">
+          <div className="absolute top-1/4 left-0 w-64 h-64 bg-primary/5 rounded-full blur-3xl"></div>
+          <div className="absolute bottom-1/4 right-0 w-96 h-96 bg-primary/3 rounded-full blur-3xl"></div>
+        </div>
+
+        <div className="max-w-7xl mx-auto px-4 md:px-10 relative z-10">
+          {/* Section Header */}
+          <div className="text-center mb-12 max-w-3xl mx-auto">
+            <div className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-gradient-to-r from-primary/10 to-primary/5 border border-primary/20 mb-6 shadow-sm">
+              <div className="flex gap-0.5">
+                {[...Array(5)].map((_, i) => (
                   <svg
                     key={i}
-                    className="w-5 h-5 fill-primary text-primary"
+                    className="w-4 h-4 fill-yellow-400"
                     viewBox="0 0 20 20"
                   >
                     <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
                   </svg>
                 ))}
               </div>
+              <span className="text-sm font-semibold text-foreground">
+                4.9 out of 5
+              </span>
+              <span className="text-xs text-muted-foreground">•</span>
+              <span className="text-sm text-muted-foreground">
+                2,847 reviews
+              </span>
+            </div>
 
-              {/* Testimonial text */}
-              <p className="text-foreground mb-6 leading-relaxed relative z-10">
-                "{testimonial.text}"
-              </p>
+            <h2 className="text-3xl md:text-4xl lg:text-5xl font-bold mb-4 text-foreground tracking-tight">
+              Loved by Thousands of{" "}
+              <span className="text-primary">Creators</span>
+            </h2>
+            <p className="text-base md:text-lg text-muted-foreground leading-relaxed">
+              Don't just take our word for it — hear from customers who've
+              transformed their ideas into reality
+            </p>
+          </div>
 
-              {/* Author info */}
-              <div className="flex items-center gap-3 relative z-10">
-                <img
-                  src={testimonial.avatar}
-                  alt={testimonial.name}
-                  className="w-12 h-12 rounded-full object-cover border-2 border-primary/20"
-                />
-                <div>
-                  <p className="font-semibold text-foreground">
-                    {testimonial.name}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {testimonial.role}
-                  </p>
+          {/* Testimonial Loop */}
+          <div
+            className="relative mb-14"
+            style={{
+              ["--testimonialloop-fadeColor" as string]:
+                "hsl(var(--background))",
+            }}
+          >
+            <div style={{ height: "280px" }} className="flex items-center">
+              <TestimonialLoop
+                testimonials={mockTestimonials.map((testimonial) => ({
+                  node: (
+                    <div className="group relative bg-card backdrop-blur-sm rounded-2xl border border-border/60 hover:border-primary/40 p-6 transition-all duration-500 w-[360px] h-[260px] flex flex-col shadow-sm hover:shadow-xl hover:-translate-y-1">
+                      {/* Gradient overlay on hover */}
+                      <div className="absolute inset-0 bg-gradient-to-br from-primary/[0.02] via-transparent to-primary/[0.02] opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-2xl pointer-events-none"></div>
+
+                      {/* Subtle pattern overlay */}
+                      <div
+                        className="absolute inset-0 opacity-[0.015] rounded-2xl pointer-events-none"
+                        style={{
+                          backgroundImage:
+                            "radial-gradient(circle at 1px 1px, currentColor 1px, transparent 0)",
+                          backgroundSize: "24px 24px",
+                        }}
+                      ></div>
+
+                      {/* Rating stars with background */}
+                      <div className="flex items-center gap-0.5 mb-4 relative z-10">
+                        <div className="flex gap-0.5 px-2 py-1 rounded-md bg-yellow-400/10">
+                          {[...Array(testimonial.rating)].map((_, i) => (
+                            <svg
+                              key={i}
+                              className="w-4 h-4 fill-yellow-400 drop-shadow-sm"
+                              viewBox="0 0 20 20"
+                            >
+                              <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                            </svg>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Testimonial text */}
+                      <p className="text-foreground/85 mb-5 leading-relaxed relative z-10 text-[13px] flex-grow overflow-hidden font-medium">
+                        <span className="line-clamp-4">
+                          "{testimonial.text}"
+                        </span>
+                      </p>
+
+                      {/* Author info with refined styling */}
+                      <div className="flex items-center gap-3 relative z-10 mt-auto pt-4 border-t border-border/40">
+                        <div className="relative flex-shrink-0">
+                          <img
+                            src={testimonial.avatar}
+                            alt={testimonial.name}
+                            className="w-10 h-10 rounded-full object-cover ring-2 ring-background shadow-md"
+                            style={{ height: "40px", width: "40px" }}
+                          />
+                          <div className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-green-500 rounded-full border-2 border-background"></div>
+                        </div>
+                        <div className="overflow-hidden min-w-0 flex-1">
+                          <p className="font-semibold text-foreground text-[13px] truncate leading-tight mb-0.5">
+                            {testimonial.name}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground truncate leading-tight">
+                            {testimonial.role}
+                          </p>
+                        </div>
+                        <svg
+                          className="w-5 h-5 text-primary/20 flex-shrink-0"
+                          fill="currentColor"
+                          viewBox="0 0 24 24"
+                        >
+                          <path d="M14.017 21v-7.391c0-5.704 3.731-9.57 8.983-10.609l.995 2.151c-2.432.917-3.995 3.638-3.995 5.849h4v10h-9.983zm-14.017 0v-7.391c0-5.704 3.748-9.57 9-10.609l.996 2.151c-2.433.917-3.996 3.638-3.996 5.849h3.983v10h-9.983z" />
+                        </svg>
+                      </div>
+                    </div>
+                  ),
+                  title: testimonial.name,
+                  ariaLabel: `Testimonial from ${testimonial.name}, ${testimonial.role}`,
+                }))}
+                speed={40}
+                direction="left"
+                itemHeight={260}
+                gap={24}
+                hoverSpeed={0}
+                ariaLabel="Customer testimonials"
+              />
+            </div>
+          </div>
+
+          {/* Trust indicators with refined design */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-5xl mx-auto">
+            {[
+              {
+                icon: (
+                  <svg
+                    className="w-6 h-6"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
+                    />
+                  </svg>
+                ),
+                value: "50K+",
+                label: "Happy Customers",
+                description: "Worldwide",
+                color: "from-emerald-500/10 to-green-500/5",
+                iconBg:
+                  "bg-emerald-500/10 group-hover:bg-emerald-500 group-hover:text-white",
+              },
+              {
+                icon: (
+                  <svg
+                    className="w-6 h-6"
+                    fill="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
+                  </svg>
+                ),
+                value: "4.9",
+                label: "Average Rating",
+                description: "From 2,847 reviews",
+                color: "from-amber-500/10 to-yellow-500/5",
+                iconBg:
+                  "bg-amber-500/10 group-hover:bg-amber-500 group-hover:text-white",
+              },
+              {
+                icon: (
+                  <svg
+                    className="w-6 h-6"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"
+                    />
+                  </svg>
+                ),
+                value: "100K+",
+                label: "Products Created",
+                description: "And counting",
+                color: "from-purple-500/10 to-pink-500/5",
+                iconBg:
+                  "bg-purple-500/10 group-hover:bg-purple-500 group-hover:text-white",
+              },
+            ].map((stat, idx) => (
+              <div
+                key={idx}
+                className="group relative overflow-hidden rounded-2xl bg-card backdrop-blur-sm border border-border/60 hover:border-primary/40 p-6 transition-all duration-500 hover:shadow-lg hover:-translate-y-1"
+              >
+                <div
+                  className={`absolute inset-0 bg-gradient-to-br ${stat.color} opacity-0 group-hover:opacity-100 transition-opacity duration-500`}
+                ></div>
+                <div className="relative z-10 flex items-start gap-4">
+                  <div
+                    className={`w-12 h-12 rounded-xl ${stat.iconBg} flex items-center justify-center text-current transition-all duration-500 flex-shrink-0 shadow-sm`}
+                  >
+                    {stat.icon}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-3xl font-bold text-foreground mb-1 leading-none">
+                      {stat.value}
+                    </p>
+                    <p className="text-sm font-semibold text-foreground mb-0.5">
+                      {stat.label}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {stat.description}
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Trust indicators */}
-        <div className="mt-12 flex flex-wrap items-center justify-center gap-8 text-center">
-          <div className="flex items-center gap-2">
-            <div className="flex items-center justify-center w-10 h-10 rounded-full bg-primary/10">
-              <svg
-                className="w-5 h-5 text-primary"
-                fill="currentColor"
-                viewBox="0 0 20 20"
-              >
-                <path
-                  fillRule="evenodd"
-                  d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-                  clipRule="evenodd"
-                />
-              </svg>
-            </div>
-            <div className="text-left">
-              <p className="text-2xl font-bold text-foreground">50K+</p>
-              <p className="text-sm text-muted-foreground">Happy Customers</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="flex items-center justify-center w-10 h-10 rounded-full bg-primary/10">
-              <svg
-                className="w-5 h-5 text-primary"
-                fill="currentColor"
-                viewBox="0 0 20 20"
-              >
-                <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-              </svg>
-            </div>
-            <div className="text-left">
-              <p className="text-2xl font-bold text-foreground">4.9/5</p>
-              <p className="text-sm text-muted-foreground">Average Rating</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="flex items-center justify-center w-10 h-10 rounded-full bg-primary/10">
-              <svg
-                className="w-5 h-5 text-primary"
-                fill="currentColor"
-                viewBox="0 0 20 20"
-              >
-                <path
-                  fillRule="evenodd"
-                  d="M3.172 5.172a4 4 0 015.656 0L10 6.343l1.172-1.171a4 4 0 115.656 5.656L10 17.657l-6.828-6.829a4 4 0 010-5.656z"
-                  clipRule="evenodd"
-                />
-              </svg>
-            </div>
-            <div className="text-left">
-              <p className="text-2xl font-bold text-foreground">100K+</p>
-              <p className="text-sm text-muted-foreground">Products Created</p>
-            </div>
+            ))}
           </div>
         </div>
       </section>
 
       {/* Featured Products */}
       <section className="max-w-7xl mx-auto px-4 md:px-10 py-16 md:py-24">
-        <div className="flex items-center justify-between mb-12">
-          <h2 className="text-3xl md:text-4xl font-bold text-foreground">
-            Trending Now
-          </h2>
+        <div className="flex items-end justify-between mb-14">
+          <div>
+            <span className="inline-block text-xs font-bold tracking-[0.2em] uppercase text-primary mb-3">
+              Featured
+            </span>
+            <h2 className="text-3xl md:text-5xl font-bold text-foreground mb-2">
+              Trending Now
+            </h2>
+            <p className="text-muted-foreground text-lg">
+              Discover our most popular designs
+            </p>
+          </div>
           <Link
             to="/category/all"
-            className="text-primary font-semibold hover:underline"
+            className="hidden sm:flex items-center gap-2 px-5 py-2.5 rounded-full border border-border text-sm text-foreground font-semibold hover:border-primary hover:text-primary transition-all duration-300 group"
           >
             View All
+            <svg
+              className="w-5 h-5 group-hover:translate-x-1 transition-transform"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M17 8l4 4m0 0l-4 4m4-4H3"
+              />
+            </svg>
           </Link>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
           {loading ? (
             // Loading skeletons
             [1, 2, 3, 4].map((i) => (
               <div
                 key={i}
-                className="bg-card rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 animate-pulse"
+                className="bg-card rounded-2xl overflow-hidden border border-border animate-pulse"
               >
-                <div className="aspect-square bg-gray-200 dark:bg-gray-700"></div>
-                <div className="p-4 space-y-3">
-                  <div className="h-5 bg-gray-200 dark:bg-gray-700 rounded"></div>
-                  <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-2/3"></div>
-                  <div className="h-6 bg-gray-200 dark:bg-gray-700 rounded w-1/3"></div>
+                <div className="aspect-square bg-muted/50"></div>
+                <div className="p-5 space-y-3">
+                  <div className="h-5 bg-muted/50 rounded-lg"></div>
+                  <div className="h-4 bg-muted/50 rounded-lg w-2/3"></div>
+                  <div className="h-7 bg-muted/50 rounded-lg w-1/3"></div>
                 </div>
               </div>
             ))
@@ -431,24 +704,27 @@ const Home: React.FC = () => {
             products.slice(0, 4).map((product, idx) => (
               <Link
                 key={product.id}
-                to={`/product/${product.id}`}
-                className="group bg-card rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 hover:border-primary hover:shadow-lg hover:scale-105 transform transition-all duration-300"
+                to={`/product/${product.slug}`}
+                className="group bg-card rounded-2xl overflow-hidden border border-border hover:border-primary/50 hover:shadow-xl hover:-translate-y-1 transform transition-all duration-300"
                 style={{
                   animation: `slideInUp 0.6s ease-out ${
                     0.4 + idx * 0.1
                   }s backwards`,
                 }}
               >
-                <div className="aspect-square bg-gradient-to-br from-primary/20 to-transparent group-hover:from-primary/30 transition-all duration-300 relative">
+                <div className="aspect-square bg-gradient-to-br from-primary/5 to-transparent group-hover:from-primary/10 transition-all duration-300 relative overflow-hidden">
                   {product.image ? (
-                    <img
-                      src={product.image}
-                      alt={product.name}
-                      className="w-full h-full object-cover"
-                    />
+                    <>
+                      <img
+                        src={product.image}
+                        alt={product.name}
+                        className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
+                    </>
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center">
-                      <span className="text-4xl font-black text-primary/30">
+                      <span className="text-5xl font-black text-primary/30">
                         {product.name.charAt(0)}
                       </span>
                     </div>
@@ -456,28 +732,41 @@ const Home: React.FC = () => {
 
                   {/* Out of Stock Indicator */}
                   {!product.inStock && (
-                    <div className="absolute bottom-2 left-0 right-0 text-center text-red-500 text-sm font-bold tracking-wide drop-shadow-[0_0_10px_rgba(239,68,68,0.9)] z-10">
+                    <div className="absolute top-4 right-4 px-3 py-1 rounded-full bg-red-500 text-white text-xs font-bold shadow-lg">
                       Out of Stock
                     </div>
                   )}
+
+                  {/* Quick view badge */}
+                  <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                    <span className="px-4 py-2 rounded-full bg-white/95 text-foreground font-semibold text-sm shadow-lg">
+                      Quick View
+                    </span>
+                  </div>
                 </div>
-                <div className="p-4">
-                  <h3 className="font-semibold mb-1 text-foreground group-hover:text-primary transition-colors duration-300 line-clamp-1">
+                <div className="p-5">
+                  <h3 className="font-bold text-base mb-1.5 text-foreground group-hover:text-primary transition-colors duration-300 line-clamp-1">
                     {product.name}
                   </h3>
-                  <p className="text-sm text-muted-foreground mb-2 line-clamp-1">
+                  <p className="text-sm text-muted-foreground mb-4 line-clamp-2 leading-relaxed">
                     {product.description}
                   </p>
                   <div className="flex items-center justify-between">
-                    <p className="text-lg font-bold text-foreground">
-                      ₱{(product.price * 56).toFixed(2)}
-                    </p>
+                    <div>
+                      <p className="text-[11px] text-muted-foreground mb-0.5">
+                        Starting at
+                      </p>
+                      <p className="text-xl font-bold text-foreground">
+                        ₱{(product.price * 56).toFixed(2)}
+                      </p>
+                    </div>
                     <button
                       onClick={(e) => handleAddToCart(e, product)}
-                      className="size-8 flex items-center justify-center rounded-full bg-primary/10 hover:bg-primary hover:text-primary-foreground hover:scale-110 transition-all duration-300"
+                      className="size-10 flex items-center justify-center rounded-full bg-primary text-primary-foreground hover:scale-110 hover:shadow-lg transition-all duration-300"
+                      aria-label="Add to cart"
                     >
                       <svg
-                        className="size-4"
+                        className="size-5"
                         fill="none"
                         stroke="currentColor"
                         viewBox="0 0 24 24"
@@ -507,6 +796,41 @@ const Home: React.FC = () => {
               </Link>
             </div>
           )}
+        </div>
+      </section>
+
+      {/* CTA Section */}
+      <section className="max-w-7xl mx-auto px-4 md:px-10 py-16 md:py-24">
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 px-8 py-16 md:px-16 md:py-20 text-center">
+          {/* Decorative elements */}
+          <div className="absolute inset-0 pointer-events-none overflow-hidden">
+            <div className="absolute -top-24 -left-24 w-64 h-64 bg-blue-500/15 rounded-full blur-3xl"></div>
+            <div className="absolute -bottom-24 -right-24 w-80 h-80 bg-purple-500/10 rounded-full blur-3xl"></div>
+            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-white/[0.02] rounded-full"></div>
+          </div>
+          <div className="relative z-10 max-w-2xl mx-auto">
+            <h2 className="text-3xl md:text-4xl lg:text-5xl font-bold text-white mb-4 leading-tight">
+              Ready to Create Something Amazing?
+            </h2>
+            <p className="text-slate-300 text-lg mb-8 leading-relaxed">
+              Join thousands of creators who are turning their ideas into custom
+              products. Start designing for free today.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-4">
+              <Link
+                to="/design"
+                className="h-14 px-10 flex items-center justify-center rounded-full bg-primary text-primary-foreground font-bold hover:opacity-90 hover:shadow-lg hover:shadow-primary/40 hover:scale-105 transition-all duration-300 text-base"
+              >
+                Start Designing Free
+              </Link>
+              <Link
+                to="/category/all"
+                className="h-14 px-10 flex items-center justify-center rounded-full border-2 border-slate-500/40 text-white font-semibold hover:bg-white/10 hover:border-slate-400/60 transition-all duration-300 text-base"
+              >
+                Browse Products
+              </Link>
+            </div>
+          </div>
         </div>
       </section>
 

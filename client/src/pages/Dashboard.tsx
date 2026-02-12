@@ -100,7 +100,7 @@ export default function Dashboard() {
 
       <main className="flex-1">
         {/* Hero Section */}
-        <div className="bg-gradient-to-br from-primary/10 via-background to-background border-b border-gray-200 dark:border-gray-800">
+        <div className="bg-gradient-to-br from-primary/10 via-background to-background border-b border-border">
           <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12">
             <Link
               to="/"
@@ -150,7 +150,7 @@ export default function Dashboard() {
         </div>
 
         {/* Tabs */}
-        <div className="border-b border-gray-200 dark:border-gray-800 bg-card/50 backdrop-blur-sm sticky top-[72px] z-40">
+        <div className="border-b border-border bg-card/50 backdrop-blur-sm sticky top-[72px] z-40">
           <div className="max-w-7xl mx-auto px-4 md:px-10">
             <div className="flex gap-1 md:gap-2 overflow-x-auto">
               {tabs.map((tab) => (
@@ -160,7 +160,7 @@ export default function Dashboard() {
                   className={`flex items-center gap-2 px-4 md:px-6 py-4 font-medium border-b-2 transition-all whitespace-nowrap ${
                     activeTab === tab.id
                       ? "border-primary text-primary"
-                      : "border-transparent text-muted-foreground hover:text-foreground hover:border-gray-300 dark:hover:border-gray-700"
+                      : "border-transparent text-muted-foreground hover:text-foreground hover:border-border"
                   }`}
                 >
                   <tab.icon className="w-4 h-4" />
@@ -204,7 +204,7 @@ export default function Dashboard() {
               </div>
 
               {mockDesigns.length === 0 ? (
-                <div className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-12 text-center">
+                <div className="bg-card border border-border rounded-2xl p-12 text-center">
                   <div className="size-16 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-4">
                     <Palette className="w-8 h-8 text-primary" />
                   </div>
@@ -226,7 +226,7 @@ export default function Dashboard() {
                   {mockDesigns.map((design, idx) => (
                     <div
                       key={design.id}
-                      className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl overflow-hidden hover:border-primary hover:shadow-lg transition-all group"
+                      className="bg-card border border-border rounded-2xl overflow-hidden hover:border-primary hover:shadow-lg transition-all group"
                       style={{
                         animation: `slideInUp 0.4s ease-out ${
                           idx * 0.1
@@ -297,7 +297,7 @@ export default function Dashboard() {
       {/* Delete Confirmation Modal */}
       {deletingDesignId && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6 md:p-8 max-w-sm w-full animate-scaleIn">
+          <div className="bg-card border border-border rounded-2xl p-6 md:p-8 max-w-sm w-full animate-scaleIn">
             <div className="size-12 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center mx-auto mb-4">
               <Trash2 className="w-6 h-6 text-red-500" />
             </div>
@@ -311,7 +311,7 @@ export default function Dashboard() {
             <div className="flex gap-3">
               <button
                 onClick={() => setDeletingDesignId(null)}
-                className="flex-1 h-11 rounded-full border border-gray-200 dark:border-gray-800 font-semibold text-foreground hover:bg-muted transition-all"
+                className="flex-1 h-11 rounded-full border border-border font-semibold text-foreground hover:bg-muted transition-all"
               >
                 Cancel
               </button>

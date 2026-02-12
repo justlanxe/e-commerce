@@ -54,7 +54,7 @@ const ContactUs: React.FC = () => {
   const handleChange = (
     e: React.ChangeEvent<
       HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
-    >
+    >,
   ) => {
     const { name, value } = e.target;
     setFormData((prev) => ({
@@ -83,7 +83,7 @@ const ContactUs: React.FC = () => {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       addToast(
         "Message sent successfully! We'll get back to you soon.",
-        "success"
+        "success",
       );
       setFormData({ name: "", email: "", subject: "", message: "" });
     } catch (error) {
@@ -98,76 +98,95 @@ const ContactUs: React.FC = () => {
       <Header />
 
       <main className="flex-1 bg-background">
-        <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-16">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors mb-8"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Home
-          </Link>
+        {/* Hero */}
+        <section className="relative bg-gradient-to-br from-primary/5 via-background to-background border-b border-border overflow-hidden">
+          <div className="absolute inset-0 pointer-events-none">
+            <div className="absolute top-0 right-0 w-96 h-96 bg-primary/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3"></div>
+          </div>
+          <div className="max-w-7xl mx-auto px-4 md:px-10 py-10 md:py-16 relative z-10">
+            <Link
+              to="/"
+              className="inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors mb-6"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Back to Home
+            </Link>
+            <h1 className="text-3xl md:text-4xl lg:text-5xl font-bold text-foreground mb-3">
+              Get in Touch
+            </h1>
+            <p className="text-base md:text-lg text-muted-foreground max-w-2xl">
+              Have a question? We'd love to hear from you. Send us a message and
+              we'll respond as soon as possible.
+            </p>
+          </div>
+        </section>
 
+        <div className="max-w-7xl mx-auto px-4 md:px-10 py-10 md:py-16">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-12">
             {/* Contact Info */}
-            <div className="lg:col-span-1 space-y-8">
-              <div>
-                <h1 className="text-3xl md:text-4xl font-bold text-foreground mb-4">
-                  Get in Touch
-                </h1>
-                <p className="text-muted-foreground">
-                  Have a question? We'd love to hear from you. Send us a message
-                  and we'll respond as soon as possible.
-                </p>
-              </div>
-
-              <div className="space-y-6">
-                <div className="flex gap-4">
-                  <div className="flex-shrink-0">
-                    <div className="flex items-center justify-center h-10 w-10 rounded-full bg-primary/10">
-                      <Mail className="h-5 w-5 text-primary" />
-                    </div>
+            <div className="lg:col-span-1 space-y-4">
+              {[
+                {
+                  icon: <Mail className="h-5 w-5" />,
+                  title: "Email",
+                  detail: "support@kstmerchandising.com",
+                  color: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
+                },
+                {
+                  icon: <Phone className="h-5 w-5" />,
+                  title: "Phone",
+                  detail: "+1 (555) 123-4567",
+                  color: "bg-green-500/10 text-green-600 dark:text-green-400",
+                },
+                {
+                  icon: <MapPin className="h-5 w-5" />,
+                  title: "Address",
+                  detail: "123 Design Street, New York, NY 10001",
+                  color:
+                    "bg-purple-500/10 text-purple-600 dark:text-purple-400",
+                },
+              ].map((info, i) => (
+                <div
+                  key={i}
+                  className="flex items-start gap-4 p-5 rounded-2xl bg-card border border-border hover:border-primary/40 hover:shadow-md transition-all duration-300"
+                >
+                  <div
+                    className={`flex items-center justify-center h-11 w-11 rounded-xl ${info.color} flex-shrink-0`}
+                  >
+                    {info.icon}
                   </div>
                   <div>
-                    <h3 className="font-semibold text-foreground mb-1">
-                      Email
+                    <h3 className="font-semibold text-foreground text-sm mb-0.5">
+                      {info.title}
                     </h3>
                     <p className="text-muted-foreground text-sm">
-                      support@kstmerchandising.com
+                      {info.detail}
                     </p>
                   </div>
                 </div>
+              ))}
 
-                <div className="flex gap-4">
-                  <div className="flex-shrink-0">
-                    <div className="flex items-center justify-center h-10 w-10 rounded-full bg-primary/10">
-                      <Phone className="h-5 w-5 text-primary" />
-                    </div>
+              {/* Business hours */}
+              <div className="p-5 rounded-2xl bg-card border border-border mt-2">
+                <h3 className="font-semibold text-foreground text-sm mb-3">
+                  Business Hours
+                </h3>
+                <div className="space-y-2 text-sm text-muted-foreground">
+                  <div className="flex justify-between">
+                    <span>Mon - Fri</span>
+                    <span className="text-foreground font-medium">
+                      9:00 AM - 6:00 PM
+                    </span>
                   </div>
-                  <div>
-                    <h3 className="font-semibold text-foreground mb-1">
-                      Phone
-                    </h3>
-                    <p className="text-muted-foreground text-sm">
-                      +1 (555) 123-4567
-                    </p>
+                  <div className="flex justify-between">
+                    <span>Saturday</span>
+                    <span className="text-foreground font-medium">
+                      10:00 AM - 4:00 PM
+                    </span>
                   </div>
-                </div>
-
-                <div className="flex gap-4">
-                  <div className="flex-shrink-0">
-                    <div className="flex items-center justify-center h-10 w-10 rounded-full bg-primary/10">
-                      <MapPin className="h-5 w-5 text-primary" />
-                    </div>
-                  </div>
-                  <div>
-                    <h3 className="font-semibold text-foreground mb-1">
-                      Address
-                    </h3>
-                    <p className="text-muted-foreground text-sm">
-                      123 Design Street
-                      <br />
-                      New York, NY 10001
-                    </p>
+                  <div className="flex justify-between">
+                    <span>Sunday</span>
+                    <span className="text-red-500 font-medium">Closed</span>
                   </div>
                 </div>
               </div>

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Search, Bell, Moon, Sun } from "lucide-react";
 import { AdminSidebar } from "../../components/admin/AdminSidebar";
 import { AdminDashboard } from "./AdminDashboard";
@@ -7,6 +8,7 @@ import { AdminUsers } from "./AdminUsers";
 import AdminWarehouses from "./AdminWarehouses";
 import AdminTestimonials from "./AdminTestimonials";
 import AdminSettings from "./AdminSettings";
+import AddProductForm from "./AddProductForm";
 import { apiService } from "../../services/api";
 import {
   mockSalesData,
@@ -24,6 +26,8 @@ import type {
 } from "../../types/admin";
 
 export function AdminLayout() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [activeSection, setActiveSection] = useState("dashboard");
   const [products, setProducts] = useState<Product[]>([]);
   const [users, setUsers] = useState<User[]>(mockUsers);
@@ -40,6 +44,36 @@ export function AdminLayout() {
     }
     return window.matchMedia("(prefers-color-scheme: dark)").matches;
   });
+
+  // Sync URL with activeSection
+  useEffect(() => {
+    const pathSegment = location.pathname.split("/")[2] || "dashboard";
+    if (pathSegment === "add-product") {
+      setActiveSection("add-product");
+    } else if (pathSegment === "products") {
+      setActiveSection("products");
+    } else if (pathSegment === "users") {
+      setActiveSection("users");
+    } else if (pathSegment === "warehouses") {
+      setActiveSection("warehouses");
+    } else if (pathSegment === "testimonials") {
+      setActiveSection("testimonials");
+    } else if (pathSegment === "settings") {
+      setActiveSection("settings");
+    } else {
+      setActiveSection("dashboard");
+    }
+  }, [location.pathname]);
+
+  // Navigate when activeSection changes
+  const handleSectionChange = (section: string) => {
+    setActiveSection(section);
+    if (section === "dashboard") {
+      navigate("/admin");
+    } else {
+      navigate(`/admin/${section}`);
+    }
+  };
 
   // Fetch initial data
   useEffect(() => {
@@ -74,6 +108,21 @@ export function AdminLayout() {
     }
   }, [isDarkMode]);
 
+  // Refetch products when navigating to products section
+  useEffect(() => {
+    if (activeSection === "products") {
+      const refetchProducts = async () => {
+        try {
+          const productsData = await apiService.admin.getAllProducts();
+          setProducts(productsData);
+        } catch (error) {
+          console.error("Error refetching products:", error);
+        }
+      };
+      refetchProducts();
+    }
+  }, [activeSection]);
+
   const handleThemeToggle = () => {
     setIsDarkMode(!isDarkMode);
   };
@@ -88,8 +137,21 @@ export function AdminLayout() {
         price: productData.price, // Use price, backend will map to base_price
         image_url: productData.image || "",
         is_active: productData.status === "active",
+        set_options: (productData.setOptions || []).map((option) => ({
+          label: option.label?.trim() || "",
+          value: option.value?.trim() || option.label?.trim() || "",
+          price_adjustment: option.priceAdjustment || 0,
+        })),
+        add_ons: (productData.addOns || []).map((option) => ({
+          label: option.label?.trim() || "",
+          price_adjustment: option.priceAdjustment || 0,
+        })),
       });
       setProducts((prev) => [...prev, newProduct]);
+      // Navigate back to products after successful creation
+      setTimeout(() => {
+        navigate("/admin/products");
+      }, 500);
     } catch (error) {
       console.error("Error adding product:", error);
     }
@@ -107,6 +169,15 @@ export function AdminLayout() {
         price: productData.price, // Use price, backend will map to base_price
         image_url: productData.image || "",
         is_active: productData.status === "active",
+        set_options: (productData.setOptions || []).map((option) => ({
+          label: option.label?.trim() || "",
+          value: option.value?.trim() || option.label?.trim() || "",
+          price_adjustment: option.priceAdjustment || 0,
+        })),
+        add_ons: (productData.addOns || []).map((option) => ({
+          label: option.label?.trim() || "",
+          price_adjustment: option.priceAdjustment || 0,
+        })),
       });
       setProducts((prev) =>
         prev.map((product) =>
@@ -124,6 +195,25 @@ export function AdminLayout() {
       setProducts((prev) => prev.filter((product) => product.id !== productId));
     } catch (error) {
       console.error("Error deleting product:", error);
+    }
+  };
+
+  const handleTogglePersonalized = async (
+    productId: string,
+    isPersonalized: boolean,
+  ) => {
+    try {
+      const updatedProduct = await apiService.admin.updateProduct(productId, {
+        is_personalized: isPersonalized,
+      });
+      setProducts((prev) =>
+        prev.map((product) =>
+          product.id === productId ? updatedProduct : product,
+        ),
+      );
+    } catch (error) {
+      console.error("Error toggling personalized status:", error);
+      throw error; // Re-throw to handle in UI
     }
   };
 
@@ -212,6 +302,14 @@ export function AdminLayout() {
   };
 
   const renderContent = () => {
+    if (activeSection === "add-product") {
+      return (
+        <AddProductForm
+          onProductAdded={() => handleSectionChange("products")}
+        />
+      );
+    }
+
     if (loading) {
       return (
         <div className="flex items-center justify-center h-64">
@@ -236,6 +334,7 @@ export function AdminLayout() {
             onAddProduct={handleAddProduct}
             onUpdateProduct={handleUpdateProduct}
             onDeleteProduct={handleDeleteProduct}
+            onTogglePersonalized={handleTogglePersonalized}
           />
         );
       case "users":
@@ -271,7 +370,7 @@ export function AdminLayout() {
       {/* Sidebar */}
       <AdminSidebar
         activeSection={activeSection}
-        onSectionChange={setActiveSection}
+        onSectionChange={handleSectionChange}
       />
 
       {/* Main Content */}
@@ -355,7 +454,9 @@ export function AdminLayout() {
                               {notification.message}
                             </p>
                             <p className="text-xs text-muted-foreground mt-1">
-                              {notification.time}
+                              {new Date(
+                                notification.timestamp,
+                              ).toLocaleTimeString()}
                             </p>
                           </div>
                         </div>

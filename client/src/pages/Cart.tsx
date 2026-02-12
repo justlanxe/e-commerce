@@ -102,9 +102,13 @@ const Cart: React.FC = () => {
             </div>
           </div>
         )}
-        <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-16">
-          {/* Header */}
-          <div className="mb-8">
+
+        {/* Hero */}
+        <section className="relative bg-gradient-to-br from-primary/5 via-background to-background border-b border-border overflow-hidden">
+          <div className="absolute inset-0 pointer-events-none">
+            <div className="absolute top-0 right-0 w-96 h-96 bg-primary/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3"></div>
+          </div>
+          <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12 relative z-10">
             <Link
               to="/"
               className="inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors mb-4"
@@ -117,7 +121,7 @@ const Cart: React.FC = () => {
                 <h1 className="text-3xl md:text-4xl font-bold text-foreground">
                   Shopping Cart
                 </h1>
-                <p className="text-muted-foreground mt-2">
+                <p className="text-muted-foreground mt-1">
                   {cartItems.length} {cartItems.length === 1 ? "item" : "items"}{" "}
                   in your cart
                 </p>
@@ -125,7 +129,7 @@ const Cart: React.FC = () => {
 
               {/* View Toggle */}
               {cartItems.length > 0 && (
-                <div className="flex items-center gap-2 bg-card border border-gray-200 dark:border-gray-800 rounded-full p-1">
+                <div className="flex items-center gap-1 bg-card border border-border rounded-full p-1">
                   <button
                     onClick={() => setViewMode("list")}
                     className={`p-2 rounded-full transition-all ${
@@ -135,7 +139,7 @@ const Cart: React.FC = () => {
                     }`}
                     aria-label="List view"
                   >
-                    <List className="w-5 h-5" />
+                    <List className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => setViewMode("grid")}
@@ -146,13 +150,15 @@ const Cart: React.FC = () => {
                     }`}
                     aria-label="Grid view"
                   >
-                    <Grid className="w-5 h-5" />
+                    <Grid className="w-4 h-4" />
                   </button>
                 </div>
               )}
             </div>
           </div>
+        </section>
 
+        <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12">
           {cartItems.length === 0 ? (
             /* Empty Cart */
             <div className="flex flex-col items-center justify-center py-20 text-center">
@@ -214,7 +220,7 @@ const Cart: React.FC = () => {
                               <div className="flex items-start justify-between mb-2">
                                 <div className="flex-1">
                                   <Link
-                                    to={`/product/${item.productId}`}
+                                    to={`/product/${product?.slug || item.productId}`}
                                     className="text-lg font-semibold text-foreground hover:text-primary transition-colors"
                                   >
                                     {item.name}
@@ -358,7 +364,7 @@ const Cart: React.FC = () => {
                           {/* Product Details */}
                           <div>
                             <Link
-                              to={`/product/${item.productId}`}
+                              to={`/product/${product?.slug || item.productId}`}
                               className="text-base font-semibold text-foreground hover:text-primary transition-colors line-clamp-2 mb-1"
                             >
                               {item.name}

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { ProductTable } from "../../components/admin/ProductTable";
 import { ProductModal } from "../../components/admin/ProductModal";
 import type { Product, ProductFormData } from "../../types/admin";
@@ -8,6 +9,7 @@ interface AdminProductsProps {
   onUpdateProduct: (productId: string, productData: ProductFormData) => void;
   onDeleteProduct: (productId: string) => void;
   onAddProduct: (productData: ProductFormData) => void;
+  onTogglePersonalized: (productId: string, isPersonalized: boolean) => void;
 }
 
 export function AdminProducts({
@@ -15,7 +17,9 @@ export function AdminProducts({
   onUpdateProduct,
   onDeleteProduct,
   onAddProduct,
+  onTogglePersonalized,
 }: AdminProductsProps) {
+  const navigate = useNavigate();
   const [modalState, setModalState] = useState<{
     isOpen: boolean;
     mode: "add" | "edit" | "view";
@@ -42,10 +46,7 @@ export function AdminProducts({
   };
 
   const handleAddProduct = () => {
-    setModalState({
-      isOpen: true,
-      mode: "add",
-    });
+    navigate("/admin/add-product");
   };
 
   const handleCloseModal = () => {
@@ -87,6 +88,7 @@ export function AdminProducts({
         onDelete={handleDelete}
         onView={handleView}
         onAddProduct={handleAddProduct}
+        onTogglePersonalized={onTogglePersonalized}
       />
 
       {/* Product Modal */}

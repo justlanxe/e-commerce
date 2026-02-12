@@ -10,25 +10,34 @@ const PrivacyPolicy: React.FC = () => {
       <Header />
 
       <main className="flex-1 bg-background">
-        <div className="max-w-4xl mx-auto px-4 md:px-10 py-8 md:py-16">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors mb-8"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Home
-          </Link>
+        {/* Hero Section */}
+        <div className="bg-gradient-to-br from-primary/10 via-background to-background border-b border-border">
+          <div className="max-w-4xl mx-auto px-4 md:px-10 py-8 md:py-12">
+            <Link
+              to="/"
+              className="inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors mb-6"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Back to Home
+            </Link>
 
-          <div className="mb-12">
-            <h1 className="text-3xl md:text-4xl font-bold text-foreground mb-4 flex items-center gap-3">
-              <Lock className="h-8 w-8 text-primary" />
-              Privacy Policy
-            </h1>
-            <p className="text-muted-foreground">
-              Last updated: January 6, 2026
-            </p>
+            <div className="flex items-center gap-4">
+              <div className="size-12 rounded-2xl bg-primary/10 flex items-center justify-center">
+                <Lock className="w-6 h-6 text-primary" />
+              </div>
+              <div>
+                <h1 className="text-2xl md:text-3xl font-bold text-foreground">
+                  Privacy Policy
+                </h1>
+                <p className="text-muted-foreground mt-1">
+                  Last updated: January 6, 2026
+                </p>
+              </div>
+            </div>
           </div>
+        </div>
 
+        <div className="max-w-4xl mx-auto px-4 md:px-10 py-8 md:py-12">
           <div className="space-y-8">
             {[
               {
@@ -74,7 +83,7 @@ const PrivacyPolicy: React.FC = () => {
             ].map((section, idx) => (
               <section
                 key={idx}
-                className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6"
+                className="bg-card border border-border rounded-2xl p-6"
               >
                 <h2 className="text-xl font-bold text-foreground mb-3">
                   {section.title}

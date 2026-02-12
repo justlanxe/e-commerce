@@ -51,6 +51,22 @@ class CartViewSet(viewsets.GenericViewSet):
         variant = serializer.validated_data.get('variant')
         quantity = serializer.validated_data['quantity']
         
+        # Check if product or variant is personalized
+        is_personalized = product.is_personalized
+        if variant and variant.is_personalized:
+            is_personalized = True
+        
+        # Enforce quantity restriction for personalized items
+        if is_personalized and quantity > 1:
+            return Response(
+                {
+                    'error': 'Personalized items are limited to 1 per order',
+                    'is_personalized': True,
+                    'max_quantity': 1
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
         # Check minimum quantity requirement
         if quantity < product.minimum_quantity:
             return Response(
@@ -70,6 +86,18 @@ class CartViewSet(viewsets.GenericViewSet):
         
         if existing_item:
             new_quantity = existing_item.quantity + quantity
+            
+            # Check personalized quantity restriction for existing items
+            if is_personalized and new_quantity > 1:
+                return Response(
+                    {
+                        'error': 'Personalized items are limited to 1 per order',
+                        'is_personalized': True,
+                        'max_quantity': 1
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
             if new_quantity < product.minimum_quantity:
                 return Response(
                     {
@@ -109,6 +137,22 @@ class CartViewSet(viewsets.GenericViewSet):
         if quantity is None or not isinstance(quantity, int) or quantity < 1:
             return Response(
                 {'error': 'Valid quantity required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # Check if product or variant is personalized
+        is_personalized = cart_item.product.is_personalized
+        if cart_item.variant and cart_item.variant.is_personalized:
+            is_personalized = True
+        
+        # Enforce quantity restriction for personalized items
+        if is_personalized and quantity > 1:
+            return Response(
+                {
+                    'error': 'Personalized items are limited to 1 per order',
+                    'is_personalized': True,
+                    'max_quantity': 1
+                },
                 status=status.HTTP_400_BAD_REQUEST
             )
         

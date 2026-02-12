@@ -15,12 +15,13 @@ class UserSerializer(serializers.ModelSerializer):
 class ProductVariantSerializer(serializers.ModelSerializer):
     """Serializer for product variants"""
     price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    is_personalized = serializers.BooleanField(read_only=True)
     
     class Meta:
         model = ProductVariant
-        fields = ['id', 'product', 'sku', 'color', 'size', 'price', 'price_adjustment', 
-                  'stock_quantity', 'is_available']
-        read_only_fields = ['id', 'price', 'sku']
+        fields = ['id', 'product', 'sku', 'color', 'size', 'variation_type', 'price', 
+                  'price_adjustment', 'stock_quantity', 'is_available', 'is_personalized']
+        read_only_fields = ['id', 'price', 'sku', 'is_personalized']
 
 
 class ProductImageSerializer(serializers.ModelSerializer):
@@ -46,7 +47,8 @@ class ProductListSerializer(serializers.ModelSerializer):
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'price', 'category', 
                   'image_url', 'in_stock', 'colors', 'sizes', 'rating', 'review_count', 
-                  'is_active', 'minimum_quantity', 'variant_count']
+                  'is_active', 'is_personalized', 'minimum_quantity', 'variant_count',
+                  'set_options', 'add_ons']
         read_only_fields = ['id', 'slug', 'in_stock', 'colors', 'sizes', 'variant_count']
 
 
@@ -62,7 +64,8 @@ class ProductCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'base_price', 'category', 
-                  'image_url', 'image_urls', 'rating', 'review_count', 'minimum_quantity', 'is_active']
+                  'image_url', 'image_urls', 'rating', 'review_count', 'is_personalized',
+                  'minimum_quantity', 'is_active', 'set_options', 'add_ons']
         read_only_fields = ['id', 'slug']
     
     def create(self, validated_data):
@@ -98,7 +101,8 @@ class ProductDetailSerializer(serializers.ModelSerializer):
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'price', 'category', 
                   'image_url', 'images', 'in_stock', 'colors', 'sizes', 'rating', 
-                  'review_count', 'minimum_quantity', 'variants', 'created_at', 'updated_at']
+                  'review_count', 'is_personalized', 'minimum_quantity', 'variants', 
+                  'created_at', 'updated_at', 'set_options', 'add_ons']
         read_only_fields = ['id', 'slug', 'in_stock', 'colors', 'sizes', 
                            'created_at', 'updated_at']
 

@@ -3,6 +3,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.pagination import PageNumberPagination
+from django.shortcuts import get_object_or_404
 from .models import Product, ProductVariant, Wishlist, WishlistItem
 from users.models import UserAddress
 from ecommerce.serializers import (
@@ -28,6 +29,7 @@ class ProductPagination(PageNumberPagination):
 class ProductViewSet(viewsets.ModelViewSet):
     """
     ViewSet for viewing and editing products.
+    Supports lookup by both slug and pk.
     """
     queryset = Product.objects.filter(is_active=True)
     permission_classes = [AllowAny]
@@ -37,6 +39,26 @@ class ProductViewSet(viewsets.ModelViewSet):
     search_fields = ['name', 'description', 'category']
     ordering_fields = ['base_price', 'created_at', 'rating', 'name']
     ordering = ['-created_at']  # Default ordering by newest
+    
+    def get_object(self):
+        """Get product by slug or pk"""
+        lookup_value = self.kwargs.get(self.lookup_field)
+        queryset = self.filter_queryset(self.get_queryset())
+        
+        # Try slug first
+        try:
+            obj = get_object_or_404(queryset, slug=lookup_value)
+            self.check_object_permissions(self.request, obj)
+            return obj
+        except:
+            # Fall back to pk for backward compatibility
+            try:
+                obj = get_object_or_404(queryset, pk=lookup_value)
+                self.check_object_permissions(self.request, obj)
+                return obj
+            except:
+                # Let the default error handling take over
+                return super().get_object()
     
     def get_serializer_class(self):
         """Use appropriate serializer based on action"""

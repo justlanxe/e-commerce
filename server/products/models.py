@@ -27,9 +27,17 @@ class Product(models.Model):
     )
     category = models.CharField(max_length=100, choices=CATEGORY_CHOICES, default='other')
     image_url = models.URLField(max_length=500, blank=True, default='')
+
+    # Optional option groups (JSON lists)
+    set_options = models.JSONField(default=list, blank=True)
+    add_ons = models.JSONField(default=list, blank=True)
     
     # Stock and availability
     is_active = models.BooleanField(default=True)
+    is_personalized = models.BooleanField(
+        default=False,
+        help_text="If true, this product is personalized and limited to 1 per order"
+    )
     minimum_quantity = models.PositiveIntegerField(
         default=1, 
         validators=[MinValueValidator(1)],
@@ -160,12 +168,27 @@ class ProductVariant(models.Model):
         ('One Size', 'One Size'),
     ]
     
+    VARIATION_TYPE_CHOICES = [
+        ('no_engrave', 'NO Engrave'),
+        ('engraved_board_only', 'Engraved Board only'),
+        ('engraved_board_knives', 'Engrave Board&Knives'),
+        ('engraved_complete_set', 'Engrave Complete set'),
+        ('engraved', 'Engraved'),
+        ('standard', 'Standard'),
+    ]
+    
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='variants')
     sku = models.CharField(max_length=100, unique=True)
     
     # Variant attributes
     color = models.CharField(max_length=50, choices=COLOR_CHOICES, blank=True, null=True)
     size = models.CharField(max_length=20, choices=SIZE_CHOICES, blank=True, null=True)
+    variation_type = models.CharField(
+        max_length=30, 
+        choices=VARIATION_TYPE_CHOICES, 
+        default='standard',
+        help_text="Variation type: engraved items are limited to 1 per order"
+    )
     
     # Pricing (optional adjustment from base price)
     price_adjustment = models.DecimalField(
@@ -192,7 +215,20 @@ class ProductVariant(models.Model):
         ]
     
     def __str__(self):
-        return f"{self.product.name} - {self.color} / {self.size}"
+        parts = [self.product.name]
+        if self.color:
+            parts.append(self.color)
+        if self.size:
+            parts.append(self.size)
+        if self.variation_type and self.variation_type != 'standard':
+            parts.append(self.get_variation_type_display())
+        return " - ".join(parts)
+    
+    @property
+    def is_personalized(self):
+        """Check if this variant is personalized (any engraved type or product is personalized)"""
+        engraved_types = ['engraved', 'engraved_board_only', 'engraved_board_knives', 'engraved_complete_set']
+        return self.variation_type in engraved_types or self.product.is_personalized
     
     @property
     def price(self):

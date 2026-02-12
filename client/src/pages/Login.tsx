@@ -697,15 +697,85 @@ const Login: React.FC = () => {
       </div>
 
       {/* Right Section: Image/Branding */}
-      <div className="hidden lg:flex lg:w-[55%] bg-gradient-to-br from-primary/20 via-primary/10 to-background items-center justify-center p-12 animate-slideInRight">
-        <div className="max-w-lg space-y-6 text-center">
-          <h2 className="text-4xl font-bold text-foreground">
-            Design Something <span className="text-primary">Amazing</span>
-          </h2>
-          <p className="text-xl text-muted-foreground">
-            Join thousands of creators making personalized products that stand
-            out.
-          </p>
+      <div className="hidden lg:flex lg:w-[55%] bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 items-center justify-center p-12 animate-slideInRight relative overflow-hidden">
+        {/* Decorative elements */}
+        <div className="absolute inset-0 pointer-events-none">
+          <div className="absolute -top-24 -right-24 w-96 h-96 bg-primary/10 rounded-full blur-3xl"></div>
+          <div className="absolute -bottom-24 -left-24 w-80 h-80 bg-blue-500/10 rounded-full blur-3xl"></div>
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] border border-white/[0.03] rounded-full"></div>
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[350px] h-[350px] border border-white/[0.05] rounded-full"></div>
+        </div>
+
+        <div className="relative z-10 max-w-md space-y-10">
+          <div className="space-y-4 text-center">
+            <h2 className="text-4xl font-bold text-white">
+              Design Something <span className="text-primary">Amazing</span>
+            </h2>
+            <p className="text-slate-300 text-lg leading-relaxed">
+              Join thousands of creators making personalized products that stand
+              out.
+            </p>
+          </div>
+
+          {/* Feature highlights */}
+          <div className="space-y-4">
+            {[
+              {
+                icon: "🎨",
+                title: "Easy Design Tools",
+                desc: "Intuitive drag-and-drop editor",
+              },
+              {
+                icon: "⚡",
+                title: "Fast Turnaround",
+                desc: "Orders shipped within 3-5 days",
+              },
+              {
+                icon: "✨",
+                title: "Premium Quality",
+                desc: "Industry-leading print quality",
+              },
+            ].map((f, i) => (
+              <div
+                key={i}
+                className="flex items-center gap-4 p-4 rounded-xl bg-white/[0.05] border border-white/[0.08] backdrop-blur-sm"
+              >
+                <span className="text-2xl">{f.icon}</span>
+                <div>
+                  <p className="font-semibold text-white text-sm">{f.title}</p>
+                  <p className="text-slate-400 text-xs">{f.desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Testimonial */}
+          <div className="p-5 rounded-2xl bg-white/[0.05] border border-white/[0.08] backdrop-blur-sm">
+            <div className="flex gap-0.5 mb-3">
+              {[...Array(5)].map((_, i) => (
+                <svg
+                  key={i}
+                  className="w-4 h-4 fill-yellow-400"
+                  viewBox="0 0 20 20"
+                >
+                  <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                </svg>
+              ))}
+            </div>
+            <p className="text-slate-300 text-sm leading-relaxed mb-3">
+              "The easiest platform I've used for custom merch. The quality
+              exceeded my expectations!"
+            </p>
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center text-xs font-bold text-primary">
+                EF
+              </div>
+              <div>
+                <p className="text-white text-xs font-semibold">Emily Foster</p>
+                <p className="text-slate-500 text-xs">Graphic Designer</p>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 

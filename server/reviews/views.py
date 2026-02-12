@@ -3,6 +3,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from orders.models import OrderItem
+from products.models import Product
 from .models import Review
 from .serializers import ReviewSerializer, ReviewCreateSerializer, ReviewUpdateSerializer
 
@@ -22,11 +23,23 @@ class ReviewViewSet(viewsets.GenericViewSet):
         return [IsAuthenticated()]
     
     def get_queryset(self):
-        """Filter reviews, optionally by product"""
+        """Filter reviews, optionally by product (supports slug or ID)"""
         queryset = Review.objects.filter(is_approved=True).select_related('user', 'product', 'order_item')
-        product_id = self.request.query_params.get('product_id')
-        if product_id:
-            queryset = queryset.filter(product_id=product_id)
+        product_identifier = self.request.query_params.get('product_id')
+        if product_identifier:
+            # Try to resolve slug to product ID
+            try:
+                # Check if it's numeric (product ID)
+                product_id = int(product_identifier)
+                queryset = queryset.filter(product_id=product_id)
+            except ValueError:
+                # It's a slug, resolve to product ID
+                try:
+                    product = Product.objects.get(slug=product_identifier)
+                    queryset = queryset.filter(product_id=product.id)
+                except Product.DoesNotExist:
+                    # Return empty queryset if product not found
+                    queryset = queryset.none()
         return queryset
     
     def list(self, request):

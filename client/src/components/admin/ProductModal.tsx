@@ -21,6 +21,8 @@ const defaultFormData: ProductFormData = {
   status: "active",
   sku: "",
   tags: [],
+  setOptions: [],
+  addOns: [],
 };
 
 export function ProductModal({
@@ -45,11 +47,16 @@ export function ProductModal({
           status: product.status,
           sku: product.sku,
           tags: product.tags,
+          setOptions: product.setOptions || [],
+          addOns: product.addOns || [],
         }
       : defaultFormData,
   );
 
   const [newTag, setNewTag] = useState("");
+
+  const setOptions = formData.setOptions || [];
+  const addOns = formData.addOns || [];
 
   const isReadOnly = mode === "view";
 
@@ -76,6 +83,75 @@ export function ProductModal({
     setFormData((prev) => ({
       ...prev,
       tags: prev.tags.filter((tag) => tag !== tagToRemove),
+    }));
+  };
+
+  const updateSetOption = (
+    index: number,
+    field: "label" | "value" | "priceAdjustment",
+    value: string,
+  ) => {
+    setFormData((prev) => ({
+      ...prev,
+      setOptions: (prev.setOptions || []).map((option, i) =>
+        i === index
+          ? {
+              ...option,
+              [field]:
+                field === "priceAdjustment" ? parseFloat(value) || 0 : value,
+            }
+          : option,
+      ),
+    }));
+  };
+
+  const addSetOption = () => {
+    setFormData((prev) => ({
+      ...prev,
+      setOptions: [
+        ...(prev.setOptions || []),
+        { label: "", value: "", priceAdjustment: 0 },
+      ],
+    }));
+  };
+
+  const removeSetOption = (index: number) => {
+    setFormData((prev) => ({
+      ...prev,
+      setOptions: (prev.setOptions || []).filter((_, i) => i !== index),
+    }));
+  };
+
+  const updateAddOn = (
+    index: number,
+    field: "label" | "priceAdjustment",
+    value: string,
+  ) => {
+    setFormData((prev) => ({
+      ...prev,
+      addOns: (prev.addOns || []).map((option, i) =>
+        i === index
+          ? {
+              ...option,
+              [field]:
+                field === "priceAdjustment" ? parseFloat(value) || 0 : value,
+            }
+          : option,
+      ),
+    }));
+  };
+
+  const addAddOn = () => {
+    setFormData((prev) => ({
+      ...prev,
+      addOns: [...(prev.addOns || []), { label: "", priceAdjustment: 0 }],
+    }));
+  };
+
+  const removeAddOn = (index: number) => {
+    setFormData((prev) => ({
+      ...prev,
+      addOns: (prev.addOns || []).filter((_, i) => i !== index),
     }));
   };
 
@@ -355,6 +431,183 @@ export function ProductModal({
                   alt="Preview"
                   className="w-20 h-20 object-cover rounded-lg border border-border"
                 />
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">
+                  Set options
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Match values to variant types when needed.
+                </p>
+              </div>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={addSetOption}
+                  className="px-3 py-2 border border-input rounded-lg text-xs hover:bg-muted transition-colors"
+                >
+                  + Add set
+                </button>
+              )}
+            </div>
+            {setOptions.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                No set options added yet.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {setOptions.map((option, index) => (
+                  <div
+                    key={`set-${index}`}
+                    className="grid gap-3 rounded-lg border border-border/60 bg-muted/20 p-4 md:grid-cols-3"
+                  >
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-foreground">
+                        Label
+                      </label>
+                      <input
+                        type="text"
+                        value={option.label}
+                        onChange={(e) =>
+                          updateSetOption(index, "label", e.target.value)
+                        }
+                        className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                        placeholder="Engrave Complete set"
+                        readOnly={isReadOnly}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-foreground">
+                        Value
+                      </label>
+                      <input
+                        type="text"
+                        value={option.value}
+                        onChange={(e) =>
+                          updateSetOption(index, "value", e.target.value)
+                        }
+                        className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                        placeholder="engraved_complete_set"
+                        readOnly={isReadOnly}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-foreground">
+                        Price adjust
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={option.priceAdjustment}
+                        onChange={(e) =>
+                          updateSetOption(
+                            index,
+                            "priceAdjustment",
+                            e.target.value,
+                          )
+                        }
+                        className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                        placeholder="0.00"
+                        readOnly={isReadOnly}
+                      />
+                    </div>
+                    {!isReadOnly && (
+                      <div className="md:col-span-3 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => removeSetOption(index)}
+                          className="text-xs text-muted-foreground hover:text-red-500 transition-colors"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">
+                  Add-ons
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Optional extras like gift boxes.
+                </p>
+              </div>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={addAddOn}
+                  className="px-3 py-2 border border-input rounded-lg text-xs hover:bg-muted transition-colors"
+                >
+                  + Add add-on
+                </button>
+              )}
+            </div>
+            {addOns.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                No add-ons added yet.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {addOns.map((option, index) => (
+                  <div
+                    key={`addon-${index}`}
+                    className="grid gap-3 rounded-lg border border-border/60 bg-muted/20 p-4 md:grid-cols-3"
+                  >
+                    <div className="space-y-1 md:col-span-2">
+                      <label className="text-xs font-medium text-foreground">
+                        Label
+                      </label>
+                      <input
+                        type="text"
+                        value={option.label}
+                        onChange={(e) =>
+                          updateAddOn(index, "label", e.target.value)
+                        }
+                        className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                        placeholder="Gift box with name"
+                        readOnly={isReadOnly}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-foreground">
+                        Price adjust
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={option.priceAdjustment}
+                        onChange={(e) =>
+                          updateAddOn(index, "priceAdjustment", e.target.value)
+                        }
+                        className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                        placeholder="0.00"
+                        readOnly={isReadOnly}
+                      />
+                    </div>
+                    {!isReadOnly && (
+                      <div className="md:col-span-3 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => removeAddOn(index)}
+                          className="text-xs text-muted-foreground hover:text-red-500 transition-colors"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
             )}
           </div>

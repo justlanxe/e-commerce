@@ -101,6 +101,16 @@ export interface BackendProduct {
   review_count: number;
   minimum_quantity: number;
   is_active: boolean;
+  is_personalized: boolean;
+  set_options?: Array<{
+    label?: string;
+    value?: string;
+    price_adjustment?: number;
+  }>;
+  add_ons?: Array<{
+    label?: string;
+    price_adjustment?: number;
+  }>;
 }
 
 // Backend Product Image
@@ -126,10 +136,18 @@ export interface ProductVariant {
   sku: string;
   color: string | null;
   size: string | null;
+  variation_type:
+    | "no_engrave"
+    | "engraved_board_only"
+    | "engraved_board_knives"
+    | "engraved_complete_set"
+    | "engraved"
+    | "standard";
   price: number;
   price_adjustment: number;
   stock_quantity: number;
   is_available: boolean;
+  is_personalized: boolean;
 }
 
 // Frontend Product interface (for compatibility with existing code)
@@ -151,6 +169,16 @@ export interface Product {
   slug?: string;
   variants?: ProductVariant[];
   minimumQuantity: number;
+  isPersonalized: boolean;
+  setOptions?: Array<{
+    label: string;
+    value: string;
+    priceAdjustment?: number;
+  }>;
+  addOns?: Array<{
+    label: string;
+    priceAdjustment?: number;
+  }>;
 }
 
 // Paginated response from backend
@@ -190,6 +218,16 @@ export function transformProduct(
     variants:
       "variants" in backendProduct ? backendProduct.variants : undefined,
     minimumQuantity: backendProduct.minimum_quantity,
+    isPersonalized: backendProduct.is_personalized,
+    setOptions: backendProduct.set_options?.map((option) => ({
+      label: option.label || option.value || "",
+      value: option.value || option.label || "",
+      priceAdjustment: option.price_adjustment,
+    })),
+    addOns: backendProduct.add_ons?.map((option) => ({
+      label: option.label || "",
+      priceAdjustment: option.price_adjustment,
+    })),
   };
 }
 
@@ -214,6 +252,17 @@ function transformAdminProduct(
     createdAt: backendProduct.created_at || new Date().toISOString(),
     updatedAt: backendProduct.updated_at || new Date().toISOString(),
     tags: backendProduct.tags || [],
+    minimumQuantity: backendProduct.minimum_quantity || 1,
+    isPersonalized: backendProduct.is_personalized || false,
+    setOptions: (backendProduct.set_options || []).map((option: any) => ({
+      label: option.label || option.value || "",
+      value: option.value || option.label || "",
+      priceAdjustment: option.price_adjustment || 0,
+    })),
+    addOns: (backendProduct.add_ons || []).map((option: any) => ({
+      label: option.label || "",
+      priceAdjustment: option.price_adjustment || 0,
+    })),
   };
 }
 

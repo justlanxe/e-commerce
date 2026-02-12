@@ -247,9 +247,12 @@ const Checkout: React.FC = () => {
       <Header />
 
       <main className="flex-1 bg-background">
-        <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-16">
-          {/* Header */}
-          <div className="mb-8">
+        {/* Hero */}
+        <section className="relative bg-gradient-to-br from-primary/5 via-background to-background border-b border-border overflow-hidden">
+          <div className="absolute inset-0 pointer-events-none">
+            <div className="absolute top-0 right-0 w-96 h-96 bg-primary/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3"></div>
+          </div>
+          <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12 relative z-10">
             <Link
               to="/cart"
               className="inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors mb-4"
@@ -260,9 +263,54 @@ const Checkout: React.FC = () => {
             <h1 className="text-3xl md:text-4xl font-bold text-foreground">
               Checkout
             </h1>
-            <p className="text-muted-foreground mt-2">Complete your purchase</p>
-          </div>
+            <p className="text-muted-foreground mt-1">
+              Complete your purchase securely
+            </p>
 
+            {/* Progress Steps */}
+            <div className="flex items-center gap-3 mt-6">
+              {["Cart", "Checkout", "Confirmation"].map((step, i) => (
+                <div key={step} className="flex items-center gap-3">
+                  <div
+                    className={`flex items-center gap-2 ${i <= 1 ? "text-primary" : "text-muted-foreground"}`}
+                  >
+                    <div
+                      className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${i <= 1 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}
+                    >
+                      {i < 1 ? (
+                        <svg
+                          className="w-3.5 h-3.5"
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={3}
+                            d="M5 13l4 4L19 7"
+                          />
+                        </svg>
+                      ) : (
+                        i + 1
+                      )}
+                    </div>
+                    <span className="text-sm font-medium hidden sm:inline">
+                      {step}
+                    </span>
+                  </div>
+                  {i < 2 && (
+                    <div
+                      className={`w-8 md:w-16 h-0.5 ${i < 1 ? "bg-primary" : "bg-border"}`}
+                    ></div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             {/* Billing & Payment Form */}
             <div className="lg:col-span-2">
@@ -290,7 +338,7 @@ const Checkout: React.FC = () => {
                           required
                           value={billingInfo.firstName}
                           onChange={handleInputChange}
-                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                           placeholder="Enter your first name"
                         />
                       </div>
@@ -305,7 +353,7 @@ const Checkout: React.FC = () => {
                           required
                           value={billingInfo.lastName}
                           onChange={handleInputChange}
-                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                           placeholder="Enter your last name"
                         />
                       </div>
@@ -320,7 +368,7 @@ const Checkout: React.FC = () => {
                           required
                           value={billingInfo.email}
                           onChange={handleInputChange}
-                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                           placeholder="Enter your email"
                         />
                       </div>
@@ -335,7 +383,7 @@ const Checkout: React.FC = () => {
                           required
                           value={billingInfo.phone}
                           onChange={handleInputChange}
-                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                           placeholder="+63 xxx xxx xxxx"
                         />
                       </div>
@@ -350,7 +398,7 @@ const Checkout: React.FC = () => {
                           required
                           value={billingInfo.address}
                           onChange={handleInputChange}
-                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                           placeholder="Enter your complete address"
                         />
                       </div>
@@ -365,7 +413,7 @@ const Checkout: React.FC = () => {
                           required
                           value={billingInfo.city}
                           onChange={handleInputChange}
-                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                           placeholder="Enter your city"
                         />
                       </div>
@@ -379,7 +427,7 @@ const Checkout: React.FC = () => {
                           required
                           value={billingInfo.province}
                           onChange={handleInputChange}
-                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                         >
                           <option value="">Select Province</option>
                           {philippineProvinces.map((province) => (
@@ -400,7 +448,7 @@ const Checkout: React.FC = () => {
                           required
                           value={billingInfo.zipCode}
                           onChange={handleInputChange}
-                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-background focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                           placeholder="Enter ZIP code"
                         />
                       </div>
@@ -414,7 +462,7 @@ const Checkout: React.FC = () => {
                           name="country"
                           value={billingInfo.country}
                           readOnly
-                          className="w-full px-4 py-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-100 dark:bg-gray-800 text-muted-foreground"
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-muted text-muted-foreground"
                         />
                       </div>
                     </div>

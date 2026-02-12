@@ -3,14 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
-import {
-  Pagination,
-  PaginationContent,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from "../../components/ui/pagination";
 import { Spinner } from "../../components/ui/Loading";
 import api from "../../services/api";
 
@@ -220,6 +212,11 @@ const AllProductsPage = () => {
   useEffect(() => {
     void fetchProducts();
   }, [fetchProducts]);
+
+  useEffect(() => {
+    // Reset to page 1 when filters change
+    setCurrentPage(1);
+  }, [searchQuery, categoryFilter, activeFilter, sortBy]);
 
   const filteredProducts = useMemo(() => {
     if (!activeFilter) return products;
@@ -732,7 +729,9 @@ const AllProductsPage = () => {
                                 size="sm"
                                 variant="ghost"
                                 onClick={() =>
-                                  navigate(`/product/${product.id}`)
+                                  navigate(
+                                    `/product/${product.slug || product.id}`,
+                                  )
                                 }
                               >
                                 View
@@ -1157,25 +1156,66 @@ const AllProductsPage = () => {
       </section>
 
       {totalPages > 1 ? (
-        <Pagination>
-          <PaginationContent>
-            <PaginationPrevious
-              onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+        <div className="flex items-center justify-between rounded-xl border border-border/60 bg-card px-6 py-4 shadow-sm">
+          <div className="text-sm text-muted-foreground">
+            Page{" "}
+            <span className="font-medium text-foreground">{currentPage}</span>{" "}
+            of <span className="font-medium text-foreground">{totalPages}</span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
               disabled={currentPage === 1}
-            />
-            <PaginationItem>
-              <PaginationLink className="pointer-events-none">
-                Page {currentPage} of {totalPages}
-              </PaginationLink>
-            </PaginationItem>
-            <PaginationNext
+              className="px-3 py-2 rounded-lg border border-input bg-background hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              Previous
+            </button>
+
+            <div className="flex items-center gap-1">
+              {Array.from({ length: totalPages }, (_, i) => i + 1)
+                .filter((page) => {
+                  return (
+                    page === 1 ||
+                    page === totalPages ||
+                    Math.abs(currentPage - page) <= 1
+                  );
+                })
+                .map((page, index, array) => {
+                  const prevPage = index > 0 ? array[index - 1] : 0;
+                  const showEllipsis = prevPage > 0 && page - prevPage > 1;
+
+                  return (
+                    <Fragment key={page}>
+                      {showEllipsis && (
+                        <span className="px-2 text-muted-foreground">...</span>
+                      )}
+                      <button
+                        onClick={() => setCurrentPage(page)}
+                        className={`min-w-[2.5rem] h-10 px-3 rounded-lg border transition-all ${
+                          currentPage === page
+                            ? "bg-primary text-primary-foreground border-primary shadow-md"
+                            : "bg-background border-input hover:bg-muted"
+                        }`}
+                      >
+                        {page}
+                      </button>
+                    </Fragment>
+                  );
+                })}
+            </div>
+
+            <button
               onClick={() =>
-                setCurrentPage((prev) => Math.min(totalPages, prev + 1))
+                setCurrentPage(Math.min(totalPages, currentPage + 1))
               }
               disabled={currentPage === totalPages}
-            />
-          </PaginationContent>
-        </Pagination>
+              className="px-3 py-2 rounded-lg border border-input bg-background hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              Next
+            </button>
+          </div>
+        </div>
       ) : null}
     </div>
   );

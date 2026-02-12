@@ -66,17 +66,31 @@ const Wishlist: React.FC = () => {
   return (
     <div className="relative flex min-h-screen flex-col">
       <Header />
-      <div className="flex-grow max-w-7xl mx-auto px-4 md:px-10 py-12 w-full">
-        <div className="mb-8">
-          <h1 className="text-3xl md:text-4xl font-bold text-foreground flex items-center gap-3">
+
+      {/* Hero */}
+      <section className="relative bg-gradient-to-br from-primary/5 via-background to-background border-b border-border overflow-hidden">
+        <div className="absolute inset-0 pointer-events-none">
+          <div className="absolute top-0 right-0 w-96 h-96 bg-primary/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3"></div>
+        </div>
+        <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12 relative z-10">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors mb-4"
+          >
+            <Heart className="w-4 h-4" />
+            Continue Shopping
+          </Link>
+          <h1 className="text-3xl md:text-4xl font-bold text-foreground">
             My Wishlist
           </h1>
-          <p className="text-muted-foreground mt-2">
+          <p className="text-muted-foreground mt-1">
             {wishlistItems.length}{" "}
             {wishlistItems.length === 1 ? "item" : "items"} saved
           </p>
         </div>
+      </section>
 
+      <div className="flex-grow max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12 w-full">
         {wishlistItems.length === 0 ? (
           <div className="text-center py-20 bg-card rounded-2xl border border-border">
             <Heart className="mx-auto h-20 w-20 text-muted-foreground mb-6" />

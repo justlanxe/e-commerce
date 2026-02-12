@@ -610,15 +610,70 @@ const Signup: React.FC = () => {
       </div>
 
       {/* Right Section: Image/Branding */}
-      <div className="hidden lg:flex lg:w-[55%] bg-gradient-to-br from-primary/20 via-primary/10 to-background items-center justify-center p-12 animate-slideInRight">
-        <div className="max-w-lg space-y-6 text-center">
-          <h2 className="text-4xl font-bold text-foreground">
-            Join Our <span className="text-primary">Community</span>
-          </h2>
-          <p className="text-xl text-muted-foreground">
-            Create personalized products that express your unique style. Start
-            designing today.
-          </p>
+      <div className="hidden lg:flex lg:w-[55%] bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 items-center justify-center p-12 animate-slideInRight relative overflow-hidden">
+        {/* Decorative elements */}
+        <div className="absolute inset-0 pointer-events-none">
+          <div className="absolute -top-24 -right-24 w-96 h-96 bg-primary/10 rounded-full blur-3xl"></div>
+          <div className="absolute -bottom-24 -left-24 w-80 h-80 bg-purple-500/10 rounded-full blur-3xl"></div>
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] border border-white/[0.03] rounded-full"></div>
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[350px] h-[350px] border border-white/[0.05] rounded-full"></div>
+        </div>
+
+        <div className="relative z-10 max-w-md space-y-10">
+          <div className="space-y-4 text-center">
+            <h2 className="text-4xl font-bold text-white">
+              Join Our <span className="text-primary">Community</span>
+            </h2>
+            <p className="text-slate-300 text-lg leading-relaxed">
+              Create personalized products that express your unique style.
+            </p>
+          </div>
+
+          {/* Stats */}
+          <div className="grid grid-cols-3 gap-4">
+            {[
+              { value: "50K+", label: "Creators" },
+              { value: "4.9", label: "Rating" },
+              { value: "100K+", label: "Products" },
+            ].map((stat, i) => (
+              <div
+                key={i}
+                className="text-center p-4 rounded-xl bg-white/[0.05] border border-white/[0.08]"
+              >
+                <p className="text-2xl font-bold text-white">{stat.value}</p>
+                <p className="text-xs text-slate-400 mt-1">{stat.label}</p>
+              </div>
+            ))}
+          </div>
+
+          {/* Feature list */}
+          <div className="space-y-3">
+            {[
+              "Free to start — no credit card required",
+              "Access to premium design templates",
+              "Worldwide shipping on all orders",
+              "24/7 customer support",
+            ].map((item, i) => (
+              <div key={i} className="flex items-center gap-3">
+                <div className="w-5 h-5 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0">
+                  <svg
+                    className="w-3 h-3 text-primary"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={3}
+                      d="M5 13l4 4L19 7"
+                    />
+                  </svg>
+                </div>
+                <span className="text-slate-300 text-sm">{item}</span>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>

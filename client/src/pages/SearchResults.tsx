@@ -2,7 +2,7 @@ import React, { useMemo, useEffect } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Search } from "lucide-react";
 
 const SearchResults: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -37,31 +37,43 @@ const SearchResults: React.FC = () => {
       <Header />
 
       <main className="flex-1 bg-background">
-        <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-16">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors mb-8"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Home
-          </Link>
+        {/* Hero Section */}
+        <div className="bg-gradient-to-br from-primary/10 via-background to-background border-b border-border">
+          <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12">
+            <Link
+              to="/"
+              className="inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors mb-6"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Back to Home
+            </Link>
 
-          <div className="mb-8">
-            <h1 className="text-4xl font-bold text-foreground mb-2">
-              Search Results
-            </h1>
-            <p className="text-muted-foreground">
-              {query && (
-                <>
-                  Results for{" "}
-                  <span className="font-semibold text-foreground">
-                    "{query}"
-                  </span>
-                </>
-              )}
-            </p>
+            <div className="flex items-center gap-4">
+              <div className="size-12 rounded-2xl bg-primary/10 flex items-center justify-center">
+                <Search className="w-6 h-6 text-primary" />
+              </div>
+              <div>
+                <h1 className="text-2xl md:text-3xl font-bold text-foreground">
+                  Search Results
+                </h1>
+                <p className="text-muted-foreground mt-1">
+                  {query ? (
+                    <>
+                      Results for{" "}
+                      <span className="font-semibold text-foreground">
+                        "{query}"
+                      </span>
+                    </>
+                  ) : (
+                    "Enter a search term to find products"
+                  )}
+                </p>
+              </div>
+            </div>
           </div>
+        </div>
 
+        <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12">
           {results.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20 text-center">
               <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-6">
@@ -104,8 +116,8 @@ const SearchResults: React.FC = () => {
                 {results.map((product) => (
                   <Link
                     key={product.id}
-                    to={`/product/${product.id}`}
-                    className="group bg-card rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 hover:border-primary hover:shadow-lg hover:scale-105 transform transition-all duration-300"
+                    to={`/product/${product.slug}`}
+                    className="group bg-card rounded-2xl overflow-hidden border border-border hover:border-primary hover:shadow-lg hover:scale-105 transform transition-all duration-300"
                   >
                     <div className="aspect-square bg-gradient-to-br from-primary/20 to-transparent group-hover:from-primary/30 transition-all duration-300 relative">
                       {/* Out of Stock Indicator */}

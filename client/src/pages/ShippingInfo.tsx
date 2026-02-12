@@ -10,19 +10,34 @@ const ShippingInfo: React.FC = () => {
       <Header />
 
       <main className="flex-1 bg-background">
-        <div className="max-w-4xl mx-auto px-4 md:px-10 py-8 md:py-16">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors mb-8"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Home
-          </Link>
+        {/* Hero Section */}
+        <div className="bg-gradient-to-br from-primary/10 via-background to-background border-b border-border">
+          <div className="max-w-4xl mx-auto px-4 md:px-10 py-8 md:py-12">
+            <Link
+              to="/"
+              className="inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors mb-6"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Back to Home
+            </Link>
 
-          <h1 className="text-3xl md:text-4xl font-bold text-foreground mb-8">
-            Shipping Information
-          </h1>
+            <div className="flex items-center gap-4">
+              <div className="size-12 rounded-2xl bg-primary/10 flex items-center justify-center">
+                <Truck className="w-6 h-6 text-primary" />
+              </div>
+              <div>
+                <h1 className="text-2xl md:text-3xl font-bold text-foreground">
+                  Shipping Information
+                </h1>
+                <p className="text-muted-foreground mt-1">
+                  Everything you need to know about our delivery options
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
 
+        <div className="max-w-4xl mx-auto px-4 md:px-10 py-8 md:py-12">
           <div className="space-y-8">
             {/* Shipping Methods */}
             <section className="space-y-6">
@@ -54,7 +69,7 @@ const ShippingInfo: React.FC = () => {
                   return (
                     <div
                       key={idx}
-                      className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6 text-center hover:border-primary hover:shadow-lg transition-all"
+                      className="bg-card border border-border rounded-2xl p-6 text-center hover:border-primary hover:shadow-lg transition-all"
                     >
                       <div className="flex justify-center mb-4">
                         <div className="flex items-center justify-center h-12 w-12 rounded-full bg-primary/10">
@@ -77,7 +92,7 @@ const ShippingInfo: React.FC = () => {
             </section>
 
             {/* Shipping Details */}
-            <section className="space-y-4 bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6">
+            <section className="space-y-4 bg-card border border-border rounded-2xl p-6">
               <h2 className="text-2xl font-bold text-foreground">
                 Shipping Details
               </h2>
@@ -102,7 +117,7 @@ const ShippingInfo: React.FC = () => {
             </section>
 
             {/* International Shipping */}
-            <section className="space-y-4 bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6">
+            <section className="space-y-4 bg-card border border-border rounded-2xl p-6">
               <h2 className="text-2xl font-bold text-foreground">
                 International Shipping
               </h2>
