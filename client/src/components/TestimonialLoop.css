@@ -88,7 +88,9 @@
 }
 
 .testimonialloop--scale-hover .testimonialloop__item:hover img,
-.testimonialloop--scale-hover .testimonialloop__item:hover .testimonialloop__node {
+.testimonialloop--scale-hover
+  .testimonialloop__item:hover
+  .testimonialloop__node {
   transform: scale(1.2);
   transform-origin: center center;
 }
@@ -116,7 +118,7 @@
 
 .testimonialloop--fade::before,
 .testimonialloop--fade::after {
-  content: '';
+  content: "";
   position: absolute;
   top: 0;
   bottom: 0;
