@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { X, Plus } from "lucide-react";
 import type { Product, ProductFormData } from "../../types/admin";
 
@@ -32,9 +32,20 @@ export function ProductModal({
   product,
   mode,
 }: ProductModalProps) {
-  const [formData, setFormData] = useState<ProductFormData>(
-    product
-      ? {
+  const [formData, setFormData] = useState<ProductFormData>(defaultFormData);
+
+  const [newTag, setNewTag] = useState("");
+
+  const setOptions = formData.setOptions || [];
+  const addOns = formData.addOns || [];
+
+  const isReadOnly = mode === "view";
+
+  // Update formData when product prop changes or modal opens
+  useEffect(() => {
+    if (isOpen) {
+      if (product && (mode === "edit" || mode === "view")) {
+        setFormData({
           name: product.name,
           description: product.description,
           category: product.category,
@@ -49,16 +60,12 @@ export function ProductModal({
           tags: product.tags,
           setOptions: product.setOptions || [],
           addOns: product.addOns || [],
-        }
-      : defaultFormData,
-  );
-
-  const [newTag, setNewTag] = useState("");
-
-  const setOptions = formData.setOptions || [];
-  const addOns = formData.addOns || [];
-
-  const isReadOnly = mode === "view";
+        });
+      } else if (mode === "add") {
+        setFormData(defaultFormData);
+      }
+    }
+  }, [isOpen, product, mode]);
 
   if (!isOpen) return null;
 

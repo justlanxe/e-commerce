@@ -494,7 +494,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                         )}
                       </div>
                       <p className="text-sm font-semibold text-foreground whitespace-nowrap">
-                        ${(item.price * item.quantity).toFixed(2)}
+                        ₱{(item.price * item.quantity).toFixed(2)}
                       </p>
                       <button
                         onClick={() => {

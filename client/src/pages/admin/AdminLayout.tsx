@@ -134,7 +134,7 @@ export function AdminLayout() {
         name: productData.name,
         description: productData.description,
         category: productData.category,
-        price: productData.price, // Use price, backend will map to base_price
+        base_price: productData.price,
         image_url: productData.image || "",
         is_active: productData.status === "active",
         set_options: (productData.setOptions || []).map((option) => ({
@@ -166,7 +166,7 @@ export function AdminLayout() {
         name: productData.name,
         description: productData.description,
         category: productData.category,
-        price: productData.price, // Use price, backend will map to base_price
+        base_price: productData.price,
         image_url: productData.image || "",
         is_active: productData.status === "active",
         set_options: (productData.setOptions || []).map((option) => ({

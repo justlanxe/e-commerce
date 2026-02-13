@@ -583,7 +583,7 @@ const Checkout: React.FC = () => {
                             Qty: {item.quantity}
                           </span>
                           <span className="font-medium text-sm">
-                            ${(item.price * item.quantity).toFixed(2)}
+                            ₱{(item.price * item.quantity).toFixed(2)}
                           </span>
                         </div>
                       </div>

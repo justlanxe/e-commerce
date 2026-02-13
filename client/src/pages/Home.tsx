@@ -758,7 +758,7 @@ const Home: React.FC = () => {
                         Starting at
                       </p>
                       <p className="text-xl font-bold text-foreground">
-                        ₱{(product.price * 56).toFixed(2)}
+                        ₱{product.price}
                       </p>
                     </div>
                     <button

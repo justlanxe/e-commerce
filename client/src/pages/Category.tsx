@@ -377,7 +377,7 @@ const Category: React.FC = () => {
                       <div className="flex items-center justify-between gap-3">
                         <div>
                           <p className="text-2xl font-bold text-foreground">
-                            ₱{(product.price * 56).toFixed(2)}
+                            ₱{product.price}
                           </p>
                           <p className="text-xs text-muted-foreground">
                             Free shipping

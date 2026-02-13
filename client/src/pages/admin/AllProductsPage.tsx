@@ -266,12 +266,13 @@ const AllProductsPage = () => {
 
   const handleSaveEdit = async (productId: number) => {
     try {
-      const payload = {
-        name: editFormData.name,
-        category: editFormData.category,
-        base_price: editFormData.base_price,
-        is_active: editFormData.is_active,
-      };
+      const payload: Record<string, unknown> = {};
+      
+      if (editFormData.name !== undefined) payload.name = editFormData.name;
+      if (editFormData.category !== undefined) payload.category = editFormData.category;
+      if (editFormData.base_price !== undefined) payload.base_price = editFormData.base_price;
+      if (editFormData.is_active !== undefined) payload.is_active = editFormData.is_active;
+      
       const response = await api.patch(`/products/${productId}/`, payload);
       const updated = response.data as Product;
       setProducts((prev) =>
@@ -280,7 +281,15 @@ const AllProductsPage = () => {
       setSuccess("Product updated");
     } catch (err: unknown) {
       console.error("Failed to update product", err);
-      setError("Could not update product");
+      if (err && typeof err === "object" && "response" in err) {
+        const response = (err as { response?: { data?: unknown } }).response;
+        console.error("Error response:", response?.data);
+        setError(
+          `Could not update product: ${JSON.stringify(response?.data) || "Unknown error"}`
+        );
+      } else {
+        setError("Could not update product");
+      }
     } finally {
       handleCancelEdit();
     }

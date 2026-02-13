@@ -425,7 +425,7 @@ const Product: React.FC = () => {
               </h1>
               <div className="flex items-baseline gap-3">
                 <p className="text-4xl font-bold text-primary">
-                  ₱{(product.price * 56).toFixed(2)}
+                  ₱{product.price}
                 </p>
                 <p className="text-sm text-muted-foreground font-medium opacity-80">
                   Free shipping on orders over ₱1000
@@ -457,7 +457,7 @@ const Product: React.FC = () => {
                   {product.inStock ? (
                     <span className="text-green-600 dark:text-green-400 flex items-center gap-1.5">
                       <span className="w-2 h-2 bg-green-600 dark:bg-green-400 rounded-full"></span>
-                      24 in stock
+                      {product.totalStock || 0} in stock
                     </span>
                   ) : (
                     <span className="text-red-600 dark:text-red-400 flex items-center gap-1.5">
@@ -473,7 +473,7 @@ const Product: React.FC = () => {
 
               {/* Solds */}
               <div className="flex flex-col gap-2.5 text-right py-2">
-                <p className="text-sm font-bold text-foreground">342 sold</p>
+                <p className="text-sm font-bold text-foreground">{product.totalSold || 0} sold</p>
                 <p className="text-xs text-muted-foreground font-medium">
                   Popular choice
                 </p>
@@ -604,7 +604,7 @@ const Product: React.FC = () => {
                         {option.label}
                         {option.priceAdjustment ? (
                           <span className="ml-2 text-xs opacity-80">
-                            +₱{(option.priceAdjustment * 56).toFixed(2)}
+                            +₱{option.priceAdjustment}
                           </span>
                         ) : null}
                       </button>
@@ -642,7 +642,7 @@ const Product: React.FC = () => {
                         {option.label}
                         {option.priceAdjustment ? (
                           <span className="ml-2 text-xs opacity-80">
-                            +₱{(option.priceAdjustment * 56).toFixed(2)}
+                            +₱{option.priceAdjustment}
                           </span>
                         ) : null}
                       </button>
@@ -1052,7 +1052,7 @@ const Product: React.FC = () => {
                         {relatedProduct.description}
                       </p>
                       <p className="text-lg font-bold text-foreground">
-                        ₱{(relatedProduct.price * 56).toFixed(2)}
+                        ₱{relatedProduct.price}
                       </p>
                     </div>
                   </Link>

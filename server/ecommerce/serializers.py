@@ -96,15 +96,33 @@ class ProductDetailSerializer(serializers.ModelSerializer):
     sizes = serializers.ListField(source='available_sizes', read_only=True)
     variants = ProductVariantSerializer(many=True, read_only=True)
     images = ProductImageSerializer(many=True, read_only=True)
+    total_stock = serializers.SerializerMethodField()
+    total_sold = serializers.SerializerMethodField()
+    
+    def get_total_stock(self, obj):
+        """Calculate total stock across all variants"""
+        return sum(variant.stock_quantity for variant in obj.variants.all())
+    
+    def get_total_sold(self, obj):
+        """Calculate total units sold from delivered orders"""
+        from orders.models import OrderItem
+        from django.db.models import Sum
+        
+        total = OrderItem.objects.filter(
+            product=obj,
+            order__status='delivered'
+        ).aggregate(total=Sum('quantity'))['total']
+        
+        return total or 0
     
     class Meta:
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'price', 'category', 
                   'image_url', 'images', 'in_stock', 'colors', 'sizes', 'rating', 
                   'review_count', 'is_personalized', 'minimum_quantity', 'variants', 
-                  'created_at', 'updated_at', 'set_options', 'add_ons']
+                  'total_stock', 'total_sold', 'created_at', 'updated_at', 'set_options', 'add_ons']
         read_only_fields = ['id', 'slug', 'in_stock', 'colors', 'sizes', 
-                           'created_at', 'updated_at']
+                           'total_stock', 'total_sold', 'created_at', 'updated_at']
 
 
 # Backward compatibility alias

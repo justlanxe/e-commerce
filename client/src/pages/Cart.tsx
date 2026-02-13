@@ -313,7 +313,7 @@ const Cart: React.FC = () => {
                                 {/* Price */}
                                 <div className="text-right">
                                   <p className="text-xl font-bold text-primary">
-                                    ${(item.price * item.quantity).toFixed(2)}
+                                    ₱{(item.price * item.quantity).toFixed(2)}
                                   </p>
                                   {item.quantity > 1 && (
                                     <p className="text-sm text-muted-foreground">
@@ -403,7 +403,7 @@ const Cart: React.FC = () => {
                             {/* Price */}
                             <div className="mb-3">
                               <p className="text-xl font-bold text-primary">
-                                ${(item.price * item.quantity).toFixed(2)}
+                                ₱{(item.price * item.quantity).toFixed(2)}
                               </p>
                               {item.quantity > 1 && (
                                 <p className="text-xs text-muted-foreground">
@@ -503,7 +503,7 @@ const Cart: React.FC = () => {
                         <p className="text-sm text-foreground">
                           Add{" "}
                           <span className="font-bold">
-                            ${(50 - subtotal).toFixed(2)}
+                            ₱{(50 - subtotal).toFixed(2)}
                           </span>{" "}
                           more for FREE shipping!
                         </p>

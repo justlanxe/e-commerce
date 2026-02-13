@@ -126,6 +126,8 @@ export interface BackendProductImage {
 export interface BackendProductDetail extends BackendProduct {
   variants: ProductVariant[];
   images: BackendProductImage[];
+  total_stock: number;
+  total_sold: number;
   created_at: string;
   updated_at: string;
 }
@@ -170,6 +172,8 @@ export interface Product {
   variants?: ProductVariant[];
   minimumQuantity: number;
   isPersonalized: boolean;
+  totalStock?: number;
+  totalSold?: number;
   setOptions?: Array<{
     label: string;
     value: string;
@@ -219,6 +223,10 @@ export function transformProduct(
       "variants" in backendProduct ? backendProduct.variants : undefined,
     minimumQuantity: backendProduct.minimum_quantity,
     isPersonalized: backendProduct.is_personalized,
+    totalStock:
+      "total_stock" in backendProduct ? backendProduct.total_stock : undefined,
+    totalSold:
+      "total_sold" in backendProduct ? backendProduct.total_sold : undefined,
     setOptions: backendProduct.set_options?.map((option) => ({
       label: option.label || option.value || "",
       value: option.value || option.label || "",
@@ -254,6 +262,8 @@ function transformAdminProduct(
     tags: backendProduct.tags || [],
     minimumQuantity: backendProduct.minimum_quantity || 1,
     isPersonalized: backendProduct.is_personalized || false,
+    rating: parseFloat(backendProduct.rating || 0),
+    reviewCount: backendProduct.review_count || 0,
     setOptions: (backendProduct.set_options || []).map((option: any) => ({
       label: option.label || option.value || "",
       value: option.value || option.label || "",
@@ -727,7 +737,7 @@ export const apiService = {
       id: string,
       productData: Record<string, unknown>,
     ): Promise<AdminProduct> => {
-      const response = await api.put(`/products/${id}/`, productData);
+      const response = await api.patch(`/products/${id}/`, productData);
       return transformAdminProduct(response.data);
     },
 
