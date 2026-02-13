@@ -41,6 +41,10 @@ class CartItem(models.Model):
     product = models.ForeignKey(Product, on_delete=models.CASCADE)
     variant = models.ForeignKey(ProductVariant, on_delete=models.SET_NULL, null=True, blank=True)
     quantity = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
+    is_personalized = models.BooleanField(
+        default=False,
+        help_text="Whether the customer chose the personalized option for this item"
+    )
     
     # Timestamps
     added_at = models.DateTimeField(auto_now_add=True)
@@ -49,7 +53,6 @@ class CartItem(models.Model):
     class Meta:
         db_table = 'products_cartitem'
         ordering = ['-added_at']
-        unique_together = ['cart', 'product', 'variant']
         indexes = [
             models.Index(fields=['cart', 'product']),
         ]
@@ -173,6 +176,10 @@ class OrderItem(models.Model):
     product_image = models.URLField(max_length=500, blank=True, default='')
     variant_info = models.CharField(max_length=100, blank=True, default='')
     sku = models.CharField(max_length=100, blank=True, default='')
+    is_personalized = models.BooleanField(
+        default=False,
+        help_text="Whether the customer chose the personalized option for this item"
+    )
     
     # Pricing snapshot
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)

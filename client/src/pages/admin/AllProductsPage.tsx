@@ -606,9 +606,16 @@ const AllProductsPage = () => {
                               <p className="font-semibold text-foreground">
                                 {product.name}
                               </p>
-                              <p className="text-xs text-muted-foreground">
-                                ID: {product.id}
-                              </p>
+                              <div className="flex items-center gap-2">
+                                <p className="text-xs text-muted-foreground">
+                                  ID: {product.id}
+                                </p>
+                                {(product as any).is_personalized && (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-[10px] font-medium">
+                                    ✦ Personalizable
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           )}
                         </td>

@@ -573,6 +573,11 @@ const Checkout: React.FC = () => {
                             {item.variant}
                           </p>
                         )}
+                        {item.isPersonalized && (
+                          <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-[10px] font-medium">
+                            ✦ Personalized
+                          </span>
+                        )}
                         <div className="flex items-center justify-between mt-1">
                           <span className="text-xs text-muted-foreground">
                             Qty: {item.quantity}

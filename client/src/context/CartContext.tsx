@@ -20,6 +20,7 @@ export interface CartItem {
   quantity: number;
   image?: string;
   variant?: string;
+  isPersonalized?: boolean;
 }
 
 interface CartContextType {
@@ -38,13 +39,15 @@ const CartContext = createContext<CartContextType | undefined>(undefined);
 const CART_STORAGE_KEY = "kst_cart";
 
 // Helper to generate unique cart item ID for localStorage
-const generateCartItemId = (productId: number, variantId?: number): string => {
-  return variantId ? `${productId}-${variantId}` : `${productId}`;
+const generateCartItemId = (productId: number, variantId?: number, isPersonalized?: boolean): string => {
+  const base = variantId ? `${productId}-${variantId}` : `${productId}`;
+  // For personalized items, append timestamp to ensure uniqueness (each add creates separate entry)
+  return isPersonalized ? `${base}-personalized-${Date.now()}` : base;
 };
 
 // Transform backend cart item to frontend format
 const transformBackendCartItem = (item: CartItemResponse): CartItem => ({
-  id: generateCartItemId(item.product_id, item.variant_id || undefined),
+  id: generateCartItemId(item.product_id, item.variant_id || undefined, item.is_personalized),
   backendId: item.id,
   productId: item.product_id,
   variantId: item.variant_id || undefined,
@@ -53,6 +56,7 @@ const transformBackendCartItem = (item: CartItemResponse): CartItem => ({
   quantity: item.quantity,
   image: item.product_image,
   variant: item.variant_info || undefined,
+  isPersonalized: item.is_personalized,
 });
 
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
@@ -129,6 +133,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         product_id: item.productId,
         variant_id: item.variantId,
         quantity: item.quantity,
+        is_personalized: item.isPersonalized,
       }));
 
       const response = await apiService.mergeCart(itemsToMerge);
@@ -201,6 +206,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           item.productId,
           item.quantity,
           item.variantId,
+          item.isPersonalized,
         );
         await fetchBackendCart(); // Refresh cart from backend
       } catch (error: any) {
@@ -214,18 +220,23 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           setSyncError("Failed to add item");
         } else {
           // For auth errors, fall back to local storage
-          const itemId = generateCartItemId(item.productId, item.variantId);
-          const existing = cartItems.find((i) => i.id === itemId);
-          if (existing) {
-            setCartItems((prev) =>
-              prev.map((i) =>
-                i.id === itemId
-                  ? { ...i, quantity: i.quantity + item.quantity }
-                  : i,
-              ),
-            );
-          } else {
+          const itemId = generateCartItemId(item.productId, item.variantId, item.isPersonalized);
+          // For personalized items, always create new entry
+          if (item.isPersonalized) {
             setCartItems((prev) => [...prev, { ...item, id: itemId }]);
+          } else {
+            const existing = cartItems.find((i) => i.id === itemId);
+            if (existing) {
+              setCartItems((prev) =>
+                prev.map((i) =>
+                  i.id === itemId
+                    ? { ...i, quantity: i.quantity + item.quantity }
+                    : i,
+                ),
+              );
+            } else {
+              setCartItems((prev) => [...prev, { ...item, id: itemId }]);
+            }
           }
         }
         throw error;
@@ -235,7 +246,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     } else {
       // Guest: update localStorage
       setCartItems((prev) => {
-        const itemId = generateCartItemId(item.productId, item.variantId);
+        const itemId = generateCartItemId(item.productId, item.variantId, item.isPersonalized);
+        // For personalized items, always create new entry (don't merge)
+        if (item.isPersonalized) {
+          return [...prev, { ...item, id: itemId }];
+        }
+        // For non-personalized items, merge quantities
         const existing = prev.find((i) => i.id === itemId);
         if (existing) {
           return prev.map((i) =>

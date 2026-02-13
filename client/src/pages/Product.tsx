@@ -685,11 +685,6 @@ const Product: React.FC = () => {
                       }`}
                     >
                       Personalized Design
-                      {selectedDesignType === "personalized" && (
-                        <span className="absolute -top-2 -right-2 bg-amber-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">
-                          1 max
-                        </span>
-                      )}
                     </button>
                   </div>
                 </div>
@@ -752,16 +747,6 @@ const Product: React.FC = () => {
               <div className="flex items-stretch gap-3">
                 <button
                   onClick={async () => {
-                    // Validate quantity for personalized items
-                    if (isCurrentSelectionPersonalized() && quantity > 1) {
-                      addToast(
-                        "Personalized items are limited to 1 per order",
-                        "error",
-                      );
-                      setQuantity(1);
-                      return;
-                    }
-
                     // Build variant display string
                     const variantParts: string[] = [];
                     if (selectedColor) variantParts.push(selectedColor);
@@ -821,6 +806,7 @@ const Product: React.FC = () => {
                       quantity,
                       variant,
                       image: product.image,
+                      isPersonalized: isCurrentSelectionPersonalized(),
                     };
                     try {
                       await addToCart(itemToAdd);

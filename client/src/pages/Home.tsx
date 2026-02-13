@@ -79,6 +79,7 @@ const Home: React.FC = () => {
         price: product.price,
         quantity: product.minimumQuantity || 1,
         image: product.image,
+        isPersonalized: false,
       });
       addToast("Added to cart!", "success");
     } catch {

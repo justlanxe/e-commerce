@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { ChevronRight, Loader2, Package, Wrench, Star } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { ChevronRight, Loader2, Package, Wrench, Star, ChevronDown, Clock, CheckCircle, DollarSign, Truck, XCircle, RotateCcw } from "lucide-react";
 import OrderDetails from "./OrderDetails";
 import ReviewModal from "./ReviewModal";
 import { apiService } from "../services/api";
@@ -58,6 +58,18 @@ const statusLabels: Record<TabStatus, string> = {
   return_refund: "Return/Refund",
 };
 
+// Status options for admin testing menu - organized by dashboard tabs
+const statusOptions = [
+  { value: "pending", label: "📋 To Pay (Pending)", icon: Clock, color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200" },
+  { value: "confirmed", label: "📋 To Pay (Confirmed)", icon: CheckCircle, color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200" },
+  { value: "paid", label: "📦 To Ship (Paid)", icon: DollarSign, color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200" },
+  { value: "processing", label: "📦 To Ship (Processing)", icon: Package, color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200" },
+  { value: "shipped", label: "🚚 To Receive (Shipped)", icon: Truck, color: "text-amber-600 bg-amber-100 dark:bg-amber-900/30 hover:bg-amber-200" },
+  { value: "delivered", label: "✅ Completed (Delivered)", icon: CheckCircle, color: "text-green-600 bg-green-100 dark:bg-green-900/30 hover:bg-green-200" },
+  { value: "cancelled", label: "❌ Cancelled", icon: XCircle, color: "text-gray-600 bg-gray-100 dark:bg-gray-900/30 hover:bg-gray-200" },
+  { value: "refunded", label: "↩️ Return/Refund", icon: RotateCcw, color: "text-purple-600 bg-purple-100 dark:bg-purple-900/30 hover:bg-purple-200" },
+];
+
 export default function OrderTabs() {
   const [activeStatus, setActiveStatus] = useState<TabStatus>("all");
   const [selectedOrder, setSelectedOrder] = useState<OrderResponse | null>(
@@ -70,7 +82,8 @@ export default function OrderTabs() {
   const [reviewingItem, setReviewingItem] = useState<OrderItemResponse | null>(
     null,
   );
-  const [markingDelivered, setMarkingDelivered] = useState<number | null>(null);
+  const [updatingStatusOrderId, setUpdatingStatusOrderId] = useState<number | null>(null);
+  const [showStatusMenuOrderId, setShowStatusMenuOrderId] = useState<number | null>(null);
   const { addToast } = useToast();
 
   // Fetch orders from backend
@@ -102,17 +115,19 @@ export default function OrderTabs() {
     setSelectedOrder(null);
   };
 
-  const handleMarkDelivered = async (orderId: number) => {
-    setMarkingDelivered(orderId);
+  const handleStatusChange = async (orderId: number, newStatus: string) => {
+    setUpdatingStatusOrderId(orderId);
+    setShowStatusMenuOrderId(null);
     try {
-      await apiService.markOrderDelivered(orderId);
-      addToast("Order marked as delivered", "success");
+      await apiService.updateOrderStatus(orderId, newStatus);
+      const statusLabel = statusOptions.find(s => s.value === newStatus)?.label || newStatus;
+      addToast(`Order status updated to ${statusLabel}`, "success");
       await fetchOrders();
     } catch (err) {
-      console.error("Failed to mark order as delivered:", err);
-      addToast("Failed to mark order as delivered", "error");
+      console.error("Failed to update order status:", err);
+      addToast("Failed to update order status", "error");
     } finally {
-      setMarkingDelivered(null);
+      setUpdatingStatusOrderId(null);
     }
   };
 
@@ -223,10 +238,8 @@ export default function OrderTabs() {
               0,
             );
             const hasUnreviewedItems = order.items.some((i) => !i.has_review);
-            const canMarkDelivered =
-              order.status !== "delivered" &&
-              order.status !== "cancelled" &&
-              order.status !== "refunded";
+            const isUpdatingThisOrder = updatingStatusOrderId === order.id;
+            const showStatusMenuForThis = showStatusMenuOrderId === order.id;
 
             return (
               <div
@@ -287,6 +300,12 @@ export default function OrderTabs() {
                             {totalItems}{" "}
                             {totalItems === 1 ? "item" : "items"}
                           </span>
+                          {order.items.some((i) => i.is_personalized) && (
+                            <>
+                              <span>•</span>
+                              <span className="text-amber-600 dark:text-amber-400">✦ Personalized</span>
+                            </>
+                          )}
                         </div>
                       </div>
 
@@ -307,25 +326,69 @@ export default function OrderTabs() {
                       </div>
 
                       <div className="flex gap-3">
-                        {/* Dev-only Mark Delivered button */}
-                        {import.meta.env.DEV && canMarkDelivered && (
-                          <button
-                            onClick={() => handleMarkDelivered(order.id)}
-                            disabled={markingDelivered === order.id}
-                            className="flex items-center gap-2 px-3 py-2 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-sm font-medium hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-all disabled:opacity-50"
-                          >
-                            {markingDelivered === order.id ? (
-                              <>
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                                Marking...
-                              </>
-                            ) : (
-                              <>
-                                <Wrench className="w-4 h-4" />
-                                Mark Delivered
-                              </>
+                        {/* Dev-only Status Change Menu */}
+                        {import.meta.env.DEV && (
+                          <div className="relative">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setShowStatusMenuOrderId(showStatusMenuForThis ? null : order.id);
+                              }}
+                              disabled={isUpdatingThisOrder}
+                              className="flex items-center gap-2 px-3 py-2 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-sm font-medium hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-all disabled:opacity-50 whitespace-nowrap"
+                            >
+                              {isUpdatingThisOrder ? (
+                                <>
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                  Updating...
+                                </>
+                              ) : (
+                                <>
+                                  <Wrench className="w-4 h-4" />
+                                  <span className="hidden sm:inline">Status</span>
+                                  <ChevronDown className="w-4 h-4" />
+                                </>
+                              )}
+                            </button>
+
+                            {/* Status Dropdown Menu */}
+                            {showStatusMenuForThis && (
+                              <div className="absolute top-full left-0 mt-2 w-56 bg-card border border-border rounded-xl shadow-xl overflow-hidden z-50 animate-scaleIn">
+                                <div className="p-2 border-b border-border bg-muted/50">
+                                  <p className="text-xs font-medium text-muted-foreground px-2 py-1">
+                                    DEV: Change Status
+                                  </p>
+                                </div>
+                                <div className="max-h-80 overflow-y-auto p-1">
+                                  {statusOptions.map((statusOption) => {
+                                    const Icon = statusOption.icon;
+                                    const isCurrentStatus = order.status === statusOption.value;
+                                    return (
+                                      <button
+                                        key={statusOption.value}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleStatusChange(order.id, statusOption.value);
+                                        }}
+                                        disabled={isCurrentStatus}
+                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+                                          isCurrentStatus
+                                            ? "opacity-50 cursor-not-allowed bg-muted/50"
+                                            : statusOption.color
+                                        }`}
+                                      >
+                                        <Icon className="w-4 h-4" />
+                                        <span className="flex-1 text-left">{statusOption.label}</span>
+                                        {isCurrentStatus && (
+                                          <CheckCircle className="w-4 h-4" />
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
                             )}
-                          </button>
+                          </div>
                         )}
 
                         {tabStatus === "to_pay" && (

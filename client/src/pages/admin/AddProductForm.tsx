@@ -46,6 +46,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
     rating: "0",
     review_count: "0",
     is_active: true,
+    is_personalized: false,
     minimum_quantity: "1",
   });
 
@@ -215,6 +216,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
         rating: parseFloat(formData.rating),
         review_count: parseInt(formData.review_count),
         is_active: formData.is_active,
+        is_personalized: formData.is_personalized,
         minimum_quantity: parseInt(formData.minimum_quantity),
         set_options: setOptions
           .filter((option) => option.label.trim() !== "")
@@ -273,6 +275,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
         rating: "0",
         review_count: "0",
         is_active: true,
+        is_personalized: false,
         minimum_quantity: "1",
       });
       setImageUrls([""]);
@@ -480,6 +483,21 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
                 <p className="font-medium text-foreground">Active listing</p>
                 <p className="text-sm text-muted-foreground">
                   Uncheck to save as draft and hide from customers.
+                </p>
+              </div>
+            </label>
+            <label className="flex items-center gap-3 rounded-lg border border-border/60 bg-muted/40 px-4 py-3">
+              <input
+                type="checkbox"
+                name="is_personalized"
+                checked={formData.is_personalized}
+                onChange={handleInputChange}
+                className="h-4 w-4 rounded border-input text-primary focus:ring-primary"
+              />
+              <div>
+                <p className="font-medium text-foreground">Personalizable</p>
+                <p className="text-sm text-muted-foreground">
+                  Allow customers to choose a personalized version (limited to 1 per order).
                 </p>
               </div>
             </label>

@@ -40,6 +40,7 @@ const Wishlist: React.FC = () => {
         price: item.product_price,
         quantity: 1,
         image: item.product_image,
+        isPersonalized: false,
       });
       addToast("Added to cart", "success");
     } catch {

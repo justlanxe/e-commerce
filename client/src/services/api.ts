@@ -266,6 +266,52 @@ function transformAdminProduct(
   };
 }
 
+// Helper function to safely parse decimal fields (Django DecimalField sends as string)
+function parseDecimal(value: any): number {
+  if (typeof value === 'string') {
+    return parseFloat(value);
+  }
+  return typeof value === 'number' ? value : 0;
+}
+
+// Transform cart item response to ensure numeric prices
+function transformCartItem(item: any): CartItemResponse {
+  return {
+    ...item,
+    unit_price: parseDecimal(item.unit_price),
+    line_total: parseDecimal(item.line_total),
+  };
+}
+
+// Transform cart response to ensure numeric prices
+function transformCart(cart: any): CartResponse {
+  return {
+    ...cart,
+    items: cart.items ? cart.items.map(transformCartItem) : [],
+    subtotal: parseDecimal(cart.subtotal),
+  };
+}
+
+// Transform order item response to ensure numeric prices
+function transformOrderItem(item: any): OrderItemResponse {
+  return {
+    ...item,
+    unit_price: parseDecimal(item.unit_price),
+    line_total: parseDecimal(item.line_total),
+  };
+}
+
+// Transform order response to ensure numeric prices
+function transformOrder(order: any): OrderResponse {
+  return {
+    ...order,
+    items: order.items ? order.items.map(transformOrderItem) : [],
+    subtotal: parseDecimal(order.subtotal),
+    shipping_cost: parseDecimal(order.shipping_cost),
+    total: parseDecimal(order.total),
+  };
+}
+
 export interface Category {
   id: number;
   name: string;
@@ -285,6 +331,7 @@ export interface CartItemResponse {
   quantity: number;
   unit_price: number;
   line_total: number;
+  is_personalized: boolean;
 }
 
 export interface CartResponse {
@@ -299,6 +346,7 @@ export interface LocalCartItem {
   product_id: number;
   variant_id?: number;
   quantity: number;
+  is_personalized?: boolean;
 }
 
 // Order types
@@ -311,6 +359,7 @@ export interface OrderItemResponse {
   quantity: number;
   unit_price: number;
   line_total: number;
+  is_personalized: boolean;
   has_review: boolean;
 }
 
@@ -550,20 +599,22 @@ export const apiService = {
   // Cart API
   getCart: async (): Promise<CartResponse> => {
     const response = await api.get("/cart/");
-    return response.data;
+    return transformCart(response.data);
   },
 
   addToCart: async (
     productId: number,
     quantity: number = 1,
     variantId?: number,
+    isPersonalized?: boolean,
   ): Promise<CartItemResponse> => {
     const response = await api.post("/cart/items/", {
       product_id: productId,
       quantity,
       variant_id: variantId,
+      is_personalized: isPersonalized ?? false,
     });
-    return response.data;
+    return transformCartItem(response.data);
   },
 
   updateCartItem: async (
@@ -571,7 +622,7 @@ export const apiService = {
     quantity: number,
   ): Promise<CartItemResponse> => {
     const response = await api.patch(`/cart/items/${itemId}/`, { quantity });
-    return response.data;
+    return transformCartItem(response.data);
   },
 
   removeCartItem: async (itemId: number): Promise<void> => {
@@ -584,41 +635,61 @@ export const apiService = {
 
   mergeCart: async (items: LocalCartItem[]): Promise<CartResponse> => {
     const response = await api.post("/cart/merge/", { items });
-    return response.data;
+    return transformCart(response.data);
   },
 
   // Orders API
   getOrders: async (): Promise<OrderResponse[]> => {
     const response = await api.get("/orders/");
-    return response.data;
+    const orders = response.data;
+    return Array.isArray(orders) ? orders.map(transformOrder) : [];
   },
 
   getOrder: async (orderId: number): Promise<OrderResponse> => {
     const response = await api.get(`/orders/${orderId}/`);
-    return response.data;
+    return transformOrder(response.data);
   },
 
   createOrder: async (shippingInfo: ShippingInfo): Promise<OrderResponse> => {
     const response = await api.post("/orders/", shippingInfo);
-    return response.data;
+    return transformOrder(response.data);
   },
 
   markOrderDelivered: async (orderId: number): Promise<OrderResponse> => {
     const response = await api.post(`/orders/${orderId}/mark-delivered/`);
-    return response.data;
+    return transformOrder(response.data);
+  },
+
+  updateOrderStatus: async (orderId: number, status: string): Promise<OrderResponse> => {
+    const response = await api.post(`/orders/${orderId}/update-status/`, { status });
+    return transformOrder(response.data);
   },
 
   // Wishlist API
   getWishlist: async (): Promise<WishlistItem[]> => {
     const response = await api.get("/wishlist/");
-    return response.data.items || [];
+    const items = response.data.items || [];
+    // Transform product_price from string to number (Django DecimalField sends as string)
+    return items.map((item: any) => ({
+      ...item,
+      product_price: typeof item.product_price === 'string' 
+        ? parseFloat(item.product_price) 
+        : item.product_price
+    }));
   },
 
   addToWishlist: async (productId: number): Promise<WishlistItem> => {
     const response = await api.post("/wishlist/items/", {
       product_id: productId,
     });
-    return response.data;
+    const item = response.data;
+    // Transform product_price from string to number (Django DecimalField sends as string)
+    return {
+      ...item,
+      product_price: typeof item.product_price === 'string' 
+        ? parseFloat(item.product_price) 
+        : item.product_price
+    };
   },
 
   removeFromWishlist: async (itemId: number): Promise<void> => {

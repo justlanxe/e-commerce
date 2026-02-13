@@ -50,22 +50,7 @@ class CartViewSet(viewsets.GenericViewSet):
         product = serializer.validated_data['product']
         variant = serializer.validated_data.get('variant')
         quantity = serializer.validated_data['quantity']
-        
-        # Check if product or variant is personalized
-        is_personalized = product.is_personalized
-        if variant and variant.is_personalized:
-            is_personalized = True
-        
-        # Enforce quantity restriction for personalized items
-        if is_personalized and quantity > 1:
-            return Response(
-                {
-                    'error': 'Personalized items are limited to 1 per order',
-                    'is_personalized': True,
-                    'max_quantity': 1
-                },
-                status=status.HTTP_400_BAD_REQUEST
-            )
+        is_personalized = serializer.validated_data.get('is_personalized', False)
         
         # Check minimum quantity requirement
         if quantity < product.minimum_quantity:
@@ -77,26 +62,19 @@ class CartViewSet(viewsets.GenericViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        # Check if item already exists in cart
-        existing_item = CartItem.objects.filter(
-            cart=cart,
-            product=product,
-            variant=variant
-        ).first()
+        # For personalized items, always create new entries (don't merge)
+        # For non-personalized items, check if item already exists in cart
+        existing_item = None
+        if not is_personalized:
+            existing_item = CartItem.objects.filter(
+                cart=cart,
+                product=product,
+                variant=variant,
+                is_personalized=False
+            ).first()
         
         if existing_item:
             new_quantity = existing_item.quantity + quantity
-            
-            # Check personalized quantity restriction for existing items
-            if is_personalized and new_quantity > 1:
-                return Response(
-                    {
-                        'error': 'Personalized items are limited to 1 per order',
-                        'is_personalized': True,
-                        'max_quantity': 1
-                    },
-                    status=status.HTTP_400_BAD_REQUEST
-                )
             
             if new_quantity < product.minimum_quantity:
                 return Response(
@@ -114,7 +92,8 @@ class CartViewSet(viewsets.GenericViewSet):
                 cart=cart,
                 product=product,
                 variant=variant,
-                quantity=quantity
+                quantity=quantity,
+                is_personalized=is_personalized
             )
             item_serializer = CartItemSerializer(cart_item)
         
@@ -140,18 +119,12 @@ class CartViewSet(viewsets.GenericViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        # Check if product or variant is personalized
-        is_personalized = cart_item.product.is_personalized
-        if cart_item.variant and cart_item.variant.is_personalized:
-            is_personalized = True
-        
-        # Enforce quantity restriction for personalized items
-        if is_personalized and quantity > 1:
+        # Check minimum quantity requirement
+        if quantity < cart_item.product.minimum_quantity:
             return Response(
                 {
-                    'error': 'Personalized items are limited to 1 per order',
-                    'is_personalized': True,
-                    'max_quantity': 1
+                    'error': f'Minimum quantity for {cart_item.product.name} is {cart_item.product.minimum_quantity}',
+                    'minimum_quantity': cart_item.product.minimum_quantity
                 },
                 status=status.HTTP_400_BAD_REQUEST
             )
@@ -209,6 +182,7 @@ class CartViewSet(viewsets.GenericViewSet):
                 product_id = item_data.get('product_id')
                 variant_id = item_data.get('variant_id')
                 quantity = item_data.get('quantity', 1)
+                is_personalized = item_data.get('is_personalized', False)
                 
                 try:
                     product = Product.objects.get(id=product_id, is_active=True)
@@ -222,11 +196,15 @@ class CartViewSet(viewsets.GenericViewSet):
                     except ProductVariant.DoesNotExist:
                         continue
                 
-                existing_item = CartItem.objects.filter(
-                    cart=cart,
-                    product=product,
-                    variant=variant
-                ).first()
+                existing_item = None
+                # For personalized items, always create new entries (don't merge)
+                if not is_personalized:
+                    existing_item = CartItem.objects.filter(
+                        cart=cart,
+                        product=product,
+                        variant=variant,
+                        is_personalized=False
+                    ).first()
                 
                 if existing_item:
                     existing_item.quantity += quantity
@@ -236,7 +214,8 @@ class CartViewSet(viewsets.GenericViewSet):
                         cart=cart,
                         product=product,
                         variant=variant,
-                        quantity=quantity
+                        quantity=quantity,
+                        is_personalized=is_personalized
                     )
         
         cart_serializer = CartSerializer(cart)
@@ -357,6 +336,7 @@ class OrderViewSet(viewsets.GenericViewSet):
                     sku=cart_item.variant.sku if cart_item.variant else '',
                     quantity=cart_item.quantity,
                     unit_price=cart_item.unit_price,
+                    is_personalized=cart_item.is_personalized,
                 )
             
             # Clear the cart
@@ -389,6 +369,59 @@ class OrderViewSet(viewsets.GenericViewSet):
         # Update order status to delivered
         order.status = 'delivered'
         order.delivered_at = timezone.now()
+        order.save()
+        
+        serializer = OrderSerializer(order)
+        return Response(serializer.data)
+    
+    @action(detail=True, methods=['post'], url_path='update-status')
+    def update_status(self, request, pk=None):
+        """
+        Dev-only endpoint to update order status for testing.
+        Only works when DEBUG=True.
+        """
+        # Only allow in development mode
+        if not settings.DEBUG:
+            return Response(
+                {'error': 'This endpoint is only available in development mode'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        try:
+            order = Order.objects.get(id=pk, user=request.user)
+        except Order.DoesNotExist:
+            return Response(
+                {'error': 'Order not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        
+        # Get and validate the new status
+        new_status = request.data.get('status')
+        if not new_status:
+            return Response(
+                {'error': 'Status is required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # Validate status is one of the allowed choices
+        valid_statuses = [choice[0] for choice in Order.STATUS_CHOICES]
+        if new_status not in valid_statuses:
+            return Response(
+                {'error': f'Invalid status. Must be one of: {", ".join(valid_statuses)}'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # Update order status
+        order.status = new_status
+        
+        # Auto-set corresponding timestamps based on status
+        if new_status == 'paid' and not order.paid_at:
+            order.paid_at = timezone.now()
+        elif new_status == 'shipped' and not order.shipped_at:
+            order.shipped_at = timezone.now()
+        elif new_status == 'delivered' and not order.delivered_at:
+            order.delivered_at = timezone.now()
+        
         order.save()
         
         serializer = OrderSerializer(order)

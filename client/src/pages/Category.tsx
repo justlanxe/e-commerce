@@ -130,6 +130,7 @@ const Category: React.FC = () => {
         price: product.price,
         quantity: product.minimumQuantity || 1,
         image: product.image,
+        isPersonalized: false,
       };
 
       await addToCart(itemToAdd);

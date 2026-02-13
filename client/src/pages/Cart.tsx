@@ -230,6 +230,11 @@ const Cart: React.FC = () => {
                                       {item.variant}
                                     </p>
                                   )}
+                                  {item.isPersonalized && (
+                                    <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs font-medium">
+                                      ✦ Personalized
+                                    </span>
+                                  )}
                                   {product && (
                                     <div className="flex items-center gap-2 mt-2">
                                       {product.inStock ? (
@@ -374,6 +379,11 @@ const Cart: React.FC = () => {
                                 {item.variant}
                               </p>
                             )}
+                            {item.isPersonalized && (
+                              <span className="inline-flex items-center gap-1 mb-2 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs font-medium">
+                                ✦ Personalized
+                              </span>
+                            )}
                             {product && (
                               <div className="mb-3">
                                 {product.inStock ? (
@@ -438,7 +448,7 @@ const Cart: React.FC = () => {
                                   )
                                 }
                                 disabled={updatingItems.has(item.id)}
-                                className="flex-1 h-9 rounded-lg border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="w-9 h-9 rounded-full border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
                                 aria-label="Increase quantity"
                               >
                                 <Plus className="w-4 h-4" />
