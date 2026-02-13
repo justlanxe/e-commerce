@@ -49,7 +49,7 @@ const Wishlist: React.FC = () => {
   };
 
   const handleGoToProduct = (productId: number) => {
-    navigate(`/product/${productId}`);
+    navigate(`/product/₱{productId}`);
   };
 
   if (isLoading) {

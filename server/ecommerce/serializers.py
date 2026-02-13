@@ -39,17 +39,36 @@ class ProductListSerializer(serializers.ModelSerializer):
     colors = serializers.ListField(source='available_colors', read_only=True)
     sizes = serializers.ListField(source='available_sizes', read_only=True)
     variant_count = serializers.SerializerMethodField()
+    total_stock = serializers.SerializerMethodField()
+    total_sold = serializers.SerializerMethodField()
     
     def get_variant_count(self, obj):
         return obj.variants.count()
+    
+    def get_total_stock(self, obj):
+        """Calculate total stock across all variants"""
+        return sum(variant.stock_quantity for variant in obj.variants.all())
+    
+    def get_total_sold(self, obj):
+        """Calculate total units sold from delivered orders"""
+        from orders.models import OrderItem
+        from django.db.models import Sum
+        
+        total = OrderItem.objects.filter(
+            product=obj,
+            order__status='delivered'
+        ).aggregate(total=Sum('quantity'))['total']
+        
+        return total or 0
     
     class Meta:
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'price', 'category', 
                   'image_url', 'in_stock', 'colors', 'sizes', 'rating', 'review_count', 
                   'is_active', 'is_personalized', 'minimum_quantity', 'variant_count',
-                  'set_options', 'add_ons']
-        read_only_fields = ['id', 'slug', 'in_stock', 'colors', 'sizes', 'variant_count']
+                  'total_stock', 'total_sold', 'set_options', 'add_ons']
+        read_only_fields = ['id', 'slug', 'in_stock', 'colors', 'sizes', 'variant_count',
+                           'total_stock', 'total_sold']
 
 
 class ProductCreateSerializer(serializers.ModelSerializer):

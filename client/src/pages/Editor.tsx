@@ -867,7 +867,7 @@ const Editor: React.FC = () => {
     });
     const a = document.createElement("a");
     a.href = dataUrl;
-    a.download = `mockup-${productType}.png`;
+    a.download = `mockup-₱{productType}.png`;
     a.click();
   };
 
@@ -899,7 +899,7 @@ const Editor: React.FC = () => {
       w = h * ratio;
     }
     pdf.addImage(dataUrl, "PNG", (pageW - w) / 2, (pageH - h) / 2, w, h);
-    pdf.save(`mockup-${productType}.pdf`);
+    pdf.save(`mockup-₱{productType}.pdf`);
   };
 
   return (

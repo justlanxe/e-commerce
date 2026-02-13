@@ -400,7 +400,7 @@ const Product: React.FC = () => {
                         <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent z-0 group-hover:from-primary/20 transition-all duration-300" />
                         <img
                           src={img}
-                          alt={`${product.name} ${i + 1}`}
+                          alt={`₱{product.name} ${i + 1}`}
                           className="w-full h-full object-cover relative z-1"
                           loading="lazy"
                         />
@@ -865,7 +865,7 @@ const Product: React.FC = () => {
               {!selectedSetOption.toLowerCase().includes("no") &&
                 !selectedSetOption.toLowerCase().includes("without") && (
                   <Link
-                    to={`/design?category=${product.category}&locked=true`}
+                    to={`/design?category=₱{product.category}&locked=true`}
                     className="w-full h-14 rounded-full border-2 border-border text-foreground text-base font-bold hover:border-primary/60 hover:bg-primary/5 hover:shadow-md transition-all duration-300 flex items-center justify-center"
                   >
                     Customize Design

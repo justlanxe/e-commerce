@@ -116,7 +116,7 @@ const SearchResults: React.FC = () => {
                 {results.map((product) => (
                   <Link
                     key={product.id}
-                    to={`/product/${product.slug}`}
+                    to={`/product/₱{product.slug}`}
                     className="group bg-card rounded-2xl overflow-hidden border border-border hover:border-primary hover:shadow-lg hover:scale-105 transform transition-all duration-300"
                   >
                     <div className="aspect-square bg-gradient-to-br from-primary/20 to-transparent group-hover:from-primary/30 transition-all duration-300 relative">
@@ -135,7 +135,7 @@ const SearchResults: React.FC = () => {
                         {product.category.replace("-", " ")}
                       </p>
                       <p className="text-lg font-bold text-foreground">
-                        ${product.price}
+                        ₱{product.price}
                       </p>
                     </div>
                   </Link>

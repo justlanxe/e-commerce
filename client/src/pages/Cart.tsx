@@ -220,7 +220,7 @@ const Cart: React.FC = () => {
                               <div className="flex items-start justify-between mb-2">
                                 <div className="flex-1">
                                   <Link
-                                    to={`/product/${product?.slug || item.productId}`}
+                                    to={`/product/₱{product?.slug || item.productId}`}
                                     className="text-lg font-semibold text-foreground hover:text-primary transition-colors"
                                   >
                                     {item.name}
@@ -369,7 +369,7 @@ const Cart: React.FC = () => {
                           {/* Product Details */}
                           <div>
                             <Link
-                              to={`/product/${product?.slug || item.productId}`}
+                              to={`/product/₱{product?.slug || item.productId}`}
                               className="text-base font-semibold text-foreground hover:text-primary transition-colors line-clamp-2 mb-1"
                             >
                               {item.name}

@@ -306,7 +306,7 @@ const Category: React.FC = () => {
                       }s backwards`,
                     }}
                   >
-                    <Link to={`/product/${product.slug}`} className="block">
+                    <Link to={`/product/₱{product.slug}`} className="block">
                       <div className="aspect-square bg-gradient-to-br from-primary/5 via-primary/10 to-primary/5 relative overflow-hidden">
                         {product.image ? (
                           <img
@@ -353,7 +353,7 @@ const Category: React.FC = () => {
                       </div>
                     </Link>
                     <div className="p-5">
-                      <Link to={`/product/${product.slug}`}>
+                      <Link to={`/product/₱{product.slug}`}>
                         <h3 className="font-bold text-lg mb-1.5 text-foreground group-hover:text-primary transition-colors duration-300 line-clamp-1">
                           {product.name}
                         </h3>

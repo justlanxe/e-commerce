@@ -273,7 +273,7 @@ const AllProductsPage = () => {
       if (editFormData.base_price !== undefined) payload.base_price = editFormData.base_price;
       if (editFormData.is_active !== undefined) payload.is_active = editFormData.is_active;
       
-      const response = await api.patch(`/products/${productId}/`, payload);
+      const response = await api.patch(`/products/₱{productId}/`, payload);
       const updated = response.data as Product;
       setProducts((prev) =>
         prev.map((p) => (p.id === productId ? updated : p)),
@@ -299,9 +299,9 @@ const AllProductsPage = () => {
     productId: number,
     productName: string,
   ) => {
-    if (!confirm(`Deactivate ${productName}?`)) return;
+    if (!confirm(`Deactivate ₱{productName}?`)) return;
     try {
-      await api.patch(`/products/${productId}/`, { is_active: false });
+      await api.patch(`/products/₱{productId}/`, { is_active: false });
       setProducts((prev) => prev.filter((p) => p.id !== productId));
       setSuccess("Product deactivated");
     } catch (err: unknown) {
@@ -746,7 +746,7 @@ const AllProductsPage = () => {
                                 variant="ghost"
                                 onClick={() =>
                                   navigate(
-                                    `/product/${product.slug || product.id}`,
+                                    `/product/₱{product.slug || product.id}`,
                                   )
                                 }
                               >

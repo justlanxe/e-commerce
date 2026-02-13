@@ -705,7 +705,7 @@ const Home: React.FC = () => {
             products.slice(0, 4).map((product, idx) => (
               <Link
                 key={product.id}
-                to={`/product/${product.slug}`}
+                to={`/product/₱{product.slug}`}
                 className="group bg-card rounded-2xl overflow-hidden border border-border hover:border-primary/50 hover:shadow-xl hover:-translate-y-1 transform transition-all duration-300"
                 style={{
                   animation: `slideInUp 0.6s ease-out ${

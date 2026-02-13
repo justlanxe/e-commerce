@@ -711,11 +711,11 @@ export function ProductModal({
                     Price
                   </p>
                   <p className="text-2xl font-bold text-foreground">
-                    ${product.price.toFixed(2)}
+                    ₱{product.price.toFixed(2)}
                   </p>
                   {product.discountPrice && (
                     <p className="text-sm text-green-600 font-medium">
-                      Sale: ${product.discountPrice.toFixed(2)}
+                      Sale: ₱{product.discountPrice.toFixed(2)}
                     </p>
                   )}
                 </div>

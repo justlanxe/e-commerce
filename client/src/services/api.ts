@@ -252,7 +252,7 @@ function transformAdminProduct(
     discountPrice: backendProduct.discount_price
       ? parseFloat(backendProduct.discount_price)
       : undefined,
-    stock: backendProduct.stock_quantity || 0,
+    stock: backendProduct.total_stock || 0,
     image: backendProduct.image_url || "",
     images: backendProduct.images || [],
     status: backendProduct.is_active !== false ? "active" : "inactive",

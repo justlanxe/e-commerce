@@ -300,7 +300,7 @@ export function AdminDashboard({
                           </p>
                         </div>
                         <span className="text-sm font-semibold text-primary">
-                          ${product.revenue}
+                          ₱{product.revenue}
                         </span>
                       </div>
                     ))}

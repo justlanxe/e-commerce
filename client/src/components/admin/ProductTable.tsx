@@ -238,15 +238,15 @@ export function ProductTable({
                     {product.discountPrice ? (
                       <div>
                         <span className="font-medium text-foreground">
-                          ${product.discountPrice}
+                          ₱{product.discountPrice}
                         </span>
                         <span className="text-xs text-muted-foreground line-through ml-1">
-                          ${product.price}
+                          ₱{product.price}
                         </span>
                       </div>
                     ) : (
                       <span className="font-medium text-foreground">
-                        ${product.price}
+                        ₱{product.price}
                       </span>
                     )}
                   </div>
@@ -313,7 +313,7 @@ export function ProductTable({
                       onClick={async () => {
                         if (
                           window.confirm(
-                            `Are you sure you want to delete "${product.name}"? This action cannot be undone.`,
+                            `Are you sure you want to delete "₱{product.name}"? This action cannot be undone.`,
                           )
                         ) {
                           try {

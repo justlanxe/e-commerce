@@ -40,7 +40,7 @@ const CART_STORAGE_KEY = "kst_cart";
 
 // Helper to generate unique cart item ID for localStorage
 const generateCartItemId = (productId: number, variantId?: number, isPersonalized?: boolean): string => {
-  const base = variantId ? `${productId}-${variantId}` : `${productId}`;
+  const base = variantId ? `₱{productId}-${variantId}` : `₱{productId}`;
   // For personalized items, append timestamp to ensure uniqueness (each add creates separate entry)
   return isPersonalized ? `${base}-personalized-${Date.now()}` : base;
 };
