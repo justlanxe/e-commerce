@@ -1,7 +1,7 @@
 import React from "react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
-import { ArrowLeft, Lock, FileText } from "lucide-react";
+import { ArrowLeft, Lock } from "lucide-react";
 import { Link } from "react-router-dom";
 
 const PrivacyPolicy: React.FC = () => {

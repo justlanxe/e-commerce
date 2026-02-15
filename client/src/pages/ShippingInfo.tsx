@@ -50,19 +50,19 @@ const ShippingInfo: React.FC = () => {
                     icon: Truck,
                     title: "Standard Shipping",
                     time: "5-7 Business Days",
-                    price: "$5.99",
+                    price: "₱299",
                   },
                   {
                     icon: Clock,
                     title: "Express Shipping",
                     time: "2-3 Business Days",
-                    price: "$12.99",
+                    price: "₱649",
                   },
                   {
                     icon: RefreshCw,
                     title: "Overnight Shipping",
                     time: "Next Business Day",
-                    price: "$24.99",
+                    price: "₱1,249",
                   },
                 ].map((method, idx) => {
                   const Icon = method.icon;
@@ -99,7 +99,7 @@ const ShippingInfo: React.FC = () => {
               <div className="space-y-4 text-muted-foreground">
                 <p>
                   <strong className="text-foreground">Free Shipping:</strong> On
-                  orders over $50
+                  orders over ₱2,500
                 </p>
                 <p>
                   <strong className="text-foreground">Processing Time:</strong>{" "}

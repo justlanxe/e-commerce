@@ -44,6 +44,7 @@ export function InventoryModal({
     sku: "",
     warehouseId: "",
     quantity: 0,
+    reservedQuantity: 0,
     reorderPoint: 0,
     maxStock: 0,
     unitCost: 0,
@@ -56,12 +57,12 @@ export function InventoryModal({
   useEffect(() => {
     if (inventoryItem && (mode === "edit" || mode === "view")) {
       setFormData({
-        id: inventoryItem.id,
         productId: inventoryItem.productId,
         productName: inventoryItem.productName,
         sku: inventoryItem.sku,
         warehouseId: inventoryItem.warehouseId,
         quantity: inventoryItem.quantity,
+        reservedQuantity: inventoryItem.reservedQuantity,
         reorderPoint: inventoryItem.reorderPoint,
         maxStock: inventoryItem.maxStock,
         unitCost: inventoryItem.unitCost,
@@ -75,6 +76,7 @@ export function InventoryModal({
         sku: "",
         warehouseId: "",
         quantity: 0,
+        reservedQuantity: 0,
         reorderPoint: 0,
         maxStock: 0,
         unitCost: 0,

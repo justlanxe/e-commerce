@@ -1,5 +1,18 @@
-import { useState, useEffect, useRef } from "react";
-import { ChevronRight, Loader2, Package, Wrench, Star, ChevronDown, Clock, CheckCircle, DollarSign, Truck, XCircle, RotateCcw } from "lucide-react";
+import { useState, useEffect } from "react";
+import {
+  ChevronRight,
+  Loader2,
+  Package,
+  Wrench,
+  Star,
+  ChevronDown,
+  Clock,
+  CheckCircle,
+  DollarSign,
+  Truck,
+  XCircle,
+  RotateCcw,
+} from "lucide-react";
 import OrderDetails from "./OrderDetails";
 import ReviewModal from "./ReviewModal";
 import { apiService } from "../services/api";
@@ -40,8 +53,7 @@ const statusStyles: Record<TabStatus, string> = {
   to_ship: "bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400",
   to_receive:
     "bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400",
-  cancelled:
-    "bg-gray-100 dark:bg-gray-900/30 text-gray-700 dark:text-gray-400",
+  cancelled: "bg-gray-100 dark:bg-gray-900/30 text-gray-700 dark:text-gray-400",
   return_refund:
     "bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400",
   all: "bg-primary/10 text-primary",
@@ -60,14 +72,57 @@ const statusLabels: Record<TabStatus, string> = {
 
 // Status options for admin testing menu - organized by dashboard tabs
 const statusOptions = [
-  { value: "pending", label: "📋 To Pay (Pending)", icon: Clock, color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200" },
-  { value: "confirmed", label: "📋 To Pay (Confirmed)", icon: CheckCircle, color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200" },
-  { value: "paid", label: "📦 To Ship (Paid)", icon: DollarSign, color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200" },
-  { value: "processing", label: "📦 To Ship (Processing)", icon: Package, color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200" },
-  { value: "shipped", label: "🚚 To Receive (Shipped)", icon: Truck, color: "text-amber-600 bg-amber-100 dark:bg-amber-900/30 hover:bg-amber-200" },
-  { value: "delivered", label: "✅ Completed (Delivered)", icon: CheckCircle, color: "text-green-600 bg-green-100 dark:bg-green-900/30 hover:bg-green-200" },
-  { value: "cancelled", label: "❌ Cancelled", icon: XCircle, color: "text-gray-600 bg-gray-100 dark:bg-gray-900/30 hover:bg-gray-200" },
-  { value: "refunded", label: "↩️ Return/Refund", icon: RotateCcw, color: "text-purple-600 bg-purple-100 dark:bg-purple-900/30 hover:bg-purple-200" },
+  {
+    value: "pending",
+    label: "📋 To Pay (Pending)",
+    icon: Clock,
+    color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200",
+  },
+  {
+    value: "confirmed",
+    label: "📋 To Pay (Confirmed)",
+    icon: CheckCircle,
+    color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200",
+  },
+  {
+    value: "paid",
+    label: "📦 To Ship (Paid)",
+    icon: DollarSign,
+    color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200",
+  },
+  {
+    value: "processing",
+    label: "📦 To Ship (Processing)",
+    icon: Package,
+    color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200",
+  },
+  {
+    value: "shipped",
+    label: "🚚 To Receive (Shipped)",
+    icon: Truck,
+    color:
+      "text-amber-600 bg-amber-100 dark:bg-amber-900/30 hover:bg-amber-200",
+  },
+  {
+    value: "delivered",
+    label: "✅ Completed (Delivered)",
+    icon: CheckCircle,
+    color:
+      "text-green-600 bg-green-100 dark:bg-green-900/30 hover:bg-green-200",
+  },
+  {
+    value: "cancelled",
+    label: "❌ Cancelled",
+    icon: XCircle,
+    color: "text-gray-600 bg-gray-100 dark:bg-gray-900/30 hover:bg-gray-200",
+  },
+  {
+    value: "refunded",
+    label: "↩️ Return/Refund",
+    icon: RotateCcw,
+    color:
+      "text-purple-600 bg-purple-100 dark:bg-purple-900/30 hover:bg-purple-200",
+  },
 ];
 
 export default function OrderTabs() {
@@ -82,8 +137,12 @@ export default function OrderTabs() {
   const [reviewingItem, setReviewingItem] = useState<OrderItemResponse | null>(
     null,
   );
-  const [updatingStatusOrderId, setUpdatingStatusOrderId] = useState<number | null>(null);
-  const [showStatusMenuOrderId, setShowStatusMenuOrderId] = useState<number | null>(null);
+  const [updatingStatusOrderId, setUpdatingStatusOrderId] = useState<
+    number | null
+  >(null);
+  const [showStatusMenuOrderId, setShowStatusMenuOrderId] = useState<
+    number | null
+  >(null);
   const { addToast } = useToast();
 
   // Fetch orders from backend
@@ -120,7 +179,8 @@ export default function OrderTabs() {
     setShowStatusMenuOrderId(null);
     try {
       await apiService.updateOrderStatus(orderId, newStatus);
-      const statusLabel = statusOptions.find(s => s.value === newStatus)?.label || newStatus;
+      const statusLabel =
+        statusOptions.find((s) => s.value === newStatus)?.label || newStatus;
       addToast(`Order status updated to ${statusLabel}`, "success");
       await fetchOrders();
     } catch (err) {
@@ -182,7 +242,7 @@ export default function OrderTabs() {
   return (
     <div className="w-full">
       {/* Status Tabs */}
-      <div className="border-b border-gray-200 dark:border-gray-800 mb-6">
+      <div className="border-b border-border mb-6">
         <div className="flex overflow-x-auto scrollbar-hide">
           {(Object.keys(statusLabels) as TabStatus[]).map((status) => (
             <button
@@ -244,11 +304,9 @@ export default function OrderTabs() {
             return (
               <div
                 key={order.id}
-                className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6 hover:border-primary hover:shadow-lg transition-all group"
+                className="bg-card border border-border rounded-2xl p-6 hover:border-primary hover:shadow-lg transition-all group"
                 style={{
-                  animation: `slideInUp 0.4s ease-out ${
-                    idx * 0.1
-                  }s backwards`,
+                  animation: `slideInUp 0.4s ease-out ${idx * 0.1}s backwards`,
                 }}
               >
                 <div className="flex flex-col lg:flex-row gap-6">
@@ -297,13 +355,14 @@ export default function OrderTabs() {
                           </span>
                           <span>•</span>
                           <span>
-                            {totalItems}{" "}
-                            {totalItems === 1 ? "item" : "items"}
+                            {totalItems} {totalItems === 1 ? "item" : "items"}
                           </span>
                           {order.items.some((i) => i.is_personalized) && (
                             <>
                               <span>•</span>
-                              <span className="text-amber-600 dark:text-amber-400">✦ Personalized</span>
+                              <span className="text-amber-600 dark:text-amber-400">
+                                ✦ Personalized
+                              </span>
                             </>
                           )}
                         </div>
@@ -332,7 +391,9 @@ export default function OrderTabs() {
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setShowStatusMenuOrderId(showStatusMenuForThis ? null : order.id);
+                                setShowStatusMenuOrderId(
+                                  showStatusMenuForThis ? null : order.id,
+                                );
                               }}
                               disabled={isUpdatingThisOrder}
                               className="flex items-center gap-2 px-3 py-2 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-sm font-medium hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-all disabled:opacity-50 whitespace-nowrap"
@@ -345,7 +406,9 @@ export default function OrderTabs() {
                               ) : (
                                 <>
                                   <Wrench className="w-4 h-4" />
-                                  <span className="hidden sm:inline">Status</span>
+                                  <span className="hidden sm:inline">
+                                    Status
+                                  </span>
                                   <ChevronDown className="w-4 h-4" />
                                 </>
                               )}
@@ -362,13 +425,17 @@ export default function OrderTabs() {
                                 <div className="max-h-80 overflow-y-auto p-1">
                                   {statusOptions.map((statusOption) => {
                                     const Icon = statusOption.icon;
-                                    const isCurrentStatus = order.status === statusOption.value;
+                                    const isCurrentStatus =
+                                      order.status === statusOption.value;
                                     return (
                                       <button
                                         key={statusOption.value}
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          handleStatusChange(order.id, statusOption.value);
+                                          handleStatusChange(
+                                            order.id,
+                                            statusOption.value,
+                                          );
                                         }}
                                         disabled={isCurrentStatus}
                                         className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
@@ -378,7 +445,9 @@ export default function OrderTabs() {
                                         }`}
                                       >
                                         <Icon className="w-4 h-4" />
-                                        <span className="flex-1 text-left">{statusOption.label}</span>
+                                        <span className="flex-1 text-left">
+                                          {statusOption.label}
+                                        </span>
                                         {isCurrentStatus && (
                                           <CheckCircle className="w-4 h-4" />
                                         )}
@@ -401,7 +470,8 @@ export default function OrderTabs() {
                             Confirm Received
                           </button>
                         )}
-                        {(tabStatus === "delivered" || tabStatus === "completed") && (
+                        {(tabStatus === "delivered" ||
+                          tabStatus === "completed") && (
                           <>
                             {hasUnreviewedItems && (
                               <button
@@ -419,14 +489,14 @@ export default function OrderTabs() {
                                 Write Review
                               </button>
                             )}
-                            <button className="px-4 py-2 rounded-full border border-gray-200 dark:border-gray-800 text-foreground text-sm font-medium hover:bg-muted transition-all">
+                            <button className="px-4 py-2 rounded-full border border-border text-foreground text-sm font-medium hover:bg-muted transition-all">
                               Buy Again
                             </button>
                           </>
                         )}
                         <button
                           onClick={() => handleViewDetails(order)}
-                          className="flex items-center gap-2 px-4 py-2 rounded-full border border-gray-200 dark:border-gray-800 text-foreground text-sm font-medium hover:bg-muted transition-all group-hover:border-primary"
+                          className="flex items-center gap-2 px-4 py-2 rounded-full border border-border text-foreground text-sm font-medium hover:bg-muted transition-all group-hover:border-primary"
                         >
                           View Details
                           <ChevronRight className="w-4 h-4" />

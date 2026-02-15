@@ -514,7 +514,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                   <div className="flex items-center justify-between text-sm text-foreground">
                     <span>Subtotal</span>
                     <span className="font-bold text-base">
-                      ${cartTotal.toFixed(2)}
+                      ₱{cartTotal.toFixed(2)}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2">

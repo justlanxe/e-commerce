@@ -313,7 +313,7 @@ export function ProductTable({
                       onClick={async () => {
                         if (
                           window.confirm(
-                            `Are you sure you want to delete "₱{product.name}"? This action cannot be undone.`,
+                            `Are you sure you want to delete "${product.name}"? This action cannot be undone.`,
                           )
                         ) {
                           try {

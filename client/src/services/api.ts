@@ -262,8 +262,6 @@ function transformAdminProduct(
     tags: backendProduct.tags || [],
     minimumQuantity: backendProduct.minimum_quantity || 1,
     isPersonalized: backendProduct.is_personalized || false,
-    rating: parseFloat(backendProduct.rating || 0),
-    reviewCount: backendProduct.review_count || 0,
     setOptions: (backendProduct.set_options || []).map((option: any) => ({
       label: option.label || option.value || "",
       value: option.value || option.label || "",
@@ -278,10 +276,10 @@ function transformAdminProduct(
 
 // Helper function to safely parse decimal fields (Django DecimalField sends as string)
 function parseDecimal(value: any): number {
-  if (typeof value === 'string') {
+  if (typeof value === "string") {
     return parseFloat(value);
   }
-  return typeof value === 'number' ? value : 0;
+  return typeof value === "number" ? value : 0;
 }
 
 // Transform cart item response to ensure numeric prices
@@ -670,8 +668,13 @@ export const apiService = {
     return transformOrder(response.data);
   },
 
-  updateOrderStatus: async (orderId: number, status: string): Promise<OrderResponse> => {
-    const response = await api.post(`/orders/${orderId}/update-status/`, { status });
+  updateOrderStatus: async (
+    orderId: number,
+    status: string,
+  ): Promise<OrderResponse> => {
+    const response = await api.post(`/orders/${orderId}/update-status/`, {
+      status,
+    });
     return transformOrder(response.data);
   },
 
@@ -682,9 +685,10 @@ export const apiService = {
     // Transform product_price from string to number (Django DecimalField sends as string)
     return items.map((item: any) => ({
       ...item,
-      product_price: typeof item.product_price === 'string' 
-        ? parseFloat(item.product_price) 
-        : item.product_price
+      product_price:
+        typeof item.product_price === "string"
+          ? parseFloat(item.product_price)
+          : item.product_price,
     }));
   },
 
@@ -696,9 +700,10 @@ export const apiService = {
     // Transform product_price from string to number (Django DecimalField sends as string)
     return {
       ...item,
-      product_price: typeof item.product_price === 'string' 
-        ? parseFloat(item.product_price) 
-        : item.product_price
+      product_price:
+        typeof item.product_price === "string"
+          ? parseFloat(item.product_price)
+          : item.product_price,
     };
   },
 

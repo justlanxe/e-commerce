@@ -196,7 +196,7 @@ const ContactUs: React.FC = () => {
             <div className="lg:col-span-2">
               <form
                 onSubmit={handleSubmit}
-                className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-8 space-y-6"
+                className="bg-card border border-border rounded-2xl p-8 space-y-6"
               >
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
@@ -211,7 +211,7 @@ const ContactUs: React.FC = () => {
                       className={`w-full h-12 px-4 rounded-xl border ${
                         errors.name
                           ? "border-red-500 focus:ring-red-500"
-                          : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                          : "border-border focus:ring-primary"
                       } bg-background text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all`}
                       placeholder="Your name"
                       disabled={isLoading}
@@ -232,7 +232,7 @@ const ContactUs: React.FC = () => {
                       className={`w-full h-12 px-4 rounded-xl border ${
                         errors.email
                           ? "border-red-500 focus:ring-red-500"
-                          : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                          : "border-border focus:ring-primary"
                       } bg-background text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all`}
                       placeholder="your@email.com"
                       disabled={isLoading}
@@ -257,7 +257,7 @@ const ContactUs: React.FC = () => {
                     className={`w-full h-12 px-4 rounded-xl border ${
                       errors.subject
                         ? "border-red-500 focus:ring-red-500"
-                        : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                        : "border-border focus:ring-primary"
                     } bg-background text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all`}
                     placeholder="How can we help?"
                     disabled={isLoading}
@@ -280,7 +280,7 @@ const ContactUs: React.FC = () => {
                     className={`w-full h-32 px-4 py-3 rounded-xl border ${
                       errors.message
                         ? "border-red-500 focus:ring-red-500"
-                        : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                        : "border-border focus:ring-primary"
                     } bg-background text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all resize-none`}
                     placeholder="Your message..."
                     disabled={isLoading}

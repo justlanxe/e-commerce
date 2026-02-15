@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { X, User, Mail, MapPin, Shield } from "lucide-react";
+import { X, User, MapPin, Shield } from "lucide-react";
 import type { User as UserType, UserFormData } from "../../types/admin";
 
 interface UserModalProps {

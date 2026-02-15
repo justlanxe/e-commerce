@@ -22,6 +22,7 @@ import FAQ from "./pages/FAQ";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import TermsOfService from "./pages/TermsOfService";
 import SearchResults from "./pages/SearchResults";
+import NotFound from "./pages/NotFound";
 import { AdminLayout } from "./pages/admin/AdminLayout";
 import "./index.css";
 
@@ -59,6 +60,7 @@ function App() {
                 <Route path="/privacy" element={<PrivacyPolicy />} />
                 <Route path="/terms" element={<TermsOfService />} />
                 <Route path="/admin/*" element={<AdminLayout />} />
+                <Route path="*" element={<NotFound />} />
               </Routes>
             </Router>
           </WishlistProvider>

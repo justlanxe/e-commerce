@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import {
   BarChart,
   TrendingUp,
@@ -6,13 +6,8 @@ import {
   DollarSign,
   Package,
   X,
-  Eye,
-  ShoppingCart,
-  TrendingDown,
-  Calendar,
 } from "lucide-react";
 import { StatCard } from "../../components/admin/StatCard";
-import { EnhancedStatCard } from "../../components/admin/EnhancedStatCard";
 import { SalesChart } from "../../components/admin/SalesChart";
 import { RecentActivityTable } from "../../components/admin/RecentActivityTable";
 import type {

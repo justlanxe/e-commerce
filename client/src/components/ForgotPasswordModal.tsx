@@ -53,7 +53,7 @@ export default function ForgotPasswordModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
       <div className="bg-background rounded-lg shadow-xl max-w-md w-full mx-4">
-        <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-gray-800">
+        <div className="flex items-center justify-between p-6 border-b border-border">
           <h2 className="text-xl font-semibold text-foreground">
             Reset Password
           </h2>
@@ -83,7 +83,7 @@ export default function ForgotPasswordModal({
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-4 py-2 border border-gray-200 dark:border-gray-800 rounded-md bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+              className="w-full px-4 py-2 border border-border rounded-md bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
               placeholder="you@example.com"
               disabled={isLoading}
             />
@@ -98,7 +98,7 @@ export default function ForgotPasswordModal({
             <button
               type="button"
               onClick={handleClose}
-              className="flex-1 py-2 px-4 border border-gray-200 dark:border-gray-800 rounded-md text-foreground hover:bg-card transition-colors font-medium"
+              className="flex-1 py-2 px-4 border border-border rounded-md text-foreground hover:bg-card transition-colors font-medium"
               disabled={isLoading}
             >
               Cancel

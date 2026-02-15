@@ -48,7 +48,7 @@ const PaginationLink = ({
       "h-10 w-10 border",
       isActive
         ? "bg-primary text-primary-foreground border-primary shadow-md hover:shadow-lg scale-105"
-        : "bg-card border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/10 hover:scale-105",
+        : "bg-card border-border hover:border-primary hover:bg-primary/10 hover:scale-105",
       className,
     )}
     {...props}

@@ -143,7 +143,7 @@ export function CombinedWarehouseTable({
                 const warehouseInventory = getWarehouseInventory(warehouse.id);
                 const isExpanded = expandedWarehouses.has(warehouse.id);
                 const totalValue = warehouseInventory.reduce(
-                  (sum, item) => sum + (item.quantity * item.unitPrice || 0),
+                  (sum, item) => sum + (item.quantity * item.unitCost || 0),
                   0,
                 );
 
@@ -303,11 +303,11 @@ export function CombinedWarehouseTable({
                               <div className="font-semibold">
                                 $
                                 {(
-                                  item.quantity * (item.unitPrice || 0)
+                                  item.quantity * (item.unitCost || 0)
                                 ).toLocaleString()}
                               </div>
                               <div className="text-xs text-muted-foreground">
-                                @${item.unitPrice || 0}/unit
+                                @${item.unitCost || 0}/unit
                               </div>
                             </td>
                             <td className="p-4 align-middle text-right">

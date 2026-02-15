@@ -1,4 +1,4 @@
-﻿import React, {
+import React, {
   useEffect,
   useMemo,
   useRef,
@@ -377,7 +377,7 @@ const Editor: React.FC = () => {
   }, [activeZone, mugMode, productType, selectedAngle]);
 
   const canvasHint = useMemo(
-    () => `${fontFamily} • ${fontSize}px • ${color.toUpperCase()}`,
+    () => `${fontFamily} � ${fontSize}px � ${color.toUpperCase()}`,
     [fontFamily, fontSize, color],
   );
 
@@ -806,8 +806,13 @@ const Editor: React.FC = () => {
       }
       const type = active.type || "";
       if (type.includes("i-text") || type.includes("text")) {
-        // @ts-ignore - IText properties
-        const textObj = active;
+        const textObj = active as unknown as {
+          text?: string;
+          fontFamily?: string;
+          fontSize?: number;
+          fontWeight?: number;
+          fill?: string;
+        };
         setActiveKind("text");
         setActiveTextValue(textObj.text || "");
         setFontFamily(textObj.fontFamily || fontFamily);
@@ -867,7 +872,7 @@ const Editor: React.FC = () => {
     });
     const a = document.createElement("a");
     a.href = dataUrl;
-    a.download = `mockup-₱{productType}.png`;
+    a.download = `mockup-${productType}.png`;
     a.click();
   };
 
@@ -899,7 +904,7 @@ const Editor: React.FC = () => {
       w = h * ratio;
     }
     pdf.addImage(dataUrl, "PNG", (pageW - w) / 2, (pageH - h) / 2, w, h);
-    pdf.save(`mockup-₱{productType}.pdf`);
+    pdf.save(`mockup-${productType}.pdf`);
   };
 
   return (
@@ -1047,7 +1052,7 @@ const Editor: React.FC = () => {
                                 {tpl.title}
                                 {isLocked && (
                                   <span className="ml-2 text-xs text-muted-foreground">
-                                    🔒
+                                    ??
                                   </span>
                                 )}
                               </p>
@@ -1164,7 +1169,7 @@ const Editor: React.FC = () => {
                           Drop your images here
                         </p>
                         <p className="text-sm text-muted-foreground">
-                          PNG, JPG up to 10MB • Auto-fitted to canvas
+                          PNG, JPG up to 10MB � Auto-fitted to canvas
                         </p>
                       </div>
                       <div className="flex gap-3">
@@ -1996,9 +2001,9 @@ const AngleSelectorModal: React.FC<AngleSelectorModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="flex w-full max-w-4xl h-auto max-h-[90vh] flex-col bg-background rounded-3xl border border-gray-200 dark:border-gray-800 shadow-2xl overflow-hidden animate-scaleIn">
+      <div className="flex w-full max-w-4xl h-auto max-h-[90vh] flex-col bg-background rounded-3xl border border-border shadow-2xl overflow-hidden animate-scaleIn">
         {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-gray-800 bg-gradient-to-r from-primary/5 to-transparent">
+        <div className="flex items-center justify-between p-6 border-b border-border bg-gradient-to-r from-primary/5 to-transparent">
           <div>
             <h2 className="text-2xl font-bold text-foreground">Select Angle</h2>
             <p className="text-sm text-muted-foreground mt-1">
@@ -2007,7 +2012,7 @@ const AngleSelectorModal: React.FC<AngleSelectorModalProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-card border border-gray-200 dark:border-gray-800 text-muted-foreground hover:text-foreground hover:bg-primary/10 transition-all duration-300"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-primary/10 transition-all duration-300"
             aria-label="Close angle selector"
           >
             <X className="h-5 w-5" />
@@ -2017,7 +2022,7 @@ const AngleSelectorModal: React.FC<AngleSelectorModalProps> = ({
         {/* Main content */}
         <div className="flex flex-1 overflow-hidden">
           {/* Left: Angle options */}
-          <div className="w-full sm:w-40 border-r border-gray-200 dark:border-gray-800 bg-card/50 overflow-y-auto">
+          <div className="w-full sm:w-40 border-r border-border bg-card/50 overflow-y-auto">
             <div className="grid grid-cols-2 sm:grid-cols-1 gap-2 p-4">
               {angleOptions.map((option) => (
                 <button
@@ -2058,7 +2063,7 @@ const AngleSelectorModal: React.FC<AngleSelectorModalProps> = ({
             </div>
 
             {/* Preview */}
-            <div className="relative bg-white/50 dark:bg-white/5 backdrop-blur-sm rounded-2xl border border-gray-200 dark:border-gray-800 p-6 flex items-center justify-center h-full w-full overflow-hidden shadow-inner">
+            <div className="relative bg-white/50 dark:bg-white/5 backdrop-blur-sm rounded-2xl border border-border p-6 flex items-center justify-center h-full w-full overflow-hidden shadow-inner">
               <div className="relative w-full h-full max-w-sm">
                 <MockupSVG
                   type={productType}
@@ -2072,9 +2077,9 @@ const AngleSelectorModal: React.FC<AngleSelectorModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between p-4 bg-card border-t border-gray-200 dark:border-gray-800">
+        <div className="flex items-center justify-between p-4 bg-card border-t border-border">
           <p className="text-xs text-muted-foreground">
-            ✨ Tap any angle option to preview your design
+            ? Tap any angle option to preview your design
           </p>
           <button
             onClick={onClose}
@@ -2382,453 +2387,6 @@ const AngleThumbnail: React.FC<AngleThumbnailProps> = ({
   );
 };
 
-// Render functions for different angles
-const renderMugAngle = (angle: string) => {
-  const commonAttrs = { stroke: "#9CA3AF", strokeWidth: "2" };
-
-  if (angle === "front") {
-    return (
-      <g>
-        <rect
-          x="350"
-          y="210"
-          width="300"
-          height="280"
-          rx="30"
-          fill="#F3F4F6"
-          {...commonAttrs}
-        />
-        <path
-          d="M650,260 C710,260 710,440 650,440"
-          stroke="#9CA3AF"
-          strokeWidth="16"
-          fill="none"
-        />
-        <rect
-          x="380"
-          y="240"
-          width="240"
-          height="220"
-          rx="12"
-          fill="transparent"
-          stroke="#2563EB"
-          strokeDasharray="8 6"
-        />
-      </g>
-    );
-  } else if (angle === "back") {
-    return (
-      <g>
-        <rect
-          x="350"
-          y="210"
-          width="300"
-          height="280"
-          rx="30"
-          fill="#D1D5DB"
-          {...commonAttrs}
-        />
-        <path
-          d="M350,260 C290,260 290,440 350,440"
-          stroke="#9CA3AF"
-          strokeWidth="16"
-          fill="none"
-        />
-        <rect
-          x="380"
-          y="240"
-          width="240"
-          height="220"
-          rx="12"
-          fill="transparent"
-          stroke="#2563EB"
-          strokeDasharray="8 6"
-        />
-      </g>
-    );
-  } else if (angle === "left") {
-    return (
-      <g>
-        <rect
-          x="400"
-          y="210"
-          width="200"
-          height="280"
-          rx="30"
-          fill="#E5E7EB"
-          {...commonAttrs}
-        />
-        <path
-          d="M600,260 C650,260 650,440 600,440"
-          stroke="#9CA3AF"
-          strokeWidth="12"
-          fill="none"
-        />
-        <rect
-          x="420"
-          y="240"
-          width="160"
-          height="220"
-          rx="12"
-          fill="transparent"
-          stroke="#2563EB"
-          strokeDasharray="8 6"
-        />
-      </g>
-    );
-  } else if (angle === "right") {
-    return (
-      <g>
-        <rect
-          x="400"
-          y="210"
-          width="200"
-          height="280"
-          rx="30"
-          fill="#E5E7EB"
-          {...commonAttrs}
-        />
-        <path
-          d="M400,260 C350,260 350,440 400,440"
-          stroke="#9CA3AF"
-          strokeWidth="12"
-          fill="none"
-        />
-        <rect
-          x="420"
-          y="240"
-          width="160"
-          height="220"
-          rx="12"
-          fill="transparent"
-          stroke="#2563EB"
-          strokeDasharray="8 6"
-        />
-      </g>
-    );
-  } else {
-    return (
-      <g>
-        <circle cx="500" cy="350" r="120" fill="#F3F4F6" {...commonAttrs} />
-        <circle
-          cx="500"
-          cy="350"
-          r="80"
-          fill="transparent"
-          stroke="#2563EB"
-          strokeDasharray="8 6"
-        />
-      </g>
-    );
-  }
-};
-
-const renderToteAngle = (angle: string) => {
-  const commonAttrs = { stroke: "#9CA3AF", strokeWidth: "2" };
-
-  if (angle === "front") {
-    return (
-      <g>
-        <path
-          d="M300,170 C310,120 390,120 400,170"
-          stroke="#9CA3AF"
-          strokeWidth="10"
-          fill="none"
-        />
-        <path
-          d="M600,170 C610,120 690,120 700,170"
-          stroke="#9CA3AF"
-          strokeWidth="10"
-          fill="none"
-        />
-        <rect
-          x="250"
-          y="180"
-          width="500"
-          height="380"
-          rx="24"
-          fill="#E5E7EB"
-          {...commonAttrs}
-        />
-        <rect
-          x="300"
-          y="230"
-          width="400"
-          height="280"
-          rx="8"
-          fill="transparent"
-          stroke="#2563EB"
-          strokeDasharray="8 6"
-        />
-      </g>
-    );
-  } else if (angle === "back") {
-    return (
-      <g>
-        <path
-          d="M300,170 C310,120 390,120 400,170"
-          stroke="#9CA3AF"
-          strokeWidth="10"
-          fill="none"
-        />
-        <path
-          d="M600,170 C610,120 690,120 700,170"
-          stroke="#9CA3AF"
-          strokeWidth="10"
-          fill="none"
-        />
-        <rect
-          x="250"
-          y="180"
-          width="500"
-          height="380"
-          rx="24"
-          fill="#D1D5DB"
-          {...commonAttrs}
-        />
-        <rect
-          x="300"
-          y="230"
-          width="400"
-          height="280"
-          rx="8"
-          fill="transparent"
-          stroke="#2563EB"
-          strokeDasharray="8 6"
-        />
-      </g>
-    );
-  } else if (angle === "left") {
-    return (
-      <g>
-        <path
-          d="M320,170 C325,120 380,120 385,170"
-          stroke="#9CA3AF"
-          strokeWidth="8"
-          fill="none"
-        />
-        <rect
-          x="280"
-          y="180"
-          width="250"
-          height="380"
-          rx="24"
-          fill="#E5E7EB"
-          {...commonAttrs}
-        />
-        <rect
-          x="310"
-          y="230"
-          width="190"
-          height="280"
-          rx="8"
-          fill="transparent"
-          stroke="#2563EB"
-          strokeDasharray="8 6"
-        />
-      </g>
-    );
-  } else if (angle === "right") {
-    return (
-      <g>
-        <path
-          d="M615,170 C620,120 675,120 680,170"
-          stroke="#9CA3AF"
-          strokeWidth="8"
-          fill="none"
-        />
-        <rect
-          x="470"
-          y="180"
-          width="250"
-          height="380"
-          rx="24"
-          fill="#E5E7EB"
-          {...commonAttrs}
-        />
-        <rect
-          x="500"
-          y="230"
-          width="190"
-          height="280"
-          rx="8"
-          fill="transparent"
-          stroke="#2563EB"
-          strokeDasharray="8 6"
-        />
-      </g>
-    );
-  } else {
-    return (
-      <g>
-        <rect
-          x="350"
-          y="200"
-          width="300"
-          height="300"
-          rx="20"
-          fill="#E5E7EB"
-          {...commonAttrs}
-        />
-        <rect
-          x="380"
-          y="240"
-          width="240"
-          height="220"
-          rx="10"
-          fill="transparent"
-          stroke="#2563EB"
-          strokeDasharray="8 6"
-        />
-      </g>
-    );
-  }
-};
-
-const renderShirtAngle = (angle: string) => {
-  const commonAttrs = { stroke: "#9CA3AF", strokeWidth: "2" };
-
-  if (angle === "front") {
-    return (
-      <g>
-        <path
-          d="M280,180 L380,120 L450,170 L550,170 L620,120 L720,180 L700,520 L300,520 Z"
-          fill="#E5E7EB"
-          {...commonAttrs}
-        />
-        <rect
-          x="380"
-          y="250"
-          width="240"
-          height="220"
-          rx="12"
-          fill="transparent"
-          stroke="#2563EB"
-          strokeDasharray="8 6"
-        />
-      </g>
-    );
-  } else if (angle === "back") {
-    return (
-      <g>
-        <path
-          d="M280,180 L380,120 L450,170 L550,170 L620,120 L720,180 L700,520 L300,520 Z"
-          fill="#D1D5DB"
-          {...commonAttrs}
-        />
-        <rect
-          x="380"
-          y="250"
-          width="240"
-          height="220"
-          rx="12"
-          fill="transparent"
-          stroke="#2563EB"
-          strokeDasharray="8 6"
-        />
-      </g>
-    );
-  } else if (angle === "left") {
-    return (
-      <g>
-        <path
-          d="M350,180 L400,130 L450,170 L520,520 L350,520 Z"
-          fill="#D1D5DB"
-          {...commonAttrs}
-        />
-        <rect
-          x="370"
-          y="250"
-          width="120"
-          height="220"
-          rx="12"
-          fill="transparent"
-          stroke="#2563EB"
-          strokeDasharray="8 6"
-        />
-      </g>
-    );
-  } else if (angle === "right") {
-    return (
-      <g>
-        <path
-          d="M550,180 L600,130 L650,170 L650,520 L480,520 Z"
-          fill="#D1D5DB"
-          {...commonAttrs}
-        />
-        <rect
-          x="510"
-          y="250"
-          width="120"
-          height="220"
-          rx="12"
-          fill="transparent"
-          stroke="#2563EB"
-          strokeDasharray="8 6"
-        />
-      </g>
-    );
-  } else {
-    return (
-      <g>
-        <rect
-          x="350"
-          y="200"
-          width="300"
-          height="300"
-          rx="20"
-          fill="#E5E7EB"
-          {...commonAttrs}
-        />
-        <text
-          x="500"
-          y="350"
-          textAnchor="middle"
-          fontSize="40"
-          fill="#2563EB"
-          opacity="0.5"
-        >
-          DETAIL
-        </text>
-      </g>
-    );
-  }
-};
-
-const renderGenericAngle = (angle: string) => {
-  const opacityMap: { [key: string]: number } = {
-    front: 1,
-    back: 0.7,
-    left: 0.85,
-    right: 0.85,
-    detail: 1,
-  };
-
-  return (
-    <g opacity={opacityMap[angle] || 1}>
-      <rect
-        x="300"
-        y="180"
-        width="400"
-        height="300"
-        rx="16"
-        fill="#F3F4F6"
-        stroke="#9CA3AF"
-        strokeWidth="2"
-      />
-      <rect
-        x="330"
-        y="210"
-        width="340"
-        height="240"
-        rx="8"
-        fill="transparent"
-        stroke="#2563EB"
-        strokeDasharray="8 6"
-      />
-    </g>
-  );
-};
 const MockupSVG: React.FC<{
   type: "tote" | "mug" | "shirt" | "generic";
   angle?: string;

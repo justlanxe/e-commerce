@@ -14,10 +14,34 @@ export interface MugZoneConfig {
 }
 
 export const MUG_ZONES: MugZoneConfig[] = [
-  { id: "left-wrap", label: "Left", startPercent: 0, endPercent: 0.25, color: "#f59e0b" },
-  { id: "front", label: "Front", startPercent: 0.25, endPercent: 0.5, color: "#22c55e" },
-  { id: "right-wrap", label: "Right", startPercent: 0.5, endPercent: 0.75, color: "#3b82f6" },
-  { id: "back", label: "Back", startPercent: 0.75, endPercent: 1.0, color: "#a855f7" },
+  {
+    id: "left-wrap",
+    label: "Left",
+    startPercent: 0,
+    endPercent: 0.25,
+    color: "#f59e0b",
+  },
+  {
+    id: "front",
+    label: "Front",
+    startPercent: 0.25,
+    endPercent: 0.5,
+    color: "#22c55e",
+  },
+  {
+    id: "right-wrap",
+    label: "Right",
+    startPercent: 0.5,
+    endPercent: 0.75,
+    color: "#3b82f6",
+  },
+  {
+    id: "back",
+    label: "Back",
+    startPercent: 0.75,
+    endPercent: 1.0,
+    color: "#a855f7",
+  },
 ];
 
 export interface UseFabricCanvasResult {
@@ -26,11 +50,11 @@ export interface UseFabricCanvasResult {
   canvas: fabric.Canvas | null;
   addText: (
     text?: string,
-    options?: Partial<fabric.ITextProps>
+    options?: Partial<fabric.ITextProps>,
   ) => fabric.IText | null;
   addImage: (
     file: File,
-    options?: Partial<fabric.ImageProps>
+    options?: Partial<fabric.ImageProps>,
   ) => Promise<fabric.Image | null>;
   bringForward: () => boolean;
   sendBackward: () => boolean;
@@ -71,7 +95,7 @@ interface HistoryState {
 }
 
 export const useFabricCanvas = (
-  options?: Partial<fabric.CanvasOptions>
+  options?: Partial<fabric.CanvasOptions>,
 ): UseFabricCanvasResult => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -92,14 +116,14 @@ export const useFabricCanvas = (
     useRef<
       (
         text?: string,
-        options?: Partial<fabric.ITextProps>
+        options?: Partial<fabric.ITextProps>,
       ) => fabric.IText | null
     >(null);
   const addImageRef =
     useRef<
       (
         file: File,
-        options?: Partial<fabric.ImageProps>
+        options?: Partial<fabric.ImageProps>,
       ) => Promise<fabric.Image | null>
     >(null);
   const layerHelpers = useRef<LayerHelpers>({
@@ -143,7 +167,7 @@ export const useFabricCanvas = (
         };
         historyRef.current = historyRef.current.slice(
           0,
-          historyIndexRef.current + 1
+          historyIndexRef.current + 1,
         );
         historyRef.current.push(newState);
         historyIndexRef.current = historyRef.current.length - 1;
@@ -250,7 +274,7 @@ export const useFabricCanvas = (
     const handleMove = (
       e: fabric.BasicTransformEvent<fabric.TPointerEvent> & {
         target?: fabric.FabricObject;
-      }
+      },
     ) => {
       const target = e.target;
       if (!target || target === safeAreaRef.current) return;
@@ -261,7 +285,7 @@ export const useFabricCanvas = (
     const handleScaleOrRotate = (
       e: fabric.BasicTransformEvent<fabric.TPointerEvent> & {
         target?: fabric.FabricObject;
-      }
+      },
     ) => {
       const target = e.target;
       if (!target || target === safeAreaRef.current) return;
@@ -519,11 +543,11 @@ export const useFabricCanvas = (
               }
               const grp = fabric.util.groupSVGElements(
                 objArray as any,
-                _options as any
+                _options as any,
               );
               resolve(grp as any);
             });
-          }
+          },
         ).catch(() => null);
 
         if (group && (group as any).toCanvasElement) {
@@ -537,7 +561,7 @@ export const useFabricCanvas = (
           {
             objectCaching: false,
             ...options,
-          }
+          },
         );
       }
 
@@ -632,7 +656,7 @@ export const useFabricCanvas = (
   const addText = useCallback(
     (text?: string, options?: Partial<fabric.ITextProps>) =>
       addTextRef.current ? addTextRef.current(text, options) : null,
-    []
+    [],
   );
 
   const addImage = useCallback(
@@ -640,7 +664,7 @@ export const useFabricCanvas = (
       addImageRef.current
         ? addImageRef.current(file, options)
         : Promise.resolve(null),
-    []
+    [],
   );
 
   const undoRef = useRef<(() => void) | null>(null);
@@ -681,15 +705,15 @@ export const useFabricCanvas = (
 
   const bringForward = useCallback(
     () => layerHelpers.current.bringForward(),
-    []
+    [],
   );
   const sendBackward = useCallback(
     () => layerHelpers.current.sendBackward(),
-    []
+    [],
   );
   const bringToFront = useCallback(
     () => layerHelpers.current.bringToFront(),
-    []
+    [],
   );
   const sendToBack = useCallback(() => layerHelpers.current.sendToBack(), []);
 
@@ -751,21 +775,25 @@ export const useFabricCanvas = (
       // Add vertical divider at zone start (except for first zone)
       if (index > 0) {
         const xPos = safeLeft + safeWidth * zone.startPercent;
-        const line = new fabric.Line([xPos, safeTop, xPos, safeTop + safeHeight], {
-          stroke: zone.color,
-          strokeWidth: 2,
-          strokeDashArray: [8, 4],
-          selectable: false,
-          evented: false,
-          excludeFromExport: true,
-          name: `zoneGuide-${zone.id}`,
-        });
+        const line = new fabric.Line(
+          [xPos, safeTop, xPos, safeTop + safeHeight],
+          {
+            stroke: zone.color,
+            strokeWidth: 2,
+            strokeDashArray: [8, 4],
+            selectable: false,
+            evented: false,
+            excludeFromExport: true,
+            name: `zoneGuide-${zone.id}`,
+          },
+        );
         zoneGuidesRef.current.push(line);
         canvas.add(line);
       }
 
       // Add zone label at top of each zone
-      const zoneCenterX = safeLeft + safeWidth * (zone.startPercent + zone.endPercent) / 2;
+      const zoneCenterX =
+        safeLeft + (safeWidth * (zone.startPercent + zone.endPercent)) / 2;
       const label = new fabric.Text(zone.label, {
         left: zoneCenterX,
         top: safeTop - 24,
@@ -803,35 +831,41 @@ export const useFabricCanvas = (
   }, []);
 
   // Scroll canvas viewport to center on a specific zone
-  const scrollToZone = useCallback((zone: MugZone) => {
-    if (!canvas || !safeAreaRef.current) return;
+  const scrollToZone = useCallback(
+    (zone: MugZone) => {
+      if (!canvas || !safeAreaRef.current) return;
 
-    const zoneConfig = MUG_ZONES.find((z) => z.id === zone);
-    if (!zoneConfig) return;
+      const zoneConfig = MUG_ZONES.find((z) => z.id === zone);
+      if (!zoneConfig) return;
 
-    setActiveZone(zone);
+      setActiveZone(zone);
 
-    const safeBounds = safeAreaRef.current.getBoundingRect();
-    const zoneCenterX = safeBounds.left + safeBounds.width * (zoneConfig.startPercent + zoneConfig.endPercent) / 2;
-    const canvasWidth = canvas.getWidth();
+      const safeBounds = safeAreaRef.current.getBoundingRect();
+      const zoneCenterX =
+        safeBounds.left +
+        (safeBounds.width * (zoneConfig.startPercent + zoneConfig.endPercent)) /
+          2;
+      const canvasWidth = canvas.getWidth();
 
-    // Calculate viewport transform to center the zone
-    const offsetX = canvasWidth / 2 - zoneCenterX;
-    const currentVpt = canvas.viewportTransform || [1, 0, 0, 1, 0, 0];
+      // Calculate viewport transform to center the zone
+      const offsetX = canvasWidth / 2 - zoneCenterX;
+      const currentVpt = canvas.viewportTransform || [1, 0, 0, 1, 0, 0];
 
-    // Animate to the new position
-    const targetVpt: [number, number, number, number, number, number] = [
-      currentVpt[0],
-      currentVpt[1],
-      currentVpt[2],
-      currentVpt[3],
-      offsetX,
-      currentVpt[5],
-    ];
+      // Animate to the new position
+      const targetVpt: [number, number, number, number, number, number] = [
+        currentVpt[0],
+        currentVpt[1],
+        currentVpt[2],
+        currentVpt[3],
+        offsetX,
+        currentVpt[5],
+      ];
 
-    canvas.setViewportTransform(targetVpt);
-    canvas.renderAll();
-  }, [canvas]);
+      canvas.setViewportTransform(targetVpt);
+      canvas.renderAll();
+    },
+    [canvas],
+  );
 
   // Update zone guides when mug mode changes
   useEffect(() => {
@@ -900,8 +934,10 @@ export const useFabricCanvas = (
   useEffect(() => {
     if (!canvas) return;
 
-    const handleMouseDown = (opt: fabric.TPointerEventInfo<MouseEvent>) => {
-      const e = opt.e;
+    const handleMouseDown = (
+      opt: fabric.TPointerEventInfo<fabric.TPointerEvent>,
+    ) => {
+      const e = opt.e as MouseEvent;
       if (e.button === 1 || (e.altKey && e.button === 0)) {
         setIsPanning(true);
         canvas.selection = false;
@@ -910,9 +946,11 @@ export const useFabricCanvas = (
       }
     };
 
-    const handleMouseMove = (opt: fabric.TPointerEventInfo<MouseEvent>) => {
+    const handleMouseMove = (
+      opt: fabric.TPointerEventInfo<fabric.TPointerEvent>,
+    ) => {
       if (!isPanning || !lastPosRef.current) return;
-      const e = opt.e;
+      const e = opt.e as MouseEvent;
       const vpt = canvas.viewportTransform;
       if (!vpt) return;
 
@@ -972,11 +1010,3 @@ export const useFabricCanvas = (
 };
 
 export default useFabricCanvas;
-
-
-
-
-
-
-
-

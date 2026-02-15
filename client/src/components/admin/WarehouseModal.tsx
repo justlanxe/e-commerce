@@ -38,6 +38,7 @@ export function WarehouseModal({
     phone: "",
     email: "",
     capacity: 0,
+    status: "active",
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -45,13 +46,13 @@ export function WarehouseModal({
   useEffect(() => {
     if (warehouse && (mode === "edit" || mode === "view")) {
       setFormData({
-        id: warehouse.id,
         name: warehouse.name,
         location: warehouse.location,
         manager: warehouse.manager,
         phone: warehouse.phone,
         email: warehouse.email,
         capacity: warehouse.capacity,
+        status: warehouse.status,
       });
     } else {
       setFormData({
@@ -67,6 +68,7 @@ export function WarehouseModal({
         phone: "",
         email: "",
         capacity: 0,
+        status: "active",
       });
     }
     setErrors({});

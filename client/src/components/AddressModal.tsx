@@ -54,7 +54,7 @@ export default function AddressModal({
   const [loadingRegions, setLoadingRegions] = useState(false);
   const [loadingProvinces, setLoadingProvinces] = useState(false);
   const [loadingCities, setLoadingCities] = useState(false);
-  const [loadingBarangays, setLoadingBarangays] = useState(false);
+  const [_loadingBarangays, setLoadingBarangays] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Load regions on mount
@@ -106,7 +106,10 @@ export default function AddressModal({
           .then((data) => setCities(data))
           .catch(console.error)
           .finally(() => setLoadingCities(false));
-      } else if (editingAddress.region_code && isNCR(editingAddress.region_code)) {
+      } else if (
+        editingAddress.region_code &&
+        isNCR(editingAddress.region_code)
+      ) {
         setLoadingCities(true);
         getCitiesByRegion(editingAddress.region_code)
           .then((data) => setCities(data))
@@ -231,18 +234,6 @@ export default function AddressModal({
       .finally(() => setLoadingBarangays(false));
   };
 
-  // Handle barangay change
-  const handleBarangayChange = (barangayCode: string) => {
-    const selectedBarangay = barangays.find((b) => b.code === barangayCode);
-    if (!selectedBarangay) return;
-
-    setFormData((prev) => ({
-      ...prev,
-      barangay: selectedBarangay.name,
-      barangay_code: barangayCode,
-    }));
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -266,9 +257,9 @@ export default function AddressModal({
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col animate-scaleIn">
+      <div className="bg-card border border-border rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col animate-scaleIn">
         {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-gray-800">
+        <div className="flex items-center justify-between p-6 border-b border-border">
           <div className="flex items-center gap-3">
             <div className="size-10 rounded-full bg-primary/10 flex items-center justify-center">
               <MapPin className="w-5 h-5 text-primary" />
@@ -533,12 +524,12 @@ export default function AddressModal({
         </form>
 
         {/* Footer */}
-        <div className="flex gap-3 p-6 border-t border-gray-200 dark:border-gray-800">
+        <div className="flex gap-3 p-6 border-t border-border">
           <button
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="flex-1 h-11 rounded-full border border-gray-200 dark:border-gray-800 font-semibold text-foreground hover:bg-muted transition-all disabled:opacity-50"
+            className="flex-1 h-11 rounded-full border border-border font-semibold text-foreground hover:bg-muted transition-all disabled:opacity-50"
           >
             Cancel
           </button>

@@ -14,7 +14,6 @@ import {
   Wrench,
   Loader2,
   ChevronDown,
-  AlertCircle,
   DollarSign,
   XCircle,
   RotateCcw,
@@ -65,14 +64,57 @@ const paymentMethodLabels: Record<string, string> = {
 
 // Status options for admin testing menu - organized by dashboard tabs
 const statusOptions = [
-  { value: "pending", label: "📋 To Pay (Pending)", icon: Clock, color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200" },
-  { value: "confirmed", label: "📋 To Pay (Confirmed)", icon: CheckCircle, color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200" },
-  { value: "paid", label: "📦 To Ship (Paid)", icon: DollarSign, color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200" },
-  { value: "processing", label: "📦 To Ship (Processing)", icon: Package, color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200" },
-  { value: "shipped", label: "🚚 To Receive (Shipped)", icon: Truck, color: "text-amber-600 bg-amber-100 dark:bg-amber-900/30 hover:bg-amber-200" },
-  { value: "delivered", label: "✅ Completed (Delivered)", icon: CheckCircle, color: "text-green-600 bg-green-100 dark:bg-green-900/30 hover:bg-green-200" },
-  { value: "cancelled", label: "❌ Cancelled", icon: XCircle, color: "text-gray-600 bg-gray-100 dark:bg-gray-900/30 hover:bg-gray-200" },
-  { value: "refunded", label: "↩️ Return/Refund", icon: RotateCcw, color: "text-purple-600 bg-purple-100 dark:bg-purple-900/30 hover:bg-purple-200" },
+  {
+    value: "pending",
+    label: "📋 To Pay (Pending)",
+    icon: Clock,
+    color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200",
+  },
+  {
+    value: "confirmed",
+    label: "📋 To Pay (Confirmed)",
+    icon: CheckCircle,
+    color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200",
+  },
+  {
+    value: "paid",
+    label: "📦 To Ship (Paid)",
+    icon: DollarSign,
+    color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200",
+  },
+  {
+    value: "processing",
+    label: "📦 To Ship (Processing)",
+    icon: Package,
+    color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200",
+  },
+  {
+    value: "shipped",
+    label: "🚚 To Receive (Shipped)",
+    icon: Truck,
+    color:
+      "text-amber-600 bg-amber-100 dark:bg-amber-900/30 hover:bg-amber-200",
+  },
+  {
+    value: "delivered",
+    label: "✅ Completed (Delivered)",
+    icon: CheckCircle,
+    color:
+      "text-green-600 bg-green-100 dark:bg-green-900/30 hover:bg-green-200",
+  },
+  {
+    value: "cancelled",
+    label: "❌ Cancelled",
+    icon: XCircle,
+    color: "text-gray-600 bg-gray-100 dark:bg-gray-900/30 hover:bg-gray-200",
+  },
+  {
+    value: "refunded",
+    label: "↩️ Return/Refund",
+    icon: RotateCcw,
+    color:
+      "text-purple-600 bg-purple-100 dark:bg-purple-900/30 hover:bg-purple-200",
+  },
 ];
 
 const OrderDetails: React.FC<OrderDetailsProps> = ({
@@ -92,14 +134,18 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
   // Close status menu when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (statusMenuRef.current && !statusMenuRef.current.contains(event.target as Node)) {
+      if (
+        statusMenuRef.current &&
+        !statusMenuRef.current.contains(event.target as Node)
+      ) {
         setShowStatusMenu(false);
       }
     };
 
     if (showStatusMenu) {
       document.addEventListener("mousedown", handleClickOutside);
-      return () => document.removeEventListener("mousedown", handleClickOutside);
+      return () =>
+        document.removeEventListener("mousedown", handleClickOutside);
     }
   }, [showStatusMenu]);
 
@@ -110,7 +156,8 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
     setShowStatusMenu(false);
     try {
       await apiService.updateOrderStatus(order.id, newStatus);
-      const statusLabel = statusOptions.find(s => s.value === newStatus)?.label || newStatus;
+      const statusLabel =
+        statusOptions.find((s) => s.value === newStatus)?.label || newStatus;
       addToast(`Order status updated to ${statusLabel}`, "success");
       if (onOrderUpdated) {
         onOrderUpdated();
@@ -619,11 +666,14 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
                     <div className="max-h-80 overflow-y-auto p-1">
                       {statusOptions.map((statusOption) => {
                         const Icon = statusOption.icon;
-                        const isCurrentStatus = order.status === statusOption.value;
+                        const isCurrentStatus =
+                          order.status === statusOption.value;
                         return (
                           <button
                             key={statusOption.value}
-                            onClick={() => handleStatusChange(statusOption.value)}
+                            onClick={() =>
+                              handleStatusChange(statusOption.value)
+                            }
                             disabled={isCurrentStatus}
                             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
                               isCurrentStatus
@@ -632,7 +682,9 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
                             }`}
                           >
                             <Icon className="w-4 h-4" />
-                            <span className="flex-1 text-left">{statusOption.label}</span>
+                            <span className="flex-1 text-left">
+                              {statusOption.label}
+                            </span>
                             {isCurrentStatus && (
                               <CheckCircle className="w-4 h-4" />
                             )}

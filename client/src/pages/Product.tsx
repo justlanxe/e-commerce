@@ -400,7 +400,7 @@ const Product: React.FC = () => {
                         <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent z-0 group-hover:from-primary/20 transition-all duration-300" />
                         <img
                           src={img}
-                          alt={`₱{product.name} ${i + 1}`}
+                          alt={`${product.name} ${i + 1}`}
                           className="w-full h-full object-cover relative z-1"
                           loading="lazy"
                         />
@@ -473,7 +473,9 @@ const Product: React.FC = () => {
 
               {/* Solds */}
               <div className="flex flex-col gap-2.5 text-right py-2">
-                <p className="text-sm font-bold text-foreground">{product.totalSold || 0} sold</p>
+                <p className="text-sm font-bold text-foreground">
+                  {product.totalSold || 0} sold
+                </p>
                 <p className="text-xs text-muted-foreground font-medium">
                   Popular choice
                 </p>
@@ -865,7 +867,7 @@ const Product: React.FC = () => {
               {!selectedSetOption.toLowerCase().includes("no") &&
                 !selectedSetOption.toLowerCase().includes("without") && (
                   <Link
-                    to={`/design?category=₱{product.category}&locked=true`}
+                    to={`/design?category=${product.category}&locked=true`}
                     className="w-full h-14 rounded-full border-2 border-border text-foreground text-base font-bold hover:border-primary/60 hover:bg-primary/5 hover:shadow-md transition-all duration-300 flex items-center justify-center"
                   >
                     Customize Design
@@ -923,10 +925,7 @@ const Product: React.FC = () => {
           {reviewsLoading ? (
             <div className="space-y-4 animate-pulse">
               {[1, 2].map((i) => (
-                <div
-                  key={i}
-                  className="rounded-2xl border border-border p-6"
-                >
+                <div key={i} className="rounded-2xl border border-border p-6">
                   <div className="flex items-center gap-3 mb-3">
                     <div className="size-10 rounded-full bg-gray-200 dark:bg-gray-700" />
                     <div className="space-y-2">

@@ -49,7 +49,7 @@ const Wishlist: React.FC = () => {
   };
 
   const handleGoToProduct = (productId: number) => {
-    navigate(`/product/₱{productId}`);
+    navigate(`/product/${productId}`);
   };
 
   if (isLoading) {
@@ -113,7 +113,7 @@ const Wishlist: React.FC = () => {
             {wishlistItems.map((item) => (
               <div
                 key={item.id}
-                className="group bg-card rounded-2xl border border-gray-200 dark:border-gray-800 overflow-hidden hover:shadow-xl hover:scale-[1.02] transition-all duration-300"
+                className="group bg-card rounded-2xl border border-border overflow-hidden hover:shadow-xl hover:scale-[1.02] transition-all duration-300"
               >
                 {/* Product Image */}
                 <div
@@ -154,7 +154,7 @@ const Wishlist: React.FC = () => {
                     {item.product_name}
                   </h3>
                   <p className="text-2xl font-bold text-primary mb-4">
-                    ${item.product_price.toFixed(2)}
+                    ₱{item.product_price.toFixed(2)}
                   </p>
 
                   {/* Actions */}
@@ -168,7 +168,7 @@ const Wishlist: React.FC = () => {
                     </button>
                     <button
                       onClick={() => handleGoToProduct(item.product_id)}
-                      className="h-11 px-5 rounded-full border-2 border-gray-200 dark:border-gray-800 hover:border-primary hover:scale-105 transition-all duration-300 text-foreground font-medium"
+                      className="h-11 px-5 rounded-full border-2 border-border hover:border-primary hover:scale-105 transition-all duration-300 text-foreground font-medium"
                     >
                       View
                     </button>
@@ -184,7 +184,7 @@ const Wishlist: React.FC = () => {
           <div className="mt-12 flex justify-center">
             <Link
               to="/"
-              className="h-12 px-8 flex items-center justify-center rounded-full border-2 border-gray-200 dark:border-gray-800 hover:border-primary hover:scale-105 transition-all duration-300 text-foreground font-medium"
+              className="h-12 px-8 flex items-center justify-center rounded-full border-2 border-border hover:border-primary hover:scale-105 transition-all duration-300 text-foreground font-medium"
             >
               Continue Shopping
             </Link>

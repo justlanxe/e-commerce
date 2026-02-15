@@ -10,7 +10,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Warehouse,
-  Package2,
   MessageSquareQuote,
   LogOut,
 } from "lucide-react";

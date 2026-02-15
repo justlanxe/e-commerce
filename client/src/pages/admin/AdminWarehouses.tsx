@@ -53,11 +53,23 @@ export default function AdminWarehouses() {
     const newWarehouse: Warehouse = {
       id: Math.random().toString(36).substr(2, 9),
       name: formData.name,
-      location: formData.location,
+      location: formData.location || {
+        address: "",
+        city: "",
+        state: "",
+        zipCode: "",
+        country: "",
+      },
+      manager: formData.manager || "",
+      phone: formData.phone || "",
+      email: formData.email || "",
       capacity: parseInt(formData.capacity),
-      type: formData.type || "storage",
-      isActive: true,
+      totalProducts: 0,
+      totalValue: 0,
+      utilizationRate: 0,
+      status: "active",
       createdAt: new Date().toISOString(),
+      lastUpdated: new Date().toISOString(),
     };
     setWarehouses([...warehouses, newWarehouse]);
     setActiveModal(null);
@@ -70,13 +82,21 @@ export default function AdminWarehouses() {
       id: Math.random().toString(36).substr(2, 9),
       productId: formData.productId,
       productName: formData.productName,
+      sku: formData.sku || `SKU-${Date.now()}`,
       warehouseId: formData.warehouseId,
       warehouseName:
         warehouses.find((w) => w.id === formData.warehouseId)?.name || "",
       quantity: parseInt(formData.quantity),
-      unitPrice: parseFloat(formData.unitPrice),
+      reservedQuantity: 0,
+      availableQuantity: parseInt(formData.quantity),
       reorderPoint: parseInt(formData.reorderPoint) || 10,
+      maxStock: parseInt(formData.maxStock) || 100,
+      unitCost: parseFloat(formData.unitCost),
+      totalValue: parseInt(formData.quantity) * parseFloat(formData.unitCost),
       lastRestocked: new Date().toISOString(),
+      supplier: formData.supplier || "",
+      category: formData.category || "",
+      status: "in-stock",
     };
     setInventoryItems([...inventoryItems, newInventory]);
     setActiveModal(null);
@@ -300,7 +320,8 @@ export default function AdminWarehouses() {
                     <option value="">Select warehouse</option>
                     {warehouses.map((warehouse) => (
                       <option key={warehouse.id} value={warehouse.id}>
-                        {warehouse.name} - {warehouse.location}
+                        {warehouse.name} - {warehouse.location.address},{" "}
+                        {warehouse.location.city}
                       </option>
                     ))}
                   </select>
@@ -395,7 +416,7 @@ export default function AdminWarehouses() {
     0,
   );
   const totalValue = inventoryItems.reduce(
-    (sum, item) => sum + item.quantity * (item.unitPrice || 0),
+    (sum, item) => sum + item.quantity * (item.unitCost || 0),
     0,
   );
   const lowStockItems = inventoryItems.filter(

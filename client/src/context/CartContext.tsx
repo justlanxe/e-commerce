@@ -39,20 +39,31 @@ const CartContext = createContext<CartContextType | undefined>(undefined);
 const CART_STORAGE_KEY = "kst_cart";
 
 // Helper to generate unique cart item ID for localStorage
-const generateCartItemId = (productId: number, variantId?: number, isPersonalized?: boolean): string => {
-  const base = variantId ? `₱{productId}-${variantId}` : `₱{productId}`;
+const generateCartItemId = (
+  productId: number,
+  variantId?: number,
+  isPersonalized?: boolean,
+): string => {
+  const base = variantId ? `${productId}-${variantId}` : `${productId}`;
   // For personalized items, append timestamp to ensure uniqueness (each add creates separate entry)
   return isPersonalized ? `${base}-personalized-${Date.now()}` : base;
 };
 
 // Transform backend cart item to frontend format
 const transformBackendCartItem = (item: CartItemResponse): CartItem => ({
-  id: generateCartItemId(item.product_id, item.variant_id || undefined, item.is_personalized),
+  id: generateCartItemId(
+    item.product_id,
+    item.variant_id || undefined,
+    item.is_personalized,
+  ),
   backendId: item.id,
   productId: item.product_id,
   variantId: item.variant_id || undefined,
   name: item.product_name,
-  price: typeof item.unit_price === 'string' ? parseFloat(item.unit_price) : item.unit_price,
+  price:
+    typeof item.unit_price === "string"
+      ? parseFloat(item.unit_price)
+      : item.unit_price,
   quantity: item.quantity,
   image: item.product_image,
   variant: item.variant_info || undefined,
@@ -187,7 +198,13 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     }
 
     previousUserId.current = currentUserId;
-  }, [currentUser, authLoading, mergeCartsOnLogin, loadLocalCart, fetchBackendCart]);
+  }, [
+    currentUser,
+    authLoading,
+    mergeCartsOnLogin,
+    loadLocalCart,
+    fetchBackendCart,
+  ]);
 
   // Save to localStorage when cart changes (for guests only)
   useEffect(() => {
@@ -220,7 +237,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           setSyncError("Failed to add item");
         } else {
           // For auth errors, fall back to local storage
-          const itemId = generateCartItemId(item.productId, item.variantId, item.isPersonalized);
+          const itemId = generateCartItemId(
+            item.productId,
+            item.variantId,
+            item.isPersonalized,
+          );
           // For personalized items, always create new entry
           if (item.isPersonalized) {
             setCartItems((prev) => [...prev, { ...item, id: itemId }]);
@@ -246,7 +267,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     } else {
       // Guest: update localStorage
       setCartItems((prev) => {
-        const itemId = generateCartItemId(item.productId, item.variantId, item.isPersonalized);
+        const itemId = generateCartItemId(
+          item.productId,
+          item.variantId,
+          item.isPersonalized,
+        );
         // For personalized items, always create new entry (don't merge)
         if (item.isPersonalized) {
           return [...prev, { ...item, id: itemId }];

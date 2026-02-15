@@ -316,7 +316,7 @@ const Checkout: React.FC = () => {
             <div className="lg:col-span-2">
               <form onSubmit={handleSubmit} className="space-y-8">
                 {/* Billing Information */}
-                <div className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6">
+                <div className="bg-card border border-border rounded-2xl p-6">
                   <h2 className="text-xl font-bold text-foreground mb-6">
                     Billing Information
                   </h2>
@@ -470,7 +470,7 @@ const Checkout: React.FC = () => {
                 </div>
 
                 {/* Payment Method */}
-                <div className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6">
+                <div className="bg-card border border-border rounded-2xl p-6">
                   <h2 className="text-xl font-bold text-foreground mb-6">
                     Payment Method
                   </h2>
@@ -484,7 +484,7 @@ const Checkout: React.FC = () => {
                           className={`relative p-4 border-2 rounded-xl cursor-pointer transition-all ${
                             paymentMethod === method.id
                               ? "border-primary bg-primary/5"
-                              : "border-gray-200 dark:border-gray-800 hover:border-primary/50"
+                              : "border-border hover:border-primary/50"
                           }`}
                           onClick={() => setPaymentMethod(method.id)}
                         >
@@ -544,7 +544,7 @@ const Checkout: React.FC = () => {
 
             {/* Order Summary */}
             <div className="lg:col-span-1">
-              <div className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6 sticky top-8">
+              <div className="bg-card border border-border rounded-2xl p-6 sticky top-8">
                 <h2 className="text-xl font-bold text-foreground mb-6">
                   Order Summary
                 </h2>
@@ -595,17 +595,17 @@ const Checkout: React.FC = () => {
                 <div className="space-y-3 mb-6">
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Subtotal</span>
-                    <span className="font-medium">${subtotal.toFixed(2)}</span>
+                    <span className="font-medium">₱{subtotal.toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Shipping</span>
-                    <span className="font-medium">${shipping.toFixed(2)}</span>
+                    <span className="font-medium">₱{shipping.toFixed(2)}</span>
                   </div>
-                  <div className="border-t border-gray-200 dark:border-gray-800 pt-3">
+                  <div className="border-t border-border pt-3">
                     <div className="flex justify-between">
                       <span className="text-lg font-bold">Total</span>
                       <span className="text-xl font-bold text-primary">
-                        ${total.toFixed(2)}
+                        ₱{total.toFixed(2)}
                       </span>
                     </div>
                   </div>
@@ -624,7 +624,7 @@ const Checkout: React.FC = () => {
                       Processing...
                     </div>
                   ) : (
-                    `Place Order - $${total.toFixed(2)}`
+                    `Place Order - ₱${total.toFixed(2)}`
                   )}
                 </button>
 

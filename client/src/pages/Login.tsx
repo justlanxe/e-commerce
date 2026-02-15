@@ -216,7 +216,7 @@ const Login: React.FC = () => {
         {/* Back Button */}
         <Link
           to="/"
-          className="absolute top-8 right-8 lg:right-20 xl:right-32 inline-flex items-center justify-center size-10 rounded-full bg-card border border-gray-200 dark:border-gray-800 text-muted-foreground hover:text-foreground hover:bg-primary/10 hover:border-primary transition-all duration-300 animate-slideInRight group"
+          className="absolute top-8 right-8 lg:right-20 xl:right-32 inline-flex items-center justify-center size-10 rounded-full bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-primary/10 hover:border-primary transition-all duration-300 animate-slideInRight group"
           aria-label="Go back to home"
           title="Back to home"
         >
@@ -242,7 +242,7 @@ const Login: React.FC = () => {
               className={`flex-1 flex items-center justify-center gap-2 h-12 rounded-xl border transition-all duration-300 ${
                 authMethod === "email"
                   ? "bg-primary text-primary-foreground border-primary"
-                  : "bg-card text-foreground border-gray-200 dark:border-gray-800 hover:border-primary"
+                  : "bg-card text-foreground border-border hover:border-primary"
               }`}
             >
               <Mail className="w-4 h-4" />
@@ -254,7 +254,7 @@ const Login: React.FC = () => {
               className={`flex-1 flex items-center justify-center gap-2 h-12 rounded-xl border transition-all duration-300 ${
                 authMethod === "phone"
                   ? "bg-primary text-primary-foreground border-primary"
-                  : "bg-card text-foreground border-gray-200 dark:border-gray-800 hover:border-primary"
+                  : "bg-card text-foreground border-border hover:border-primary"
               }`}
             >
               <Phone className="w-4 h-4" />
@@ -266,7 +266,7 @@ const Login: React.FC = () => {
               className={`flex-1 flex items-center justify-center gap-2 h-12 rounded-xl border transition-all duration-300 ${
                 authMethod === "admin"
                   ? "bg-primary text-primary-foreground border-primary"
-                  : "bg-card text-foreground border-gray-200 dark:border-gray-800 hover:border-primary"
+                  : "bg-card text-foreground border-border hover:border-primary"
               }`}
             >
               <Shield className="w-4 h-4" />
@@ -321,7 +321,7 @@ const Login: React.FC = () => {
                   className={`w-full h-12 px-4 rounded-xl border ${
                     errors.email
                       ? "border-red-500 focus:ring-red-500"
-                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                      : "border-border focus:ring-primary"
                   } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
                   placeholder="you@example.com"
                   disabled={isLoading}
@@ -351,7 +351,7 @@ const Login: React.FC = () => {
                   className={`w-full h-12 px-4 rounded-xl border ${
                     errors.password
                       ? "border-red-500 focus:ring-red-500"
-                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                      : "border-border focus:ring-primary"
                   } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
                   placeholder="Enter your password"
                   disabled={isLoading}
@@ -368,7 +368,7 @@ const Login: React.FC = () => {
                     type="checkbox"
                     checked={rememberMe}
                     onChange={(e) => setRememberMe(e.target.checked)}
-                    className="rounded border-gray-200 dark:border-gray-800 transition-colors duration-200 cursor-pointer"
+                    className="rounded border-border transition-colors duration-200 cursor-pointer"
                   />
                   <span className="text-sm">Remember me</span>
                 </label>
@@ -425,7 +425,7 @@ const Login: React.FC = () => {
                   className={`w-full h-12 px-4 rounded-xl border ${
                     errors.email
                       ? "border-red-500 focus:ring-red-500"
-                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                      : "border-border focus:ring-primary"
                   } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
                   placeholder="admin@kst-merch.com"
                   disabled={isLoading}
@@ -455,7 +455,7 @@ const Login: React.FC = () => {
                   className={`w-full h-12 px-4 rounded-xl border ${
                     errors.password
                       ? "border-red-500 focus:ring-red-500"
-                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                      : "border-border focus:ring-primary"
                   } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
                   placeholder="Enter admin password"
                   disabled={isLoading}
@@ -472,7 +472,7 @@ const Login: React.FC = () => {
                     type="checkbox"
                     checked={rememberMe}
                     onChange={(e) => setRememberMe(e.target.checked)}
-                    className="rounded border-gray-200 dark:border-gray-800 transition-colors duration-200 cursor-pointer"
+                    className="rounded border-border transition-colors duration-200 cursor-pointer"
                   />
                   <span className="text-sm">Remember me</span>
                 </label>
@@ -525,7 +525,7 @@ const Login: React.FC = () => {
                   className={`w-full h-12 px-4 rounded-xl border ${
                     errors.phone
                       ? "border-red-500 focus:ring-red-500"
-                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                      : "border-border focus:ring-primary"
                   } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
                   placeholder="+1234567890"
                   disabled={phoneVerificationLoading}
@@ -581,7 +581,7 @@ const Login: React.FC = () => {
                   className={`w-full h-12 px-4 rounded-xl border text-center text-2xl tracking-widest ${
                     errors.code
                       ? "border-red-500 focus:ring-red-500"
-                      : "border-gray-200 dark:border-gray-800 focus:ring-primary"
+                      : "border-border focus:ring-primary"
                   } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
                   placeholder="000000"
                   maxLength={6}
@@ -627,7 +627,7 @@ const Login: React.FC = () => {
           {authMethod !== "admin" && (
             <div className="relative my-6">
               <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-gray-200 dark:border-gray-800"></div>
+                <div className="w-full border-t border-border"></div>
               </div>
               <div className="relative flex justify-center text-sm">
                 <span className="px-4 bg-background text-muted-foreground">
@@ -643,7 +643,7 @@ const Login: React.FC = () => {
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
-                className="h-12 flex items-center justify-center gap-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-card text-foreground hover:border-primary hover:scale-105 transition-all duration-300"
+                className="h-12 flex items-center justify-center gap-2 rounded-xl border border-border bg-card text-foreground hover:border-primary hover:scale-105 transition-all duration-300"
               >
                 <svg className="size-5" viewBox="0 0 24 24">
                   <path
@@ -668,7 +668,7 @@ const Login: React.FC = () => {
               <button
                 type="button"
                 onClick={handleFacebookSignIn}
-                className="h-12 flex items-center justify-center gap-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-card text-foreground hover:border-primary hover:scale-105 transition-all duration-300"
+                className="h-12 flex items-center justify-center gap-2 rounded-xl border border-border bg-card text-foreground hover:border-primary hover:scale-105 transition-all duration-300"
               >
                 <svg className="size-5" viewBox="0 0 24 24">
                   <path

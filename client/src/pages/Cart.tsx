@@ -15,7 +15,6 @@ import {
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
-import { getProductById } from "../services/products";
 
 const Cart: React.FC = () => {
   const { cartItems, updateQuantity, removeFromCart, isLoading } = useCart();
@@ -29,19 +28,12 @@ const Cart: React.FC = () => {
     window.scrollTo(0, 0);
   }, []);
 
-  // Debug log to check cart items
-  useEffect(() => {
-    console.log("Cart items:", cartItems);
-    console.log("Is loading:", isLoading);
-  }, [cartItems, isLoading]);
-
   const subtotal = cartItems.reduce((sum, item) => {
     if (
       !item ||
       typeof item.price !== "number" ||
       typeof item.quantity !== "number"
     ) {
-      console.warn("Invalid cart item:", item);
       return sum;
     }
     return sum + item.price * item.quantity;
@@ -187,12 +179,11 @@ const Cart: React.FC = () => {
                   /* List View */
                   <div className="space-y-4">
                     {cartItems.map((item, idx) => {
-                      const product = getProductById(String(item.productId));
                       if (!item) return null; // Safety check
                       return (
                         <div
                           key={item.id}
-                          className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6 hover:border-primary hover:shadow-lg transition-all"
+                          className="bg-card border border-border rounded-2xl p-6 hover:border-primary hover:shadow-lg transition-all"
                           style={{
                             animation: `slideInUp 0.4s ease-out ${
                               idx * 0.1
@@ -202,9 +193,9 @@ const Cart: React.FC = () => {
                           <div className="flex gap-6">
                             {/* Product Image */}
                             <div className="relative w-32 h-32 rounded-xl bg-gradient-to-br from-primary/20 to-primary/5 flex-shrink-0 overflow-hidden group">
-                              {product?.image ? (
+                              {item.image ? (
                                 <img
-                                  src={product.image}
+                                  src={item.image}
                                   alt={item.name}
                                   className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
                                 />
@@ -220,7 +211,7 @@ const Cart: React.FC = () => {
                               <div className="flex items-start justify-between mb-2">
                                 <div className="flex-1">
                                   <Link
-                                    to={`/product/₱{product?.slug || item.productId}`}
+                                    to={`/product/${item.productId}`}
                                     className="text-lg font-semibold text-foreground hover:text-primary transition-colors"
                                   >
                                     {item.name}
@@ -234,21 +225,6 @@ const Cart: React.FC = () => {
                                     <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs font-medium">
                                       ✦ Personalized
                                     </span>
-                                  )}
-                                  {product && (
-                                    <div className="flex items-center gap-2 mt-2">
-                                      {product.inStock ? (
-                                        <span className="inline-flex items-center gap-1 text-xs font-medium text-green-600 dark:text-green-400">
-                                          <span className="w-1.5 h-1.5 rounded-full bg-green-600 dark:bg-green-400"></span>
-                                          In Stock
-                                        </span>
-                                      ) : (
-                                        <span className="inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400">
-                                          <span className="w-1.5 h-1.5 rounded-full bg-red-600 dark:bg-red-400"></span>
-                                          Out of Stock
-                                        </span>
-                                      )}
-                                    </div>
                                   )}
                                 </div>
                                 <button
@@ -271,13 +247,10 @@ const Cart: React.FC = () => {
                                       )
                                     }
                                     disabled={
-                                      item.quantity <=
-                                        Math.max(
-                                          1,
-                                          product?.minimumQuantity || 1,
-                                        ) || updatingItems.has(item.id)
+                                      item.quantity <= 1 ||
+                                      updatingItems.has(item.id)
                                     }
-                                    className="w-9 h-9 rounded-full border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
+                                    className="w-9 h-9 rounded-full border border-border hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
                                     aria-label="Decrease quantity"
                                   >
                                     <Minus className="w-4 h-4" />
@@ -297,18 +270,12 @@ const Cart: React.FC = () => {
                                       )
                                     }
                                     disabled={updatingItems.has(item.id)}
-                                    className="w-9 h-9 rounded-full border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
+                                    className="w-9 h-9 rounded-full border border-border hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
                                     aria-label="Increase quantity"
                                   >
                                     <Plus className="w-4 h-4" />
                                   </button>
                                 </div>
-                                {product?.minimumQuantity &&
-                                  product.minimumQuantity > 1 && (
-                                    <div className="text-xs text-muted-foreground">
-                                      Min: {product.minimumQuantity}
-                                    </div>
-                                  )}
 
                                 {/* Price */}
                                 <div className="text-right">
@@ -317,7 +284,7 @@ const Cart: React.FC = () => {
                                   </p>
                                   {item.quantity > 1 && (
                                     <p className="text-sm text-muted-foreground">
-                                      ${item.price.toFixed(2)} each
+                                      ₱{item.price.toFixed(2)} each
                                     </p>
                                   )}
                                 </div>
@@ -332,12 +299,11 @@ const Cart: React.FC = () => {
                   /* Grid View */
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {cartItems.map((item, idx) => {
-                      const product = getProductById(String(item.productId));
                       if (!item) return null; // Safety check
                       return (
                         <div
                           key={item.id}
-                          className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-5 hover:border-primary hover:shadow-lg transition-all"
+                          className="bg-card border border-border rounded-2xl p-5 hover:border-primary hover:shadow-lg transition-all"
                           style={{
                             animation: `slideInUp 0.4s ease-out ${
                               idx * 0.1
@@ -346,9 +312,9 @@ const Cart: React.FC = () => {
                         >
                           {/* Product Image */}
                           <div className="relative w-full aspect-square rounded-xl bg-gradient-to-br from-primary/20 to-primary/5 overflow-hidden mb-4 group">
-                            {product?.image ? (
+                            {item.image ? (
                               <img
-                                src={product.image}
+                                src={item.image}
                                 alt={item.name}
                                 className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
                               />
@@ -369,7 +335,7 @@ const Cart: React.FC = () => {
                           {/* Product Details */}
                           <div>
                             <Link
-                              to={`/product/₱{product?.slug || item.productId}`}
+                              to={`/product/${item.productId}`}
                               className="text-base font-semibold text-foreground hover:text-primary transition-colors line-clamp-2 mb-1"
                             >
                               {item.name}
@@ -384,21 +350,6 @@ const Cart: React.FC = () => {
                                 ✦ Personalized
                               </span>
                             )}
-                            {product && (
-                              <div className="mb-3">
-                                {product.inStock ? (
-                                  <span className="inline-flex items-center gap-1 text-xs font-medium text-green-600 dark:text-green-400">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-green-600 dark:bg-green-400"></span>
-                                    In Stock
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-red-600 dark:bg-red-400"></span>
-                                    Out of Stock
-                                  </span>
-                                )}
-                              </div>
-                            )}
 
                             {/* Price */}
                             <div className="mb-3">
@@ -407,7 +358,7 @@ const Cart: React.FC = () => {
                               </p>
                               {item.quantity > 1 && (
                                 <p className="text-xs text-muted-foreground">
-                                  ${item.price.toFixed(2)} each
+                                  ₱{item.price.toFixed(2)} each
                                 </p>
                               )}
                             </div>
@@ -422,13 +373,10 @@ const Cart: React.FC = () => {
                                   )
                                 }
                                 disabled={
-                                  item.quantity <=
-                                    Math.max(
-                                      1,
-                                      product?.minimumQuantity || 1,
-                                    ) || updatingItems.has(item.id)
+                                  item.quantity <= 1 ||
+                                  updatingItems.has(item.id)
                                 }
-                                className="flex-1 h-9 rounded-lg border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="flex-1 h-9 rounded-lg border border-border hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
                                 aria-label="Decrease quantity"
                               >
                                 <Minus className="w-4 h-4" />
@@ -448,18 +396,12 @@ const Cart: React.FC = () => {
                                   )
                                 }
                                 disabled={updatingItems.has(item.id)}
-                                className="w-9 h-9 rounded-full border border-gray-200 dark:border-gray-800 hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="w-9 h-9 rounded-full border border-border hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
                                 aria-label="Increase quantity"
                               >
                                 <Plus className="w-4 h-4" />
                               </button>
                             </div>
-                            {product?.minimumQuantity &&
-                              product.minimumQuantity > 1 && (
-                                <div className="text-xs text-muted-foreground text-center mt-1">
-                                  Min: {product.minimumQuantity}
-                                </div>
-                              )}
                           </div>
                         </div>
                       );
@@ -471,7 +413,7 @@ const Cart: React.FC = () => {
               {/* Order Summary */}
               <div className="lg:col-span-1">
                 <div
-                  className="bg-card border border-gray-200 dark:border-gray-800 rounded-2xl p-6 sticky top-24"
+                  className="bg-card border border-border rounded-2xl p-6 sticky top-24"
                   style={{
                     animation: "slideInUp 0.4s ease-out 0.2s backwards",
                   }}
@@ -484,7 +426,7 @@ const Cart: React.FC = () => {
                     <div className="flex items-center justify-between text-foreground">
                       <span>Subtotal</span>
                       <span className="font-semibold">
-                        ${subtotal.toFixed(2)}
+                        ₱{subtotal.toFixed(2)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-foreground">
@@ -493,7 +435,7 @@ const Cart: React.FC = () => {
                         {shipping === 0 ? (
                           <span className="text-green-500">FREE</span>
                         ) : (
-                          `$${shipping.toFixed(2)}`
+                          `₱${shipping.toFixed(2)}`
                         )}
                       </span>
                     </div>
@@ -510,12 +452,12 @@ const Cart: React.FC = () => {
                       </div>
                     )}
 
-                    <div className="h-px bg-gray-200 dark:bg-gray-800"></div>
+                    <div className="h-px bg-border"></div>
 
                     <div className="flex items-center justify-between text-foreground">
                       <span className="text-lg font-bold">Total</span>
                       <span className="text-2xl font-bold text-primary">
-                        ${total.toFixed(2)}
+                        ₱{total.toFixed(2)}
                       </span>
                     </div>
                   </div>
@@ -529,12 +471,12 @@ const Cart: React.FC = () => {
 
                   <Link
                     to="/"
-                    className="w-full h-12 rounded-full border-2 border-gray-200 dark:border-gray-800 text-foreground font-semibold hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center"
+                    className="w-full h-12 rounded-full border-2 border-border text-foreground font-semibold hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center"
                   >
                     Continue Shopping
                   </Link>
 
-                  <div className="mt-6 pt-6 border-t border-gray-200 dark:border-gray-800">
+                  <div className="mt-6 pt-6 border-t border-border">
                     <p className="text-xs text-muted-foreground text-center">
                       Secure checkout powered by Stripe
                     </p>
