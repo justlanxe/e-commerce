@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Warehouse,
   MessageSquareQuote,
+  Palette,
   LogOut,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
@@ -24,6 +25,7 @@ interface SidebarProps {
 const menuItems = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "products", label: "Products", icon: Package },
+  { id: "designs", label: "Designs", icon: Palette },
   { id: "users", label: "Users", icon: Users },
   { id: "warehouses", label: "Warehouses", icon: Warehouse },
   { id: "testimonials", label: "Testimonials", icon: MessageSquareQuote },

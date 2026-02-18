@@ -14,6 +14,9 @@ import {
   Globe,
   Eye,
   EyeOff,
+  Ticket,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 
@@ -24,7 +27,19 @@ type ModalType =
   | "security"
   | "notifications"
   | "appearance"
+  | "coupons"
   | null;
+
+interface Coupon {
+  code: string;
+  type: "percentage" | "fixed";
+  value: number;
+  minOrder: number;
+  maxUses: number;
+  usedCount: number;
+  isActive: boolean;
+  expiresAt: string;
+}
 
 interface SettingsData {
   store: {
@@ -70,6 +85,9 @@ interface SettingsData {
     theme: "light" | "dark" | "auto";
     primaryColor: string;
     sidebarCollapsed: boolean;
+  };
+  coupons: {
+    coupons: Coupon[];
   };
 }
 
@@ -119,6 +137,30 @@ export default function AdminSettings() {
       theme: "auto",
       primaryColor: "#3b82f6",
       sidebarCollapsed: false,
+    },
+    coupons: {
+      coupons: [
+        {
+          code: "WELCOME10",
+          type: "percentage",
+          value: 10,
+          minOrder: 500,
+          maxUses: 100,
+          usedCount: 34,
+          isActive: true,
+          expiresAt: "2026-12-31",
+        },
+        {
+          code: "FLAT50",
+          type: "fixed",
+          value: 50,
+          minOrder: 1000,
+          maxUses: 50,
+          usedCount: 12,
+          isActive: true,
+          expiresAt: "2026-06-30",
+        },
+      ],
     },
   });
 
@@ -175,6 +217,14 @@ export default function AdminSettings() {
       icon: Palette,
       color: "text-pink-600",
       bgColor: "bg-pink-100 dark:bg-pink-900/20",
+    },
+    {
+      id: "coupons",
+      title: "Coupons",
+      description: "Create and manage discount coupons for your store",
+      icon: Ticket,
+      color: "text-teal-600",
+      bgColor: "bg-teal-100 dark:bg-teal-900/20",
     },
   ];
 
@@ -465,7 +515,7 @@ export default function AdminSettings() {
                     }
                     className="sr-only peer"
                   />
-                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary dark:peer-checked:bg-primary"></div>
                 </label>
               </div>
 
@@ -535,7 +585,7 @@ export default function AdminSettings() {
                     }
                     className="sr-only peer"
                   />
-                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary dark:peer-checked:bg-primary"></div>
                 </label>
               </div>
 
@@ -603,7 +653,7 @@ export default function AdminSettings() {
                   }
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary dark:peer-checked:bg-primary"></div>
               </label>
             </div>
 
@@ -669,7 +719,7 @@ export default function AdminSettings() {
                   }
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary dark:peer-checked:bg-primary"></div>
               </label>
             </div>
 
@@ -722,7 +772,7 @@ export default function AdminSettings() {
                   }
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary dark:peer-checked:bg-primary"></div>
               </label>
             </div>
 
@@ -745,7 +795,7 @@ export default function AdminSettings() {
                   }
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary dark:peer-checked:bg-primary"></div>
               </label>
             </div>
 
@@ -768,7 +818,7 @@ export default function AdminSettings() {
                   }
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary dark:peer-checked:bg-primary"></div>
               </label>
             </div>
 
@@ -793,7 +843,7 @@ export default function AdminSettings() {
                   }
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary dark:peer-checked:bg-primary"></div>
               </label>
             </div>
 
@@ -816,9 +866,229 @@ export default function AdminSettings() {
                   }
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary dark:peer-checked:bg-primary"></div>
               </label>
             </div>
+          </div>
+        );
+
+      case "coupons":
+        return (
+          <div className="space-y-4">
+            <div className="bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-800 rounded-lg p-4">
+              <p className="text-sm text-teal-900 dark:text-teal-100">
+                Create discount coupons that customers can apply at checkout.
+              </p>
+            </div>
+
+            {/* Existing Coupons */}
+            {(formData.coupons || []).map((coupon: Coupon, index: number) => (
+              <div
+                key={index}
+                className="border border-border rounded-lg p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <h4 className="font-semibold text-foreground">
+                    Coupon #{index + 1}
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const updated = [...(formData.coupons || [])];
+                      updated.splice(index, 1);
+                      setFormData({ ...formData, coupons: updated });
+                    }}
+                    className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm font-medium text-foreground mb-1">
+                      Coupon Code *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20 uppercase"
+                      placeholder="e.g. SAVE20"
+                      value={coupon.code}
+                      onChange={(e) => {
+                        const updated = [...(formData.coupons || [])];
+                        updated[index] = {
+                          ...updated[index],
+                          code: e.target.value.toUpperCase(),
+                        };
+                        setFormData({ ...formData, coupons: updated });
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground mb-1">
+                      Discount Type *
+                    </label>
+                    <select
+                      className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                      value={coupon.type}
+                      onChange={(e) => {
+                        const updated = [...(formData.coupons || [])];
+                        updated[index] = {
+                          ...updated[index],
+                          type: e.target.value as "percentage" | "fixed",
+                        };
+                        setFormData({ ...formData, coupons: updated });
+                      }}
+                    >
+                      <option value="percentage">Percentage (%)</option>
+                      <option value="fixed">Fixed Amount (₱)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-sm font-medium text-foreground mb-1">
+                      Value *
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step={coupon.type === "percentage" ? "1" : "0.01"}
+                      required
+                      className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                      placeholder={coupon.type === "percentage" ? "10" : "50"}
+                      value={coupon.value}
+                      onChange={(e) => {
+                        const updated = [...(formData.coupons || [])];
+                        updated[index] = {
+                          ...updated[index],
+                          value: parseFloat(e.target.value) || 0,
+                        };
+                        setFormData({ ...formData, coupons: updated });
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground mb-1">
+                      Min. Order (₱)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                      placeholder="0"
+                      value={coupon.minOrder}
+                      onChange={(e) => {
+                        const updated = [...(formData.coupons || [])];
+                        updated[index] = {
+                          ...updated[index],
+                          minOrder: parseFloat(e.target.value) || 0,
+                        };
+                        setFormData({ ...formData, coupons: updated });
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground mb-1">
+                      Max Uses
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                      placeholder="Unlimited"
+                      value={coupon.maxUses}
+                      onChange={(e) => {
+                        const updated = [...(formData.coupons || [])];
+                        updated[index] = {
+                          ...updated[index],
+                          maxUses: parseInt(e.target.value) || 0,
+                        };
+                        setFormData({ ...formData, coupons: updated });
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm font-medium text-foreground mb-1">
+                      Expiration Date
+                    </label>
+                    <input
+                      type="date"
+                      className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                      value={coupon.expiresAt}
+                      onChange={(e) => {
+                        const updated = [...(formData.coupons || [])];
+                        updated[index] = {
+                          ...updated[index],
+                          expiresAt: e.target.value,
+                        };
+                        setFormData({ ...formData, coupons: updated });
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-end">
+                    <div className="flex items-center justify-between w-full p-2 border border-border rounded-lg">
+                      <span className="text-sm font-medium text-foreground">
+                        Active
+                      </span>
+                      <label className="relative inline-flex items-center cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={coupon.isActive}
+                          onChange={(e) => {
+                            const updated = [...(formData.coupons || [])];
+                            updated[index] = {
+                              ...updated[index],
+                              isActive: e.target.checked,
+                            };
+                            setFormData({ ...formData, coupons: updated });
+                          }}
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary dark:peer-checked:bg-primary"></div>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                {coupon.usedCount > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    Used {coupon.usedCount} / {coupon.maxUses || "∞"} times
+                  </p>
+                )}
+              </div>
+            ))}
+
+            {/* Add Coupon Button */}
+            <button
+              type="button"
+              onClick={() => {
+                const newCoupon: Coupon = {
+                  code: "",
+                  type: "percentage",
+                  value: 0,
+                  minOrder: 0,
+                  maxUses: 0,
+                  usedCount: 0,
+                  isActive: true,
+                  expiresAt: "",
+                };
+                setFormData({
+                  ...formData,
+                  coupons: [...(formData.coupons || []), newCoupon],
+                });
+              }}
+              className="w-full flex items-center justify-center gap-2 px-4 py-3 border-2 border-dashed border-input rounded-lg text-muted-foreground hover:text-foreground hover:border-primary/50 hover:bg-muted/30 transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              Add Coupon
+            </button>
           </div>
         );
 
@@ -900,7 +1170,7 @@ export default function AdminSettings() {
                   }
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary"></div>
+                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary dark:peer-checked:bg-primary"></div>
               </label>
             </div>
           </div>
@@ -1033,46 +1303,6 @@ export default function AdminSettings() {
             </div>
           );
         })}
-      </div>
-
-      {/* Quick Info */}
-      <div className="bg-gradient-to-r from-blue-50 to-purple-50 dark:from-blue-950/30 dark:to-purple-950/30 border border-blue-200 dark:border-blue-800 rounded-xl p-6">
-        <div className="flex items-start gap-4">
-          <div className="size-10 rounded-lg bg-blue-600 dark:bg-blue-500 flex items-center justify-center flex-shrink-0">
-            <Settings className="w-5 h-5 text-white" />
-          </div>
-          <div>
-            <h3 className="text-lg font-semibold text-foreground mb-2">
-              Current Configuration
-            </h3>
-            <div className="grid md:grid-cols-2 gap-4 text-sm">
-              <div>
-                <p className="text-muted-foreground mb-1">Store Name</p>
-                <p className="font-medium text-foreground">
-                  {settings.store.name}
-                </p>
-              </div>
-              <div>
-                <p className="text-muted-foreground mb-1">Currency</p>
-                <p className="font-medium text-foreground">
-                  {settings.store.currency}
-                </p>
-              </div>
-              <div>
-                <p className="text-muted-foreground mb-1">Theme</p>
-                <p className="font-medium text-foreground capitalize">
-                  {settings.appearance.theme}
-                </p>
-              </div>
-              <div>
-                <p className="text-muted-foreground mb-1">2FA Status</p>
-                <p className="font-medium text-foreground">
-                  {settings.security.twoFactorEnabled ? "Enabled" : "Disabled"}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
       </div>
 
       {/* Modal */}

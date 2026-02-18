@@ -172,3 +172,15 @@ export type TestimonialFormData = Omit<
   Testimonial,
   "id" | "createdAt" | "updatedAt"
 >;
+
+export interface Design {
+  id: string;
+  name: string;
+  description: string;
+  image: string;
+  status: "active" | "inactive";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DesignFormData = Omit<Design, "id" | "createdAt" | "updatedAt">;

@@ -8,6 +8,7 @@ import { AdminUsers } from "./AdminUsers";
 import AdminWarehouses from "./AdminWarehouses";
 import AdminTestimonials from "./AdminTestimonials";
 import AdminSettings from "./AdminSettings";
+import AdminDesigns from "./AdminDesigns";
 import AddProductForm from "./AddProductForm";
 import { apiService } from "../../services/api";
 import {
@@ -23,6 +24,8 @@ import type {
   User,
   UserFormData,
   Testimonial,
+  Design,
+  DesignFormData,
 } from "../../types/admin";
 
 export function AdminLayout() {
@@ -33,6 +36,7 @@ export function AdminLayout() {
   const [users, setUsers] = useState<User[]>(mockUsers);
   const [testimonials, setTestimonials] =
     useState<Testimonial[]>(mockTestimonials);
+  const [designs, setDesigns] = useState<Design[]>([]);
   const [dashboardStats, setDashboardStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -56,6 +60,8 @@ export function AdminLayout() {
       setActiveSection("users");
     } else if (pathSegment === "warehouses") {
       setActiveSection("warehouses");
+    } else if (pathSegment === "designs") {
+      setActiveSection("designs");
     } else if (pathSegment === "testimonials") {
       setActiveSection("testimonials");
     } else if (pathSegment === "settings") {
@@ -301,6 +307,36 @@ export function AdminLayout() {
     }
   };
 
+  // Design management handlers
+  const handleAddDesign = (designData: DesignFormData) => {
+    const newDesign: Design = {
+      ...designData,
+      id: `design-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    setDesigns((prev) => [...prev, newDesign]);
+  };
+
+  const handleUpdateDesign = (designId: string, designData: DesignFormData) => {
+    setDesigns((prev) =>
+      prev.map((design) =>
+        design.id === designId
+          ? {
+              ...designData,
+              id: design.id,
+              createdAt: design.createdAt,
+              updatedAt: new Date().toISOString(),
+            }
+          : design,
+      ),
+    );
+  };
+
+  const handleDeleteDesign = (designId: string) => {
+    setDesigns((prev) => prev.filter((design) => design.id !== designId));
+  };
+
   const renderContent = () => {
     if (activeSection === "add-product") {
       return (
@@ -348,6 +384,15 @@ export function AdminLayout() {
         );
       case "warehouses":
         return <AdminWarehouses />;
+      case "designs":
+        return (
+          <AdminDesigns
+            designs={designs}
+            onAddDesign={handleAddDesign}
+            onUpdateDesign={handleUpdateDesign}
+            onDeleteDesign={handleDeleteDesign}
+          />
+        );
       case "testimonials":
         return (
           <AdminTestimonials
