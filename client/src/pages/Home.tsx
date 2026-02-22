@@ -19,26 +19,26 @@ const Home: React.FC = () => {
   // FlowingMenu items
   const menuItems = [
     {
-      link: "/category/tote-bags",
-      text: "Tote Bags",
+      link: "/category/wooden-chopping-board",
+      text: "Chopping Board",
       image:
         "https://images.unsplash.com/photo-1591561954557-26941169b49e?w=600&h=400&fit=crop",
     },
     {
-      link: "/category/mugs",
-      text: "Mugs",
+      link: "/category/wooden-kitchen-knives",
+      text: "Kitchen Knives",
       image:
         "https://images.unsplash.com/photo-1572119865084-43c285814d63?w=600&h=400&fit=crop",
     },
     {
-      link: "/category/shirts",
-      text: "Shirts",
+      link: "/category/wooden-can-opener",
+      text: "Can Opener",
       image:
         "https://images.unsplash.com/photo-1583743814966-8936f5b7be1a?w=600&h=400&fit=crop",
     },
     {
-      link: "/category/phone-cases",
-      text: "Phone Cases",
+      link: "/category/wooden-cheese-tags",
+      text: "Cheese Tags",
       image:
         "https://images.unsplash.com/photo-1601784551446-20c9e07cdbdb?w=600&h=400&fit=crop",
     },
@@ -134,7 +134,8 @@ const Home: React.FC = () => {
 
               <p className="text-lg md:text-xl text-muted-foreground max-w-lg leading-relaxed">
                 Design personalized products that express your unique style.
-                From tote bags to mugs, create something special today.
+                From chopping boards to kitchen knives, create something special
+                today.
               </p>
 
               <div className="flex flex-wrap gap-4 pt-2">
@@ -354,23 +355,23 @@ const Home: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {[
               {
-                name: "Tote Bags",
-                slug: "tote-bags",
-                desc: "Carry your style everywhere",
+                name: "Chopping Boards",
+                slug: "wooden-chopping-board",
+                desc: "Handcrafted for your kitchen",
                 image:
                   "https://images.unsplash.com/photo-1597633425046-08f5110420b5?w=600&h=400&fit=crop",
               },
               {
-                name: "Mugs",
-                slug: "mugs",
-                desc: "Start your day with personality",
+                name: "Kitchen Knives",
+                slug: "wooden-kitchen-knives",
+                desc: "Precision meets craftsmanship",
                 image:
                   "https://images.unsplash.com/photo-1514228742587-6b1558fcca3d?w=600&h=400&fit=crop",
               },
               {
-                name: "Shirts",
-                slug: "shirts",
-                desc: "Wear what makes you unique",
+                name: "Cheese Tags",
+                slug: "wooden-cheese-tags",
+                desc: "Label your cheeses with style",
                 image:
                   "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=600&h=400&fit=crop",
               },
