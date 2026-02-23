@@ -1,71 +1,77 @@
-import { useState, type FormEvent } from "react";
+import { useState, useEffect, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
-import api from "../../services/api";
+import api, { apiService } from "../../services/api";
 
 interface AddProductFormProps {
   onProductAdded?: () => void;
 }
 
-const COLOR_OPTIONS = [
-  { value: "natural", label: "Natural" },
-  { value: "black", label: "Black" },
-  { value: "white", label: "White" },
-  { value: "navy", label: "Navy" },
-  { value: "gray", label: "Gray" },
-  { value: "red", label: "Red" },
-  { value: "blue", label: "Blue" },
-  { value: "green", label: "Green" },
-  { value: "yellow", label: "Yellow" },
-  { value: "pink", label: "Pink" },
-];
-
-const SIZE_OPTIONS = [
-  { value: "XS", label: "XS" },
-  { value: "S", label: "S" },
-  { value: "M", label: "M" },
-  { value: "L", label: "L" },
-  { value: "XL", label: "XL" },
-  { value: "XXL", label: "XXL" },
-  { value: "One Size", label: "One Size" },
-];
+interface VariantAttribute {
+  name: string;
+  values: string[];
+  inputValue: string; // current input text for adding values
+}
 
 const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [categories, setCategories] = useState<
+    Array<{ value: string; label: string }>
+  >([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
 
   const [formData, setFormData] = useState({
     name: "",
     description: "",
     base_price: "",
     category: "other",
-    rating: "0",
-    review_count: "0",
     is_active: true,
     is_personalized: false,
     minimum_quantity: "1",
+    maximum_quantity: "100",
   });
 
   const [imageUrls, setImageUrls] = useState<string[]>([""]);
-  const [selectedColors, setSelectedColors] = useState<string[]>([]);
-  const [selectedSizes, setSelectedSizes] = useState<string[]>([]);
+  const [variantAttributes, setVariantAttributes] = useState<VariantAttribute[]>([]);
   const [defaultStock, setDefaultStock] = useState(10);
   const [defaultPriceAdjustment, setDefaultPriceAdjustment] = useState(0);
-  const [setOptions, setSetOptions] = useState<
-    Array<{ label: string; value: string; priceAdjustment: number }>
-  >([]);
-  const [addOns, setAddOns] = useState<
-    Array<{ label: string; priceAdjustment: number }>
-  >([]);
 
-  const ADDON_OPTIONS = [
-    { label: "Gift Box with Name", value: "gift_box_with_name" },
-    { label: "Gift Box w/out Name", value: "gift_box_without_name" },
-  ];
+  // Fetch categories from backend
+  useEffect(() => {
+    const fetchCategories = async () => {
+      try {
+        setCategoriesLoading(true);
+        const response = await apiService.getCategories();
+        // Ensure response is an array
+        const categoryArray = Array.isArray(response) ? response : [];
+        const categoryOptions = categoryArray.map((cat) => ({
+          value: cat.slug,
+          label: cat.name,
+        }));
+        setCategories(categoryOptions);
+        // Set default category if empty and we have categories
+        if (categoryOptions.length > 0 && !formData.category) {
+          setFormData((prev) => ({
+            ...prev,
+            category: categoryOptions[0].value,
+          }));
+        }
+      } catch (err) {
+        console.error("Failed to fetch categories:", err);
+        setCategories([]);
+      } finally {
+        setCategoriesLoading(false);
+      }
+    };
+
+    fetchCategories();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleInputChange = (
     e: React.ChangeEvent<
@@ -98,88 +104,67 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
     }
   };
 
-  const toggleColor = (color: string) => {
-    setSelectedColors((prev) =>
-      prev.includes(color) ? prev.filter((c) => c !== color) : [...prev, color],
+  // --- Dynamic variant attribute handlers ---
+  const addAttribute = () => {
+    setVariantAttributes((prev) => [
+      ...prev,
+      { name: "", values: [], inputValue: "" },
+    ]);
+  };
+
+  const removeAttribute = (index: number) => {
+    setVariantAttributes((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const updateAttributeName = (index: number, name: string) => {
+    setVariantAttributes((prev) =>
+      prev.map((attr, i) => (i === index ? { ...attr, name } : attr)),
     );
   };
 
-  const toggleSize = (size: string) => {
-    setSelectedSizes((prev) =>
-      prev.includes(size) ? prev.filter((s) => s !== size) : [...prev, size],
+  const updateAttributeInput = (index: number, inputValue: string) => {
+    setVariantAttributes((prev) =>
+      prev.map((attr, i) => (i === index ? { ...attr, inputValue } : attr)),
     );
   };
 
-  const updateSetOption = (
-    index: number,
-    field: "label" | "priceAdjustment",
-    value: string,
-  ) => {
-    setSetOptions((prev) =>
-      prev.map((option, i) => {
-        if (i === index) {
-          if (field === "label") {
-            // Auto-generate value from label
-            const autoValue = value
-              .toLowerCase()
-              .replace(/[^a-z0-9\s]/g, "")
-              .trim()
-              .replace(/\s+/g, "_");
-            return {
-              ...option,
-              label: value,
-              value: autoValue,
-            };
-          } else if (field === "priceAdjustment") {
-            return {
-              ...option,
-              priceAdjustment: parseFloat(value) || 0,
-            };
-          }
-        }
-        return option;
+  const addAttributeValue = (index: number) => {
+    setVariantAttributes((prev) =>
+      prev.map((attr, i) => {
+        if (i !== index) return attr;
+        const trimmed = attr.inputValue.trim();
+        if (!trimmed || attr.values.includes(trimmed)) return attr;
+        return { ...attr, values: [...attr.values, trimmed], inputValue: "" };
       }),
     );
   };
 
-  const addSetOption = () => {
-    setSetOptions((prev) => [
-      ...prev,
-      { label: "", value: "", priceAdjustment: 0 },
-    ]);
-  };
-
-  const removeSetOption = (index: number) => {
-    setSetOptions((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const toggleAddOn = (addonLabel: string) => {
-    const exists = addOns.find((a) => a.label === addonLabel);
-    if (exists) {
-      setAddOns((prev) => prev.filter((a) => a.label !== addonLabel));
-    } else {
-      setAddOns((prev) => [...prev, { label: addonLabel, priceAdjustment: 0 }]);
-    }
-  };
-
-  const updateAddOnPrice = (label: string, price: number) => {
-    setAddOns((prev) =>
-      prev.map((addon) =>
-        addon.label === label ? { ...addon, priceAdjustment: price } : addon,
+  const removeAttributeValue = (attrIndex: number, valueIndex: number) => {
+    setVariantAttributes((prev) =>
+      prev.map((attr, i) =>
+        i === attrIndex
+          ? { ...attr, values: attr.values.filter((_, vi) => vi !== valueIndex) }
+          : attr,
       ),
     );
   };
 
-  // Generate variant combinations for display
-  const getVariantCombinations = () => {
-    const colors = selectedColors.length > 0 ? selectedColors : [""];
-    const sizes = selectedSizes.length > 0 ? selectedSizes : [""];
+  // Generate variant combinations from dynamic attributes (Cartesian product)
+  const getVariantCombinations = (): Record<string, string>[] => {
+    const validAttrs = variantAttributes.filter(
+      (a) => a.name.trim() && a.values.length > 0,
+    );
+    if (validAttrs.length === 0) return [{}];
 
-    const combinations: { color: string; size: string }[] = [];
-    for (const color of colors) {
-      for (const size of sizes) {
-        combinations.push({ color, size });
+    let combinations: Record<string, string>[] = [{}];
+    for (const attr of validAttrs) {
+      const next: Record<string, string>[] = [];
+      for (const combo of combinations) {
+        for (const value of attr.values) {
+          next.push({ ...combo, [attr.name]: value });
+        }
       }
+      combinations = next;
     }
     return combinations;
   };
@@ -206,6 +191,10 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
       const validImageUrls = imageUrls.filter((url) => url.trim() !== "");
 
       // Create product
+      const variantAttrDefs = variantAttributes
+        .filter((a) => a.name.trim() && a.values.length > 0)
+        .map((a) => ({ name: a.name.trim(), values: a.values }));
+
       const productData = {
         name: formData.name,
         description: formData.description,
@@ -213,24 +202,11 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
         category: formData.category,
         image_urls: validImageUrls,
         image_url: validImageUrls[0] || "",
-        rating: parseFloat(formData.rating),
-        review_count: parseInt(formData.review_count),
         is_active: formData.is_active,
         is_personalized: formData.is_personalized,
         minimum_quantity: parseInt(formData.minimum_quantity),
-        set_options: setOptions
-          .filter((option) => option.label.trim() !== "")
-          .map((option) => ({
-            label: option.label.trim(),
-            value: option.value.trim() || option.label.trim(),
-            price_adjustment: option.priceAdjustment || 0,
-          })),
-        add_ons: addOns
-          .filter((option) => option.label.trim() !== "")
-          .map((option) => ({
-            label: option.label.trim(),
-            price_adjustment: option.priceAdjustment || 0,
-          })),
+        maximum_quantity: parseInt(formData.maximum_quantity),
+        variant_attributes: variantAttrDefs,
       };
 
       console.log("Creating product with data:", productData);
@@ -238,21 +214,18 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
       const productId = productResponse.data.id;
       console.log("Product created with ID:", productId);
 
-      // Generate and create variants from selected colors and sizes
-      const colors = selectedColors.length > 0 ? selectedColors : [""];
-      const sizes = selectedSizes.length > 0 ? selectedSizes : [""];
-
-      for (const color of colors) {
-        for (const size of sizes) {
-          await api.post("/variants/", {
-            product: productId,
-            color: color || null,
-            size: size || null,
-            stock_quantity: defaultStock,
-            price_adjustment: defaultPriceAdjustment,
-            is_available: true,
-          });
-        }
+      // Generate and create variants from dynamic attribute combinations
+      const combinations = getVariantCombinations();
+      for (const combo of combinations) {
+        // Skip the empty combo if no attributes defined
+        if (Object.keys(combo).length === 0 && variantAttrDefs.length === 0) continue;
+        await api.post("/variants/", {
+          product: productId,
+          attributes: combo,
+          stock_quantity: defaultStock,
+          price_adjustment: defaultPriceAdjustment,
+          is_available: true,
+        });
       }
 
       setSuccess(true);
@@ -272,19 +245,15 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
         description: "",
         base_price: "",
         category: "other",
-        rating: "0",
-        review_count: "0",
         is_active: true,
         is_personalized: false,
         minimum_quantity: "1",
+        maximum_quantity: "100",
       });
       setImageUrls([""]);
-      setSelectedColors([]);
-      setSelectedSizes([]);
+      setVariantAttributes([]);
       setDefaultStock(10);
       setDefaultPriceAdjustment(0);
-      setSetOptions([]);
-      setAddOns([]);
     } catch (err: unknown) {
       console.error("Error creating product:", err);
       let errorMessage = "Failed to create product";
@@ -416,51 +385,27 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
               <label className="text-sm font-medium text-foreground">
                 Category *
               </label>
-              <Select
-                name="category"
-                value={formData.category}
-                onChange={handleInputChange}
-                options={[
-                  { value: "tote-bags", label: "Tote Bags" },
-                  { value: "mugs", label: "Mugs" },
-                  { value: "shirts", label: "Shirts" },
-                  { value: "hoodies", label: "Hoodies" },
-                  { value: "hats", label: "Hats" },
-                  { value: "other", label: "Other" },
-                ]}
-              />
+              {categoriesLoading ? (
+                <div className="text-sm text-muted-foreground px-3 py-2 rounded-md border border-input bg-background">
+                  Loading categories...
+                </div>
+              ) : categories.length === 0 ? (
+                <div className="text-sm text-destructive px-3 py-2 rounded-md border border-destructive bg-destructive/10">
+                  No categories available. Please create categories first.
+                </div>
+              ) : (
+                <Select
+                  name="category"
+                  value={formData.category}
+                  onChange={handleInputChange}
+                  options={categories}
+                  required
+                />
+              )}
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">
-                Rating
-              </label>
-              <Input
-                type="number"
-                name="rating"
-                value={formData.rating}
-                onChange={handleInputChange}
-                step="0.1"
-                min="0"
-                max="5"
-                placeholder="4.8"
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">
-                Review Count
-              </label>
-              <Input
-                type="number"
-                name="review_count"
-                value={formData.review_count}
-                onChange={handleInputChange}
-                min="0"
-                placeholder="120"
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">
-                Minimum Quantity
+                Minimum Order Quantity
               </label>
               <Input
                 type="number"
@@ -469,6 +414,19 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
                 onChange={handleInputChange}
                 min="1"
                 placeholder="1"
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">
+                Maximum Order Quantity
+              </label>
+              <Input
+                type="number"
+                name="maximum_quantity"
+                value={formData.maximum_quantity}
+                onChange={handleInputChange}
+                min="1"
+                placeholder="100"
               />
             </div>
             <label className="flex items-center gap-3 rounded-lg border border-border/60 bg-muted/40 px-4 py-3">
@@ -566,91 +524,122 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
             <div>
               <h2 className="text-lg font-semibold">Variants</h2>
               <p className="text-sm text-muted-foreground">
-                Pick colors and sizes. A variant will be created for each
-                combination.
+                Define attributes (e.g. Color, Size) and their values. A variant
+                is created for every combination.
               </p>
             </div>
             <div className="text-right text-sm text-muted-foreground">
               {getVariantCombinations().length} variants
             </div>
           </div>
-          <div className="grid gap-6 px-6 py-6 md:grid-cols-2">
-            <div className="space-y-3">
-              <h3 className="text-sm font-semibold text-foreground">Colors</h3>
-              <div className="flex flex-wrap gap-2">
-                {COLOR_OPTIONS.map((color) => {
-                  const isSelected = selectedColors.includes(color.value);
-                  return (
-                    <Button
-                      key={color.value}
-                      type="button"
-                      size="sm"
-                      variant={isSelected ? "default" : "outline"}
-                      className="flex items-center gap-2"
-                      onClick={() => toggleColor(color.value)}
+          <div className="grid gap-6 px-6 py-6">
+            {/* Dynamic attribute rows */}
+            {variantAttributes.map((attr, attrIdx) => (
+              <div
+                key={attrIdx}
+                className="rounded-lg border border-border/60 bg-muted/20 p-4 space-y-3"
+              >
+                <div className="flex items-center gap-3">
+                  <Input
+                    placeholder="Attribute name (e.g. Color, Size, Material)"
+                    value={attr.name}
+                    onChange={(e) =>
+                      updateAttributeName(attrIdx, e.target.value)
+                    }
+                    className="max-w-xs"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => removeAttribute(attrIdx)}
+                    className="text-destructive hover:text-destructive"
+                  >
+                    Remove
+                  </Button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {attr.values.map((val, valIdx) => (
+                    <span
+                      key={valIdx}
+                      className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-3 py-1 text-xs font-medium text-foreground shadow-sm"
                     >
-                      <span
-                        className="h-4 w-4 rounded-full border border-border"
-                        style={{
-                          background:
-                            color.value === "natural" ? "#f5f5dc" : color.value,
-                        }}
-                      />
-                      {color.label}
+                      {val}
+                      <button
+                        type="button"
+                        onClick={() => removeAttributeValue(attrIdx, valIdx)}
+                        className="ml-1 text-muted-foreground hover:text-destructive"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                  <form
+                    className="flex items-center gap-1"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      addAttributeValue(attrIdx);
+                    }}
+                  >
+                    <Input
+                      placeholder="Add value…"
+                      value={attr.inputValue}
+                      onChange={(e) =>
+                        updateAttributeInput(attrIdx, e.target.value)
+                      }
+                      className="h-8 w-32 text-xs"
+                    />
+                    <Button type="submit" variant="outline" size="sm">
+                      +
                     </Button>
-                  );
-                })}
+                  </form>
+                </div>
+              </div>
+            ))}
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={addAttribute}
+              className="w-fit"
+            >
+              + Add attribute
+            </Button>
+
+            <div className="grid gap-6 md:grid-cols-2">
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-foreground">
+                  Stock quantity per variant
+                </label>
+                <Input
+                  type="number"
+                  value={defaultStock}
+                  onChange={(e) =>
+                    setDefaultStock(parseInt(e.target.value) || 0)
+                  }
+                  min="0"
+                  className="md:w-60"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-foreground">
+                  Price adjustment
+                </label>
+                <Input
+                  type="number"
+                  value={defaultPriceAdjustment}
+                  onChange={(e) =>
+                    setDefaultPriceAdjustment(parseFloat(e.target.value) || 0)
+                  }
+                  step="0.01"
+                  className="md:w-60"
+                />
               </div>
             </div>
 
-            <div className="space-y-3">
-              <h3 className="text-sm font-semibold text-foreground">Sizes</h3>
-              <div className="flex flex-wrap gap-2">
-                {SIZE_OPTIONS.map((size) => {
-                  const isSelected = selectedSizes.includes(size.value);
-                  return (
-                    <Button
-                      key={size.value}
-                      type="button"
-                      size="sm"
-                      variant={isSelected ? "default" : "outline"}
-                      onClick={() => toggleSize(size.value)}
-                    >
-                      {size.label}
-                    </Button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">
-                Stock quantity per variant
-              </label>
-              <Input
-                type="number"
-                value={defaultStock}
-                onChange={(e) => setDefaultStock(parseInt(e.target.value) || 0)}
-                min="0"
-                className="md:w-60"
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">
-                Price adjustment
-              </label>
-              <Input
-                type="number"
-                value={defaultPriceAdjustment}
-                onChange={(e) =>
-                  setDefaultPriceAdjustment(parseFloat(e.target.value) || 0)
-                }
-                step="0.01"
-                className="md:w-60"
-              />
-            </div>
-
-            <div className="md:col-span-2 rounded-lg border border-dashed border-border/80 bg-muted/30 p-4">
+            <div className="rounded-lg border border-dashed border-border/80 bg-muted/30 p-4">
               <p className="text-sm font-semibold text-foreground mb-2">
                 Variants preview
               </p>
@@ -663,7 +652,9 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
                         key={idx}
                         className="rounded-full border border-border bg-background px-3 py-1 text-xs text-foreground shadow-sm"
                       >
-                        {combo.color || "No color"} / {combo.size || "No size"}
+                        {Object.entries(combo)
+                          .map(([k, v]) => `${k}: ${v}`)
+                          .join(" / ")}
                       </span>
                     ))}
                   {getVariantCombinations().length > 20 ? (
@@ -674,164 +665,8 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
                 </div>
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  Select at least one color or size to generate variants.
+                  Add at least one attribute with values to generate variants.
                 </p>
-              )}
-            </div>
-          </div>
-        </section>
-
-        <section className="rounded-xl border border-border/60 bg-card shadow-sm">
-          <div className="border-b border-border/60 px-6 py-4">
-            <h2 className="text-lg font-semibold">Sets & Add-ons</h2>
-            <p className="text-sm text-muted-foreground">
-              Mirror the product option groups shown on the product page.
-            </p>
-          </div>
-          <div className="px-6 py-6 space-y-6">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-semibold text-foreground">
-                    Set options
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    Use a value that matches variant types if needed.
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={addSetOption}
-                >
-                  + Add set
-                </Button>
-              </div>
-              {setOptions.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No set options added yet.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {setOptions.map((option, index) => (
-                    <div
-                      key={`set-${index}`}
-                      className="grid gap-3 rounded-lg border border-border/60 bg-muted/30 p-4 md:grid-cols-2"
-                    >
-                      <div className="space-y-1">
-                        <label className="text-xs font-medium text-foreground">
-                          Label
-                        </label>
-                        <Input
-                          value={option.label}
-                          onChange={(e) =>
-                            updateSetOption(index, "label", e.target.value)
-                          }
-                          placeholder="Engrave Complete set"
-                        />
-                        <p className="text-xs text-muted-foreground mt-1">
-                          Value: {option.value || "(auto-generated)"}
-                        </p>
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-xs font-medium text-foreground">
-                          Price adjust
-                        </label>
-                        <Input
-                          type="number"
-                          value={option.priceAdjustment}
-                          onChange={(e) =>
-                            updateSetOption(
-                              index,
-                              "priceAdjustment",
-                              e.target.value,
-                            )
-                          }
-                          step="0.01"
-                          placeholder="0.00"
-                        />
-                      </div>
-                      <div className="md:col-span-2 flex justify-end">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => removeSetOption(index)}
-                        >
-                          Remove
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <h3 className="text-sm font-semibold text-foreground">
-                  Add-ons
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  Select which add-ons are available for this product.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {ADDON_OPTIONS.map((addon) => {
-                  const isSelected = addOns.some(
-                    (a) => a.label === addon.label,
-                  );
-                  return (
-                    <Button
-                      key={addon.value}
-                      type="button"
-                      size="sm"
-                      variant={isSelected ? "default" : "outline"}
-                      onClick={() => toggleAddOn(addon.label)}
-                    >
-                      {addon.label}
-                    </Button>
-                  );
-                })}
-              </div>
-
-              {addOns.length > 0 && (
-                <div className="space-y-3 mt-4">
-                  <p className="text-sm font-medium text-foreground">
-                    Price adjustments
-                  </p>
-                  {addOns.map((addon) => (
-                    <div
-                      key={addon.label}
-                      className="grid gap-3 rounded-lg border border-border/60 bg-muted/30 p-4 md:grid-cols-2"
-                    >
-                      <div className="flex items-center">
-                        <p className="text-sm font-medium text-foreground">
-                          {addon.label}
-                        </p>
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-xs font-medium text-foreground">
-                          Price adjust
-                        </label>
-                        <Input
-                          type="number"
-                          value={addon.priceAdjustment}
-                          onChange={(e) =>
-                            updateAddOnPrice(
-                              addon.label,
-                              parseFloat(e.target.value) || 0,
-                            )
-                          }
-                          step="0.01"
-                          placeholder="0.00"
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
               )}
             </div>
           </div>

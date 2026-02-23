@@ -22,99 +22,24 @@ const Product: React.FC = () => {
   const [reviews, setReviews] = useState<ReviewResponse[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(true);
   const [loading, setLoading] = useState(true);
-  const [selectedSize, setSelectedSize] = useState<string>("");
-  const [selectedColor, setSelectedColor] = useState<string>("");
-  const [selectedVariationType, setSelectedVariationType] =
-    useState<string>("");
-  const [selectedSetOption, setSelectedSetOption] = useState<string>("");
-  const [selectedAddOn, setSelectedAddOn] = useState<string>("");
+  const [selectedAttributes, setSelectedAttributes] = useState<
+    Record<string, string>
+  >({});
   const [selectedDesignType, setSelectedDesignType] =
     useState<string>("pre-made");
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
 
-  // Get available variation types from product variants
-  const getAvailableVariationTypes = (): Array<{
-    value: string;
-    label: string;
-  }> => {
-    if (!product?.variants) return [];
-
-    const variationTypeLabels: Record<string, string> = {
-      no_engrave: "NO Engrave",
-      engraved_board_only: "Engraved Board only",
-      engraved_board_knives: "Engrave Board&Knives",
-      engraved_complete_set: "Engrave Complete set",
-      engraved: "Engraved",
-      standard: "Standard",
-    };
-
-    const types = new Set<string>();
-    product.variants.forEach((v) => {
-      if (v.variation_type && v.variation_type !== "standard") {
-        types.add(v.variation_type);
-      }
-    });
-
-    return Array.from(types).map((type) => ({
-      value: type,
-      label: variationTypeLabels[type] || type,
-    }));
-  };
-
   // Helper function to check if current selection is personalized
   const isCurrentSelectionPersonalized = (): boolean => {
     if (!product) return false;
 
-    // If "No Engrave" is selected in variation type, always allow multiple quantities
-    if (selectedVariationType === "no_engrave") return false;
-
-    // If "No Engrave" is selected in set options, always allow multiple quantities
-    if (
-      selectedSetOption &&
-      (selectedSetOption.toLowerCase().includes("no") ||
-        selectedSetOption.toLowerCase().includes("without"))
-    ) {
-      return false;
-    }
-
-    // Design type selection overrides all other settings
-    // If user explicitly chooses "Pre-Made", allow multiple quantities
+    // Design type selection overrides product setting
     if (selectedDesignType === "pre-made") return false;
-
-    // If user explicitly chooses "Personalized", limit to 1
     if (selectedDesignType === "personalized") return true;
 
-    // Fallback: Check if product itself is personalized
-    if (product.isPersonalized) return true;
-
-    // Check if selected variant is personalized based on variation_type
-    if (product.variants) {
-      const matchingVariant = product.variants.find(
-        (v) =>
-          (selectedColor ? v.color === selectedColor : !v.color) &&
-          (selectedSize ? v.size === selectedSize : !v.size) &&
-          (selectedVariationType
-            ? v.variation_type === selectedVariationType
-            : !v.variation_type || v.variation_type === "standard"),
-      );
-
-      if (matchingVariant) {
-        // Check if variant is any engraved type or has is_personalized flag
-        const engravedTypes = [
-          "engraved",
-          "engraved_board_only",
-          "engraved_board_knives",
-          "engraved_complete_set",
-        ];
-        return (
-          engravedTypes.includes(matchingVariant.variation_type) ||
-          matchingVariant.is_personalized
-        );
-      }
-    }
-
-    return false;
+    // Fall back to product-level personalization flag
+    return product.isPersonalized || false;
   };
 
   // Get max quantity based on personalization
@@ -133,18 +58,12 @@ const Product: React.FC = () => {
       setQuantity(1);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    selectedColor,
-    selectedSize,
-    selectedVariationType,
-    selectedDesignType,
-    product,
-  ]);
+  }, [selectedAttributes, selectedDesignType, product]);
 
-  // Reset image to first when set option or variation type changes
+  // Reset image to first when attributes change
   useEffect(() => {
     setSelectedImageIndex(0);
-  }, [selectedSetOption, selectedVariationType]);
+  }, [selectedAttributes]);
 
   // Fetch product data
   useEffect(() => {
@@ -154,33 +73,16 @@ const Product: React.FC = () => {
         const data = await apiService.getProductById(productSlug);
         setProduct(data);
 
-        // Set default selections based on available data
-        if (data.colors && data.colors.length > 0) {
-          setSelectedColor(data.colors[0]);
-        }
-        if (data.sizes && data.sizes.length > 0) {
-          setSelectedSize(data.sizes[0]);
-        }
-
-        // Set default variation type if variants exist with variation_type
-        if (data.variants && data.variants.length > 0) {
-          const varTypesAvailable = new Set(
-            data.variants
-              .map((v) => v.variation_type)
-              .filter((t) => t && t !== "standard"),
-          );
-          if (varTypesAvailable.size > 0) {
-            const firstVarType = Array.from(varTypesAvailable)[0];
-            if (firstVarType) {
-              setSelectedVariationType(firstVarType);
+        // Set default selections based on available variant attributes
+        const defaultAttrs: Record<string, string> = {};
+        if (data.variantAttributes && data.variantAttributes.length > 0) {
+          data.variantAttributes.forEach((attr) => {
+            if (attr.values && attr.values.length > 0) {
+              defaultAttrs[attr.name] = attr.values[0];
             }
-          }
+          });
         }
-
-        // Set default set option if available
-        if (data.setOptions && data.setOptions.length > 0) {
-          setSelectedSetOption(data.setOptions[0].value);
-        }
+        setSelectedAttributes(defaultAttrs);
 
         // Set initial quantity to minimum quantity
         if (data.minimumQuantity && data.minimumQuantity > 1) {
@@ -244,23 +146,6 @@ const Product: React.FC = () => {
   };
 
   const productImages = getProductImages();
-
-  const setOptions = (product?.setOptions || [])
-    .map((option) => ({
-      label: option.label?.trim() || option.value?.trim() || "",
-      value: option.value?.trim() || option.label?.trim() || "",
-      priceAdjustment: option.priceAdjustment || 0,
-    }))
-    .filter((option) => option.label !== "" && option.value !== "");
-
-  const addOns = (product?.addOns || [])
-    .map((option) => ({
-      label: option.label?.trim() || "",
-      priceAdjustment: option.priceAdjustment || 0,
-    }))
-    .filter((option) => option.label !== "");
-
-  const variationTypes = getAvailableVariationTypes();
 
   // Calculate average rating from reviews
   const averageRating =
@@ -484,213 +369,128 @@ const Product: React.FC = () => {
 
             {/* Product Options Container */}
             <div className="space-y-6 border-t border-b border-border/50 py-8">
-              {/* Size Selection */}
-              {product.sizes && product.sizes.length > 0 && (
-                <div>
-                  <label className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">
-                    Size
-                  </label>
-                  <div className="flex flex-wrap gap-3">
-                    {product.sizes.map((size) => (
-                      <button
-                        key={size}
-                        onClick={() => setSelectedSize(size)}
-                        className={`px-6 py-3 rounded-full border-2 font-semibold text-base transition-all duration-300 ${
-                          selectedSize === size
-                            ? "bg-primary text-primary-foreground border-primary scale-105 shadow-lg"
-                            : "border-border text-foreground hover:border-primary hover:scale-105 hover:shadow-md"
-                        }`}
-                      >
-                        {size}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+              {/* Dynamic Attribute Selectors */}
+              {product.variantAttributes && product.variantAttributes.map((attr) => {
+                // Special rendering for Color attribute — show color swatches
+                if (attr.name.toLowerCase() === "color") {
+                  const colorMap: Record<
+                    string,
+                    { bg: string; border: string }
+                  > = {
+                    black: { bg: "bg-black", border: "border-black" },
+                    white: { bg: "bg-white", border: "border-gray-300" },
+                    blue: { bg: "bg-blue-500", border: "border-blue-500" },
+                    red: { bg: "bg-red-500", border: "border-red-500" },
+                    green: { bg: "bg-green-500", border: "border-green-500" },
+                    yellow: { bg: "bg-yellow-500", border: "border-yellow-500" },
+                    pink: { bg: "bg-pink-500", border: "border-pink-500" },
+                    gray: { bg: "bg-gray-500", border: "border-gray-500" },
+                    navy: { bg: "bg-blue-900", border: "border-blue-900" },
+                    natural: { bg: "bg-amber-100", border: "border-amber-200" },
+                  };
 
-              {/* Color Selection */}
-              {product.colors && product.colors.length > 0 && (
-                <div>
-                  <label className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">
-                    Color
-                  </label>
-                  <div className="flex flex-wrap gap-4">
-                    {product.colors.map((color) => {
-                      const colorMap: Record<
-                        string,
-                        { bg: string; border: string }
-                      > = {
-                        black: { bg: "bg-black", border: "border-black" },
-                        white: { bg: "bg-white", border: "border-gray-300" },
-                        blue: { bg: "bg-blue-500", border: "border-blue-500" },
-                        red: { bg: "bg-red-500", border: "border-red-500" },
-                        green: {
-                          bg: "bg-green-500",
-                          border: "border-green-500",
-                        },
-                        yellow: {
-                          bg: "bg-yellow-500",
-                          border: "border-yellow-500",
-                        },
-                        pink: { bg: "bg-pink-500", border: "border-pink-500" },
-                        gray: { bg: "bg-gray-500", border: "border-gray-500" },
-                        navy: { bg: "bg-blue-900", border: "border-blue-900" },
-                        natural: {
-                          bg: "bg-amber-100",
-                          border: "border-amber-200",
-                        },
-                      };
-                      const colorStyle = colorMap[color.toLowerCase()] || {
-                        bg: "bg-gray-400",
-                        border: "border-gray-400",
-                      };
-                      return (
-                        <button
-                          key={color}
-                          onClick={() => setSelectedColor(color)}
-                          className={`size-12 rounded-full border-3 transition-all duration-300 ${colorStyle.bg} ${colorStyle.border} ${
-                            selectedColor === color
-                              ? "ring-2 ring-offset-2 ring-primary scale-110 shadow-md"
-                              : "hover:scale-110 hover:ring-2 hover:ring-offset-2 hover:ring-primary/50"
-                          }`}
-                          aria-label={color}
-                          title={color}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+                  return (
+                    <div key={attr.name}>
+                      <label className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">
+                        {attr.name}
+                      </label>
+                      <div className="flex flex-wrap gap-4">
+                        {attr.values.map((value) => {
+                          const colorStyle = colorMap[value.toLowerCase()] || {
+                            bg: "bg-gray-400",
+                            border: "border-gray-400",
+                          };
+                          return (
+                            <button
+                              key={value}
+                              onClick={() =>
+                                setSelectedAttributes((prev) => ({
+                                  ...prev,
+                                  [attr.name]: value,
+                                }))
+                              }
+                              className={`size-12 rounded-full border-3 transition-all duration-300 ${colorStyle.bg} ${colorStyle.border} ${
+                                selectedAttributes[attr.name] === value
+                                  ? "ring-2 ring-offset-2 ring-primary scale-110 shadow-md"
+                                  : "hover:scale-110 hover:ring-2 hover:ring-offset-2 hover:ring-primary/50"
+                              }`}
+                              aria-label={value}
+                              title={value}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                }
 
-              {/* Variation Type Selection */}
-              {variationTypes.length > 0 && (
-                <div>
-                  <label className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">
-                    Type
-                  </label>
-                  <div className="flex flex-wrap gap-3">
-                    {variationTypes.map((varType) => (
-                      <button
-                        key={varType.value}
-                        onClick={() => setSelectedVariationType(varType.value)}
-                        className={`px-6 py-3 rounded-full border-2 font-semibold text-base transition-all duration-300 ${
-                          selectedVariationType === varType.value
-                            ? "bg-primary text-primary-foreground border-primary scale-105 shadow-md"
-                            : "border-border text-foreground hover:border-primary hover:scale-105"
-                        }`}
-                      >
-                        {varType.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Set Options Selection */}
-              {setOptions.length > 0 && (
-                <div>
-                  <label className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">
-                    Set
-                  </label>
-                  <div className="flex flex-wrap gap-3">
-                    {setOptions.map((option) => (
-                      <button
-                        key={option.value}
-                        onClick={() => setSelectedSetOption(option.value)}
-                        className={`px-6 py-3 rounded-full border-2 font-semibold text-base transition-all duration-300 ${
-                          selectedSetOption === option.value
-                            ? "bg-primary text-primary-foreground border-primary scale-105 shadow-lg"
-                            : "border-border text-foreground hover:border-primary hover:scale-105 hover:shadow-md"
-                        }`}
-                      >
-                        {option.label}
-                        {option.priceAdjustment ? (
-                          <span className="ml-2 text-xs opacity-80">
-                            +₱{option.priceAdjustment}
-                          </span>
-                        ) : null}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Add-ons */}
-              {addOns.length > 0 && (
-                <div>
-                  <div className="flex items-center justify-between mb-4">
-                    <label className="font-semibold text-foreground text-sm tracking-wide uppercase opacity-90">
-                      Add-ons
+                // Default rendering for other attributes — button pills
+                return (
+                  <div key={attr.name}>
+                    <label className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">
+                      {attr.name}
                     </label>
-                    <span className="text-xs text-muted-foreground bg-muted px-2.5 py-1.5 rounded-full font-medium">
-                      Optional
-                    </span>
+                    <div className="flex flex-wrap gap-3">
+                      {attr.values.map((value) => (
+                        <button
+                          key={value}
+                          onClick={() =>
+                            setSelectedAttributes((prev) => ({
+                              ...prev,
+                              [attr.name]: value,
+                            }))
+                          }
+                          className={`px-6 py-3 rounded-full border-2 font-semibold text-base transition-all duration-300 ${
+                            selectedAttributes[attr.name] === value
+                              ? "bg-primary text-primary-foreground border-primary scale-105 shadow-lg"
+                              : "border-border text-foreground hover:border-primary hover:scale-105 hover:shadow-md"
+                          }`}
+                        >
+                          {value}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="flex flex-wrap gap-3">
-                    {addOns.map((option) => (
-                      <button
-                        key={option.label}
-                        onClick={() =>
-                          setSelectedAddOn(
-                            selectedAddOn === option.label ? "" : option.label,
-                          )
-                        }
-                        className={`px-6 py-3 rounded-full border-2 font-semibold text-base transition-all duration-300 ${
-                          selectedAddOn === option.label
-                            ? "bg-primary text-primary-foreground border-primary scale-105 shadow-lg"
-                            : "border-border text-foreground hover:border-primary hover:scale-105 hover:shadow-md"
-                        }`}
-                      >
-                        {option.label}
-                        {option.priceAdjustment ? (
-                          <span className="ml-2 text-xs opacity-80">
-                            +₱{option.priceAdjustment}
-                          </span>
-                        ) : null}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+                );
+              })}
             </div>
-            {/* Design Type Selection - Only show if not "No Engrave" */}
-            {selectedVariationType !== "no_engrave" &&
-              !selectedSetOption.toLowerCase().includes("no") &&
-              !selectedSetOption.toLowerCase().includes("without") && (
-                <div className="space-y-3">
-                  <h3 className="font-semibold text-foreground text-sm tracking-wide uppercase opacity-90">
-                    Design Type
-                  </h3>
-                  <div className="flex gap-3">
-                    <button
-                      onClick={() => setSelectedDesignType("pre-made")}
-                      className={`flex-1 px-4 py-3 rounded-full border-2 text-xs font-semibold transition-all duration-300 ${
-                        selectedDesignType === "pre-made"
-                          ? "bg-primary text-primary-foreground border-primary shadow-lg"
-                          : "border-border text-foreground hover:border-primary hover:shadow-md"
-                      }`}
-                    >
-                      Pre-Made Design
-                    </button>
 
-                    <button
-                      onClick={() => {
-                        setSelectedDesignType("personalized");
-                        if (quantity > 1) {
-                          setQuantity(1);
-                        }
-                      }}
-                      className={`flex-1 px-4 py-3 rounded-full border-2 text-xs font-semibold transition-all duration-300 relative ${
-                        selectedDesignType === "personalized"
-                          ? "bg-primary text-primary-foreground border-primary shadow-lg"
-                          : "border-border text-foreground hover:border-primary hover:shadow-md"
-                      }`}
-                    >
-                      Personalized Design
-                    </button>
-                  </div>
+            {/* Design Type Selection - Only show if personalized */}
+            {product.isPersonalized && (
+              <div className="space-y-3">
+                <h3 className="font-semibold text-foreground text-sm tracking-wide uppercase opacity-90">
+                  Design Type
+                </h3>
+                <div className="flex gap-3">
+                  <button
+                    onClick={() => setSelectedDesignType("pre-made")}
+                    className={`flex-1 px-4 py-3 rounded-full border-2 text-xs font-semibold transition-all duration-300 ${
+                      selectedDesignType === "pre-made"
+                        ? "bg-primary text-primary-foreground border-primary shadow-lg"
+                        : "border-border text-foreground hover:border-primary hover:shadow-md"
+                    }`}
+                  >
+                    Pre-Made Design
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setSelectedDesignType("personalized");
+                      if (quantity > 1) {
+                        setQuantity(1);
+                      }
+                    }}
+                    className={`flex-1 px-4 py-3 rounded-full border-2 text-xs font-semibold transition-all duration-300 relative ${
+                      selectedDesignType === "personalized"
+                        ? "bg-primary text-primary-foreground border-primary shadow-lg"
+                        : "border-border text-foreground hover:border-primary hover:shadow-md"
+                    }`}
+                  >
+                    Personalized Design
+                  </button>
                 </div>
-              )}
+              </div>
+            )}
 
             {/* Quantity */}
             <div className="space-y-3">
@@ -749,53 +549,24 @@ const Product: React.FC = () => {
               <div className="flex items-stretch gap-3">
                 <button
                   onClick={async () => {
-                    // Build variant display string
-                    const variantParts: string[] = [];
-                    if (selectedColor) variantParts.push(selectedColor);
-                    if (selectedSize) variantParts.push(selectedSize);
-                    if (selectedVariationType) {
-                      const variationTypeLabels: Record<string, string> = {
-                        no_engrave: "NO Engrave",
-                        engraved_board_only: "Engraved Board only",
-                        engraved_board_knives: "Engrave Board&Knives",
-                        engraved_complete_set: "Engrave Complete set",
-                        engraved: "Engraved",
-                      };
-                      variantParts.push(
-                        variationTypeLabels[selectedVariationType] ||
-                          selectedVariationType,
-                      );
-                    }
-                    if (selectedSetOption) {
-                      const setOptionLabel = setOptions.find(
-                        (opt) => opt.value === selectedSetOption,
-                      )?.label;
-                      if (setOptionLabel) {
-                        variantParts.push(setOptionLabel);
-                      }
-                    }
-                    if (selectedAddOn) {
-                      variantParts.push(`Add-on: ${selectedAddOn}`);
-                    }
+                    // Build variant display string from selected attributes
+                    const variantParts: string[] = Object.entries(
+                      selectedAttributes,
+                    ).map(([key, value]) => `${key}: ${value}`);
                     const variant =
                       variantParts.length > 0
                         ? variantParts.join(" - ")
                         : undefined;
 
-                    // Find the matching variant ID
+                    // Find the matching variant by comparing attributes
                     let variantId: number | undefined;
                     if (product.variants && product.variants.length > 0) {
-                      const matchingVariant = product.variants.find(
-                        (v) =>
-                          (selectedColor
-                            ? v.color === selectedColor
-                            : !v.color) &&
-                          (selectedSize ? v.size === selectedSize : !v.size) &&
-                          (selectedVariationType
-                            ? v.variation_type === selectedVariationType
-                            : !v.variation_type ||
-                              v.variation_type === "standard"),
-                      );
+                      const matchingVariant = product.variants.find((v) => {
+                        // Check if all selected attributes match
+                        return Object.keys(selectedAttributes).every(
+                          (key) => v.attributes[key] === selectedAttributes[key],
+                        );
+                      });
                       variantId = matchingVariant?.id;
                     }
 
@@ -864,15 +635,14 @@ const Product: React.FC = () => {
                   />
                 </button>
               </div>
-              {!selectedSetOption.toLowerCase().includes("no") &&
-                !selectedSetOption.toLowerCase().includes("without") && (
-                  <Link
-                    to={`/design?category=${product.category}&locked=true`}
-                    className="w-full h-14 rounded-full border-2 border-border text-foreground text-base font-bold hover:border-primary/60 hover:bg-primary/5 hover:shadow-md transition-all duration-300 flex items-center justify-center"
-                  >
-                    Customize Design
-                  </Link>
-                )}
+              {product.isPersonalized && (
+                <Link
+                  to={`/design?category=${product.category}&locked=true`}
+                  className="w-full h-14 rounded-full border-2 border-border text-foreground text-base font-bold hover:border-primary/60 hover:bg-primary/5 hover:shadow-md transition-all duration-300 flex items-center justify-center"
+                >
+                  Customize Design
+                </Link>
+              )}
             </div>
 
             {/* Product Features */}

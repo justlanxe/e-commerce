@@ -319,11 +319,8 @@ class OrderViewSet(viewsets.GenericViewSet):
             for cart_item in cart_items:
                 variant_info = ''
                 if cart_item.variant:
-                    parts = []
-                    if cart_item.variant.color:
-                        parts.append(f"Color: {cart_item.variant.color}")
-                    if cart_item.variant.size:
-                        parts.append(f"Size: {cart_item.variant.size}")
+                    attrs = cart_item.variant.attributes or {}
+                    parts = [f"{k}: {v}" for k, v in attrs.items() if v]
                     variant_info = ', '.join(parts)
                 
                 OrderItem.objects.create(

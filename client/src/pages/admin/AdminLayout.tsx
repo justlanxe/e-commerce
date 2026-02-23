@@ -10,6 +10,7 @@ import AdminTestimonials from "./AdminTestimonials";
 import AdminSettings from "./AdminSettings";
 import AdminDesigns from "./AdminDesigns";
 import AddProductForm from "./AddProductForm";
+import AllCategoriesPage from "./AllCategoriesPage";
 import { apiService } from "../../services/api";
 import {
   mockSalesData,
@@ -56,6 +57,8 @@ export function AdminLayout() {
       setActiveSection("add-product");
     } else if (pathSegment === "products") {
       setActiveSection("products");
+    } else if (pathSegment === "categories") {
+      setActiveSection("categories");
     } else if (pathSegment === "users") {
       setActiveSection("users");
     } else if (pathSegment === "warehouses") {
@@ -139,19 +142,10 @@ export function AdminLayout() {
       const newProduct = await apiService.admin.createProduct({
         name: productData.name,
         description: productData.description,
-        category: productData.category,
+        category_id: productData.category,
         base_price: productData.price,
         image_url: productData.image || "",
         is_active: productData.status === "active",
-        set_options: (productData.setOptions || []).map((option) => ({
-          label: option.label?.trim() || "",
-          value: option.value?.trim() || option.label?.trim() || "",
-          price_adjustment: option.priceAdjustment || 0,
-        })),
-        add_ons: (productData.addOns || []).map((option) => ({
-          label: option.label?.trim() || "",
-          price_adjustment: option.priceAdjustment || 0,
-        })),
       });
       setProducts((prev) => [...prev, newProduct]);
       // Navigate back to products after successful creation
@@ -171,19 +165,14 @@ export function AdminLayout() {
       const updatedProduct = await apiService.admin.updateProduct(productId, {
         name: productData.name,
         description: productData.description,
-        category: productData.category,
+        category_id: productData.category,
         base_price: productData.price,
         image_url: productData.image || "",
+        image_urls: productData.images || [],
         is_active: productData.status === "active",
-        set_options: (productData.setOptions || []).map((option) => ({
-          label: option.label?.trim() || "",
-          value: option.value?.trim() || option.label?.trim() || "",
-          price_adjustment: option.priceAdjustment || 0,
-        })),
-        add_ons: (productData.addOns || []).map((option) => ({
-          label: option.label?.trim() || "",
-          price_adjustment: option.priceAdjustment || 0,
-        })),
+        minimum_quantity: productData.minimumQuantity,
+        maximum_quantity: productData.maximumQuantity,
+        variant_attributes: productData.variantAttributes,
       });
       setProducts((prev) =>
         prev.map((product) =>
@@ -373,6 +362,8 @@ export function AdminLayout() {
             onTogglePersonalized={handleTogglePersonalized}
           />
         );
+      case "categories":
+        return <AllCategoriesPage />;
       case "users":
         return (
           <AdminUsers

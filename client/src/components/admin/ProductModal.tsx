@@ -1,6 +1,15 @@
 import { useState, useEffect } from "react";
-import { X, Plus } from "lucide-react";
+import { X, Plus, Edit2, Save, Trash2 } from "lucide-react";
 import type { Product, ProductFormData } from "../../types/admin";
+import { apiService } from "../../services/api";
+import api from "../../services/api";
+import { useToast } from "../../context/ToastContext";
+
+interface VariantAttribute {
+  name: string;
+  values: string[];
+  inputValue: string;
+}
 
 interface ProductModalProps {
   isOpen: boolean;
@@ -17,12 +26,11 @@ const defaultFormData: ProductFormData = {
   price: 0,
   stock: 0,
   minimumQuantity: 1,
+  maximumQuantity: 100,
   image: "",
   status: "active",
   sku: "",
   tags: [],
-  setOptions: [],
-  addOns: [],
 };
 
 export function ProductModal({
@@ -33,13 +41,90 @@ export function ProductModal({
   mode,
 }: ProductModalProps) {
   const [formData, setFormData] = useState<ProductFormData>(defaultFormData);
+  const [imageUrls, setImageUrls] = useState<string[]>([""]);
 
   const [newTag, setNewTag] = useState("");
+  const [categories, setCategories] = useState<
+    Array<{ id: number; value: string; label: string }>
+  >([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
 
-  const setOptions = formData.setOptions || [];
-  const addOns = formData.addOns || [];
+  // Variant management state
+  const [variants, setVariants] = useState<
+    Array<{
+      id: number;
+      sku: string;
+      attributes: Record<string, string>;
+      price_adjustment: number;
+      stock_quantity: number;
+      is_available: boolean;
+    }>
+  >([]);
+  const [variantsLoading, setVariantsLoading] = useState(false);
+
+  // Variant editing state
+  const [editingVariantId, setEditingVariantId] = useState<number | null>(null);
+  const [editVariantData, setEditVariantData] = useState<
+    Partial<{
+      id: number;
+      sku: string;
+      attributes: Record<string, string>;
+      price_adjustment: number;
+      stock_quantity: number;
+      is_available: boolean;
+    }>
+  >({});
+
+  // Variant adding state
+  const [addingVariant, setAddingVariant] = useState(false);
+  const [newVariantData, setNewVariantData] = useState<
+    Partial<{
+      attributes: Record<string, string>;
+      price_adjustment: number;
+      stock_quantity: number;
+      is_available: boolean;
+    }>
+  >({
+    attributes: {},
+    price_adjustment: 0,
+    stock_quantity: 10,
+    is_available: true,
+  });
+
+  const [savingVariant, setSavingVariant] = useState(false);
+
+  // Variant attribute editing state
+  const [variantAttributes, setVariantAttributes] = useState<VariantAttribute[]>([]);
+  const [savingAttributes, setSavingAttributes] = useState(false);
+
+  const { addToast } = useToast();
 
   const isReadOnly = mode === "view";
+
+  // Fetch categories from backend
+  useEffect(() => {
+    const fetchCategories = async () => {
+      try {
+        setCategoriesLoading(true);
+        const response = await apiService.getCategories();
+        // Ensure response is an array
+        const categoryArray = Array.isArray(response) ? response : [];
+        const categoryOptions = categoryArray.map((cat) => ({
+          id: cat.id,
+          value: cat.slug,
+          label: cat.name,
+        }));
+        setCategories(categoryOptions);
+      } catch (err) {
+        console.error("Failed to fetch categories:", err);
+        setCategories([]);
+      } finally {
+        setCategoriesLoading(false);
+      }
+    };
+
+    fetchCategories();
+  }, []);
 
   // Update formData when product prop changes or modal opens
   useEffect(() => {
@@ -50,29 +135,159 @@ export function ProductModal({
           description: product.description,
           category: product.category,
           price: product.price,
-          discountPrice: product.discountPrice,
           stock: product.stock,
           minimumQuantity: product.minimumQuantity || 1,
+          maximumQuantity: product.maximumQuantity || 100,
           image: product.image,
           images: product.images,
           status: product.status,
           sku: product.sku,
           tags: product.tags,
-          setOptions: product.setOptions || [],
-          addOns: product.addOns || [],
         });
+        // Set image URLs from existing images or use primary image
+        if (product.images && product.images.length > 0) {
+          setImageUrls(product.images);
+        } else if (product.image) {
+          setImageUrls([product.image]);
+        } else {
+          setImageUrls([""]);
+        }
+        // Initialize variant attributes
+        const attrs = product.variantAttributes || [];
+        setVariantAttributes(
+          attrs.map((a) => ({ name: a.name, values: [...a.values], inputValue: "" }))
+        );
       } else if (mode === "add") {
         setFormData(defaultFormData);
+        setImageUrls([""]);
+        setVariantAttributes([]);
       }
     }
   }, [isOpen, product, mode]);
 
+  // Fetch variants when modal opens in edit/view mode
+  useEffect(() => {
+    const fetchVariants = async () => {
+      if (isOpen && product && (mode === "edit" || mode === "view")) {
+        setVariantsLoading(true);
+        try {
+          const response = await api.get("/variants/", {
+            params: { product: product.id },
+          });
+          // Ensure response.data is an array
+          const variantsArray = Array.isArray(response.data) ? response.data : [];
+          setVariants(variantsArray);
+        } catch (error) {
+          console.error("Failed to fetch variants:", error);
+          setVariants([]);
+        } finally {
+          setVariantsLoading(false);
+        }
+      } else {
+        // Reset variants when not in edit/view mode
+        setVariants([]);
+        setVariantsLoading(false);
+      }
+    };
+
+    fetchVariants();
+  }, [isOpen, product, mode]);
+
   if (!isOpen) return null;
+
+  // Variant attribute management handlers
+  const addAttribute = () => {
+    setVariantAttributes((prev) => [
+      ...prev,
+      { name: "", values: [], inputValue: "" },
+    ]);
+  };
+
+  const removeAttribute = (index: number) => {
+    setVariantAttributes((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const updateAttributeName = (index: number, name: string) => {
+    setVariantAttributes((prev) =>
+      prev.map((attr, i) => (i === index ? { ...attr, name } : attr))
+    );
+  };
+
+  const updateAttributeInput = (index: number, inputValue: string) => {
+    setVariantAttributes((prev) =>
+      prev.map((attr, i) => (i === index ? { ...attr, inputValue } : attr))
+    );
+  };
+
+  const addAttributeValue = (index: number) => {
+    setVariantAttributes((prev) =>
+      prev.map((attr, i) => {
+        if (i === index && attr.inputValue.trim()) {
+          const newValue = attr.inputValue.trim();
+          if (!attr.values.includes(newValue)) {
+            return {
+              ...attr,
+              values: [...attr.values, newValue],
+              inputValue: "",
+            };
+          }
+        }
+        return attr;
+      })
+    );
+  };
+
+  const removeAttributeValue = (attrIndex: number, valueIndex: number) => {
+    setVariantAttributes((prev) =>
+      prev.map((attr, i) =>
+        i === attrIndex
+          ? { ...attr, values: attr.values.filter((_, vi) => vi !== valueIndex) }
+          : attr
+      )
+    );
+  };
+
+  // Save variant attributes to backend
+  const handleSaveAttributes = async () => {
+    if (!product || mode !== "edit") return;
+
+    const validAttributes = variantAttributes
+      .filter((attr) => attr.name.trim() && attr.values.length > 0)
+      .map((attr) => ({ name: attr.name, values: attr.values }));
+
+    setSavingAttributes(true);
+    try {
+      await api.patch(`/products/${product.id}/`, {
+        variant_attributes: validAttributes,
+      });
+      addToast("Variant attributes saved successfully", "success");
+    } catch (err) {
+      console.error("Failed to save attributes:", err);
+      addToast("Failed to save variant attributes", "error");
+    } finally {
+      setSavingAttributes(false);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (mode !== "view") {
-      onSave(formData);
+      // Filter out empty image URLs and set in formData
+      const validImageUrls = imageUrls.filter((url) => url.trim() !== "");
+      // Find the selected category to get its ID
+      const selectedCategory = categories.find(c => c.value === formData.category);
+      // Prepare variant attributes for save
+      const validAttributes = variantAttributes
+        .filter((attr) => attr.name.trim() && attr.values.length > 0)
+        .map((attr) => ({ name: attr.name, values: attr.values }));
+      const updatedFormData = {
+        ...formData,
+        images: validImageUrls,
+        image: validImageUrls[0] || "",
+        category: selectedCategory?.id.toString() || formData.category, // Send ID as string
+        variantAttributes: validAttributes,
+      };
+      onSave(updatedFormData);
     }
   };
 
@@ -93,95 +308,173 @@ export function ProductModal({
     }));
   };
 
-  const updateSetOption = (
-    index: number,
-    field: "label" | "value" | "priceAdjustment",
-    value: string,
-  ) => {
-    setFormData((prev) => ({
-      ...prev,
-      setOptions: (prev.setOptions || []).map((option, i) =>
-        i === index
-          ? {
-              ...option,
-              [field]:
-                field === "priceAdjustment" ? parseFloat(value) || 0 : value,
-            }
-          : option,
-      ),
-    }));
+  const handleImageUrlChange = (index: number, value: string) => {
+    const newUrls = [...imageUrls];
+    newUrls[index] = value;
+    setImageUrls(newUrls);
   };
 
-  const addSetOption = () => {
-    setFormData((prev) => ({
-      ...prev,
-      setOptions: [
-        ...(prev.setOptions || []),
-        { label: "", value: "", priceAdjustment: 0 },
-      ],
-    }));
+  const addImageUrl = () => {
+    setImageUrls([...imageUrls, ""]);
   };
 
-  const removeSetOption = (index: number) => {
-    setFormData((prev) => ({
-      ...prev,
-      setOptions: (prev.setOptions || []).filter((_, i) => i !== index),
-    }));
+  const removeImageUrl = (index: number) => {
+    if (imageUrls.length > 1) {
+      setImageUrls(imageUrls.filter((_, i) => i !== index));
+    } else {
+      setImageUrls([""]);
+    }
   };
-
-  const updateAddOn = (
-    index: number,
-    field: "label" | "priceAdjustment",
-    value: string,
-  ) => {
-    setFormData((prev) => ({
-      ...prev,
-      addOns: (prev.addOns || []).map((option, i) =>
-        i === index
-          ? {
-              ...option,
-              [field]:
-                field === "priceAdjustment" ? parseFloat(value) || 0 : value,
-            }
-          : option,
-      ),
-    }));
-  };
-
-  const addAddOn = () => {
-    setFormData((prev) => ({
-      ...prev,
-      addOns: [...(prev.addOns || []), { label: "", priceAdjustment: 0 }],
-    }));
-  };
-
-  const removeAddOn = (index: number) => {
-    setFormData((prev) => ({
-      ...prev,
-      addOns: (prev.addOns || []).filter((_, i) => i !== index),
-    }));
-  };
-
-  const categories = ["Mugs", "Bags", "Electronics", "Stationery", "Drinkware"];
 
   // SKU generation function
-  const generateSKU = (category: string): string => {
-    const categoryPrefixes: { [key: string]: string } = {
-      Mugs: "MUG",
-      Bags: "BAG",
-      Electronics: "ELEC",
-      Stationery: "STAT",
-      Drinkware: "DRINK",
-    };
+  const generateSKU = (categorySlug: string): string => {
+    // Find the category to get its name
+    const category = categories.find((c) => c.value === categorySlug);
+    if (!category) return "";
 
-    const prefix = categoryPrefixes[category];
-    if (!prefix) return "";
+    // Generate prefix from category name (first 3-4 letters, uppercase)
+    const prefix = category.label
+      .replace(/[^a-zA-Z]/g, "")
+      .substring(0, 4)
+      .toUpperCase();
 
     // Generate a unique identifier based on random number
     const random = Math.random().toString(36).substr(2, 3).toUpperCase();
     const uniqueId = Math.floor(Math.random() * 999) + 1;
 
     return `${prefix}-${String(uniqueId).padStart(3, "0")}-${random}`;
+  };
+
+  // Variant CRUD handlers
+  const handleEditVariantClick = (variant: typeof variants[number]) => {
+    setEditingVariantId(variant.id);
+    setEditVariantData({
+      attributes: { ...variant.attributes },
+      price_adjustment: variant.price_adjustment,
+      stock_quantity: variant.stock_quantity,
+      is_available: variant.is_available,
+    });
+  };
+
+  const handleCancelVariantEdit = () => {
+    setEditingVariantId(null);
+    setEditVariantData({});
+  };
+
+  const handleSaveVariantEdit = async (variantId: number) => {
+    if (!product) return;
+
+    setSavingVariant(true);
+    try {
+      const payload = {
+        attributes: editVariantData.attributes || {},
+        price_adjustment: editVariantData.price_adjustment ?? 0,
+        stock_quantity: editVariantData.stock_quantity ?? 0,
+        is_available: editVariantData.is_available ?? true,
+      };
+      const response = await api.patch(`/variants/${variantId}/`, payload);
+      const updated = response.data;
+      
+      // Update local variants array
+      setVariants((prev) =>
+        prev.map((v) => (v.id === variantId ? updated : v))
+      );
+      
+      addToast("Variant updated successfully", "success");
+      handleCancelVariantEdit();
+    } catch (err: unknown) {
+      console.error("Failed to update variant", err);
+      addToast("Failed to update variant", "error");
+    } finally {
+      setSavingVariant(false);
+    }
+  };
+
+  const handleDeleteVariant = async (variantId: number) => {
+    if (!product) return;
+    
+    if (!confirm("Are you sure you want to delete this variant? This action cannot be undone.")) {
+      return;
+    }
+
+    setSavingVariant(true);
+    try {
+      await api.delete(`/variants/${variantId}/`);
+      
+      // Remove from local variants array
+      setVariants((prev) => prev.filter((v) => v.id !== variantId));
+      
+      addToast("Variant deleted successfully", "success");
+    } catch (err: unknown) {
+      console.error("Failed to delete variant", err);
+      addToast("Failed to delete variant", "error");
+    } finally {
+      setSavingVariant(false);
+    }
+  };
+
+  const handleAddVariantClick = () => {
+    setAddingVariant(true);
+    setNewVariantData({
+      attributes: {},
+      price_adjustment: 0,
+      stock_quantity: 10,
+      is_available: true,
+    });
+  };
+
+  const handleCancelAddVariant = () => {
+    setAddingVariant(false);
+    setNewVariantData({});
+  };
+
+  const handleSaveNewVariant = async () => {
+    if (!product) return;
+
+    // Validate all attributes are selected
+    const requiredAttributes = variantAttributes.filter(a => a.name && a.values.length > 0);
+    const selectedAttributes = newVariantData.attributes || {};
+    
+    for (const attr of requiredAttributes) {
+      if (!selectedAttributes[attr.name]) {
+        addToast(`Please select a value for ${attr.name}`, "error");
+        return;
+      }
+    }
+
+    // Check for duplicate combination
+    const isDuplicate = variants.some(
+      (v) => JSON.stringify(v.attributes) === JSON.stringify(selectedAttributes)
+    );
+    
+    if (isDuplicate) {
+      addToast("A variant with this combination already exists", "error");
+      return;
+    }
+
+    setSavingVariant(true);
+    try {
+      const payload = {
+        product: product.id,
+        attributes: newVariantData.attributes || {},
+        price_adjustment: newVariantData.price_adjustment ?? 0,
+        stock_quantity: newVariantData.stock_quantity ?? 0,
+        is_available: newVariantData.is_available ?? true,
+      };
+      const response = await api.post("/variants/", payload);
+      const created = response.data;
+      
+      // Add to local variants array
+      setVariants((prev) => [...prev, created]);
+      
+      addToast("Variant added successfully", "success");
+      handleCancelAddVariant();
+    } catch (err: unknown) {
+      console.error("Failed to add variant", err);
+      addToast("Failed to add variant", "error");
+    } finally {
+      setSavingVariant(false);
+    }
   };
 
   return (
@@ -258,7 +551,7 @@ export function ProductModal({
 
           <div>
             <label className="block text-sm font-medium text-foreground mb-2">
-              Description
+              Description *
             </label>
             <textarea
               value={formData.description}
@@ -268,44 +561,14 @@ export function ProductModal({
                   description: e.target.value,
                 }))
               }
-              rows={3}
+              rows={4}
               className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+              required
               readOnly={isReadOnly}
             />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-2">
-                Category *
-              </label>
-              <select
-                value={formData.category}
-                onChange={(e) => {
-                  const newCategory = e.target.value;
-                  const newSKU =
-                    mode === "add" && newCategory
-                      ? generateSKU(newCategory)
-                      : formData.sku;
-                  setFormData((prev) => ({
-                    ...prev,
-                    category: newCategory,
-                    sku: newSKU,
-                  }));
-                }}
-                className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                required
-                disabled={isReadOnly}
-              >
-                <option value="">Select category</option>
-                {categories.map((category) => (
-                  <option key={category} value={category}>
-                    {category}
-                  </option>
-                ))}
-              </select>
-            </div>
-
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-foreground mb-2">
                 Price *
@@ -313,6 +576,7 @@ export function ProductModal({
               <input
                 type="number"
                 step="0.01"
+                min="0.01"
                 value={formData.price}
                 onChange={(e) =>
                   setFormData((prev) => ({
@@ -323,54 +587,50 @@ export function ProductModal({
                 className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                 required
                 readOnly={isReadOnly}
+                placeholder="29.99"
               />
             </div>
 
             <div>
               <label className="block text-sm font-medium text-foreground mb-2">
-                Discount Price
+                Category *
               </label>
-              <input
-                type="number"
-                step="0.01"
-                value={formData.discountPrice || ""}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    discountPrice: e.target.value
-                      ? parseFloat(e.target.value)
-                      : undefined,
-                  }))
-                }
-                className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                readOnly={isReadOnly}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-2">
-                Stock *
-              </label>
-              <input
-                type="number"
-                value={formData.stock}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    stock: parseInt(e.target.value),
-                  }))
-                }
-                className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                required
-                readOnly={isReadOnly}
-              />
+              {categoriesLoading ? (
+                <div className="w-full px-3 py-2 border border-input rounded-lg bg-background text-sm text-muted-foreground">
+                  Loading categories...
+                </div>
+              ) : (
+                <select
+                  value={formData.category}
+                  onChange={(e) => {
+                    const newCategory = e.target.value;
+                    const newSKU =
+                      mode === "add" && newCategory
+                        ? generateSKU(newCategory)
+                        : formData.sku;
+                    setFormData((prev) => ({
+                      ...prev,
+                      category: newCategory,
+                      sku: newSKU,
+                    }));
+                  }}
+                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  required
+                  disabled={isReadOnly || categoriesLoading}
+                >
+                  <option value="">Select category</option>
+                  {categories.map((category) => (
+                    <option key={category.value} value={category.value}>
+                      {category.label}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <div>
               <label className="block text-sm font-medium text-foreground mb-2">
-                Minimum Quantity *
+                Minimum Order Quantity
               </label>
               <input
                 type="number"
@@ -385,10 +645,52 @@ export function ProductModal({
                 className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                 required
                 readOnly={isReadOnly}
+                placeholder="1"
               />
-              <p className="text-xs text-muted-foreground mt-1">
-                Customers must order at least this quantity
-              </p>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Maximum Order Quantity
+              </label>
+              <input
+                type="number"
+                min="1"
+                value={formData.maximumQuantity || 100}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    maximumQuantity: parseInt(e.target.value) || 100,
+                  }))
+                }
+                className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                required
+                readOnly={isReadOnly}
+                placeholder="100"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Stock *
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={formData.stock}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    stock: parseInt(e.target.value),
+                  }))
+                }
+                className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                required
+                readOnly={isReadOnly}
+                placeholder="100"
+              />
             </div>
 
             <div>
@@ -417,206 +719,71 @@ export function ProductModal({
             </div>
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-2">
-              Product Image URL
-            </label>
-            <input
-              type="url"
-              value={formData.image}
-              onChange={(e) =>
-                setFormData((prev) => ({ ...prev, image: e.target.value }))
-              }
-              className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-              placeholder="https://example.com/image.jpg"
-              readOnly={isReadOnly}
-            />
-            {formData.image && (
-              <div className="mt-2">
-                <img
-                  src={formData.image}
-                  alt="Preview"
-                  className="w-20 h-20 object-cover rounded-lg border border-border"
-                />
-              </div>
-            )}
-          </div>
-
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-semibold text-foreground">
-                  Set options
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  Match values to variant types when needed.
+                <label className="block text-sm font-medium text-foreground">
+                  Product Images
+                </label>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Primary image is used for the product thumbnail. Add as many as needed.
                 </p>
               </div>
               {!isReadOnly && (
                 <button
                   type="button"
-                  onClick={addSetOption}
+                  onClick={addImageUrl}
                   className="px-3 py-2 border border-input rounded-lg text-xs hover:bg-muted transition-colors"
                 >
-                  + Add set
+                  + Add image
                 </button>
               )}
             </div>
-            {setOptions.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                No set options added yet.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {setOptions.map((option, index) => (
-                  <div
-                    key={`set-${index}`}
-                    className="grid gap-3 rounded-lg border border-border/60 bg-muted/20 p-4 md:grid-cols-3"
-                  >
-                    <div className="space-y-1">
-                      <label className="text-xs font-medium text-foreground">
-                        Label
-                      </label>
-                      <input
-                        type="text"
-                        value={option.label}
-                        onChange={(e) =>
-                          updateSetOption(index, "label", e.target.value)
-                        }
-                        className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                        placeholder="Engrave Complete set"
-                        readOnly={isReadOnly}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-medium text-foreground">
-                        Value
-                      </label>
-                      <input
-                        type="text"
-                        value={option.value}
-                        onChange={(e) =>
-                          updateSetOption(index, "value", e.target.value)
-                        }
-                        className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                        placeholder="engraved_complete_set"
-                        readOnly={isReadOnly}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-medium text-foreground">
-                        Price adjust
-                      </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={option.priceAdjustment}
-                        onChange={(e) =>
-                          updateSetOption(
-                            index,
-                            "priceAdjustment",
-                            e.target.value,
-                          )
-                        }
-                        className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                        placeholder="0.00"
-                        readOnly={isReadOnly}
-                      />
-                    </div>
-                    {!isReadOnly && (
-                      <div className="md:col-span-3 flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => removeSetOption(index)}
-                          className="text-xs text-muted-foreground hover:text-red-500 transition-colors"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-semibold text-foreground">
-                  Add-ons
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  Optional extras like gift boxes.
-                </p>
-              </div>
-              {!isReadOnly && (
-                <button
-                  type="button"
-                  onClick={addAddOn}
-                  className="px-3 py-2 border border-input rounded-lg text-xs hover:bg-muted transition-colors"
+            <div className="space-y-3">
+              {imageUrls.map((url, index) => (
+                <div
+                  key={index}
+                  className="flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/20 p-3"
                 >
-                  + Add add-on
-                </button>
-              )}
-            </div>
-            {addOns.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                No add-ons added yet.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {addOns.map((option, index) => (
-                  <div
-                    key={`addon-${index}`}
-                    className="grid gap-3 rounded-lg border border-border/60 bg-muted/20 p-4 md:grid-cols-3"
-                  >
-                    <div className="space-y-1 md:col-span-2">
-                      <label className="text-xs font-medium text-foreground">
-                        Label
-                      </label>
-                      <input
-                        type="text"
-                        value={option.label}
-                        onChange={(e) =>
-                          updateAddOn(index, "label", e.target.value)
-                        }
-                        className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                        placeholder="Gift box with name"
-                        readOnly={isReadOnly}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-medium text-foreground">
-                        Price adjust
-                      </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={option.priceAdjustment}
-                        onChange={(e) =>
-                          updateAddOn(index, "priceAdjustment", e.target.value)
-                        }
-                        className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                        placeholder="0.00"
-                        readOnly={isReadOnly}
-                      />
-                    </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-medium text-muted-foreground min-w-[100px]">
+                      {index === 0 ? "Primary image" : `Image ${index + 1}`}
+                    </span>
+                    <input
+                      type="url"
+                      value={url}
+                      onChange={(e) =>
+                        handleImageUrlChange(index, e.target.value)
+                      }
+                      className="flex-1 px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring text-sm"
+                      placeholder="https://example.com/image.jpg"
+                      readOnly={isReadOnly}
+                    />
                     {!isReadOnly && (
-                      <div className="md:col-span-3 flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => removeAddOn(index)}
-                          className="text-xs text-muted-foreground hover:text-red-500 transition-colors"
-                        >
-                          Remove
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeImageUrl(index)}
+                        className="px-3 py-2 text-xs text-muted-foreground hover:text-red-500 transition-colors"
+                      >
+                        Remove
+                      </button>
                     )}
                   </div>
-                ))}
-              </div>
-            )}
+                  {url && (
+                    <div className="mt-1">
+                      <img
+                        src={url}
+                        alt={`Preview ${index + 1}`}
+                        className="w-16 h-16 object-cover rounded-lg border border-border"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).style.display = "none";
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
 
           {/* Tags */}
@@ -666,6 +833,543 @@ export function ProductModal({
             </div>
           </div>
 
+          {/* Variant Attribute Definition Section - Only show in edit mode */}
+          {mode === "edit" && product && (
+            <div className="space-y-4 pt-6 border-t border-border">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-medium text-foreground flex items-center gap-2">
+                  🏷️ Variant Attributes
+                  {variantAttributes.length > 0 && (
+                    <span className="text-sm font-normal text-muted-foreground">
+                      ({variantAttributes.length})
+                    </span>
+                  )}
+                </h3>
+                <div className="flex gap-2">
+                  {variantAttributes.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleSaveAttributes}
+                      disabled={savingAttributes}
+                      className="px-3 py-1.5 text-xs bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50 flex items-center gap-1"
+                    >
+                      {savingAttributes ? (
+                        <>Saving...</>
+                      ) : (
+                        <>
+                          <Save className="w-3 h-3" />
+                          Save Attributes
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={addAttribute}
+                    className="px-3 py-1.5 text-xs bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Add Attribute
+                  </button>
+                </div>
+              </div>
+
+              {variantAttributes.length === 0 ? (
+                <div className="text-sm text-muted-foreground py-4 bg-muted/20 rounded-lg p-4 border border-border/50">
+                  No variant attributes defined. Click "Add Attribute" to create attributes like Color, Size, Material, etc.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {variantAttributes.map((attr, attrIndex) => (
+                    <div
+                      key={attrIndex}
+                      className="bg-muted/20 rounded-lg p-4 border border-border/50 space-y-3"
+                    >
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={attr.name}
+                          onChange={(e) => updateAttributeName(attrIndex, e.target.value)}
+                          placeholder="Attribute name (e.g., Color, Size)"
+                          className="flex-1 px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring text-sm"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeAttribute(attrIndex)}
+                          className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                          title="Remove attribute"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium text-muted-foreground mb-2">
+                          Values
+                        </label>
+                        <div className="flex flex-wrap gap-2 mb-2">
+                          {attr.values.map((value, valueIndex) => (
+                            <span
+                              key={valueIndex}
+                              className="inline-flex items-center gap-1 px-3 py-1 bg-primary/10 text-primary rounded-full text-sm font-medium"
+                            >
+                              {value}
+                              <button
+                                type="button"
+                                onClick={() => removeAttributeValue(attrIndex, valueIndex)}
+                                className="hover:text-red-600 transition-colors"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={attr.inputValue}
+                            onChange={(e) => updateAttributeInput(attrIndex, e.target.value)}
+                            onKeyPress={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                addAttributeValue(attrIndex);
+                              }
+                            }}
+                            placeholder="Add value (e.g., Red, Blue)"
+                            className="flex-1 px-3 py-1.5 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring text-sm"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => addAttributeValue(attrIndex)}
+                            className="px-3 py-1.5 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm"
+                          >
+                            <Plus className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Variant Management Section - Only show in edit/view mode */}
+          {(mode === "edit" || mode === "view") && product && (
+            <div className="space-y-4 pt-6 border-t border-border">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-medium text-foreground flex items-center gap-2">
+                  🎨 Product Variants
+                  {variants.length > 0 && (
+                    <span className="text-sm font-normal text-muted-foreground">
+                      ({variants.length})
+                    </span>
+                  )}
+                </h3>
+                {mode === "edit" && !addingVariant && variants.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleAddVariantClick}
+                    disabled={savingVariant || variantAttributes.filter(a => a.name && a.values.length > 0).length === 0}
+                    className="px-3 py-1.5 text-xs bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Add Variant
+                  </button>
+                )}
+              </div>
+
+              {variantsLoading ? (
+                <div className="text-sm text-muted-foreground py-4">
+                  Loading variants...
+                </div>
+              ) : variants.length === 0 && !addingVariant ? (
+                <div className="space-y-3">
+                  <div className="text-sm text-muted-foreground py-4 bg-muted/20 rounded-lg p-4 border border-border/50">
+                    No variants configured for this product.
+                    {mode === "edit" && variantAttributes.filter(a => a.name && a.values.length > 0).length > 0 && (
+                      <span className="block mt-2">
+                        Click the button below to add your first variant.
+                      </span>
+                    )}
+                  </div>
+                  {mode === "edit" && variantAttributes.filter(a => a.name && a.values.length > 0).length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleAddVariantClick}
+                      disabled={savingVariant}
+                      className="w-full px-4 py-2 text-sm bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Add First Variant
+                    </button>
+                  )}
+                  {variantAttributes.filter(a => a.name && a.values.length > 0).length === 0 && mode === "edit" && (
+                    <p className="text-xs text-muted-foreground bg-yellow-50 dark:bg-yellow-950/20 border border-yellow-200 dark:border-yellow-800 rounded-lg p-3">
+                      ⚠️ No variant attributes defined. Define attributes above (e.g., Color, Size) before adding variants.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {/* Variants List */}
+                  <div className="space-y-2">
+                    <div className="max-h-96 overflow-y-auto space-y-2">
+                      {Array.isArray(variants) && variants.map((variant) => (
+                        <div
+                          key={variant.id}
+                          className="bg-muted/20 rounded-lg p-3 border border-border/50 space-y-2"
+                        >
+                          {editingVariantId === variant.id ? (
+                            // Edit mode
+                            <div className="space-y-3">
+                              <div className="flex items-center justify-between">
+                                <p className="text-xs font-semibold text-muted-foreground">
+                                  Editing: {variant.sku}
+                                </p>
+                              </div>
+
+                              {/* Attribute Dropdowns */}
+                              <div className="grid grid-cols-2 gap-2">
+                                {variantAttributes.filter(a => a.name && a.values.length > 0).map((attr) => (
+                                  <div key={attr.name}>
+                                    <label className="block text-xs font-medium text-muted-foreground mb-1">
+                                      {attr.name}
+                                    </label>
+                                    <select
+                                      value={editVariantData.attributes?.[attr.name] || ""}
+                                      onChange={(e) =>
+                                        setEditVariantData((prev) => ({
+                                          ...prev,
+                                          attributes: {
+                                            ...(prev.attributes || {}),
+                                            [attr.name]: e.target.value,
+                                          },
+                                        }))
+                                      }
+                                      className="w-full px-2 py-1.5 text-xs border border-input rounded bg-background"
+                                      disabled={savingVariant}
+                                    >
+                                      {attr.values.map((value) => (
+                                        <option key={value} value={value}>
+                                          {value}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                ))}
+                              </div>
+
+                              {/* Stock and Price */}
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label className="block text-xs font-medium text-muted-foreground mb-1">
+                                    Stock Quantity
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    value={editVariantData.stock_quantity ?? 0}
+                                    onChange={(e) =>
+                                      setEditVariantData((prev) => ({
+                                        ...prev,
+                                        stock_quantity: parseInt(e.target.value) || 0,
+                                      }))
+                                    }
+                                    className="w-full px-2 py-1.5 text-xs border border-input rounded bg-background"
+                                    disabled={savingVariant}
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-xs font-medium text-muted-foreground mb-1">
+                                    Price Adjustment (₱)
+                                  </label>
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    value={editVariantData.price_adjustment ?? 0}
+                                    onChange={(e) =>
+                                      setEditVariantData((prev) => ({
+                                        ...prev,
+                                        price_adjustment: parseFloat(e.target.value) || 0,
+                                      }))
+                                    }
+                                    className="w-full px-2 py-1.5 text-xs border border-input rounded bg-background"
+                                    disabled={savingVariant}
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Availability */}
+                              <label className="flex items-center gap-2 text-xs">
+                                <input
+                                  type="checkbox"
+                                  checked={editVariantData.is_available ?? true}
+                                  onChange={(e) =>
+                                    setEditVariantData((prev) => ({
+                                      ...prev,
+                                      is_available: e.target.checked,
+                                    }))
+                                  }
+                                  className="rounded"
+                                  disabled={savingVariant}
+                                />
+                                <span className="text-muted-foreground">Available for purchase</span>
+                              </label>
+
+                              {/* Action Buttons */}
+                              <div className="flex gap-2 justify-end">
+                                <button
+                                  type="button"
+                                  onClick={handleCancelVariantEdit}
+                                  disabled={savingVariant}
+                                  className="px-3 py-1.5 text-xs border border-input rounded hover:bg-muted transition-colors disabled:opacity-50"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSaveVariantEdit(variant.id)}
+                                  disabled={savingVariant}
+                                  className="px-3 py-1.5 text-xs bg-primary text-primary-foreground rounded hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-1"
+                                >
+                                  {savingVariant ? (
+                                    <>Saving...</>
+                                  ) : (
+                                    <>
+                                      <Save className="w-3 h-3" />
+                                      Save
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            // View mode
+                            <>
+                              <div className="flex items-start justify-between">
+                                <div className="flex-1">
+                                  <p className="text-sm font-semibold text-foreground">
+                                    {variant.sku}
+                                  </p>
+                                  <div className="flex flex-wrap gap-1 mt-1">
+                                    {Object.entries(variant.attributes).map(
+                                      ([key, value]) => (
+                                        <span
+                                          key={key}
+                                          className="text-xs bg-background px-2 py-0.5 rounded border border-border"
+                                        >
+                                          {key}: <span className="font-medium">{value}</span>
+                                        </span>
+                                      )
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className={`text-xs px-2 py-1 rounded-full ${
+                                      variant.is_available
+                                        ? "bg-green-100 text-green-700"
+                                        : "bg-red-100 text-red-700"
+                                    }`}
+                                  >
+                                    {variant.is_available ? "Available" : "Unavailable"}
+                                  </span>
+                                  {mode === "edit" && (
+                                    <div className="flex gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleEditVariantClick(variant)}
+                                        disabled={savingVariant || editingVariantId !== null || addingVariant}
+                                        className="p-1.5 hover:bg-muted rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                        title="Edit variant"
+                                      >
+                                        <Edit2 className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteVariant(variant.id)}
+                                        disabled={savingVariant || editingVariantId !== null || addingVariant}
+                                        className="p-1.5 hover:bg-red-50 hover:text-red-600 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                        title="Delete variant"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2 text-xs">
+                                <div>
+                                  <span className="text-muted-foreground">Stock:</span>{" "}
+                                  <span className={`font-medium ${
+                                    variant.stock_quantity === 0
+                                      ? "text-red-600"
+                                      : variant.stock_quantity < 5
+                                        ? "text-yellow-600"
+                                        : "text-green-600"
+                                  }`}>
+                                    {variant.stock_quantity}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-muted-foreground">Price Adj:</span>{" "}
+                                  <span
+                                    className={`font-medium ${
+                                      variant.price_adjustment > 0
+                                        ? "text-green-600"
+                                        : variant.price_adjustment < 0
+                                          ? "text-red-600"
+                                          : ""
+                                    }`}
+                                  >
+                                    {variant.price_adjustment > 0 ? "+" : ""}₱
+                                    {variant.price_adjustment.toFixed(2)}
+                                  </span>
+                                </div>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      ))}
+
+                      {/* Add New Variant Form */}
+                      {addingVariant && mode === "edit" && (
+                        <div className="bg-blue-50 dark:bg-blue-950/20 rounded-lg p-3 border-2 border-blue-300 dark:border-blue-700 space-y-3">
+                          <p className="text-xs font-semibold text-blue-700 dark:text-blue-300">
+                            Adding New Variant
+                          </p>
+
+                          {/* Attribute Dropdowns */}
+                          <div className="grid grid-cols-2 gap-2">
+                            {variantAttributes.filter(a => a.name && a.values.length > 0).map((attr) => (
+                              <div key={attr.name}>
+                                <label className="block text-xs font-medium text-muted-foreground mb-1">
+                                  {attr.name} *
+                                </label>
+                                <select
+                                  value={newVariantData.attributes?.[attr.name] || ""}
+                                  onChange={(e) =>
+                                    setNewVariantData((prev) => ({
+                                      ...prev,
+                                      attributes: {
+                                        ...(prev.attributes || {}),
+                                        [attr.name]: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  className="w-full px-2 py-1.5 text-xs border border-input rounded bg-background"
+                                  disabled={savingVariant}
+                                >
+                                  <option value="">Select {attr.name}</option>
+                                  {attr.values.map((value) => (
+                                    <option key={value} value={value}>
+                                      {value}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Stock and Price */}
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-xs font-medium text-muted-foreground mb-1">
+                                Stock Quantity
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                value={newVariantData.stock_quantity ?? 10}
+                                onChange={(e) =>
+                                  setNewVariantData((prev) => ({
+                                    ...prev,
+                                    stock_quantity: parseInt(e.target.value) || 0,
+                                  }))
+                                }
+                                className="w-full px-2 py-1.5 text-xs border border-input rounded bg-background"
+                                disabled={savingVariant}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-muted-foreground mb-1">
+                                Price Adjustment (₱)
+                              </label>
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={newVariantData.price_adjustment ?? 0}
+                                onChange={(e) =>
+                                  setNewVariantData((prev) => ({
+                                    ...prev,
+                                    price_adjustment: parseFloat(e.target.value) || 0,
+                                  }))
+                                }
+                                className="w-full px-2 py-1.5 text-xs border border-input rounded bg-background"
+                                disabled={savingVariant}
+                              />
+                            </div>
+                          </div>
+
+                          {/* Availability */}
+                          <label className="flex items-center gap-2 text-xs">
+                            <input
+                              type="checkbox"
+                              checked={newVariantData.is_available ?? true}
+                              onChange={(e) =>
+                                setNewVariantData((prev) => ({
+                                  ...prev,
+                                  is_available: e.target.checked,
+                                }))
+                              }
+                              className="rounded"
+                              disabled={savingVariant}
+                            />
+                            <span className="text-muted-foreground">Available for purchase</span>
+                          </label>
+
+                          {/* Action Buttons */}
+                          <div className="flex gap-2 justify-end">
+                            <button
+                              type="button"
+                              onClick={handleCancelAddVariant}
+                              disabled={savingVariant}
+                              className="px-3 py-1.5 text-xs border border-input rounded hover:bg-muted transition-colors disabled:opacity-50"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleSaveNewVariant}
+                              disabled={savingVariant}
+                              className="px-3 py-1.5 text-xs bg-primary text-primary-foreground rounded hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center gap-1"
+                            >
+                              {savingVariant ? (
+                                <>Saving...</>
+                              ) : (
+                                <>
+                                  <Plus className="w-3 h-3" />
+                                  Add Variant
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {mode === "view" && (
+                    <p className="text-xs text-muted-foreground bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-lg p-3">
+                      💡 Switch to edit mode to manage variants.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Product Statistics for View Mode */}
           {mode === "view" && product && (
             <div className="space-y-6 pt-6 border-t border-border">
@@ -713,11 +1417,6 @@ export function ProductModal({
                   <p className="text-2xl font-bold text-foreground">
                     ₱{product.price.toFixed(2)}
                   </p>
-                  {product.discountPrice && (
-                    <p className="text-sm text-green-600 font-medium">
-                      Sale: ₱{product.discountPrice.toFixed(2)}
-                    </p>
-                  )}
                 </div>
                 <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
                   <p className="text-sm font-medium text-muted-foreground mb-1">

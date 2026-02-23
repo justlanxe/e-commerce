@@ -3,7 +3,9 @@ import { AuthProvider } from "./context/AuthContext";
 import { CartProvider } from "./context/CartContext";
 import { WishlistProvider } from "./context/WishlistContext";
 import { ToastProvider } from "./context/ToastContext";
-import ProtectedRoute from "./components/ProtectedRoute";
+import ProtectedRoute, {
+  AdminProtectedRoute,
+} from "./components/ProtectedRoute";
 import SessionManager from "./components/SessionManager";
 import Home from "./pages/Home";
 import Category from "./pages/Category";
@@ -24,6 +26,7 @@ import TermsOfService from "./pages/TermsOfService";
 import SearchResults from "./pages/SearchResults";
 import NotFound from "./pages/NotFound";
 import { AdminLayout } from "./pages/admin/AdminLayout";
+import AdminLogin from "./pages/admin/AdminLogin";
 import "./index.css";
 
 function App() {
@@ -59,7 +62,15 @@ function App() {
                 <Route path="/faq" element={<FAQ />} />
                 <Route path="/privacy" element={<PrivacyPolicy />} />
                 <Route path="/terms" element={<TermsOfService />} />
-                <Route path="/admin/*" element={<AdminLayout />} />
+                <Route path="/admin/login" element={<AdminLogin />} />
+                <Route
+                  path="/admin/*"
+                  element={
+                    <AdminProtectedRoute>
+                      <AdminLayout />
+                    </AdminProtectedRoute>
+                  }
+                />
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </Router>

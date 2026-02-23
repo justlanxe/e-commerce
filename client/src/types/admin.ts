@@ -34,9 +34,9 @@ export interface Product {
   description: string;
   category: string;
   price: number;
-  discountPrice?: number;
   stock: number;
   minimumQuantity: number;
+  maximumQuantity: number;
   image: string;
   images?: string[];
   status: "active" | "inactive" | "out-of-stock";
@@ -45,8 +45,15 @@ export interface Product {
   updatedAt: string;
   tags: string[];
   isPersonalized?: boolean;
-  setOptions?: Array<{ label: string; value: string; priceAdjustment: number }>;
-  addOns?: Array<{ label: string; priceAdjustment: number }>;
+  variantAttributes?: Array<{ name: string; values: string[] }>;
+  variants?: Array<{
+    id: number;
+    sku: string;
+    attributes: Record<string, string>;
+    price_adjustment: number;
+    stock_quantity: number;
+    is_available: boolean;
+  }>;
 }
 
 export interface DashboardStats {

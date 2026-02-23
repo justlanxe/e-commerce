@@ -95,22 +95,13 @@ export interface BackendProduct {
   category: string;
   image_url: string;
   in_stock: boolean;
-  colors: string[];
-  sizes: string[];
+  variant_attributes: Array<{ name: string; values: string[] }>;
+  available_attribute_values: Record<string, string[]>;
   rating: number;
   review_count: number;
   minimum_quantity: number;
   is_active: boolean;
   is_personalized: boolean;
-  set_options?: Array<{
-    label?: string;
-    value?: string;
-    price_adjustment?: number;
-  }>;
-  add_ons?: Array<{
-    label?: string;
-    price_adjustment?: number;
-  }>;
 }
 
 // Backend Product Image
@@ -136,15 +127,7 @@ export interface ProductVariant {
   id: number;
   product: number;
   sku: string;
-  color: string | null;
-  size: string | null;
-  variation_type:
-    | "no_engrave"
-    | "engraved_board_only"
-    | "engraved_board_knives"
-    | "engraved_complete_set"
-    | "engraved"
-    | "standard";
+  attributes: Record<string, string>;
   price: number;
   price_adjustment: number;
   stock_quantity: number;
@@ -165,8 +148,8 @@ export interface Product {
   rating: number;
   reviews: number;
   inStock: boolean;
-  colors?: string[];
-  sizes?: string[];
+  variantAttributes?: Array<{ name: string; values: string[] }>;
+  availableAttributeValues?: Record<string, string[]>;
   tags?: string[];
   slug?: string;
   variants?: ProductVariant[];
@@ -174,15 +157,6 @@ export interface Product {
   isPersonalized: boolean;
   totalStock?: number;
   totalSold?: number;
-  setOptions?: Array<{
-    label: string;
-    value: string;
-    priceAdjustment?: number;
-  }>;
-  addOns?: Array<{
-    label: string;
-    priceAdjustment?: number;
-  }>;
 }
 
 // Paginated response from backend
@@ -216,8 +190,14 @@ export function transformProduct(
     rating: backendProduct.rating,
     reviews: backendProduct.review_count,
     inStock: backendProduct.in_stock,
-    colors: backendProduct.colors,
-    sizes: backendProduct.sizes,
+    variantAttributes:
+      "variant_attributes" in backendProduct
+        ? (backendProduct as any).variant_attributes
+        : undefined,
+    availableAttributeValues:
+      "available_attribute_values" in backendProduct
+        ? (backendProduct as any).available_attribute_values
+        : undefined,
     slug: backendProduct.slug,
     variants:
       "variants" in backendProduct ? backendProduct.variants : undefined,
@@ -227,15 +207,6 @@ export function transformProduct(
       "total_stock" in backendProduct ? backendProduct.total_stock : undefined,
     totalSold:
       "total_sold" in backendProduct ? backendProduct.total_sold : undefined,
-    setOptions: backendProduct.set_options?.map((option) => ({
-      label: option.label || option.value || "",
-      value: option.value || option.label || "",
-      priceAdjustment: option.price_adjustment,
-    })),
-    addOns: backendProduct.add_ons?.map((option) => ({
-      label: option.label || "",
-      priceAdjustment: option.price_adjustment,
-    })),
   };
 }
 
@@ -243,34 +214,30 @@ export function transformProduct(
 function transformAdminProduct(
   backendProduct: Record<string, any>,
 ): AdminProduct {
+  // Transform images array if it exists (array of objects with url property)
+  const images = backendProduct.images
+    ? backendProduct.images.map((img: any) => 
+        typeof img === 'string' ? img : img.url || img
+      )
+    : [];
+  
   return {
     id: String(backendProduct.id),
     name: backendProduct.name || "",
     description: backendProduct.description || "",
-    category: backendProduct.category || "other",
+    category: backendProduct.category_name || "other",
     price: parseFloat(backendProduct.base_price || backendProduct.price || 0),
-    discountPrice: backendProduct.discount_price
-      ? parseFloat(backendProduct.discount_price)
-      : undefined,
     stock: backendProduct.total_stock || 0,
-    image: backendProduct.image_url || "",
-    images: backendProduct.images || [],
+    image: backendProduct.image_url || (images.length > 0 ? images[0] : ""),
+    images: images,
     status: backendProduct.is_active !== false ? "active" : "inactive",
     sku: backendProduct.sku || `PROD-${backendProduct.id}`,
     createdAt: backendProduct.created_at || new Date().toISOString(),
     updatedAt: backendProduct.updated_at || new Date().toISOString(),
     tags: backendProduct.tags || [],
     minimumQuantity: backendProduct.minimum_quantity || 1,
+    maximumQuantity: backendProduct.maximum_quantity || 100,
     isPersonalized: backendProduct.is_personalized || false,
-    setOptions: (backendProduct.set_options || []).map((option: any) => ({
-      label: option.label || option.value || "",
-      value: option.value || option.label || "",
-      priceAdjustment: option.price_adjustment || 0,
-    })),
-    addOns: (backendProduct.add_ons || []).map((option: any) => ({
-      label: option.label || "",
-      priceAdjustment: option.price_adjustment || 0,
-    })),
   };
 }
 
@@ -559,7 +526,9 @@ export const apiService = {
   // Categories
   getCategories: async (): Promise<Category[]> => {
     const response = await api.get("/categories/");
-    return response.data;
+    // Handle both array response and paginated response
+    const data = response.data;
+    return Array.isArray(data) ? data : (data.results || []);
   },
 
   getCategoryProducts: async (
