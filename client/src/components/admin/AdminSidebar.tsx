@@ -14,6 +14,7 @@ import {
   Palette,
   LogOut,
   FolderOpen,
+  Star,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { useAuth } from "../../context/AuthContext";
@@ -31,6 +32,7 @@ const menuItems = [
   { id: "users", label: "Users", icon: Users },
   { id: "warehouses", label: "Warehouses", icon: Warehouse },
   { id: "testimonials", label: "Testimonials", icon: MessageSquareQuote },
+  { id: "reviews", label: "Reviews", icon: Star },
   { id: "settings", label: "Settings", icon: Settings },
 ];
 

@@ -1,7 +1,7 @@
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 from orders.models import OrderItem
 from products.models import Product
 from .models import Review
@@ -100,9 +100,13 @@ class ReviewViewSet(viewsets.GenericViewSet):
         return Response(response_serializer.data)
     
     def destroy(self, request, pk=None):
-        """Delete a review (author only)"""
+        """Delete a review (author or admin only)"""
         try:
-            review = Review.objects.get(pk=pk, user=request.user)
+            # Admin can delete any review, regular user can only delete their own
+            if request.user.is_staff:
+                review = Review.objects.get(pk=pk)
+            else:
+                review = Review.objects.get(pk=pk, user=request.user)
         except Review.DoesNotExist:
             return Response({'error': 'Review not found'}, status=status.HTTP_404_NOT_FOUND)
         
@@ -132,4 +136,40 @@ class ReviewViewSet(viewsets.GenericViewSet):
         ).select_related('product', 'variant', 'order')
         
         serializer = OrderItemSerializer(reviewable, many=True)
+        return Response(serializer.data)
+    
+    # Admin-only actions
+    @action(detail=False, methods=['get'], url_path='admin/all', permission_classes=[IsAdminUser])
+    def list_all_reviews(self, request):
+        """Get all reviews (including unapproved) for admin management"""
+        queryset = Review.objects.all().select_related('user', 'product', 'order_item').order_by('-created_at')
+        serializer = ReviewSerializer(queryset, many=True)
+        return Response(serializer.data)
+    
+    @action(detail=True, methods=['post'], url_path='admin/approve', permission_classes=[IsAdminUser])
+    def approve_review(self, request, pk=None):
+        """Approve a review (admin only)"""
+        try:
+            review = Review.objects.get(pk=pk)
+        except Review.DoesNotExist:
+            return Response({'error': 'Review not found'}, status=status.HTTP_404_NOT_FOUND)
+        
+        review.is_approved = True
+        review.save()
+        
+        serializer = ReviewSerializer(review)
+        return Response(serializer.data)
+    
+    @action(detail=True, methods=['post'], url_path='admin/reject', permission_classes=[IsAdminUser])
+    def reject_review(self, request, pk=None):
+        """Reject a review (admin only)"""
+        try:
+            review = Review.objects.get(pk=pk)
+        except Review.DoesNotExist:
+            return Response({'error': 'Review not found'}, status=status.HTTP_404_NOT_FOUND)
+        
+        review.is_approved = False
+        review.save()
+        
+        serializer = ReviewSerializer(review)
         return Response(serializer.data)

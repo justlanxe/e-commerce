@@ -7,12 +7,13 @@ class ReviewSerializer(serializers.ModelSerializer):
     """Serializer for reading reviews"""
     user_display_name = serializers.SerializerMethodField()
     product_name = serializers.CharField(source='product.name', read_only=True)
+    order_number = serializers.SerializerMethodField()
     
     class Meta:
         model = Review
         fields = [
             'id', 'user', 'user_display_name', 'product', 'product_name',
-            'order_item', 'rating', 'title', 'comment', 'image_url',
+            'order_item', 'order_number', 'rating', 'title', 'comment', 'image_url',
             'is_approved', 'created_at', 'updated_at',
         ]
         read_only_fields = ['id', 'user', 'created_at', 'updated_at']
@@ -22,6 +23,12 @@ class ReviewSerializer(serializers.ModelSerializer):
         if obj.user.first_name or obj.user.last_name:
             return f"{obj.user.first_name} {obj.user.last_name}".strip()
         return obj.user.username
+    
+    def get_order_number(self, obj):
+        """Get the order number for the order item this review belongs to"""
+        if obj.order_item and obj.order_item.order:
+            return obj.order_item.order.order_number
+        return None
 
 
 class ReviewCreateSerializer(serializers.Serializer):

@@ -379,6 +379,7 @@ export interface ReviewResponse {
   product: number;
   product_name: string;
   order_item: number | null;
+  order_number: string | null;
   rating: number;
   title: string;
   comment: string;
@@ -751,6 +752,28 @@ export const apiService = {
           usersGrowth: 0,
         };
       }
+    },
+
+    // Reviews management
+    reviews: {
+      getAll: async (): Promise<ReviewResponse[]> => {
+        const response = await api.get("/reviews/admin/all/");
+        return response.data;
+      },
+
+      approve: async (id: number): Promise<ReviewResponse> => {
+        const response = await api.post(`/reviews/${id}/admin/approve/`);
+        return response.data;
+      },
+
+      reject: async (id: number): Promise<ReviewResponse> => {
+        const response = await api.post(`/reviews/${id}/admin/reject/`);
+        return response.data;
+      },
+
+      delete: async (id: number): Promise<void> => {
+        await api.delete(`/reviews/${id}/`);
+      },
     },
   },
 

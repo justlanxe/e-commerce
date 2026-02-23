@@ -180,6 +180,23 @@ export type TestimonialFormData = Omit<
   "id" | "createdAt" | "updatedAt"
 >;
 
+export interface Review {
+  id: string;
+  userId: number;
+  userName: string;
+  productId: number;
+  productName: string;
+  orderItemId: number | null;
+  orderNumber: string | null;
+  rating: 1 | 2 | 3 | 4 | 5;
+  title: string;
+  comment: string;
+  imageUrl: string;
+  isApproved: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Design {
   id: string;
   name: string;
