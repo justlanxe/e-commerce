@@ -11,6 +11,9 @@ import {
   AlertCircle,
   ChevronRight,
   ArrowLeft,
+  Plus,
+  X,
+  Copy,
 } from "lucide-react";
 import Header from "../components/Header";
 import { Button } from "../components/ui/button";
@@ -73,6 +76,32 @@ interface ProductShapeConfig {
   premadeText: PremadeTextLayer[];
   lockBadge: { x: number; y: number };
 }
+
+interface DesignTab {
+  id: string;
+  label: string;
+  text: string;
+  font: string;
+  designPosition: DesignPosition;
+  hasOwnDesign: boolean;
+  designImageFile: File | null;
+  designImagePreview: string | null;
+  premadeFont: string;
+  productType: WoodProductType;
+}
+
+const createNewTab = (label = "Design"): DesignTab => ({
+  id: crypto.randomUUID(),
+  label,
+  text: "",
+  font: "Inter",
+  designPosition: "center",
+  hasOwnDesign: false,
+  designImageFile: null,
+  designImagePreview: null,
+  premadeFont: "Inter",
+  productType: "chopping-board",
+});
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -202,6 +231,7 @@ interface WoodProductPreviewProps {
   designImageUrl: string | null;
   hasOwnDesign: boolean;
   productType: WoodProductType;
+  hideZoneBorders?: boolean;
 }
 
 const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
@@ -211,6 +241,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
   designImageUrl,
   hasOwnDesign,
   productType,
+  hideZoneBorders = false,
 }) => {
   const config = PRODUCT_SHAPES[productType];
   const activePos = config.positions.find((p) => p.id === designPosition);
@@ -299,48 +330,50 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
 
         {renderShape()}
 
-        {/* Design zones clipped to shape */}
-        <g clipPath="url(#board-clip)">
-          {config.positions.map((pos) => {
-            const isActive = designPosition === pos.id;
-            const zoneW = productType === "knife-handle" ? 120 : 180;
-            const zoneH = productType === "knife-handle" ? 60 : 80;
-            return (
-              <g key={pos.id}>
-                <rect
-                  x={pos.svgX - zoneW / 2}
-                  y={pos.svgY - zoneH / 2}
-                  width={zoneW}
-                  height={zoneH}
-                  rx="6"
-                  fill={
-                    isActive
-                      ? "rgba(255,255,255,0.15)"
-                      : "rgba(255,255,255,0.06)"
-                  }
-                  stroke={isActive ? "#ffffff" : "rgba(255,255,255,0.7)"}
-                  strokeWidth={isActive ? "2" : "1"}
-                  strokeDasharray={isActive ? "none" : "4 3"}
-                  opacity={isActive ? 1 : 0.5}
-                />
-                {!isActive && (
-                  <text
-                    x={pos.svgX}
-                    y={pos.svgY + 4}
-                    textAnchor="middle"
-                    fontSize="10"
-                    fill="#ffffff"
-                    fontFamily="Inter, sans-serif"
-                    opacity="0.85"
-                    fontWeight="500"
-                  >
-                    {pos.label}
-                  </text>
-                )}
-              </g>
-            );
-          })}
-        </g>
+        {/* Design zones clipped to shape — hidden when image uploaded */}
+        {!hideZoneBorders && (
+          <g clipPath="url(#board-clip)">
+            {config.positions.map((pos) => {
+              const isActive = designPosition === pos.id;
+              const zoneW = productType === "knife-handle" ? 120 : 180;
+              const zoneH = productType === "knife-handle" ? 60 : 80;
+              return (
+                <g key={pos.id}>
+                  <rect
+                    x={pos.svgX - zoneW / 2}
+                    y={pos.svgY - zoneH / 2}
+                    width={zoneW}
+                    height={zoneH}
+                    rx="6"
+                    fill={
+                      isActive
+                        ? "rgba(255,255,255,0.15)"
+                        : "rgba(255,255,255,0.06)"
+                    }
+                    stroke={isActive ? "#ffffff" : "rgba(255,255,255,0.7)"}
+                    strokeWidth={isActive ? "2" : "1"}
+                    strokeDasharray={isActive ? "none" : "4 3"}
+                    opacity={isActive ? 1 : 0.5}
+                  />
+                  {!isActive && (
+                    <text
+                      x={pos.svgX}
+                      y={pos.svgY + 4}
+                      textAnchor="middle"
+                      fontSize="10"
+                      fill="#ffffff"
+                      fontFamily="Inter, sans-serif"
+                      opacity="0.85"
+                      fontWeight="500"
+                    >
+                      {pos.label}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </g>
+        )}
 
         {activePos && (
           <g>
@@ -453,89 +486,141 @@ const Editor: React.FC = () => {
   const productCategory = searchParams.get("category") ?? "";
   const productId = searchParams.get("productId") ?? null;
 
-  const [text, setText] = useState("");
-  const [font, setFont] = useState("Inter");
-  const [designPosition, setDesignPosition] =
-    useState<DesignPosition>("center");
-  const [hasOwnDesign, setHasOwnDesign] = useState(false);
-  const [designImageFile, setDesignImageFile] = useState<File | null>(null);
-  const [designImagePreview, setDesignImagePreview] = useState<string | null>(
-    null,
-  );
-  const [premadeFont] = useState("Inter");
-  const [productType, setProductType] =
-    useState<WoodProductType>("chopping-board");
-  const shapeConfig = PRODUCT_SHAPES[productType];
+  // ---- Tab-based state ----
+  const [tabs, setTabs] = useState<DesignTab[]>(() => [
+    createNewTab("Design 1"),
+  ]);
+  const [activeTabIndex, setActiveTabIndex] = useState(0);
+  const activeTab = tabs[activeTabIndex];
+  const shapeConfig = PRODUCT_SHAPES[activeTab.productType];
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const isValid = useMemo(() => {
-    const hasText = text.trim().length > 0;
-    const hasImage = designImageFile !== null;
-    return hasText || hasImage;
-  }, [text, designImageFile]);
-
-  const payload = useMemo<CustomizationPayload>(
-    () => ({
-      text,
-      font,
-      designPosition,
-      designImage: designImageFile,
-      hasOwnDesign,
-      premadeFont,
-      productId,
-      productCategory,
-      productType,
-    }),
-    [
-      text,
-      font,
-      designPosition,
-      designImageFile,
-      hasOwnDesign,
-      premadeFont,
-      productId,
-      productCategory,
-      productType,
-    ],
+  const updateActiveTab = useCallback(
+    (updates: Partial<DesignTab>) => {
+      setTabs((prev) =>
+        prev.map((tab, i) =>
+          i === activeTabIndex ? { ...tab, ...updates } : tab,
+        ),
+      );
+    },
+    [activeTabIndex],
   );
 
-  const handleImageUpload = useCallback((file: File | null) => {
-    if (!file) return;
-    setDesignImageFile(file);
-    const url = URL.createObjectURL(file);
-    setDesignImagePreview((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return url;
+  const addTab = useCallback(() => {
+    setTabs((prev) => {
+      const newTab = createNewTab(`Design ${prev.length + 1}`);
+      setActiveTabIndex(prev.length);
+      return [...prev, newTab];
     });
   }, []);
 
+  const duplicateTab = useCallback(() => {
+    setTabs((prev) => {
+      const current = prev[activeTabIndex];
+      let newPreview = current.designImagePreview;
+      if (current.designImageFile) {
+        newPreview = URL.createObjectURL(current.designImageFile);
+      }
+      const newTab: DesignTab = {
+        ...current,
+        id: crypto.randomUUID(),
+        label: `Design ${prev.length + 1}`,
+        designImagePreview: newPreview,
+      };
+      setActiveTabIndex(prev.length);
+      return [...prev, newTab];
+    });
+  }, [activeTabIndex]);
+
+  const removeTab = useCallback(
+    (index: number) => {
+      if (tabs.length <= 1) return;
+      const tab = tabs[index];
+      if (tab.designImagePreview) URL.revokeObjectURL(tab.designImagePreview);
+      setTabs((prev) => prev.filter((_, i) => i !== index));
+      setActiveTabIndex((prev) => {
+        if (prev >= tabs.length - 1) return Math.max(0, tabs.length - 2);
+        if (prev > index) return prev - 1;
+        return prev;
+      });
+    },
+    [tabs],
+  );
+
+  const isValid = useMemo(() => {
+    const hasText = activeTab.text.trim().length > 0;
+    const hasImage = activeTab.designImageFile !== null;
+    return hasText || hasImage;
+  }, [activeTab.text, activeTab.designImageFile]);
+
+  const handleImageUpload = useCallback(
+    (file: File | null) => {
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+          if (tab.designImagePreview)
+            URL.revokeObjectURL(tab.designImagePreview);
+          return { ...tab, designImageFile: file, designImagePreview: url };
+        }),
+      );
+    },
+    [activeTabIndex],
+  );
+
   const handleRemoveImage = useCallback(() => {
-    if (designImagePreview) URL.revokeObjectURL(designImagePreview);
-    setDesignImageFile(null);
-    setDesignImagePreview(null);
+    setTabs((prev) =>
+      prev.map((tab, i) => {
+        if (i !== activeTabIndex) return tab;
+        if (tab.designImagePreview) URL.revokeObjectURL(tab.designImagePreview);
+        return { ...tab, designImageFile: null, designImagePreview: null };
+      }),
+    );
     if (fileInputRef.current) fileInputRef.current.value = "";
-  }, [designImagePreview]);
+  }, [activeTabIndex]);
 
   const handleToggleOwnDesign = useCallback(
     (enabled: boolean) => {
-      setHasOwnDesign(enabled);
-      if (!enabled) handleRemoveImage();
+      if (!enabled) {
+        setTabs((prev) =>
+          prev.map((tab, i) => {
+            if (i !== activeTabIndex) return tab;
+            if (tab.designImagePreview)
+              URL.revokeObjectURL(tab.designImagePreview);
+            return {
+              ...tab,
+              hasOwnDesign: false,
+              designImageFile: null,
+              designImagePreview: null,
+            };
+          }),
+        );
+        if (fileInputRef.current) fileInputRef.current.value = "";
+      } else {
+        updateActiveTab({ hasOwnDesign: true });
+      }
     },
-    [handleRemoveImage],
+    [activeTabIndex, updateActiveTab],
   );
 
   const handleSave = useCallback(() => {
     if (!isValid) return;
-    sessionStorage.setItem(
-      "customizationData",
-      JSON.stringify({
-        ...payload,
-        designImage: designImageFile ? "pending-upload" : null,
-      }),
-    );
+    const allDesigns = tabs.map((tab) => ({
+      text: tab.text,
+      font: tab.font,
+      designPosition: tab.designPosition,
+      designImage: tab.designImageFile ? "pending-upload" : null,
+      hasOwnDesign: tab.hasOwnDesign,
+      premadeFont: tab.premadeFont,
+      productId,
+      productCategory,
+      productType: tab.productType,
+    }));
+    sessionStorage.setItem("customizationData", JSON.stringify(allDesigns));
     navigate("/cart?customized=true");
-  }, [isValid, payload, designImageFile, navigate]);
+  }, [isValid, tabs, productId, productCategory, navigate]);
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground overflow-hidden">
@@ -558,6 +643,56 @@ const Editor: React.FC = () => {
             </h2>
           </div>
 
+          {/* Tab Bar */}
+          <div className="px-3 pt-2 pb-0 border-b border-border">
+            <div className="flex items-center gap-1 overflow-x-auto">
+              {tabs.map((tab, index) => (
+                <div
+                  key={tab.id}
+                  className={[
+                    "group relative flex items-center gap-1.5 px-3 py-1.5 rounded-t-lg text-xs font-medium cursor-pointer transition-all shrink-0 border border-b-0",
+                    index === activeTabIndex
+                      ? "bg-white dark:bg-card/70 border-border text-foreground -mb-px z-10"
+                      : "border-transparent text-muted-foreground hover:text-foreground hover:bg-zinc-50 dark:hover:bg-zinc-800/50",
+                  ].join(" ")}
+                  onClick={() => setActiveTabIndex(index)}
+                >
+                  <span>{tab.label}</span>
+                  {tabs.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeTab(index);
+                      }}
+                      className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-red-500"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              ))}
+              <div className="flex items-center gap-0.5 ml-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={duplicateTab}
+                  className="flex items-center justify-center h-6 w-6 rounded text-muted-foreground hover:text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-all"
+                  title="Duplicate current design"
+                >
+                  <Copy className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={addTab}
+                  className="flex items-center justify-center h-6 w-6 rounded text-muted-foreground hover:text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-all"
+                  title="Add new design tab"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+
           {/* Scrollable content */}
           <ScrollArea className="flex-1">
             <div className="p-4 space-y-5">
@@ -570,12 +705,14 @@ const Editor: React.FC = () => {
                   {(Object.keys(PRODUCT_SHAPES) as WoodProductType[]).map(
                     (key) => {
                       const shape = PRODUCT_SHAPES[key];
-                      const isSelected = productType === shape.id;
+                      const isSelected = activeTab.productType === shape.id;
                       return (
                         <button
                           key={shape.id}
                           type="button"
-                          onClick={() => setProductType(shape.id)}
+                          onClick={() =>
+                            updateActiveTab({ productType: shape.id })
+                          }
                           className={[
                             "flex-1 rounded-lg border py-2 px-3 text-center text-xs font-medium transition-all",
                             isSelected
@@ -600,24 +737,24 @@ const Editor: React.FC = () => {
                   <Input
                     type="text"
                     placeholder="Enter text to engrave..."
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
+                    value={activeTab.text}
+                    onChange={(e) => updateActiveTab({ text: e.target.value })}
                     className="w-full text-sm"
                   />
                   <Select
                     aria-label="Custom text font"
-                    value={font}
-                    onChange={(e) => setFont(e.target.value)}
+                    value={activeTab.font}
+                    onChange={(e) => updateActiveTab({ font: e.target.value })}
                     options={FONT_OPTIONS}
                     className="w-full"
                   />
-                  {text.trim() && (
+                  {activeTab.text.trim() && (
                     <div className="rounded-lg bg-zinc-50 dark:bg-zinc-800/40 px-3 py-2.5 text-center">
                       <p
                         className="text-sm truncate text-foreground"
-                        style={{ fontFamily: font }}
+                        style={{ fontFamily: activeTab.font }}
                       >
-                        {text}
+                        {activeTab.text}
                       </p>
                     </div>
                   )}
@@ -631,12 +768,14 @@ const Editor: React.FC = () => {
               >
                 <div className="flex gap-1.5">
                   {shapeConfig.positions.map((pos) => {
-                    const isSelected = designPosition === pos.id;
+                    const isSelected = activeTab.designPosition === pos.id;
                     return (
                       <button
                         key={pos.id}
                         type="button"
-                        onClick={() => setDesignPosition(pos.id)}
+                        onClick={() =>
+                          updateActiveTab({ designPosition: pos.id })
+                        }
                         className={[
                           "flex-1 rounded-lg border py-2 px-2 text-center text-xs font-medium transition-all",
                           isSelected
@@ -663,7 +802,7 @@ const Editor: React.FC = () => {
                       onClick={() => handleToggleOwnDesign(false)}
                       className={[
                         "flex-1 rounded-md py-1.5 text-xs font-medium transition-all",
-                        !hasOwnDesign
+                        !activeTab.hasOwnDesign
                           ? "bg-white dark:bg-zinc-700 text-foreground shadow-sm"
                           : "text-muted-foreground hover:text-foreground",
                       ].join(" ")}
@@ -675,7 +814,7 @@ const Editor: React.FC = () => {
                       onClick={() => handleToggleOwnDesign(true)}
                       className={[
                         "flex-1 rounded-md py-1.5 text-xs font-medium transition-all",
-                        hasOwnDesign
+                        activeTab.hasOwnDesign
                           ? "bg-white dark:bg-zinc-700 text-foreground shadow-sm"
                           : "text-muted-foreground hover:text-foreground",
                       ].join(" ")}
@@ -684,7 +823,7 @@ const Editor: React.FC = () => {
                     </button>
                   </div>
 
-                  {hasOwnDesign && (
+                  {activeTab.hasOwnDesign && (
                     <div>
                       <input
                         ref={fileInputRef}
@@ -695,11 +834,11 @@ const Editor: React.FC = () => {
                           handleImageUpload(e.target.files?.[0] ?? null)
                         }
                       />
-                      {designImagePreview ? (
+                      {activeTab.designImagePreview ? (
                         <div className="space-y-2">
                           <div className="relative rounded-lg overflow-hidden border border-border">
                             <img
-                              src={designImagePreview}
+                              src={activeTab.designImagePreview}
                               alt="Uploaded design"
                               className="w-full h-28 object-contain bg-zinc-50 dark:bg-muted/30"
                             />
@@ -727,7 +866,7 @@ const Editor: React.FC = () => {
                             <strong>
                               {
                                 shapeConfig.positions.find(
-                                  (p) => p.id === designPosition,
+                                  (p) => p.id === activeTab.designPosition,
                                 )?.label
                               }
                             </strong>
@@ -751,7 +890,7 @@ const Editor: React.FC = () => {
                     </div>
                   )}
 
-                  {!hasOwnDesign && (
+                  {!activeTab.hasOwnDesign && (
                     <p className="text-[11px] text-muted-foreground">
                       Using the default pre-made design.
                     </p>
@@ -786,12 +925,15 @@ const Editor: React.FC = () => {
           <main className="flex flex-1 items-center justify-center p-8 overflow-auto">
             <div className="w-full max-w-2xl">
               <WoodProductPreview
-                designPosition={designPosition}
-                customText={text}
-                customFont={font}
-                designImageUrl={designImagePreview}
-                hasOwnDesign={hasOwnDesign}
-                productType={productType}
+                designPosition={activeTab.designPosition}
+                customText={activeTab.text}
+                customFont={activeTab.font}
+                designImageUrl={activeTab.designImagePreview}
+                hasOwnDesign={activeTab.hasOwnDesign}
+                productType={activeTab.productType}
+                hideZoneBorders={
+                  activeTab.hasOwnDesign && !!activeTab.designImagePreview
+                }
               />
             </div>
           </main>
