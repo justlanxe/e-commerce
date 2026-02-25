@@ -281,7 +281,7 @@ export default function AdminWarehouses() {
                     type="text"
                     required
                     className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-                    placeholder="e.g., Custom Coffee Mug"
+                    placeholder="e.g., Bamboo Chopping Board"
                     value={formData.productName || ""}
                     onChange={(e) =>
                       setFormData({ ...formData, productName: e.target.value })
@@ -297,7 +297,7 @@ export default function AdminWarehouses() {
                     type="text"
                     required
                     className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-                    placeholder="e.g., MUG-001"
+                    placeholder="e.g., CB-001"
                     value={formData.productId || ""}
                     onChange={(e) =>
                       setFormData({ ...formData, productId: e.target.value })

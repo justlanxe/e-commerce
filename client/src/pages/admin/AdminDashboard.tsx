@@ -109,18 +109,27 @@ export function AdminDashboard({
   const detailedStats: DetailedStats = {
     products: {
       byCategory: [
-        { name: "Mugs", count: 3, percentage: 50 },
-        { name: "Bags", count: 2, percentage: 33.3 },
-        { name: "Shirts", count: 1, percentage: 16.7 },
+        { name: "Chopping Board", count: 3, percentage: 37.5 },
+        { name: "Kitchen Knives", count: 2, percentage: 25 },
+        { name: "Can Opener", count: 2, percentage: 25 },
+        { name: "Cheese Tags", count: 1, percentage: 12.5 },
       ],
       recent: [
         {
-          name: "Custom Coffee Mug",
+          name: "Bamboo Chopping Board",
           createdAt: "2026-01-28",
           status: "active",
         },
-        { name: "Eco Tote Bag", createdAt: "2026-01-25", status: "active" },
-        { name: "Logo T-Shirt", createdAt: "2026-01-22", status: "draft" },
+        {
+          name: "Chef's Kitchen Knife",
+          createdAt: "2026-01-25",
+          status: "active",
+        },
+        {
+          name: "Stainless Can Opener",
+          createdAt: "2026-01-22",
+          status: "draft",
+        },
       ],
     },
     sales: {
@@ -130,9 +139,9 @@ export function AdminDashboard({
         { month: "November", sales: 38, growth: -5 },
       ],
       topProducts: [
-        { name: "Custom Mug", sales: 25, revenue: 625 },
-        { name: "Tote Bag", sales: 15, revenue: 375 },
-        { name: "T-Shirt", sales: 5, revenue: 175 },
+        { name: "Chopping Board", sales: 25, revenue: 625 },
+        { name: "Kitchen Knife", sales: 15, revenue: 375 },
+        { name: "Can Opener", sales: 5, revenue: 175 },
       ],
     },
     revenue: {
@@ -567,7 +576,7 @@ export function AdminDashboard({
               </div>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-sm text-foreground">Mugs</span>
+              <span className="text-sm text-foreground">Kitchen Knives</span>
               <div className="flex items-center gap-2">
                 <div className="w-16 h-2 bg-muted rounded-full">
                   <div className="w-10 h-2 bg-blue-500 rounded-full"></div>

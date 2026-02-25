@@ -154,9 +154,18 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                 <div className="absolute top-full left-0 pt-3 w-52">
                   <div className="bg-card border border-border rounded-xl shadow-xl p-1.5 z-50">
                     {[
-                      { name: "Tote Bags", slug: "tote-bags", emoji: "👜" },
-                      { name: "Mugs", slug: "mugs", emoji: "☕" },
-                      { name: "Shirts", slug: "shirts", emoji: "👕" },
+                      {
+                        name: "Chopping Board",
+                        slug: "chopping-boards",
+                        emoji: "🪵",
+                      },
+                      {
+                        name: "Kitchen Knives",
+                        slug: "kitchen-knives",
+                        emoji: "🔪",
+                      },
+                      { name: "Can Opener", slug: "can-openers", emoji: "🥫" },
+                      { name: "Cheese Tags", slug: "cheese-tags", emoji: "🏷️" },
                     ].map((cat) => (
                       <Link
                         key={cat.slug}
@@ -353,22 +362,28 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
             {/* Mobile Nav Links */}
             <nav className="space-y-2">
               <Link
-                to="/category/tote-bags"
+                to="/category/chopping-boards"
                 className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
               >
-                Tote Bags
+                Chopping Board
               </Link>
               <Link
-                to="/category/mugs"
+                to="/category/kitchen-knives"
                 className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
               >
-                Mugs
+                Kitchen Knives
               </Link>
               <Link
-                to="/category/shirts"
+                to="/category/can-openers"
                 className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
               >
-                Shirts
+                Can Opener
+              </Link>
+              <Link
+                to="/category/cheese-tags"
+                className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
+              >
+                Cheese Tags
               </Link>
               <Link
                 to="/design"

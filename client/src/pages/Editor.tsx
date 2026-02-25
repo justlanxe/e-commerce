@@ -1,4 +1,10 @@
-﻿import React, { useState, useMemo, useRef, useCallback } from "react";
+﻿import React, {
+  useState,
+  useMemo,
+  useRef,
+  useCallback,
+  useEffect,
+} from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import {
   Upload,
@@ -22,6 +28,7 @@ import { ScrollArea } from "../components/ui/scroll-area";
 import { Select } from "../components/ui/select";
 import choppingBoardImg from "../assets/chopping-board.png";
 import knifeHandleImg from "../assets/knife-handle.png";
+import mugLidImg from "../assets/wooden-muglid.png";
 
 // ---------------------------------------------------------------------------
 // Image map
@@ -30,6 +37,7 @@ import knifeHandleImg from "../assets/knife-handle.png";
 const PRODUCT_IMAGES: Record<string, string> = {
   "chopping-board": choppingBoardImg,
   "knife-handle": knifeHandleImg,
+  "mug-lid": mugLidImg,
 };
 
 // ---------------------------------------------------------------------------
@@ -37,7 +45,7 @@ const PRODUCT_IMAGES: Record<string, string> = {
 // ---------------------------------------------------------------------------
 
 type DesignPosition = "lower-left" | "lower-right" | "center";
-type WoodProductType = "chopping-board" | "knife-handle";
+type WoodProductType = "chopping-board" | "knife-handle" | "mug-lid";
 
 interface CustomizationPayload {
   text: string;
@@ -77,6 +85,28 @@ interface ProductShapeConfig {
   lockBadge: { x: number; y: number };
 }
 
+interface ImageTransform {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+}
+
+type DragType =
+  | "move"
+  | "resize-nw"
+  | "resize-ne"
+  | "resize-sw"
+  | "resize-se"
+  | "rotate";
+
+interface DragState {
+  type: DragType;
+  startMouse: { x: number; y: number };
+  startTransform: ImageTransform;
+}
+
 interface DesignTab {
   id: string;
   label: string;
@@ -86,6 +116,7 @@ interface DesignTab {
   hasOwnDesign: boolean;
   designImageFile: File | null;
   designImagePreview: string | null;
+  designImageTransform: ImageTransform | null;
   premadeFont: string;
   productType: WoodProductType;
 }
@@ -99,9 +130,26 @@ const createNewTab = (label = "Design"): DesignTab => ({
   hasOwnDesign: false,
   designImageFile: null,
   designImagePreview: null,
+  designImageTransform: null,
   premadeFont: "Inter",
   productType: "chopping-board",
 });
+
+const getDefaultTransform = (
+  productType: WoodProductType,
+  position: DesignPosition,
+): ImageTransform => {
+  const config = PRODUCT_SHAPES[productType];
+  const pos =
+    config.positions.find((p) => p.id === position) ?? config.positions[0];
+  const sizes: Record<WoodProductType, { w: number; h: number }> = {
+    "chopping-board": { w: 160, h: 120 },
+    "knife-handle": { w: 90, h: 90 },
+    "mug-lid": { w: 130, h: 130 },
+  };
+  const s = sizes[productType];
+  return { x: pos.svgX, y: pos.svgY, width: s.w, height: s.h, rotation: 0 };
+};
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -198,6 +246,39 @@ const PRODUCT_SHAPES: Record<WoodProductType, ProductShapeConfig> = {
     ],
     lockBadge: { x: 360, y: 378 },
   },
+  "mug-lid": {
+    id: "mug-lid",
+    label: "Mug Lid",
+    description: "Round bamboo mug lid with notch",
+    positions: [
+      {
+        id: "center",
+        label: "Center",
+        description: "Center of the lid",
+        svgX: 400,
+        svgY: 330,
+      },
+    ],
+    premadeText: [
+      {
+        id: "brand",
+        content: "KST",
+        x: 400,
+        y: 260,
+        fontSize: 20,
+        anchor: "middle",
+      },
+      {
+        id: "tagline",
+        content: "Crafted with care",
+        x: 400,
+        y: 282,
+        fontSize: 12,
+        anchor: "middle",
+      },
+    ],
+    lockBadge: { x: 370, y: 240 },
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -232,6 +313,8 @@ interface WoodProductPreviewProps {
   hasOwnDesign: boolean;
   productType: WoodProductType;
   hideZoneBorders?: boolean;
+  imageTransform?: ImageTransform | null;
+  onImageTransformChange?: (t: ImageTransform) => void;
 }
 
 const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
@@ -242,9 +325,114 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
   hasOwnDesign,
   productType,
   hideZoneBorders = false,
+  imageTransform,
+  onImageTransformChange,
 }) => {
   const config = PRODUCT_SHAPES[productType];
   const activePos = config.positions.find((p) => p.id === designPosition);
+  const svgRef = useRef<SVGSVGElement>(null);
+
+  // --- Interactive drag / resize / rotate state ---
+  const [dragState, setDragState] = useState<DragState | null>(null);
+  const [liveTransform, setLiveTransform] = useState<ImageTransform | null>(
+    null,
+  );
+  const latestTransformRef = useRef<ImageTransform | null>(null);
+
+  const currentTransform = liveTransform ?? imageTransform ?? null;
+
+  const toSVGCoords = useCallback((clientX: number, clientY: number) => {
+    const svg = svgRef.current;
+    if (!svg) return { x: 0, y: 0 };
+    const pt = svg.createSVGPoint();
+    pt.x = clientX;
+    pt.y = clientY;
+    const svgPt = pt.matrixTransform(svg.getScreenCTM()!.inverse());
+    return { x: svgPt.x, y: svgPt.y };
+  }, []);
+
+  const handleDragStart = useCallback(
+    (type: DragType, e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!currentTransform) return;
+      const mouse = toSVGCoords(e.clientX, e.clientY);
+      setDragState({
+        type,
+        startMouse: mouse,
+        startTransform: { ...currentTransform },
+      });
+    },
+    [currentTransform, toSVGCoords],
+  );
+
+  useEffect(() => {
+    if (!dragState) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      const mouse = toSVGCoords(e.clientX, e.clientY);
+      const { type, startMouse, startTransform } = dragState;
+      let next: ImageTransform;
+
+      if (type === "move") {
+        next = {
+          ...startTransform,
+          x: startTransform.x + (mouse.x - startMouse.x),
+          y: startTransform.y + (mouse.y - startMouse.y),
+        };
+      } else if (type.startsWith("resize")) {
+        const startDist = Math.hypot(
+          startMouse.x - startTransform.x,
+          startMouse.y - startTransform.y,
+        );
+        const currentDist = Math.hypot(
+          mouse.x - startTransform.x,
+          mouse.y - startTransform.y,
+        );
+        const scale = Math.max(0.15, currentDist / Math.max(startDist, 1));
+        next = {
+          ...startTransform,
+          width: startTransform.width * scale,
+          height: startTransform.height * scale,
+        };
+      } else {
+        // rotate
+        const startAngle = Math.atan2(
+          startMouse.y - startTransform.y,
+          startMouse.x - startTransform.x,
+        );
+        const currentAngle = Math.atan2(
+          mouse.y - startTransform.y,
+          mouse.x - startTransform.x,
+        );
+        next = {
+          ...startTransform,
+          rotation:
+            startTransform.rotation +
+            ((currentAngle - startAngle) * 180) / Math.PI,
+        };
+      }
+
+      latestTransformRef.current = next;
+      setLiveTransform(next);
+    };
+
+    const handleMouseUp = () => {
+      if (latestTransformRef.current && onImageTransformChange) {
+        onImageTransformChange(latestTransformRef.current);
+      }
+      setDragState(null);
+      setLiveTransform(null);
+      latestTransformRef.current = null;
+    };
+
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mouseup", handleMouseUp);
+    return () => {
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mouseup", handleMouseUp);
+    };
+  }, [dragState, toSVGCoords, onImageTransformChange]);
 
   // Image dimensions per product type
   const getImageLayout = () => {
@@ -253,6 +441,8 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
         return { x: 10, y: 0, width: 780, height: 640 };
       case "knife-handle":
         return { x: 200, y: -30, width: 400, height: 720 };
+      case "mug-lid":
+        return { x: 150, y: 30, width: 500, height: 600 };
     }
   };
 
@@ -295,12 +485,110 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
             rx={10}
           />
         );
+      case "mug-lid":
+        return (
+          <circle
+            cx={imgLayout.x + imgLayout.width / 2}
+            cy={imgLayout.y + imgLayout.height / 2}
+            r={imgLayout.width / 2}
+          />
+        );
     }
+  };
+
+  // --- Render transform handles ---
+  const renderTransformOverlay = () => {
+    if (!currentTransform || !hasOwnDesign || !designImageUrl) return null;
+    const t = currentTransform;
+    const hw = t.width / 2;
+    const hh = t.height / 2;
+    const pad = 5;
+
+    const corners: { id: DragType; lx: number; ly: number }[] = [
+      { id: "resize-nw", lx: -hw - pad, ly: -hh - pad },
+      { id: "resize-ne", lx: hw + pad, ly: -hh - pad },
+      { id: "resize-sw", lx: -hw - pad, ly: hh + pad },
+      { id: "resize-se", lx: hw + pad, ly: hh + pad },
+    ];
+
+    return (
+      <g transform={`translate(${t.x},${t.y}) rotate(${t.rotation})`}>
+        {/* Dashed border */}
+        <rect
+          x={-hw - pad}
+          y={-hh - pad}
+          width={t.width + pad * 2}
+          height={t.height + pad * 2}
+          fill="none"
+          stroke="#8B5CF6"
+          strokeWidth="1.5"
+          strokeDasharray="7 5"
+        />
+        {/* Transparent drag area for move */}
+        <rect
+          x={-hw}
+          y={-hh}
+          width={t.width}
+          height={t.height}
+          fill="transparent"
+          style={{ cursor: "move" }}
+          onMouseDown={(e) => handleDragStart("move", e)}
+        />
+        {/* Corner handles */}
+        {corners.map((c) => (
+          <circle
+            key={c.id}
+            cx={c.lx}
+            cy={c.ly}
+            r={6}
+            fill="white"
+            stroke="#8B5CF6"
+            strokeWidth="1.5"
+            style={{ cursor: "nwse-resize" }}
+            onMouseDown={(e) => handleDragStart(c.id, e)}
+          />
+        ))}
+        {/* Rotation handle connector */}
+        <line
+          x1={0}
+          y1={-hh - pad}
+          x2={0}
+          y2={-hh - pad - 28}
+          stroke="#8B5CF6"
+          strokeWidth="1.5"
+        />
+        {/* Rotation handle circle */}
+        <g
+          style={{ cursor: "grab" }}
+          onMouseDown={(e) => handleDragStart("rotate", e)}
+        >
+          <circle
+            cx={0}
+            cy={-hh - pad - 28}
+            r={10}
+            fill="white"
+            stroke="#8B5CF6"
+            strokeWidth="1.5"
+          />
+          <text
+            x={0}
+            y={-hh - pad - 23}
+            textAnchor="middle"
+            fontSize="12"
+            fill="#8B5CF6"
+            fontFamily="sans-serif"
+          >
+            {"\u21BB"}
+          </text>
+        </g>
+      </g>
+    );
   };
 
   return (
     <div className="rounded-2xl border border-border bg-white dark:bg-card/60 shadow-lg overflow-hidden">
       <svg
+        ref={svgRef}
         viewBox="0 0 800 660"
         className="w-full"
         style={{ display: "block" }}
@@ -335,8 +623,18 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
           <g clipPath="url(#board-clip)">
             {config.positions.map((pos) => {
               const isActive = designPosition === pos.id;
-              const zoneW = productType === "knife-handle" ? 120 : 180;
-              const zoneH = productType === "knife-handle" ? 60 : 80;
+              const zoneW =
+                productType === "knife-handle"
+                  ? 120
+                  : productType === "mug-lid"
+                    ? 160
+                    : 180;
+              const zoneH =
+                productType === "knife-handle"
+                  ? 60
+                  : productType === "mug-lid"
+                    ? 70
+                    : 80;
               return (
                 <g key={pos.id}>
                   <rect
@@ -375,40 +673,50 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
           </g>
         )}
 
-        {activePos && (
-          <g>
-            {hasOwnDesign && designImageUrl && (
+        {/* Design image — clipped to product shape */}
+        {activePos && hasOwnDesign && designImageUrl && currentTransform && (
+          <g clipPath="url(#board-clip)">
+            <g
+              transform={`translate(${currentTransform.x},${currentTransform.y}) rotate(${currentTransform.rotation})`}
+            >
               <image
                 href={designImageUrl}
-                x={activePos.svgX - (productType === "knife-handle" ? 50 : 70)}
-                y={activePos.svgY - (productType === "knife-handle" ? 50 : 35)}
-                width={productType === "knife-handle" ? 100 : 140}
-                height={
-                  productType === "knife-handle"
-                    ? customText
-                      ? 60
-                      : 100
-                    : customText
-                      ? 50
-                      : 70
-                }
+                x={-currentTransform.width / 2}
+                y={-currentTransform.height / 2}
+                width={currentTransform.width}
+                height={currentTransform.height}
                 preserveAspectRatio="xMidYMid meet"
               />
-            )}
+            </g>
+          </g>
+        )}
 
+        {/* Transform handles — above all layers, not clipped */}
+        {renderTransformOverlay()}
+
+        {activePos && (
+          <g>
             {customText && (
               <text
                 x={activePos.svgX}
                 y={
                   activePos.svgY +
-                  (hasOwnDesign && designImageUrl
+                  (hasOwnDesign && designImageUrl && currentTransform
                     ? productType === "knife-handle"
                       ? 45
-                      : 30
+                      : productType === "mug-lid"
+                        ? 35
+                        : 30
                     : 5)
                 }
                 textAnchor="middle"
-                fontSize={productType === "knife-handle" ? 13 : 16}
+                fontSize={
+                  productType === "knife-handle"
+                    ? 13
+                    : productType === "mug-lid"
+                      ? 15
+                      : 16
+                }
                 fontFamily={customFont}
                 fill="#ffffff"
                 fontWeight="600"
@@ -563,7 +871,15 @@ const Editor: React.FC = () => {
           if (i !== activeTabIndex) return tab;
           if (tab.designImagePreview)
             URL.revokeObjectURL(tab.designImagePreview);
-          return { ...tab, designImageFile: file, designImagePreview: url };
+          return {
+            ...tab,
+            designImageFile: file,
+            designImagePreview: url,
+            designImageTransform: getDefaultTransform(
+              tab.productType,
+              tab.designPosition,
+            ),
+          };
         }),
       );
     },
@@ -575,11 +891,23 @@ const Editor: React.FC = () => {
       prev.map((tab, i) => {
         if (i !== activeTabIndex) return tab;
         if (tab.designImagePreview) URL.revokeObjectURL(tab.designImagePreview);
-        return { ...tab, designImageFile: null, designImagePreview: null };
+        return {
+          ...tab,
+          designImageFile: null,
+          designImagePreview: null,
+          designImageTransform: null,
+        };
       }),
     );
     if (fileInputRef.current) fileInputRef.current.value = "";
   }, [activeTabIndex]);
+
+  const handleImageTransformChange = useCallback(
+    (transform: ImageTransform) => {
+      updateActiveTab({ designImageTransform: transform });
+    },
+    [updateActiveTab],
+  );
 
   const handleToggleOwnDesign = useCallback(
     (enabled: boolean) => {
@@ -594,6 +922,7 @@ const Editor: React.FC = () => {
               hasOwnDesign: false,
               designImageFile: null,
               designImagePreview: null,
+              designImageTransform: null,
             };
           }),
         );
@@ -773,9 +1102,19 @@ const Editor: React.FC = () => {
                       <button
                         key={pos.id}
                         type="button"
-                        onClick={() =>
-                          updateActiveTab({ designPosition: pos.id })
-                        }
+                        onClick={() => {
+                          const updates: Partial<DesignTab> = {
+                            designPosition: pos.id,
+                          };
+                          if (activeTab.designImageTransform) {
+                            updates.designImageTransform = {
+                              ...activeTab.designImageTransform,
+                              x: pos.svgX,
+                              y: pos.svgY,
+                            };
+                          }
+                          updateActiveTab(updates);
+                        }}
                         className={[
                           "flex-1 rounded-lg border py-2 px-2 text-center text-xs font-medium transition-all",
                           isSelected
@@ -934,6 +1273,8 @@ const Editor: React.FC = () => {
                 hideZoneBorders={
                   activeTab.hasOwnDesign && !!activeTab.designImagePreview
                 }
+                imageTransform={activeTab.designImageTransform}
+                onImageTransformChange={handleImageTransformChange}
               />
             </div>
           </main>

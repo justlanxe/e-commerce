@@ -421,11 +421,10 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
                 value={formData.category}
                 onChange={handleInputChange}
                 options={[
-                  { value: "tote-bags", label: "Tote Bags" },
-                  { value: "mugs", label: "Mugs" },
-                  { value: "shirts", label: "Shirts" },
-                  { value: "hoodies", label: "Hoodies" },
-                  { value: "hats", label: "Hats" },
+                  { value: "chopping-boards", label: "Chopping Board" },
+                  { value: "kitchen-knives", label: "Kitchen Knives" },
+                  { value: "can-openers", label: "Can Opener" },
+                  { value: "cheese-tags", label: "Cheese Tags" },
                   { value: "other", label: "Other" },
                 ]}
               />
@@ -497,7 +496,8 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
               <div>
                 <p className="font-medium text-foreground">Personalizable</p>
                 <p className="text-sm text-muted-foreground">
-                  Allow customers to choose a personalized version (limited to 1 per order).
+                  Allow customers to choose a personalized version (limited to 1
+                  per order).
                 </p>
               </div>
             </label>

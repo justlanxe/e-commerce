@@ -13,7 +13,7 @@ export const mockTestimonials: Testimonial[] = [
     name: "Sarah Mitchell",
     role: "Small Business Owner",
     rating: 5,
-    text: "The quality exceeded my expectations! My custom tote bags are perfect for my store. The design process was so easy and intuitive.",
+    text: "The quality exceeded my expectations! My custom chopping boards are perfect for my store. The design process was so easy and intuitive.",
     avatar:
       "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&h=100&fit=crop",
   },
@@ -22,7 +22,7 @@ export const mockTestimonials: Testimonial[] = [
     name: "James Chen",
     role: "Content Creator",
     rating: 5,
-    text: "I've ordered multiple times and every product is consistently amazing. The mugs are high-quality and the prints are vibrant and long-lasting.",
+    text: "I've ordered multiple times and every product is consistently amazing. The kitchen knives are high-quality and the engravings are precise and long-lasting.",
     avatar:
       "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&fit=crop",
   },
@@ -40,7 +40,7 @@ export const mockTestimonials: Testimonial[] = [
     name: "David Thompson",
     role: "Marketing Manager",
     rating: 5,
-    text: "Outstanding service from start to finish. The customized mugs for our team were delivered ahead of schedule and looked fantastic!",
+    text: "Outstanding service from start to finish. The customized chopping boards for our team were delivered ahead of schedule and looked fantastic!",
     avatar:
       "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&h=100&fit=crop",
   },
@@ -67,7 +67,7 @@ export const mockTestimonials: Testimonial[] = [
     name: "Lisa Anderson",
     role: "Wedding Planner",
     rating: 5,
-    text: "Perfect for wedding favors! The custom tote bags were a huge hit with guests. Beautiful packaging and arrived exactly on time.",
+    text: "Perfect for wedding favors! The custom cheese tags were a huge hit with guests. Beautiful packaging and arrived exactly on time.",
     avatar:
       "https://images.unsplash.com/photo-1487412720507-e7ab37603c6f?w=100&h=100&fit=crop",
   },
@@ -76,7 +76,7 @@ export const mockTestimonials: Testimonial[] = [
     name: "Ryan Walsh",
     role: "Fitness Coach",
     rating: 5,
-    text: "Love the custom t-shirts for my gym! Great fabric quality, comfortable fit, and the prints haven't faded after multiple washes.",
+    text: "Love the custom can openers for my shop! Great build quality, comfortable grip, and the engravings haven't faded after heavy use.",
     avatar:
       "https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?w=100&h=100&fit=crop",
   },
@@ -85,7 +85,7 @@ export const mockTestimonials: Testimonial[] = [
     name: "Jennifer Liu",
     role: "Teacher",
     rating: 5,
-    text: "Created personalized mugs as gifts for my fellow teachers. They absolutely loved them! The quality is impressive and shipped fast.",
+    text: "Created personalized kitchen knives as gifts for my fellow teachers. They absolutely loved them! The quality is impressive and shipped fast.",
     avatar:
       "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&h=100&fit=crop",
   },

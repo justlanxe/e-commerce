@@ -41,11 +41,10 @@ interface ProductVariant {
 
 const CATEGORY_OPTIONS = [
   { value: "", label: "All Categories" },
-  { value: "tote-bags", label: "Tote Bags" },
-  { value: "mugs", label: "Mugs" },
-  { value: "shirts", label: "Shirts" },
-  { value: "hoodies", label: "Hoodies" },
-  { value: "hats", label: "Hats" },
+  { value: "chopping-boards", label: "Chopping Board" },
+  { value: "kitchen-knives", label: "Kitchen Knives" },
+  { value: "can-openers", label: "Can Opener" },
+  { value: "cheese-tags", label: "Cheese Tags" },
   { value: "other", label: "Other" },
 ];
 

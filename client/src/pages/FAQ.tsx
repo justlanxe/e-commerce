@@ -18,7 +18,7 @@ const FAQ: React.FC = () => {
       id: 2,
       question: "Can I customize any product?",
       answer:
-        "Yes! You can customize most of our products including tote bags, mugs, and shirts. Use our design editor to create your unique design or upload your own artwork.",
+        "Yes! You can customize most of our products including chopping boards, kitchen knives, can openers, and cheese tags. Use our design editor to create your unique design or upload your own artwork.",
     },
     {
       id: 3,

@@ -62,11 +62,10 @@ const Category: React.FC = () => {
 
   const getCategoryTitle = () => {
     const titles: { [key: string]: string } = {
-      "tote-bags": "Tote Bags",
-      mugs: "Mugs",
-      shirts: "Shirts",
-      hoodies: "Hoodies",
-      hats: "Hats",
+      "chopping-boards": "Chopping Board",
+      "kitchen-knives": "Kitchen Knives",
+      "can-openers": "Can Opener",
+      "cheese-tags": "Cheese Tags",
       all: "All Products",
     };
     return titles[categoryName || ""] || "Products";
