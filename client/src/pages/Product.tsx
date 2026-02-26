@@ -699,11 +699,7 @@ const Product: React.FC = () => {
               </label>
               <div className="flex items-center gap-3">
                 <button
-                  onClick={() =>
-                    setQuantity(
-                      Math.max(1, quantity - 1),
-                    )
-                  }
+                  onClick={() => setQuantity(Math.max(1, quantity - 1))}
                   disabled={quantity <= 1}
                   className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md"
                 >
@@ -734,7 +730,6 @@ const Product: React.FC = () => {
                   +
                 </button>
               </div>
-
             </div>
 
             {/* Action Buttons */}

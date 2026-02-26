@@ -14,7 +14,8 @@ const Footer: React.FC = () => {
             </h3>
             <p className="text-sm text-muted-foreground leading-relaxed mb-5 max-w-sm">
               Create unique, personalized products that express your style. From
-              custom chopping boards to kitchen knives, we bring your ideas to life.
+              custom chopping boards to kitchen knives, we bring your ideas to
+              life.
             </p>
             <div className="space-y-2.5 text-sm text-muted-foreground">
               <div className="flex items-center gap-2.5">
