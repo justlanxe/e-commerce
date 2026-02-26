@@ -701,10 +701,10 @@ const Product: React.FC = () => {
                 <button
                   onClick={() =>
                     setQuantity(
-                      Math.max(product?.minimumQuantity || 1, quantity - 1),
+                      Math.max(1, quantity - 1),
                     )
                   }
-                  disabled={quantity <= (product?.minimumQuantity || 1)}
+                  disabled={quantity <= 1}
                   className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md"
                 >
                   −
@@ -714,11 +714,10 @@ const Product: React.FC = () => {
                   value={quantity}
                   onChange={(e) => {
                     const value = parseInt(e.target.value) || 1;
-                    const min = product?.minimumQuantity || 1;
                     const max = getMaxQuantity();
-                    setQuantity(Math.min(Math.max(value, min), max));
+                    setQuantity(Math.min(Math.max(value, 1), max));
                   }}
-                  min={product?.minimumQuantity || 1}
+                  min={1}
                   max={getMaxQuantity()}
                   className="w-16 text-center text-lg font-bold py-2 rounded-full border-2 border-border bg-transparent text-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary focus:shadow-md transition-all duration-300 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                 />
@@ -735,13 +734,7 @@ const Product: React.FC = () => {
                   +
                 </button>
               </div>
-              {product?.minimumQuantity &&
-                product.minimumQuantity > 1 &&
-                quantity < product.minimumQuantity && (
-                  <p className="text-xs text-red-600 dark:text-red-400 font-medium">
-                    Minimum quantity required: {product.minimumQuantity}
-                  </p>
-                )}
+
             </div>
 
             {/* Action Buttons */}

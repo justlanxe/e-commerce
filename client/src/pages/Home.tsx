@@ -9,6 +9,7 @@ import type { Product } from "../services/api";
 import TestimonialLoop from "../components/TestimonialLoop";
 import { mockTestimonials } from "../data/mockTestimonials";
 import FlowingMenu from "../components/FlowingMenu";
+import { HERO_IMAGES, CATEGORY_IMAGES, AVATAR_IMAGES } from "../config/images";
 
 const Home: React.FC = () => {
   const { addToCart } = useCart();
@@ -19,28 +20,24 @@ const Home: React.FC = () => {
   // FlowingMenu items
   const menuItems = [
     {
-      link: "/category/wooden-chopping-board",
+      link: "/category/chopping-boards",
       text: "Chopping Board",
-      image:
-        "https://images.unsplash.com/photo-1591561954557-26941169b49e?w=600&h=400&fit=crop",
+      image: HERO_IMAGES.choppingBoards,
     },
     {
-      link: "/category/wooden-kitchen-knives",
+      link: "/category/kitchen-knives",
       text: "Kitchen Knives",
-      image:
-        "https://images.unsplash.com/photo-1572119865084-43c285814d63?w=600&h=400&fit=crop",
+      image: HERO_IMAGES.kitchenKnives,
     },
     {
-      link: "/category/wooden-can-opener",
+      link: "/category/can-openers",
       text: "Can Opener",
-      image:
-        "https://images.unsplash.com/photo-1583743814966-8936f5b7be1a?w=600&h=400&fit=crop",
+      image: HERO_IMAGES.canOpeners,
     },
     {
-      link: "/category/wooden-cheese-tags",
+      link: "/category/cheese-tags",
       text: "Cheese Tags",
-      image:
-        "https://images.unsplash.com/photo-1601784551446-20c9e07cdbdb?w=600&h=400&fit=crop",
+      image: HERO_IMAGES.cheeseTags,
     },
   ];
 
@@ -173,10 +170,10 @@ const Home: React.FC = () => {
                 <div className="flex items-center gap-3">
                   <div className="flex -space-x-2.5">
                     {[
-                      "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=64&h=64&fit=crop&crop=face",
-                      "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=64&h=64&fit=crop&crop=face",
-                      "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=64&h=64&fit=crop&crop=face",
-                      "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=64&h=64&fit=crop&crop=face",
+                      AVATAR_IMAGES.avatar1,
+                      AVATAR_IMAGES.avatar2,
+                      AVATAR_IMAGES.avatar3,
+                      AVATAR_IMAGES.avatar4,
                     ].map((src, i) => (
                       <img
                         key={i}
@@ -356,24 +353,21 @@ const Home: React.FC = () => {
             {[
               {
                 name: "Chopping Boards",
-                slug: "wooden-chopping-board",
+                slug: "chopping-boards",
                 desc: "Handcrafted for your kitchen",
-                image:
-                  "https://images.unsplash.com/photo-1597633425046-08f5110420b5?w=600&h=400&fit=crop",
+                image: CATEGORY_IMAGES.choppingBoards,
               },
               {
                 name: "Kitchen Knives",
-                slug: "wooden-kitchen-knives",
+                slug: "kitchen-knives",
                 desc: "Precision meets craftsmanship",
-                image:
-                  "https://images.unsplash.com/photo-1514228742587-6b1558fcca3d?w=600&h=400&fit=crop",
+                image: CATEGORY_IMAGES.kitchenKnives,
               },
               {
                 name: "Cheese Tags",
-                slug: "wooden-cheese-tags",
+                slug: "cheese-tags",
                 desc: "Label your cheeses with style",
-                image:
-                  "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=600&h=400&fit=crop",
+                image: CATEGORY_IMAGES.cheeseTags,
               },
             ].map((category, idx) => (
               <Link

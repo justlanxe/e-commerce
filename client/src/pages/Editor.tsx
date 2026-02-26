@@ -26,6 +26,7 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { ScrollArea } from "../components/ui/scroll-area";
 import { Select } from "../components/ui/select";
+import { useToast } from "../context/ToastContext";
 import choppingBoardImg from "../assets/chopping-board.png";
 import knifeHandleImg from "../assets/knife-handle.png";
 import mugLidImg from "../assets/wooden-muglid.png";
@@ -107,9 +108,8 @@ interface DragState {
   startTransform: ImageTransform;
 }
 
-interface DesignTab {
+interface DesignLayer {
   id: string;
-  label: string;
   text: string;
   font: string;
   designPosition: DesignPosition;
@@ -118,21 +118,34 @@ interface DesignTab {
   designImagePreview: string | null;
   designImageTransform: ImageTransform | null;
   premadeFont: string;
-  productType: WoodProductType;
 }
 
-const createNewTab = (label = "Design"): DesignTab => ({
+interface DesignTab {
+  id: string;
+  label: string;
+  productType: WoodProductType;
+  layers: DesignLayer[];
+  activeLayerIndex: number;
+}
+
+const createNewLayer = (position: DesignPosition = "center"): DesignLayer => ({
   id: crypto.randomUUID(),
-  label,
   text: "",
   font: "Inter",
-  designPosition: "center",
+  designPosition: position,
   hasOwnDesign: false,
   designImageFile: null,
   designImagePreview: null,
   designImageTransform: null,
   premadeFont: "Inter",
+});
+
+const createNewTab = (label = "Design"): DesignTab => ({
+  id: crypto.randomUUID(),
+  label,
   productType: "chopping-board",
+  layers: [createNewLayer()],
+  activeLayerIndex: 0,
 });
 
 const getDefaultTransform = (
@@ -306,29 +319,31 @@ const Section: React.FC<SectionProps> = ({ icon, title, children }) => (
 // ---------------------------------------------------------------------------
 
 interface WoodProductPreviewProps {
-  designPosition: DesignPosition;
-  customText: string;
-  customFont: string;
-  designImageUrl: string | null;
-  hasOwnDesign: boolean;
   productType: WoodProductType;
+  layers: DesignLayer[];
+  activeLayerIndex: number;
   hideZoneBorders?: boolean;
-  imageTransform?: ImageTransform | null;
   onImageTransformChange?: (t: ImageTransform) => void;
+  onLayerSelect?: (index: number) => void;
 }
 
 const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
-  designPosition,
-  customText,
-  customFont,
-  designImageUrl,
-  hasOwnDesign,
   productType,
+  layers,
+  activeLayerIndex,
   hideZoneBorders = false,
-  imageTransform,
   onImageTransformChange,
+  onLayerSelect,
 }) => {
   const config = PRODUCT_SHAPES[productType];
+
+  // Derive active-layer values for drag / zone display
+  const activeLayer = layers[activeLayerIndex] ?? layers[0];
+  const designPosition = activeLayer?.designPosition ?? "center";
+  const hasOwnDesign = activeLayer?.hasOwnDesign ?? false;
+  const designImageUrl = activeLayer?.designImagePreview ?? null;
+  const imageTransform = activeLayer?.designImageTransform ?? null;
+
   const activePos = config.positions.find((p) => p.id === designPosition);
   const svgRef = useRef<SVGSVGElement>(null);
 
@@ -519,10 +534,12 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
           y={-hh - pad}
           width={t.width + pad * 2}
           height={t.height + pad * 2}
+          rx="4"
           fill="none"
-          stroke="#8B5CF6"
+          stroke="rgba(139,92,246,0.85)"
           strokeWidth="1.5"
-          strokeDasharray="7 5"
+          strokeDasharray="6 4"
+          strokeLinecap="round"
         />
         {/* Transparent drag area for move */}
         <rect
@@ -635,37 +652,73 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                   : productType === "mug-lid"
                     ? 70
                     : 80;
+              const x0 = pos.svgX - zoneW / 2;
+              const y0 = pos.svgY - zoneH / 2;
+              const x1 = pos.svgX + zoneW / 2;
+              const y1 = pos.svgY + zoneH / 2;
+              const arm = 14; // corner bracket arm length
               return (
                 <g key={pos.id}>
-                  <rect
-                    x={pos.svgX - zoneW / 2}
-                    y={pos.svgY - zoneH / 2}
-                    width={zoneW}
-                    height={zoneH}
-                    rx="6"
-                    fill={
-                      isActive
-                        ? "rgba(255,255,255,0.15)"
-                        : "rgba(255,255,255,0.06)"
-                    }
-                    stroke={isActive ? "#ffffff" : "rgba(255,255,255,0.7)"}
-                    strokeWidth={isActive ? "2" : "1"}
-                    strokeDasharray={isActive ? "none" : "4 3"}
-                    opacity={isActive ? 1 : 0.5}
-                  />
-                  {!isActive && (
-                    <text
-                      x={pos.svgX}
-                      y={pos.svgY + 4}
-                      textAnchor="middle"
-                      fontSize="10"
-                      fill="#ffffff"
-                      fontFamily="Inter, sans-serif"
-                      opacity="0.85"
-                      fontWeight="500"
-                    >
-                      {pos.label}
-                    </text>
+                  {isActive ? (
+                    // Active zone: subtle fill + clean corner brackets
+                    <>
+                      <rect
+                        x={x0}
+                        y={y0}
+                        width={zoneW}
+                        height={zoneH}
+                        rx="8"
+                        fill="rgba(255,255,255,0.08)"
+                        stroke="none"
+                      />
+                      {/* Corner brackets */}
+                      {[
+                        // TL
+                        `M${x0},${y0 + arm} L${x0},${y0} L${x0 + arm},${y0}`,
+                        // TR
+                        `M${x1 - arm},${y0} L${x1},${y0} L${x1},${y0 + arm}`,
+                        // BL
+                        `M${x0},${y1 - arm} L${x0},${y1} L${x0 + arm},${y1}`,
+                        // BR
+                        `M${x1 - arm},${y1} L${x1},${y1} L${x1},${y1 - arm}`,
+                      ].map((d, i) => (
+                        <path
+                          key={i}
+                          d={d}
+                          fill="none"
+                          stroke="rgba(255,255,255,0.9)"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      ))}
+                    </>
+                  ) : (
+                    // Inactive zone: clean dotted border
+                    <>
+                      <rect
+                        x={x0}
+                        y={y0}
+                        width={zoneW}
+                        height={zoneH}
+                        rx="8"
+                        fill="rgba(255,255,255,0.03)"
+                        stroke="rgba(255,255,255,0.45)"
+                        strokeWidth="1"
+                        strokeDasharray="3 3"
+                      />
+                      <text
+                        x={pos.svgX}
+                        y={pos.svgY + 4}
+                        textAnchor="middle"
+                        fontSize="10"
+                        fill="rgba(255,255,255,0.65)"
+                        fontFamily="Inter, sans-serif"
+                        fontWeight="400"
+                      >
+                        {pos.label}
+                      </text>
+                    </>
                   )}
                 </g>
               );
@@ -673,100 +726,168 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
           </g>
         )}
 
-        {/* Design image — clipped to product shape */}
-        {activePos && hasOwnDesign && designImageUrl && currentTransform && (
-          <g clipPath="url(#board-clip)">
-            <g
-              transform={`translate(${currentTransform.x},${currentTransform.y}) rotate(${currentTransform.rotation})`}
-            >
-              <image
-                href={designImageUrl}
-                x={-currentTransform.width / 2}
-                y={-currentTransform.height / 2}
-                width={currentTransform.width}
-                height={currentTransform.height}
-                preserveAspectRatio="xMidYMid meet"
-              />
-            </g>
-          </g>
-        )}
+        {/* All design images — clipped to product shape, rendered bottom to top */}
+        <g clipPath="url(#board-clip)">
+          {layers.map((layer, idx) => {
+            const layerPos = config.positions.find(
+              (p) => p.id === layer.designPosition,
+            );
+            if (!layerPos || !layer.hasOwnDesign || !layer.designImagePreview)
+              return null;
+            const isActive = idx === activeLayerIndex;
+            const t = isActive
+              ? (liveTransform ?? layer.designImageTransform)
+              : layer.designImageTransform;
+            if (!t) return null;
+            const hw = t.width / 2;
+            const hh = t.height / 2;
+            return (
+              <g
+                key={layer.id}
+                transform={`translate(${t.x},${t.y}) rotate(${t.rotation})`}
+                style={!isActive ? { cursor: "pointer" } : undefined}
+                onClick={
+                  !isActive
+                    ? (e) => {
+                        e.stopPropagation();
+                        onLayerSelect?.(idx);
+                      }
+                    : undefined
+                }
+              >
+                <image
+                  href={layer.designImagePreview}
+                  x={-hw}
+                  y={-hh}
+                  width={t.width}
+                  height={t.height}
+                  preserveAspectRatio="xMidYMid meet"
+                  style={{ opacity: isActive ? 1 : 0.85 }}
+                />
+                {/* Hover / selection ring for non-active layers */}
+                {!isActive && (
+                  <rect
+                    x={-hw - 3}
+                    y={-hh - 3}
+                    width={t.width + 6}
+                    height={t.height + 6}
+                    rx="4"
+                    fill="none"
+                    stroke="rgba(139,92,246,0.55)"
+                    strokeWidth="1.5"
+                    strokeDasharray="5 3"
+                    strokeLinecap="round"
+                    pointerEvents="none"
+                  />
+                )}
+                {/* Layer index badge for non-active layers */}
+                {!isActive && (
+                  <g pointerEvents="none">
+                    <rect
+                      x={hw - 18}
+                      y={-hh}
+                      width={18}
+                      height={16}
+                      rx="3"
+                      fill="rgba(139,92,246,0.85)"
+                    />
+                    <text
+                      x={hw - 9}
+                      y={-hh + 11}
+                      textAnchor="middle"
+                      fontSize="9"
+                      fontFamily="Inter, sans-serif"
+                      fontWeight="600"
+                      fill="white"
+                    >
+                      L{idx + 1}
+                    </text>
+                  </g>
+                )}
+              </g>
+            );
+          })}
+        </g>
 
         {/* Transform handles — above all layers, not clipped */}
         {renderTransformOverlay()}
 
-        {activePos && (
-          <g>
-            {customText && (
+        {/* Text for all layers */}
+        {layers.map((layer, idx) => {
+          const layerPos = config.positions.find(
+            (p) => p.id === layer.designPosition,
+          );
+          if (!layerPos || !layer.text) return null;
+          const t =
+            idx === activeLayerIndex
+              ? (liveTransform ?? layer.designImageTransform)
+              : layer.designImageTransform;
+          const hasImage = layer.hasOwnDesign && layer.designImagePreview;
+          return (
+            <text
+              key={layer.id}
+              x={layerPos.svgX}
+              y={
+                layerPos.svgY +
+                (hasImage && t
+                  ? productType === "knife-handle"
+                    ? 45
+                    : productType === "mug-lid"
+                      ? 35
+                      : 30
+                  : 5)
+              }
+              textAnchor="middle"
+              fontSize={
+                productType === "knife-handle"
+                  ? 13
+                  : productType === "mug-lid"
+                    ? 15
+                    : 16
+              }
+              fontFamily={layer.font}
+              fill="#ffffff"
+              fontWeight="600"
+              stroke="rgba(0,0,0,0.25)"
+              strokeWidth="0.4"
+              paintOrder="stroke"
+            >
+              {layer.text.length > 24
+                ? layer.text.slice(0, 24) + "\u2026"
+                : layer.text}
+            </text>
+          );
+        })}
+
+        {/* Placeholder shown only when active layer has nothing */}
+        {activePos &&
+          !activeLayer?.text &&
+          !(activeLayer?.hasOwnDesign && activeLayer?.designImagePreview) && (
+            <g>
               <text
                 x={activePos.svgX}
-                y={
-                  activePos.svgY +
-                  (hasOwnDesign && designImageUrl && currentTransform
-                    ? productType === "knife-handle"
-                      ? 45
-                      : productType === "mug-lid"
-                        ? 35
-                        : 30
-                    : 5)
-                }
+                y={activePos.svgY - 4}
                 textAnchor="middle"
-                fontSize={
-                  productType === "knife-handle"
-                    ? 13
-                    : productType === "mug-lid"
-                      ? 15
-                      : 16
-                }
-                fontFamily={customFont}
-                fill="#ffffff"
-                fontWeight="600"
-                stroke="rgba(0,0,0,0.25)"
-                strokeWidth="0.4"
-                paintOrder="stroke"
+                fontSize="12"
+                fill="rgba(255,255,255,0.9)"
+                fontFamily="Inter, sans-serif"
+                fontWeight="500"
               >
-                {customText.length > 24
-                  ? customText.slice(0, 24) + "\u2026"
-                  : customText}
+                {"Your design here"}
               </text>
-            )}
-
-            {!customText && !(hasOwnDesign && designImageUrl) && (
-              <g>
-                <rect
-                  x={activePos.svgX - 55}
-                  y={activePos.svgY - 15}
-                  width="110"
-                  height="32"
-                  rx="6"
-                  fill="#ffffff"
-                  opacity="0.35"
-                />
-                <text
-                  x={activePos.svgX}
-                  y={activePos.svgY + 2}
-                  textAnchor="middle"
-                  fontSize="11"
-                  fill="#ffffff"
-                  fontFamily="Inter, sans-serif"
-                  fontWeight="500"
-                >
-                  {"Your design here"}
-                </text>
-                <text
-                  x={activePos.svgX}
-                  y={activePos.svgY + 14}
-                  textAnchor="middle"
-                  fontSize="8"
-                  fill="rgba(255,255,255,0.8)"
-                  fontFamily="Inter, sans-serif"
-                  opacity="0.7"
-                >
-                  {"Add text or upload an image"}
-                </text>
-              </g>
-            )}
-          </g>
-        )}
+              <text
+                x={activePos.svgX}
+                y={activePos.svgY + 11}
+                textAnchor="middle"
+                fontSize="9"
+                fill="rgba(255,255,255,0.55)"
+                fontFamily="Inter, sans-serif"
+                fontWeight="400"
+              >
+                {"Add text or upload an image"}
+              </text>
+            </g>
+          )}
 
         <text
           x="400"
@@ -781,6 +902,29 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
       </svg>
     </div>
   );
+};
+
+// ---------------------------------------------------------------------------
+// Design signature — used for quantity rule enforcement
+// Image identity is approximated by name + size + lastModified so we avoid
+// reading file bytes synchronously.
+// ---------------------------------------------------------------------------
+
+const computeDesignSignature = (tab: DesignTab): string => {
+  const layerSigs = tab.layers.map((layer) => {
+    const imagePart = layer.designImageFile
+      ? `${layer.designImageFile.name}|${layer.designImageFile.size}|${layer.designImageFile.lastModified}`
+      : "no-image";
+    return [
+      layer.text.trim(),
+      layer.font,
+      layer.designPosition,
+      layer.hasOwnDesign ? "custom" : "premade",
+      layer.premadeFont,
+      imagePart,
+    ].join("||");
+  });
+  return [tab.productType, ...layerSigs].join("@@");
 };
 
 // ---------------------------------------------------------------------------
@@ -804,12 +948,65 @@ const Editor: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // ---- Quantity rules ----
+  const { addToast } = useToast();
+  const [quantity, setQuantity] = useState(1);
+
+  const hasMixedDesigns = useMemo(() => {
+    if (tabs.length <= 1) return false;
+    const sigs = tabs.map(computeDesignSignature);
+    return new Set(sigs).size > 1;
+  }, [tabs]);
+
+  const quantityLocked = hasMixedDesigns;
+
+  // Derived — when locked, always 1; otherwise respect user's choice.
+  const effectiveQuantity = quantityLocked ? 1 : quantity;
+
+  // Show a toast the moment designs diverge and the user had qty > 1.
+  const prevLockedRef = useRef(false);
+  useEffect(() => {
+    if (quantityLocked && !prevLockedRef.current && quantity > 1) {
+      addToast(
+        "Quantity reset to 1 — different personalized designs are limited to 1 per order.",
+        "warning",
+        4000,
+      );
+    }
+    prevLockedRef.current = quantityLocked;
+  }, [quantityLocked, addToast, quantity]);
+  // ---- /Quantity rules ----
+
   const updateActiveTab = useCallback(
-    (updates: Partial<DesignTab>) => {
+    (
+      updates: Partial<
+        Pick<DesignTab, "productType" | "label" | "activeLayerIndex">
+      >,
+    ) => {
       setTabs((prev) =>
         prev.map((tab, i) =>
           i === activeTabIndex ? { ...tab, ...updates } : tab,
         ),
+      );
+    },
+    [activeTabIndex],
+  );
+
+  // Convenience: derived active layer
+  const activeLayer: DesignLayer =
+    activeTab.layers[activeTab.activeLayerIndex] ?? activeTab.layers[0];
+
+  const updateActiveLayer = useCallback(
+    (updates: Partial<DesignLayer>) => {
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+          const layerIdx = tab.activeLayerIndex;
+          const newLayers = tab.layers.map((layer, li) =>
+            li === layerIdx ? { ...layer, ...updates } : layer,
+          );
+          return { ...tab, layers: newLayers };
+        }),
       );
     },
     [activeTabIndex],
@@ -826,15 +1023,23 @@ const Editor: React.FC = () => {
   const duplicateTab = useCallback(() => {
     setTabs((prev) => {
       const current = prev[activeTabIndex];
-      let newPreview = current.designImagePreview;
-      if (current.designImageFile) {
-        newPreview = URL.createObjectURL(current.designImageFile);
-      }
+      const newLayers: DesignLayer[] = current.layers.map((layer) => {
+        let newPreview = layer.designImagePreview;
+        if (layer.designImageFile) {
+          newPreview = URL.createObjectURL(layer.designImageFile);
+        }
+        return {
+          ...layer,
+          id: crypto.randomUUID(),
+          designImagePreview: newPreview,
+        };
+      });
       const newTab: DesignTab = {
         ...current,
         id: crypto.randomUUID(),
         label: `Design ${prev.length + 1}`,
-        designImagePreview: newPreview,
+        layers: newLayers,
+        activeLayerIndex: 0,
       };
       setActiveTabIndex(prev.length);
       return [...prev, newTab];
@@ -845,7 +1050,10 @@ const Editor: React.FC = () => {
     (index: number) => {
       if (tabs.length <= 1) return;
       const tab = tabs[index];
-      if (tab.designImagePreview) URL.revokeObjectURL(tab.designImagePreview);
+      tab.layers.forEach((layer) => {
+        if (layer.designImagePreview)
+          URL.revokeObjectURL(layer.designImagePreview);
+      });
       setTabs((prev) => prev.filter((_, i) => i !== index));
       setActiveTabIndex((prev) => {
         if (prev >= tabs.length - 1) return Math.max(0, tabs.length - 2);
@@ -856,11 +1064,61 @@ const Editor: React.FC = () => {
     [tabs],
   );
 
+  // ---- Layer management ----
+
+  const addLayer = useCallback(() => {
+    setTabs((prev) =>
+      prev.map((tab, i) => {
+        if (i !== activeTabIndex) return tab;
+        // Restriction: only allow adding another layer if it shares the same design signature (same type)
+        // We allow adding a blank layer — the user fills it in; mismatch is caught at save/checkout
+        const pos =
+          PRODUCT_SHAPES[tab.productType].positions[0]?.id ?? "center";
+        const newLayer = createNewLayer(pos as DesignPosition);
+        const newLayers = [...tab.layers, newLayer];
+        return {
+          ...tab,
+          layers: newLayers,
+          activeLayerIndex: newLayers.length - 1,
+        };
+      }),
+    );
+  }, [activeTabIndex]);
+
+  const removeLayer = useCallback(
+    (layerIndex: number) => {
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+          if (tab.layers.length <= 1) return tab; // keep at least 1
+          const layer = tab.layers[layerIndex];
+          if (layer.designImagePreview)
+            URL.revokeObjectURL(layer.designImagePreview);
+          const newLayers = tab.layers.filter((_, li) => li !== layerIndex);
+          const newActiveLayer = Math.min(
+            tab.activeLayerIndex,
+            newLayers.length - 1,
+          );
+          return {
+            ...tab,
+            layers: newLayers,
+            activeLayerIndex: newActiveLayer,
+          };
+        }),
+      );
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    },
+    [activeTabIndex],
+  );
+
+  // ---- /Layer management ----
+
   const isValid = useMemo(() => {
-    const hasText = activeTab.text.trim().length > 0;
-    const hasImage = activeTab.designImageFile !== null;
-    return hasText || hasImage;
-  }, [activeTab.text, activeTab.designImageFile]);
+    // At least one layer in the active tab must have text or an image
+    return activeTab.layers.some(
+      (l) => l.text.trim().length > 0 || l.designImageFile !== null,
+    );
+  }, [activeTab.layers]);
 
   const handleImageUpload = useCallback(
     (file: File | null) => {
@@ -869,17 +1127,22 @@ const Editor: React.FC = () => {
       setTabs((prev) =>
         prev.map((tab, i) => {
           if (i !== activeTabIndex) return tab;
-          if (tab.designImagePreview)
-            URL.revokeObjectURL(tab.designImagePreview);
-          return {
-            ...tab,
-            designImageFile: file,
-            designImagePreview: url,
-            designImageTransform: getDefaultTransform(
-              tab.productType,
-              tab.designPosition,
-            ),
-          };
+          const layerIdx = tab.activeLayerIndex;
+          const newLayers = tab.layers.map((layer, li) => {
+            if (li !== layerIdx) return layer;
+            if (layer.designImagePreview)
+              URL.revokeObjectURL(layer.designImagePreview);
+            return {
+              ...layer,
+              designImageFile: file,
+              designImagePreview: url,
+              designImageTransform: getDefaultTransform(
+                tab.productType,
+                layer.designPosition,
+              ),
+            };
+          });
+          return { ...tab, layers: newLayers };
         }),
       );
     },
@@ -890,13 +1153,19 @@ const Editor: React.FC = () => {
     setTabs((prev) =>
       prev.map((tab, i) => {
         if (i !== activeTabIndex) return tab;
-        if (tab.designImagePreview) URL.revokeObjectURL(tab.designImagePreview);
-        return {
-          ...tab,
-          designImageFile: null,
-          designImagePreview: null,
-          designImageTransform: null,
-        };
+        const layerIdx = tab.activeLayerIndex;
+        const newLayers = tab.layers.map((layer, li) => {
+          if (li !== layerIdx) return layer;
+          if (layer.designImagePreview)
+            URL.revokeObjectURL(layer.designImagePreview);
+          return {
+            ...layer,
+            designImageFile: null,
+            designImagePreview: null,
+            designImageTransform: null,
+          };
+        });
+        return { ...tab, layers: newLayers };
       }),
     );
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -904,9 +1173,9 @@ const Editor: React.FC = () => {
 
   const handleImageTransformChange = useCallback(
     (transform: ImageTransform) => {
-      updateActiveTab({ designImageTransform: transform });
+      updateActiveLayer({ designImageTransform: transform });
     },
-    [updateActiveTab],
+    [updateActiveLayer],
   );
 
   const handleToggleOwnDesign = useCallback(
@@ -915,41 +1184,51 @@ const Editor: React.FC = () => {
         setTabs((prev) =>
           prev.map((tab, i) => {
             if (i !== activeTabIndex) return tab;
-            if (tab.designImagePreview)
-              URL.revokeObjectURL(tab.designImagePreview);
-            return {
-              ...tab,
-              hasOwnDesign: false,
-              designImageFile: null,
-              designImagePreview: null,
-              designImageTransform: null,
-            };
+            const layerIdx = tab.activeLayerIndex;
+            const newLayers = tab.layers.map((layer, li) => {
+              if (li !== layerIdx) return layer;
+              if (layer.designImagePreview)
+                URL.revokeObjectURL(layer.designImagePreview);
+              return {
+                ...layer,
+                hasOwnDesign: false,
+                designImageFile: null,
+                designImagePreview: null,
+                designImageTransform: null,
+              };
+            });
+            return { ...tab, layers: newLayers };
           }),
         );
         if (fileInputRef.current) fileInputRef.current.value = "";
       } else {
-        updateActiveTab({ hasOwnDesign: true });
+        updateActiveLayer({ hasOwnDesign: true });
       }
     },
-    [activeTabIndex, updateActiveTab],
+    [activeTabIndex, updateActiveLayer],
   );
 
   const handleSave = useCallback(() => {
     if (!isValid) return;
     const allDesigns = tabs.map((tab) => ({
-      text: tab.text,
-      font: tab.font,
-      designPosition: tab.designPosition,
-      designImage: tab.designImageFile ? "pending-upload" : null,
-      hasOwnDesign: tab.hasOwnDesign,
-      premadeFont: tab.premadeFont,
+      productType: tab.productType,
+      layers: tab.layers.map((layer) => ({
+        text: layer.text,
+        font: layer.font,
+        designPosition: layer.designPosition,
+        designImage: layer.designImageFile ? "pending-upload" : null,
+        hasOwnDesign: layer.hasOwnDesign,
+        premadeFont: layer.premadeFont,
+      })),
       productId,
       productCategory,
-      productType: tab.productType,
     }));
-    sessionStorage.setItem("customizationData", JSON.stringify(allDesigns));
+    sessionStorage.setItem(
+      "customizationData",
+      JSON.stringify({ designs: allDesigns, quantity: effectiveQuantity }),
+    );
     navigate("/cart?customized=true");
-  }, [isValid, tabs, productId, productCategory, navigate]);
+  }, [isValid, tabs, productId, productCategory, navigate, effectiveQuantity]);
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground overflow-hidden">
@@ -1057,6 +1336,92 @@ const Editor: React.FC = () => {
                 </div>
               </Section>
 
+              {/* ---- Layer sub-bar ---- */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                    <Copy className="h-3.5 w-3.5" />
+                    Design Layers
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      // Warn if existing layers have content (so user knows they'll overlay)
+                      const hasContent = activeTab.layers.some(
+                        (l) => l.text.trim() || l.designImagePreview,
+                      );
+                      if (hasContent) {
+                        addToast(
+                          "New layer will overlay on the same product. For a completely different design, use a new tab instead.",
+                          "info",
+                          4000,
+                        );
+                      }
+                      addLayer();
+                    }}
+                    className="flex items-center gap-1 text-[11px] font-medium text-violet-600 dark:text-violet-400 hover:text-violet-700 dark:hover:text-violet-300 transition-colors"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Add Layer
+                  </button>
+                </div>
+
+                {/* Layer pills */}
+                <div className="flex flex-wrap gap-1.5">
+                  {activeTab.layers.map((layer, li) => {
+                    const isActiveLayer = li === activeTab.activeLayerIndex;
+                    return (
+                      <div
+                        key={layer.id}
+                        className={[
+                          "group flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer border transition-all",
+                          isActiveLayer
+                            ? "bg-violet-600 border-violet-600 text-white"
+                            : "border-border text-muted-foreground hover:border-violet-400 hover:text-foreground",
+                        ].join(" ")}
+                        onClick={() =>
+                          updateActiveTab({ activeLayerIndex: li })
+                        }
+                      >
+                        <span>Layer {li + 1}</span>
+                        {(layer.text || layer.designImagePreview) && (
+                          <span
+                            className={
+                              isActiveLayer
+                                ? "text-violet-200"
+                                : "text-violet-500"
+                            }
+                          >
+                            •
+                          </span>
+                        )}
+                        {activeTab.layers.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeLayer(li);
+                            }}
+                            className="opacity-0 group-hover:opacity-100 transition-opacity ml-0.5 hover:text-red-400"
+                          >
+                            <X className="h-2.5 w-2.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {activeTab.layers.length > 1 && (
+                  <p className="text-[10px] text-muted-foreground leading-relaxed">
+                    <strong>{activeTab.layers.length} layers</strong> overlay on
+                    the product simultaneously. Use a new tab for a completely
+                    different design.
+                  </p>
+                )}
+              </div>
+              {/* ---- /Layer sub-bar ---- */}
+
               {/* Custom Text */}
               <Section
                 icon={<Type className="h-3.5 w-3.5" />}
@@ -1066,24 +1431,28 @@ const Editor: React.FC = () => {
                   <Input
                     type="text"
                     placeholder="Enter text to engrave..."
-                    value={activeTab.text}
-                    onChange={(e) => updateActiveTab({ text: e.target.value })}
+                    value={activeLayer.text}
+                    onChange={(e) =>
+                      updateActiveLayer({ text: e.target.value })
+                    }
                     className="w-full text-sm"
                   />
                   <Select
                     aria-label="Custom text font"
-                    value={activeTab.font}
-                    onChange={(e) => updateActiveTab({ font: e.target.value })}
+                    value={activeLayer.font}
+                    onChange={(e) =>
+                      updateActiveLayer({ font: e.target.value })
+                    }
                     options={FONT_OPTIONS}
                     className="w-full"
                   />
-                  {activeTab.text.trim() && (
+                  {activeLayer.text.trim() && (
                     <div className="rounded-lg bg-zinc-50 dark:bg-zinc-800/40 px-3 py-2.5 text-center">
                       <p
                         className="text-sm truncate text-foreground"
-                        style={{ fontFamily: activeTab.font }}
+                        style={{ fontFamily: activeLayer.font }}
                       >
-                        {activeTab.text}
+                        {activeLayer.text}
                       </p>
                     </div>
                   )}
@@ -1097,23 +1466,23 @@ const Editor: React.FC = () => {
               >
                 <div className="flex gap-1.5">
                   {shapeConfig.positions.map((pos) => {
-                    const isSelected = activeTab.designPosition === pos.id;
+                    const isSelected = activeLayer.designPosition === pos.id;
                     return (
                       <button
                         key={pos.id}
                         type="button"
                         onClick={() => {
-                          const updates: Partial<DesignTab> = {
+                          const updates: Partial<DesignLayer> = {
                             designPosition: pos.id,
                           };
-                          if (activeTab.designImageTransform) {
+                          if (activeLayer.designImageTransform) {
                             updates.designImageTransform = {
-                              ...activeTab.designImageTransform,
+                              ...activeLayer.designImageTransform,
                               x: pos.svgX,
                               y: pos.svgY,
                             };
                           }
-                          updateActiveTab(updates);
+                          updateActiveLayer(updates);
                         }}
                         className={[
                           "flex-1 rounded-lg border py-2 px-2 text-center text-xs font-medium transition-all",
@@ -1141,7 +1510,7 @@ const Editor: React.FC = () => {
                       onClick={() => handleToggleOwnDesign(false)}
                       className={[
                         "flex-1 rounded-md py-1.5 text-xs font-medium transition-all",
-                        !activeTab.hasOwnDesign
+                        !activeLayer.hasOwnDesign
                           ? "bg-white dark:bg-zinc-700 text-foreground shadow-sm"
                           : "text-muted-foreground hover:text-foreground",
                       ].join(" ")}
@@ -1153,7 +1522,7 @@ const Editor: React.FC = () => {
                       onClick={() => handleToggleOwnDesign(true)}
                       className={[
                         "flex-1 rounded-md py-1.5 text-xs font-medium transition-all",
-                        activeTab.hasOwnDesign
+                        activeLayer.hasOwnDesign
                           ? "bg-white dark:bg-zinc-700 text-foreground shadow-sm"
                           : "text-muted-foreground hover:text-foreground",
                       ].join(" ")}
@@ -1162,7 +1531,7 @@ const Editor: React.FC = () => {
                     </button>
                   </div>
 
-                  {activeTab.hasOwnDesign && (
+                  {activeLayer.hasOwnDesign && (
                     <div>
                       <input
                         ref={fileInputRef}
@@ -1173,11 +1542,11 @@ const Editor: React.FC = () => {
                           handleImageUpload(e.target.files?.[0] ?? null)
                         }
                       />
-                      {activeTab.designImagePreview ? (
+                      {activeLayer.designImagePreview ? (
                         <div className="space-y-2">
                           <div className="relative rounded-lg overflow-hidden border border-border">
                             <img
-                              src={activeTab.designImagePreview}
+                              src={activeLayer.designImagePreview}
                               alt="Uploaded design"
                               className="w-full h-28 object-contain bg-zinc-50 dark:bg-muted/30"
                             />
@@ -1205,7 +1574,7 @@ const Editor: React.FC = () => {
                             <strong>
                               {
                                 shapeConfig.positions.find(
-                                  (p) => p.id === activeTab.designPosition,
+                                  (p) => p.id === activeLayer.designPosition,
                                 )?.label
                               }
                             </strong>
@@ -1229,7 +1598,7 @@ const Editor: React.FC = () => {
                     </div>
                   )}
 
-                  {!activeTab.hasOwnDesign && (
+                  {!activeLayer.hasOwnDesign && (
                     <p className="text-[11px] text-muted-foreground">
                       Using the default pre-made design.
                     </p>
@@ -1241,6 +1610,40 @@ const Editor: React.FC = () => {
 
           {/* Sticky Footer - CTA */}
           <div className="border-t border-border bg-white dark:bg-card/70 p-4 space-y-2">
+            {/* Quantity selector */}
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-xs font-medium text-muted-foreground">
+                Quantity
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                  disabled={quantity <= 1}
+                  className="h-7 w-7 rounded-md border border-border flex items-center justify-center text-sm font-semibold transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  −
+                </button>
+                <span className="w-6 text-center text-sm font-semibold tabular-nums">
+                  {effectiveQuantity}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setQuantity((q) => q + 1)}
+                  disabled={quantityLocked}
+                  className="h-7 w-7 rounded-md border border-border flex items-center justify-center text-sm font-semibold transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            {quantityLocked && (
+              <p className="flex items-center gap-1.5 text-[11px] text-amber-600 dark:text-amber-400 pb-1">
+                <AlertCircle className="h-3 w-3 flex-shrink-0" />
+                Different personalized designs are limited to 1 quantity per
+                order.
+              </p>
+            )}
             <Button
               onClick={handleSave}
               disabled={!isValid}
@@ -1264,17 +1667,16 @@ const Editor: React.FC = () => {
           <main className="flex flex-1 items-center justify-center p-8 overflow-auto">
             <div className="w-full max-w-2xl">
               <WoodProductPreview
-                designPosition={activeTab.designPosition}
-                customText={activeTab.text}
-                customFont={activeTab.font}
-                designImageUrl={activeTab.designImagePreview}
-                hasOwnDesign={activeTab.hasOwnDesign}
                 productType={activeTab.productType}
-                hideZoneBorders={
-                  activeTab.hasOwnDesign && !!activeTab.designImagePreview
-                }
-                imageTransform={activeTab.designImageTransform}
+                layers={activeTab.layers}
+                activeLayerIndex={activeTab.activeLayerIndex}
+                hideZoneBorders={activeTab.layers.some(
+                  (l) => l.hasOwnDesign && !!l.designImagePreview,
+                )}
                 onImageTransformChange={handleImageTransformChange}
+                onLayerSelect={(idx) =>
+                  updateActiveTab({ activeLayerIndex: idx })
+                }
               />
             </div>
           </main>

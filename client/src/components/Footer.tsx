@@ -14,7 +14,7 @@ const Footer: React.FC = () => {
             </h3>
             <p className="text-sm text-muted-foreground leading-relaxed mb-5 max-w-sm">
               Create unique, personalized products that express your style. From
-              custom tote bags to mugs, we bring your ideas to life.
+              custom chopping boards to kitchen knives, we bring your ideas to life.
             </p>
             <div className="space-y-2.5 text-sm text-muted-foreground">
               <div className="flex items-center gap-2.5">
@@ -42,9 +42,10 @@ const Footer: React.FC = () => {
             <h4 className="font-semibold mb-4 text-foreground">Shop</h4>
             <ul className="space-y-2.5 text-sm">
               {[
-                { to: "/category/tote-bags", label: "Tote Bags" },
-                { to: "/category/mugs", label: "Mugs" },
-                { to: "/category/shirts", label: "Shirts" },
+                { to: "/category/chopping-boards", label: "Chopping Boards" },
+                { to: "/category/kitchen-knives", label: "Kitchen Knives" },
+                { to: "/category/can-openers", label: "Can Openers" },
+                { to: "/category/cheese-tags", label: "Cheese Tags" },
                 { to: "/category/all", label: "All Products" },
                 { to: "/design", label: "Design Your Own" },
               ].map((link) => (

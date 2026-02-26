@@ -110,7 +110,8 @@ function MenuItem({
   }, [text, image]);
 
   useEffect(() => {
-    const setupMarquee = () => {
+    let retryTimeout: NodeJS.Timeout | null = null;
+    const setupMarquee = (retry = false) => {
       if (!marqueeInnerRef.current) return;
 
       const marqueeContent =
@@ -118,7 +119,11 @@ function MenuItem({
       if (!marqueeContent) return;
 
       const contentWidth = (marqueeContent as HTMLElement).offsetWidth;
-      if (contentWidth === 0) return;
+      if (contentWidth === 0 && !retry) {
+        // Retry after a short delay if width is not ready
+        retryTimeout = setTimeout(() => setupMarquee(true), 100);
+        return;
+      }
 
       if (animationRef.current) {
         animationRef.current.kill();
@@ -132,10 +137,11 @@ function MenuItem({
       });
     };
 
-    const timer = setTimeout(setupMarquee, 50);
+    const timer = setTimeout(() => setupMarquee(false), 50);
 
     return () => {
       clearTimeout(timer);
+      if (retryTimeout) clearTimeout(retryTimeout);
       if (animationRef.current) {
         animationRef.current.kill();
       }

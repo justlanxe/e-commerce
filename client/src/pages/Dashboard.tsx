@@ -28,28 +28,27 @@ interface SavedDesign {
   modifiedAt: string;
 }
 
+import { CATEGORY_IMAGES } from "../config/images";
+
 const mockDesigns: SavedDesign[] = [
   {
     id: "DESIGN-001",
-    name: "Summer Collection Banner",
-    thumbnail:
-      "https://images.unsplash.com/photo-1561070791-2526d30994b5?w=200&h=200&fit=crop",
+    name: "Chopping Board Engraving",
+    thumbnail: CATEGORY_IMAGES.choppingBoards,
     createdAt: "2024-01-10",
     modifiedAt: "2024-01-12",
   },
   {
     id: "DESIGN-002",
-    name: "Product Labels",
-    thumbnail:
-      "https://images.unsplash.com/photo-1552664730-d307ca884978?w=200&h=200&fit=crop",
+    name: "Cheese Tag Labels",
+    thumbnail: CATEGORY_IMAGES.cheeseTags,
     createdAt: "2024-01-05",
     modifiedAt: "2024-01-08",
   },
   {
     id: "DESIGN-003",
-    name: "Social Media Posts",
-    thumbnail:
-      "https://images.unsplash.com/photo-1559027615-cd4628902d4a?w=200&h=200&fit=crop",
+    name: "Knife Handle Design",
+    thumbnail: CATEGORY_IMAGES.kitchenKnives,
     createdAt: "2024-01-01",
     modifiedAt: "2024-01-02",
   },

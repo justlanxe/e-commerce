@@ -9,11 +9,10 @@ class Product(models.Model):
     """Main product model representing a customizable product"""
     
     CATEGORY_CHOICES = [
-        ('tote-bags', 'Tote Bags'),
-        ('mugs', 'Mugs'),
-        ('shirts', 'Shirts'),
-        ('hoodies', 'Hoodies'),
-        ('hats', 'Hats'),
+        ('chopping-boards', 'Chopping Boards'),
+        ('kitchen-knives', 'Kitchen Knives'),
+        ('can-openers', 'Can Openers'),
+        ('cheese-tags', 'Cheese Tags'),
         ('other', 'Other'),
     ]
     
