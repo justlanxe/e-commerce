@@ -1,0 +1,724 @@
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
+import { Spinner } from "../../components/ui/Loading";
+import { FolderOpen, Plus, Edit2, Trash2, X, Package } from "lucide-react";
+import api from "../../services/api";
+
+interface Category {
+  id: number;
+  name: string;
+  slug: string;
+  description: string;
+  is_active: boolean;
+  display_order: number;
+  product_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface CategoryFormData {
+  name: string;
+  description: string;
+  is_active: boolean;
+  display_order: number;
+}
+
+const AllCategoriesPage = () => {
+  const navigate = useNavigate();
+
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  // Modal states
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState<Category | null>(
+    null,
+  );
+
+  // Form state
+  const [formData, setFormData] = useState<CategoryFormData>({
+    name: "",
+    description: "",
+    is_active: true,
+    display_order: 0,
+  });
+
+  const [submitting, setSubmitting] = useState(false);
+
+  // Fetch categories
+  const fetchCategories = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const response = await api.get("/categories/");
+      const data = response.data;
+
+      if (data && data.results) {
+        setCategories(data.results);
+      } else if (Array.isArray(data)) {
+        setCategories(data);
+      } else {
+        setCategories([]);
+      }
+    } catch (err: unknown) {
+      console.error("Failed to fetch categories", err);
+      const fallback = "Unable to load categories";
+      if (err && typeof err === "object") {
+        const message = (err as { message?: string }).message;
+        setError(message || fallback);
+      } else {
+        setError(fallback);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchCategories();
+  }, [fetchCategories]);
+
+  // Clear messages after 5 seconds
+  useEffect(() => {
+    if (error || success) {
+      const timer = setTimeout(() => {
+        setError(null);
+        setSuccess(null);
+      }, 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [error, success]);
+
+  // Handle add category
+  const handleAddClick = () => {
+    setFormData({
+      name: "",
+      description: "",
+      is_active: true,
+      display_order: categories.length,
+    });
+    setShowAddModal(true);
+  };
+
+  const handleAddSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setError(null);
+
+    try {
+      const response = await api.post("/categories/", formData);
+      setCategories((prev) => [...prev, response.data]);
+      setSuccess("Category added successfully");
+      setShowAddModal(false);
+      setFormData({
+        name: "",
+        description: "",
+        is_active: true,
+        display_order: 0,
+      });
+    } catch (err: unknown) {
+      console.error("Failed to add category", err);
+      if (err && typeof err === "object" && "response" in err) {
+        const response = (err as { response?: { data?: unknown } }).response;
+        const errorData = response?.data;
+        if (errorData && typeof errorData === "object") {
+          const errors = Object.entries(errorData)
+            .map(([key, value]) => `${key}: ${value}`)
+            .join(", ");
+          setError(`Failed to add category: ${errors}`);
+        } else {
+          setError("Failed to add category");
+        }
+      } else {
+        setError("Failed to add category");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Handle edit category
+  const handleEditClick = (category: Category) => {
+    setSelectedCategory(category);
+    setFormData({
+      name: category.name,
+      description: category.description,
+      is_active: category.is_active,
+      display_order: category.display_order,
+    });
+    setShowEditModal(true);
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCategory) return;
+
+    setSubmitting(true);
+    setError(null);
+
+    try {
+      const response = await api.patch(
+        `/categories/${selectedCategory.slug}/`,
+        formData,
+      );
+      setCategories((prev) =>
+        prev.map((cat) => (cat.id === selectedCategory.id ? response.data : cat)),
+      );
+      setSuccess("Category updated successfully");
+      setShowEditModal(false);
+      setSelectedCategory(null);
+    } catch (err: unknown) {
+      console.error("Failed to update category", err);
+      if (err && typeof err === "object" && "response" in err) {
+        const response = (err as { response?: { data?: unknown } }).response;
+        const errorData = response?.data;
+        if (errorData && typeof errorData === "object") {
+          const errors = Object.entries(errorData)
+            .map(([key, value]) => `${key}: ${value}`)
+            .join(", ");
+          setError(`Failed to update category: ${errors}`);
+        } else {
+          setError("Failed to update category");
+        }
+      } else {
+        setError("Failed to update category");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Handle delete category
+  const handleDeleteClick = (category: Category) => {
+    setSelectedCategory(category);
+    setShowDeleteModal(true);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!selectedCategory) return;
+
+    setSubmitting(true);
+    setError(null);
+
+    try {
+      await api.delete(`/categories/${selectedCategory.slug}/`);
+      setCategories((prev) => prev.filter((cat) => cat.id !== selectedCategory.id));
+      setSuccess("Category deleted successfully");
+      setShowDeleteModal(false);
+      setSelectedCategory(null);
+    } catch (err: unknown) {
+      console.error("Failed to delete category", err);
+      if (err && typeof err === "object" && "response" in err) {
+        const response = (err as { response?: { data?: unknown } }).response;
+        const errorData = response?.data;
+        if (errorData && typeof errorData === "object" && "error" in errorData) {
+          setError(`Failed to delete category: ${errorData.error}`);
+        } else {
+          setError("Failed to delete category");
+        }
+      } else {
+        setError("Failed to delete category");
+      }
+      setShowDeleteModal(false);
+      setSelectedCategory(null);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCloseModal = () => {
+    setShowAddModal(false);
+    setShowEditModal(false);
+    setShowDeleteModal(false);
+    setSelectedCategory(null);
+    setFormData({
+      name: "",
+      description: "",
+      is_active: true,
+      display_order: 0,
+    });
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-8 px-4 py-10">
+      {/* Header */}
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div>
+          <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
+            Organization
+          </p>
+          <h1 className="text-2xl font-semibold text-foreground">
+            All Categories
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            Manage product categories and their organization.
+          </p>
+        </div>
+        <div className="flex gap-3">
+          <Button variant="default" onClick={handleAddClick}>
+            <Plus className="mr-2 h-4 w-4" />
+            Add Category
+          </Button>
+          <Button variant="ghost" onClick={() => navigate("/")}>
+            View Store
+          </Button>
+        </div>
+      </div>
+
+      {/* Messages */}
+      {error ? (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-destructive">
+          {error}
+        </div>
+      ) : null}
+      {success ? (
+        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-emerald-700">
+          {success}
+        </div>
+      ) : null}
+
+      {/* Categories Table */}
+      <section className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm">
+        {loading ? (
+          <div className="flex items-center justify-center gap-3 px-6 py-16 text-muted-foreground">
+            <Spinner size="md" />
+            <span>Loading categories...</span>
+          </div>
+        ) : categories.length === 0 ? (
+          <div className="px-6 py-16 text-center">
+            <FolderOpen className="mx-auto h-12 w-12 text-muted-foreground/50" />
+            <p className="mt-4 text-muted-foreground">No categories found.</p>
+            <Button onClick={handleAddClick} className="mt-4" size="sm">
+              Add your first category
+            </Button>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead className="bg-muted/60 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="px-6 py-4">Name</th>
+                  <th className="px-6 py-4">Description</th>
+                  <th className="px-6 py-4 text-center">Products</th>
+                  <th className="px-6 py-4 text-center">Order</th>
+                  <th className="px-6 py-4 text-center">Status</th>
+                  <th className="px-6 py-4 text-center">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/80">
+                {categories.map((category) => (
+                  <tr key={category.id} className="bg-card hover:bg-muted/30">
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
+                          <FolderOpen className="h-5 w-5 text-primary" />
+                        </div>
+                        <div>
+                          <p className="font-medium text-foreground">
+                            {category.name}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            /{category.slug}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 max-w-xs">
+                      <p className="text-muted-foreground truncate">
+                        {category.description || "—"}
+                      </p>
+                    </td>
+                    <td className="px-6 py-4 text-center">
+                      <div className="flex items-center justify-center gap-2">
+                        <Package className="h-4 w-4 text-muted-foreground" />
+                        <span className="font-medium text-foreground">
+                          {category.product_count}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 text-center">
+                      <span className="inline-flex items-center justify-center rounded-full bg-muted px-3 py-1 text-xs font-medium text-foreground">
+                        {category.display_order}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 text-center">
+                      <span
+                        className={`inline-flex items-center justify-center rounded-full px-3 py-1 text-xs font-medium ${
+                          category.is_active
+                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400"
+                            : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-400"
+                        }`}
+                      >
+                        {category.is_active ? "Active" : "Inactive"}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="flex items-center justify-center gap-2">
+                        <button
+                          onClick={() => handleEditClick(category)}
+                          className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                          title="Edit category"
+                        >
+                          <Edit2 className="h-4 w-4" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteClick(category)}
+                          className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                          title="Delete category"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Add Category Modal */}
+      {showAddModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={handleCloseModal}
+        >
+          <div
+            className="w-full max-w-2xl rounded-2xl border border-border bg-card shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-start justify-between border-b border-border bg-gradient-to-r from-primary/5 to-transparent p-6">
+              <div className="space-y-1">
+                <h2 className="text-2xl font-bold text-foreground">
+                  Add New Category
+                </h2>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Create a new product category for your store
+                </p>
+              </div>
+              <button
+                onClick={handleCloseModal}
+                className="rounded-xl p-3 text-muted-foreground transition-all duration-200 hover:scale-105 hover:bg-muted/80 hover:text-foreground"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleAddSubmit} className="space-y-6 p-6">
+              <div className="space-y-4">
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-foreground">
+                    Category Name *
+                  </label>
+                  <Input
+                    value={formData.name}
+                    onChange={(e) =>
+                      setFormData({ ...formData, name: e.target.value })
+                    }
+                    placeholder="e.g., Stickers, Posters"
+                    required
+                    disabled={submitting}
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-foreground">
+                    Description
+                  </label>
+                  <textarea
+                    value={formData.description}
+                    onChange={(e) =>
+                      setFormData({ ...formData, description: e.target.value })
+                    }
+                    placeholder="Brief description of this category"
+                    rows={3}
+                    disabled={submitting}
+                    className="w-full rounded-xl border border-input bg-background px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-50"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="mb-2 block text-sm font-medium text-foreground">
+                      Display Order
+                    </label>
+                    <Input
+                      type="number"
+                      value={formData.display_order}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          display_order: parseInt(e.target.value) || 0,
+                        })
+                      }
+                      min="0"
+                      disabled={submitting}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-2 block text-sm font-medium text-foreground">
+                      Status
+                    </label>
+                    <select
+                      value={formData.is_active ? "active" : "inactive"}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          is_active: e.target.value === "active",
+                        })
+                      }
+                      disabled={submitting}
+                      className="w-full rounded-xl border border-input bg-background px-4 py-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-50"
+                    >
+                      <option value="active">Active</option>
+                      <option value="inactive">Inactive</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Modal Actions */}
+              <div className="flex justify-end gap-3 border-t border-border pt-6">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleCloseModal}
+                  disabled={submitting}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={submitting}>
+                  {submitting ? (
+                    <>
+                      <Spinner size="sm" />
+                      <span className="ml-2">Adding...</span>
+                    </>
+                  ) : (
+                    "Add Category"
+                  )}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Category Modal */}
+      {showEditModal && selectedCategory && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={handleCloseModal}
+        >
+          <div
+            className="w-full max-w-2xl rounded-2xl border border-border bg-card shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-start justify-between border-b border-border bg-gradient-to-r from-primary/5 to-transparent p-6">
+              <div className="space-y-1">
+                <h2 className="text-2xl font-bold text-foreground">
+                  Edit Category
+                </h2>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Update category information and settings
+                </p>
+              </div>
+              <button
+                onClick={handleCloseModal}
+                className="rounded-xl p-3 text-muted-foreground transition-all duration-200 hover:scale-105 hover:bg-muted/80 hover:text-foreground"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleEditSubmit} className="space-y-6 p-6">
+              <div className="space-y-4">
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-foreground">
+                    Category Name *
+                  </label>
+                  <Input
+                    value={formData.name}
+                    onChange={(e) =>
+                      setFormData({ ...formData, name: e.target.value })
+                    }
+                    placeholder="e.g., Stickers, Posters"
+                    required
+                    disabled={submitting}
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-foreground">
+                    Description
+                  </label>
+                  <textarea
+                    value={formData.description}
+                    onChange={(e) =>
+                      setFormData({ ...formData, description: e.target.value })
+                    }
+                    placeholder="Brief description of this category"
+                    rows={3}
+                    disabled={submitting}
+                    className="w-full rounded-xl border border-input bg-background px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-50"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="mb-2 block text-sm font-medium text-foreground">
+                      Display Order
+                    </label>
+                    <Input
+                      type="number"
+                      value={formData.display_order}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          display_order: parseInt(e.target.value) || 0,
+                        })
+                      }
+                      min="0"
+                      disabled={submitting}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-2 block text-sm font-medium text-foreground">
+                      Status
+                    </label>
+                    <select
+                      value={formData.is_active ? "active" : "inactive"}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          is_active: e.target.value === "active",
+                        })
+                      }
+                      disabled={submitting}
+                      className="w-full rounded-xl border border-input bg-background px-4 py-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-50"
+                    >
+                      <option value="active">Active</option>
+                      <option value="inactive">Inactive</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="rounded-lg bg-muted/50 p-4">
+                  <p className="text-sm text-muted-foreground">
+                    <span className="font-medium">Slug:</span> /{selectedCategory.slug}
+                  </p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    <span className="font-medium">Products:</span>{" "}
+                    {selectedCategory.product_count}
+                  </p>
+                </div>
+              </div>
+
+              {/* Modal Actions */}
+              <div className="flex justify-end gap-3 border-t border-border pt-6">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleCloseModal}
+                  disabled={submitting}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={submitting}>
+                  {submitting ? (
+                    <>
+                      <Spinner size="sm" />
+                      <span className="ml-2">Updating...</span>
+                    </>
+                  ) : (
+                    "Update Category"
+                  )}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {showDeleteModal && selectedCategory && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={handleCloseModal}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-100 dark:bg-red-900/30">
+              <Trash2 className="h-6 w-6 text-red-600" />
+            </div>
+
+            <h2 className="mb-2 text-xl font-bold text-foreground">
+              Delete Category
+            </h2>
+            <p className="mb-4 text-sm text-muted-foreground">
+              Are you sure you want to delete the category "
+              <span className="font-medium text-foreground">
+                {selectedCategory.name}
+              </span>
+              "?
+            </p>
+
+            {selectedCategory.product_count > 0 && (
+              <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
+                <p className="text-sm text-amber-700 dark:text-amber-400">
+                  ⚠️ This category has {selectedCategory.product_count}{" "}
+                  {selectedCategory.product_count === 1 ? "product" : "products"}.
+                  You cannot delete a category with existing products.
+                </p>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleCloseModal}
+                disabled={submitting}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={handleDeleteConfirm}
+                disabled={submitting || selectedCategory.product_count > 0}
+                className="bg-red-600 text-white hover:bg-red-700"
+              >
+                {submitting ? (
+                  <>
+                    <Spinner size="sm" />
+                    <span className="ml-2">Deleting...</span>
+                  </>
+                ) : (
+                  "Delete"
+                )}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default AllCategoriesPage;

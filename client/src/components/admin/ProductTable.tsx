@@ -211,12 +211,16 @@ export function ProductTable({
               >
                 <td className="p-4">
                   <div className="flex items-center gap-3">
-                    <div className="size-10 rounded-lg overflow-hidden bg-muted">
-                      <img
-                        src={product.image}
-                        alt={product.name}
-                        className="w-full h-full object-cover"
-                      />
+                    <div className="size-10 rounded-lg overflow-hidden bg-muted flex items-center justify-center">
+                      {product.image ? (
+                        <img
+                          src={product.image}
+                          alt={product.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span className="text-xs text-muted-foreground">No image</span>
+                      )}
                     </div>
                     <div>
                       <p className="font-medium text-foreground">

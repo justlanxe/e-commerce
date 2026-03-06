@@ -1,12 +1,15 @@
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 from rest_framework.pagination import PageNumberPagination
 from django.shortcuts import get_object_or_404
-from .models import Product, ProductVariant, Wishlist, WishlistItem
+from django.db import transaction
+from .models import Category, Product, ProductVariant, Wishlist, WishlistItem
 from users.models import UserAddress
 from ecommerce.serializers import (
+    CategorySerializer,
+    CategoryCreateUpdateSerializer,
     ProductListSerializer, 
     ProductDetailSerializer,
     ProductCreateSerializer,
@@ -26,19 +29,102 @@ class ProductPagination(PageNumberPagination):
     max_page_size = 100
 
 
+class CategoryViewSet(viewsets.ModelViewSet):
+    """
+    ViewSet for managing product categories.
+    List and retrieve are public, but create/update/delete require admin permissions.
+    """
+    queryset = Category.objects.all()
+    lookup_field = 'slug'
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['name', 'description']
+    ordering_fields = ['name', 'display_order', 'created_at']
+    ordering = ['display_order', 'name']
+    
+    def get_queryset(self):
+        """Filter to active categories for non-admin users"""
+        queryset = Category.objects.all()
+        # Show only active categories to non-admin users
+        if not (self.request.user and self.request.user.is_staff):
+            queryset = queryset.filter(is_active=True)
+        return queryset
+    
+    def get_permissions(self):
+        """
+        Allow anyone to list/retrieve categories.
+        Require admin permissions for create/update/delete.
+        """
+        if self.action in ['list', 'retrieve']:
+            permission_classes = [AllowAny]
+        else:
+            permission_classes = [IsAdminUser]
+        return [permission() for permission in permission_classes]
+    
+    def get_serializer_class(self):
+        """Use appropriate serializer based on action"""
+        if self.action in ['create', 'update', 'partial_update']:
+            return CategoryCreateUpdateSerializer
+        return CategorySerializer
+    
+    def destroy(self, request, *args, **kwargs):
+        """
+        Prevent deletion of categories that have products.
+        """
+        category = self.get_object()
+        
+        if category.products.exists():
+            return Response(
+                {
+                    'error': 'Cannot delete category with existing products',
+                    'product_count': category.products.count()
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        return super().destroy(request, *args, **kwargs)
+    
+    @action(detail=True, methods=['get'], url_path='products', permission_classes=[AllowAny])
+    def products(self, request, slug=None):
+        """Get all products in this category"""
+        category = self.get_object()
+        products = category.products.filter(is_active=True)
+        
+        # Apply pagination
+        paginator = ProductPagination()
+        page = paginator.paginate_queryset(products, request)
+        
+        if page is not None:
+            serializer = ProductListSerializer(page, many=True)
+            return paginator.get_paginated_response(serializer.data)
+        
+        serializer = ProductListSerializer(products, many=True)
+        return Response(serializer.data)
+
+
 class ProductViewSet(viewsets.ModelViewSet):
     """
     ViewSet for viewing and editing products.
     Supports lookup by both slug and pk.
+    List and retrieve are public, but create/update/delete require admin permissions.
     """
     queryset = Product.objects.filter(is_active=True)
-    permission_classes = [AllowAny]
     lookup_field = 'pk'
     pagination_class = ProductPagination
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['name', 'description', 'category']
     ordering_fields = ['base_price', 'created_at', 'rating', 'name']
     ordering = ['-created_at']  # Default ordering by newest
+    
+    def get_permissions(self):
+        """
+        Allow anyone to list/retrieve products.
+        Require admin permissions for create/update/delete.
+        """
+        if self.action in ['list', 'retrieve']:
+            permission_classes = [AllowAny]
+        else:
+            permission_classes = [IsAdminUser]
+        return [permission() for permission in permission_classes]
     
     def get_object(self):
         """Get product by slug or pk"""
@@ -70,20 +156,52 @@ class ProductViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         """Filter products by category if specified"""
-        queryset = Product.objects.filter(is_active=True)
+        queryset = Product.objects.filter(is_active=True).select_related('category')
         category = self.request.query_params.get('category', None)
         if category:
-            queryset = queryset.filter(category=category)
+            # Try to filter by category slug first, fall back to ID
+            try:
+                queryset = queryset.filter(category__slug=category)
+            except:
+                queryset = queryset.filter(category_id=category)
         return queryset
+    
+    def update(self, request, *args, **kwargs):
+        """Override to return ProductListSerializer response with all fields"""
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        
+        # Return full product data using ProductListSerializer
+        response_serializer = ProductListSerializer(instance)
+        return Response(response_serializer.data)
+    
+    def partial_update(self, request, *args, **kwargs):
+        """Override to use update method with partial=True"""
+        kwargs['partial'] = True
+        return self.update(request, *args, **kwargs)
 
 
 class ProductVariantViewSet(viewsets.ModelViewSet):
     """
     ViewSet for viewing and editing product variants.
+    List and retrieve are public, but create/update/delete require admin permissions.
     """
     queryset = ProductVariant.objects.all()
     serializer_class = ProductVariantSerializer
-    permission_classes = [AllowAny]
+    
+    def get_permissions(self):
+        """
+        Allow anyone to list/retrieve variants.
+        Require admin permissions for create/update/delete.
+        """
+        if self.action in ['list', 'retrieve']:
+            permission_classes = [AllowAny]
+        else:
+            permission_classes = [IsAdminUser]
+        return [permission() for permission in permission_classes]
     
     def get_queryset(self):
         """Filter variants by product if specified"""

@@ -1,15 +1,43 @@
 from rest_framework import serializers
 from django.contrib.auth.models import User
-from products.models import Product, ProductVariant, ProductImage, Wishlist, WishlistItem
+from products.models import Category, Product, ProductVariant, ProductImage, Wishlist, WishlistItem
 from orders.models import Cart, CartItem, Order, OrderItem
 from users.models import UserAddress
 
 
 class UserSerializer(serializers.ModelSerializer):
+    is_admin = serializers.BooleanField(source='is_staff', read_only=True)
+    
     class Meta:
         model = User
-        fields = ['id', 'username', 'email', 'first_name', 'last_name']
-        read_only_fields = ['id']
+        fields = ['id', 'username', 'email', 'first_name', 'last_name', 'is_admin']
+        read_only_fields = ['id', 'is_admin']
+
+
+class CategorySerializer(serializers.ModelSerializer):
+    """Serializer for product categories"""
+    product_count = serializers.IntegerField(read_only=True)
+    
+    class Meta:
+        model = Category
+        fields = ['id', 'name', 'slug', 'description', 'is_active', 'display_order', 'product_count', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'slug', 'product_count', 'created_at', 'updated_at']
+
+
+class CategoryCreateUpdateSerializer(serializers.ModelSerializer):
+    """Serializer for creating and updating categories"""
+    
+    class Meta:
+        model = Category
+        fields = ['id', 'name', 'slug', 'description', 'is_active', 'display_order']
+        read_only_fields = ['id', 'slug']
+    
+    def validate_name(self, value):
+        """Ensure unique category name"""
+        category_id = self.instance.id if self.instance else None
+        if Category.objects.exclude(pk=category_id).filter(name__iexact=value).exists():
+            raise serializers.ValidationError("A category with this name already exists.")
+        return value
 
 
 class ProductVariantSerializer(serializers.ModelSerializer):
@@ -19,7 +47,7 @@ class ProductVariantSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = ProductVariant
-        fields = ['id', 'product', 'sku', 'color', 'size', 'variation_type', 'price', 
+        fields = ['id', 'product', 'sku', 'attributes', 'price', 
                   'price_adjustment', 'stock_quantity', 'is_available', 'is_personalized']
         read_only_fields = ['id', 'price', 'sku', 'is_personalized']
 
@@ -36,11 +64,15 @@ class ProductImageSerializer(serializers.ModelSerializer):
 class ProductListSerializer(serializers.ModelSerializer):
     """Serializer for product list view with aggregated variant data"""
     price = serializers.DecimalField(source='base_price', max_digits=10, decimal_places=2)
-    colors = serializers.ListField(source='available_colors', read_only=True)
-    sizes = serializers.ListField(source='available_sizes', read_only=True)
+    variant_attributes = serializers.JSONField(read_only=True)
+    available_attribute_values = serializers.DictField(read_only=True)
+    images = ProductImageSerializer(many=True, read_only=True)
     variant_count = serializers.SerializerMethodField()
     total_stock = serializers.SerializerMethodField()
     total_sold = serializers.SerializerMethodField()
+    category_id = serializers.IntegerField(source='category.id', read_only=True)
+    category_name = serializers.CharField(source='category.name', read_only=True)
+    category_slug = serializers.CharField(source='category.slug', read_only=True)
     
     def get_variant_count(self, obj):
         return obj.variants.count()
@@ -63,12 +95,14 @@ class ProductListSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Product
-        fields = ['id', 'name', 'slug', 'description', 'price', 'category', 
-                  'image_url', 'in_stock', 'colors', 'sizes', 'rating', 'review_count', 
-                  'is_active', 'is_personalized', 'minimum_quantity', 'variant_count',
-                  'total_stock', 'total_sold', 'set_options', 'add_ons']
-        read_only_fields = ['id', 'slug', 'in_stock', 'colors', 'sizes', 'variant_count',
-                           'total_stock', 'total_sold']
+        fields = ['id', 'name', 'slug', 'description', 'price', 'category_id', 'category_name', 
+                  'category_slug', 'image_url', 'images', 'in_stock', 'variant_attributes',
+                  'available_attribute_values', 'rating', 'review_count', 
+                  'is_active', 'is_personalized', 'minimum_quantity', 'maximum_quantity', 'variant_count',
+                  'total_stock', 'total_sold']
+        read_only_fields = ['id', 'slug', 'in_stock', 'variant_attributes',
+                           'available_attribute_values', 'images', 'variant_count',
+                           'total_stock', 'total_sold', 'category_id', 'category_name', 'category_slug']
 
 
 class ProductCreateSerializer(serializers.ModelSerializer):
@@ -79,13 +113,25 @@ class ProductCreateSerializer(serializers.ModelSerializer):
         required=False,
         default=list
     )
+    category_id = serializers.PrimaryKeyRelatedField(
+        queryset=Category.objects.filter(is_active=True),
+        source='category',
+        write_only=True
+    )
+    variant_attributes = serializers.JSONField(required=False)
     
     class Meta:
         model = Product
-        fields = ['id', 'name', 'slug', 'description', 'base_price', 'category', 
+        fields = ['id', 'name', 'slug', 'description', 'base_price', 'category_id', 
                   'image_url', 'image_urls', 'rating', 'review_count', 'is_personalized',
-                  'minimum_quantity', 'is_active', 'set_options', 'add_ons']
+                  'minimum_quantity', 'maximum_quantity', 'is_active', 'variant_attributes']
         read_only_fields = ['id', 'slug']
+    
+    def validate_category_id(self, value):
+        """Ensure category exists and is active"""
+        if not value.is_active:
+            raise serializers.ValidationError("Cannot assign product to inactive category.")
+        return value
     
     def create(self, validated_data):
         image_urls = validated_data.pop('image_urls', [])
@@ -106,17 +152,47 @@ class ProductCreateSerializer(serializers.ModelSerializer):
             product.save()
         
         return product
+    
+    def update(self, instance, validated_data):
+        image_urls = validated_data.pop('image_urls', None)
+        
+        # Update product fields
+        product = super().update(instance, validated_data)
+        
+        # Handle image updates if provided
+        if image_urls is not None:
+            # Delete existing images
+            product.images.all().delete()
+            
+            # Create new ProductImage records
+            for i, url in enumerate(image_urls):
+                ProductImage.objects.create(
+                    product=product,
+                    url=url,
+                    is_primary=(i == 0),
+                    display_order=i
+                )
+            
+            # Update main image_url if not explicitly set
+            if image_urls and 'image_url' not in validated_data:
+                product.image_url = image_urls[0]
+                product.save()
+        
+        return product
 
 
 class ProductDetailSerializer(serializers.ModelSerializer):
     """Detailed serializer with all variants and images"""
     price = serializers.DecimalField(source='base_price', max_digits=10, decimal_places=2)
-    colors = serializers.ListField(source='available_colors', read_only=True)
-    sizes = serializers.ListField(source='available_sizes', read_only=True)
+    variant_attributes = serializers.JSONField(read_only=True)
+    available_attribute_values = serializers.DictField(read_only=True)
     variants = ProductVariantSerializer(many=True, read_only=True)
     images = ProductImageSerializer(many=True, read_only=True)
     total_stock = serializers.SerializerMethodField()
     total_sold = serializers.SerializerMethodField()
+    category_id = serializers.IntegerField(source='category.id', read_only=True)
+    category_name = serializers.CharField(source='category.name', read_only=True)
+    category_slug = serializers.CharField(source='category.slug', read_only=True)
     
     def get_total_stock(self, obj):
         """Calculate total stock across all variants"""
@@ -136,24 +212,19 @@ class ProductDetailSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Product
-        fields = ['id', 'name', 'slug', 'description', 'price', 'category', 
-                  'image_url', 'images', 'in_stock', 'colors', 'sizes', 'rating', 
-                  'review_count', 'is_personalized', 'minimum_quantity', 'variants', 
-                  'total_stock', 'total_sold', 'created_at', 'updated_at', 'set_options', 'add_ons']
-        read_only_fields = ['id', 'slug', 'in_stock', 'colors', 'sizes', 
-                           'total_stock', 'total_sold', 'created_at', 'updated_at']
+        fields = ['id', 'name', 'slug', 'description', 'price', 'category_id', 'category_name', 
+                  'category_slug', 'image_url', 'images', 'in_stock', 'variant_attributes',
+                  'available_attribute_values', 'rating', 
+                  'review_count', 'is_personalized', 'minimum_quantity', 'maximum_quantity', 'variants', 
+                  'total_stock', 'total_sold', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'slug', 'in_stock', 'variant_attributes',
+                           'available_attribute_values', 
+                           'total_stock', 'total_sold', 'created_at', 'updated_at',
+                           'category_id', 'category_name', 'category_slug']
 
 
 # Backward compatibility alias
 ProductSerializer = ProductListSerializer
-
-
-class CategorySerializer(serializers.Serializer):
-    id = serializers.IntegerField(read_only=True)
-    name = serializers.CharField(max_length=100)
-    slug = serializers.SlugField()
-    description = serializers.CharField()
-    product_count = serializers.IntegerField(read_only=True)
 
 
 # ============ Cart Serializers ============
@@ -176,11 +247,8 @@ class CartItemSerializer(serializers.ModelSerializer):
     
     def get_variant_info(self, obj):
         if obj.variant:
-            parts = []
-            if obj.variant.color:
-                parts.append(obj.variant.color)
-            if obj.variant.size:
-                parts.append(obj.variant.size)
+            attrs = obj.variant.attributes or {}
+            parts = [f"{v}" for v in attrs.values() if v]
             return ' - '.join(parts) if parts else None
         return None
 
@@ -321,7 +389,7 @@ class WishlistItemSerializer(serializers.ModelSerializer):
     product_name = serializers.CharField(source='product.name', read_only=True)
     product_image = serializers.CharField(source='product.image_url', read_only=True)
     product_price = serializers.DecimalField(source='product.base_price', max_digits=10, decimal_places=2, read_only=True)
-    product_category = serializers.CharField(source='product.category', read_only=True)
+    product_category = serializers.CharField(source='product.category.name', read_only=True)
     
     class Meta:
         model = WishlistItem

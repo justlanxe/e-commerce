@@ -13,6 +13,8 @@ import {
   MessageSquareQuote,
   Palette,
   LogOut,
+  FolderOpen,
+  Star,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { useAuth } from "../../context/AuthContext";
@@ -25,10 +27,12 @@ interface SidebarProps {
 const menuItems = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "products", label: "Products", icon: Package },
+  { id: "categories", label: "Categories", icon: FolderOpen },
   { id: "designs", label: "Designs", icon: Palette },
   { id: "users", label: "Users", icon: Users },
   { id: "warehouses", label: "Warehouses", icon: Warehouse },
   { id: "testimonials", label: "Testimonials", icon: MessageSquareQuote },
+  { id: "reviews", label: "Reviews", icon: Star },
   { id: "settings", label: "Settings", icon: Settings },
 ];
 

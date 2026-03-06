@@ -150,8 +150,24 @@ cd server
 python manage.py runserver      # Start Django server
 python manage.py makemigrations # Create migrations
 python manage.py migrate        # Apply migrations
-python manage.py createsuperuser # Create admin user
 ```
+
+## Admin Panel Setup
+
+The admin panel uses Google OAuth authentication with environment-based authorization.
+
+### Quick Setup
+
+1. **Set Admin Email**: Add this to `server/.env`:
+   ```env
+   ADMIN_EMAIL=your-admin@gmail.com
+   ```
+
+2. **Restart Server**: Restart Django server to load the new configuration
+
+3. **Login**: Visit `http://localhost:5173/admin/login` and sign in with your Google account
+
+For detailed instructions, see [ADMIN_SETUP.md](ADMIN_SETUP.md)
 
 ## Environment Variables
 
@@ -167,6 +183,17 @@ VITE_API_URL=http://localhost:8000
 DEBUG=True
 SECRET_KEY=your-secret-key
 DATABASE_URL=sqlite:///db.sqlite3
+
+# Admin Configuration
+ADMIN_EMAIL=your-admin@gmail.com
+
+# Email Configuration (optional, for welcome emails)
+EMAIL_HOST=smtp.gmail.com
+EMAIL_PORT=587
+EMAIL_USE_TLS=True
+EMAIL_HOST_USER=your-email@gmail.com
+EMAIL_HOST_PASSWORD=your-gmail-app-password
+DEFAULT_FROM_EMAIL=your-email@gmail.com
 ```
 
 ## License
