@@ -5,16 +5,50 @@ from django.contrib.auth.models import User
 from decimal import Decimal
 
 
+class Category(models.Model):
+    """Product category model for dynamic category management"""
+    
+    name = models.CharField(max_length=100, unique=True)
+    slug = models.SlugField(max_length=100, unique=True, blank=True)
+    description = models.TextField(blank=True, default='')
+    is_active = models.BooleanField(default=True)
+    display_order = models.IntegerField(default=0, help_text="Order in which categories are displayed")
+    
+    # Timestamps
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        verbose_name_plural = 'Categories'
+        ordering = ['display_order', 'name']
+        indexes = [
+            models.Index(fields=['slug']),
+            models.Index(fields=['is_active']),
+        ]
+    
+    def __str__(self):
+        return self.name
+    
+    def save(self, *args, **kwargs):
+        """Auto-generate slug from name if not provided"""
+        if not self.slug:
+            self.slug = slugify(self.name)
+            # Ensure unique slug
+            original_slug = self.slug
+            counter = 1
+            while Category.objects.filter(slug=self.slug).exclude(pk=self.pk).exists():
+                self.slug = f'{original_slug}-{counter}'
+                counter += 1
+        super().save(*args, **kwargs)
+    
+    @property
+    def product_count(self):
+        """Get count of active products in this category"""
+        return self.products.filter(is_active=True).count()
+
+
 class Product(models.Model):
     """Main product model representing a customizable product"""
-    
-    CATEGORY_CHOICES = [
-        ('chopping-boards', 'Chopping Boards'),
-        ('kitchen-knives', 'Kitchen Knives'),
-        ('can-openers', 'Can Openers'),
-        ('cheese-tags', 'Cheese Tags'),
-        ('other', 'Other'),
-    ]
     
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=250, unique=True, blank=True)
@@ -24,12 +58,13 @@ class Product(models.Model):
         decimal_places=2,
         validators=[MinValueValidator(Decimal('0.01'))]
     )
-    category = models.CharField(max_length=100, choices=CATEGORY_CHOICES, default='other')
+    category = models.ForeignKey(
+        Category, 
+        on_delete=models.PROTECT, 
+        related_name='products',
+        help_text="Category for this product"
+    )
     image_url = models.URLField(max_length=500, blank=True, default='')
-
-    # Optional option groups (JSON lists)
-    set_options = models.JSONField(default=list, blank=True)
-    add_ons = models.JSONField(default=list, blank=True)
     
     # Stock and availability
     is_active = models.BooleanField(default=True)
@@ -42,7 +77,19 @@ class Product(models.Model):
         validators=[MinValueValidator(1)],
         help_text="Minimum quantity required when adding this product to cart"
     )
+    maximum_quantity = models.PositiveIntegerField(
+        default=100,
+        validators=[MinValueValidator(1)],
+        help_text="Maximum quantity allowed when adding this product to cart"
+    )
     
+    # Variant attribute definitions (dynamic, admin-defined)
+    variant_attributes = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Defines which attributes variants use. E.g. [{"name": "Color", "values": ["Red", "Blue"]}, {"name": "Size", "values": ["S", "M"]}]'
+    )
+
     # Ratings and reviews (aggregated)
     rating = models.DecimalField(
         max_digits=3, 
@@ -85,31 +132,28 @@ class Product(models.Model):
         return self.variants.filter(is_available=True, stock_quantity__gt=0).exists()
     
     @property
-    def available_colors(self):
-        """Get list of unique available colors from variants (excluding null/empty)"""
-        colors = (
-            self.variants.filter(is_available=True)
-            .exclude(color__isnull=True)
-            .exclude(color='')
-            .values_list('color', flat=True)
-        )
-        # Convert to set to remove duplicates, then back to sorted list
-        return sorted(list(set(colors)))
-    
-    @property
-    def available_sizes(self):
-        """Get list of unique available sizes from variants (excluding null/empty)"""
-        sizes = (
-            self.variants.filter(is_available=True)
-            .exclude(size__isnull=True)
-            .exclude(size='')
-            .values_list('size', flat=True)
-        )
-        # Convert to set to remove duplicates, maintain size order
-        size_order = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'One Size']
-        unique_sizes = list(set(sizes))
-        # Sort by predefined order
-        return sorted(unique_sizes, key=lambda x: size_order.index(x) if x in size_order else 999)
+    def available_attribute_values(self):
+        """Get aggregated attribute values from all available variants.
+        Returns a dict like {"Color": ["Red", "Blue"], "Size": ["S", "M", "L"]}.
+        Values are ordered by how they appear in variant_attributes definitions.
+        """
+        result = {}
+        # Collect values from available variants
+        for variant in self.variants.filter(is_available=True):
+            for key, value in (variant.attributes or {}).items():
+                if value:
+                    result.setdefault(key, set()).add(value)
+
+        # Order values based on variant_attributes definitions
+        attr_defs = {d['name']: d.get('values', []) for d in (self.variant_attributes or [])}
+        ordered = {}
+        for attr_name, values in result.items():
+            defined_order = attr_defs.get(attr_name, [])
+            ordered[attr_name] = sorted(
+                values,
+                key=lambda v: defined_order.index(v) if v in defined_order else 999
+            )
+        return ordered
 
 
 class ProductImage(models.Model):
@@ -142,53 +186,18 @@ class ProductImage(models.Model):
 
 
 class ProductVariant(models.Model):
-    """Product variants with different colors and sizes"""
-    
-    COLOR_CHOICES = [
-        ('natural', 'Natural'),
-        ('black', 'Black'),
-        ('white', 'White'),
-        ('navy', 'Navy'),
-        ('gray', 'Gray'),
-        ('red', 'Red'),
-        ('blue', 'Blue'),
-        ('green', 'Green'),
-        ('yellow', 'Yellow'),
-        ('pink', 'Pink'),
-    ]
-    
-    SIZE_CHOICES = [
-        ('XS', 'Extra Small'),
-        ('S', 'Small'),
-        ('M', 'Medium'),
-        ('L', 'Large'),
-        ('XL', 'Extra Large'),
-        ('XXL', '2X Large'),
-        ('One Size', 'One Size'),
-    ]
-    
-    VARIATION_TYPE_CHOICES = [
-        ('no_engrave', 'NO Engrave'),
-        ('engraved_board_only', 'Engraved Board only'),
-        ('engraved_board_knives', 'Engrave Board&Knives'),
-        ('engraved_complete_set', 'Engrave Complete set'),
-        ('engraved', 'Engraved'),
-        ('standard', 'Standard'),
-    ]
+    """Product variants with dynamic attributes"""
     
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='variants')
     sku = models.CharField(max_length=100, unique=True)
     
-    # Variant attributes
-    color = models.CharField(max_length=50, choices=COLOR_CHOICES, blank=True, null=True)
-    size = models.CharField(max_length=20, choices=SIZE_CHOICES, blank=True, null=True)
-    variation_type = models.CharField(
-        max_length=30, 
-        choices=VARIATION_TYPE_CHOICES, 
-        default='standard',
-        help_text="Variation type: engraved items are limited to 1 per order"
+    # Dynamic variant attributes
+    attributes = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Attribute values for this variant. E.g. {"Color": "Red", "Size": "M"}'
     )
-    
+
     # Pricing (optional adjustment from base price)
     price_adjustment = models.DecimalField(
         max_digits=10, 
@@ -206,8 +215,7 @@ class ProductVariant(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     
     class Meta:
-        ordering = ['color', 'size']
-        # unique_together removed since color/size are now optional
+        ordering = ['id']
         indexes = [
             models.Index(fields=['sku']),
             models.Index(fields=['product', 'is_available']),
@@ -215,19 +223,15 @@ class ProductVariant(models.Model):
     
     def __str__(self):
         parts = [self.product.name]
-        if self.color:
-            parts.append(self.color)
-        if self.size:
-            parts.append(self.size)
-        if self.variation_type and self.variation_type != 'standard':
-            parts.append(self.get_variation_type_display())
-        return " - ".join(parts)
+        for value in (self.attributes or {}).values():
+            if value:
+                parts.append(str(value))
+        return " - ".join(parts) if len(parts) > 1 else parts[0]
     
     @property
     def is_personalized(self):
-        """Check if this variant is personalized (any engraved type or product is personalized)"""
-        engraved_types = ['engraved', 'engraved_board_only', 'engraved_board_knives', 'engraved_complete_set']
-        return self.variation_type in engraved_types or self.product.is_personalized
+        """Check if this variant is personalized (inherits from product level)"""
+        return self.product.is_personalized
     
     @property
     def price(self):
@@ -237,11 +241,14 @@ class ProductVariant(models.Model):
     def save(self, *args, **kwargs):
         """Auto-generate SKU if not provided"""
         if not self.sku:
-            # Generate SKU: PRODUCT-COLOR-SIZE
             product_code = self.product.slug[:10].upper().replace('-', '')
-            color_code = self.color[:3].upper() if self.color else 'NOC'
-            size_code = self.size.replace(' ', '').upper() if self.size else 'NOS'
-            self.sku = f"{product_code}-{color_code}-{size_code}"
+            # Build SKU suffix from attribute values
+            attr_parts = []
+            for value in (self.attributes or {}).values():
+                if value:
+                    attr_parts.append(str(value).replace(' ', '')[:3].upper())
+            suffix = '-'.join(attr_parts) if attr_parts else 'DEF'
+            self.sku = f"{product_code}-{suffix}"
             
             # Ensure unique SKU
             original_sku = self.sku

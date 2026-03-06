@@ -4,7 +4,7 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
 import { Spinner } from "../../components/ui/Loading";
-import api from "../../services/api";
+import api, { apiService } from "../../services/api";
 
 interface Product {
   id: number;
@@ -16,11 +16,12 @@ interface Product {
   category: string;
   image_url: string;
   in_stock: boolean;
-  colors?: string[];
-  sizes?: string[];
+  variant_attributes?: Array<{ name: string; values: string[] }>;
+  available_attribute_values?: Record<string, string[]>;
   rating: number;
   review_count: number;
   is_active: boolean;
+  is_personalized?: boolean;
   variant_count?: number;
   variants?: ProductVariant[];
   created_at?: string;
@@ -31,45 +32,12 @@ interface ProductVariant {
   id: number;
   product: number;
   sku: string;
-  color: string | null;
-  size: string | null;
+  attributes: Record<string, string>;
   price: number;
   price_adjustment: number;
   stock_quantity: number;
   is_available: boolean;
 }
-
-const CATEGORY_OPTIONS = [
-  { value: "", label: "All Categories" },
-  { value: "chopping-boards", label: "Chopping Board" },
-  { value: "kitchen-knives", label: "Kitchen Knives" },
-  { value: "can-openers", label: "Can Opener" },
-  { value: "cheese-tags", label: "Cheese Tags" },
-  { value: "other", label: "Other" },
-];
-
-const COLOR_OPTIONS = [
-  { value: "natural", label: "Natural" },
-  { value: "black", label: "Black" },
-  { value: "white", label: "White" },
-  { value: "navy", label: "Navy" },
-  { value: "gray", label: "Gray" },
-  { value: "red", label: "Red" },
-  { value: "blue", label: "Blue" },
-  { value: "green", label: "Green" },
-  { value: "yellow", label: "Yellow" },
-  { value: "pink", label: "Pink" },
-];
-
-const SIZE_OPTIONS = [
-  { value: "XS", label: "XS" },
-  { value: "S", label: "S" },
-  { value: "M", label: "M" },
-  { value: "L", label: "L" },
-  { value: "XL", label: "XL" },
-  { value: "XXL", label: "XXL" },
-  { value: "One Size", label: "One Size" },
-];
 
 const STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
@@ -116,6 +84,9 @@ const AllProductsPage = () => {
   const [categoryFilter, setCategoryFilter] = useState("");
   const [activeFilter, setActiveFilter] = useState("");
   const [sortBy, setSortBy] = useState("-created_at");
+  const [categories, setCategories] = useState<
+    Array<{ value: string; label: string }>
+  >([{ value: "", label: "All Categories" }]);
 
   const [selectedProducts, setSelectedProducts] = useState<number[]>([]);
   const [expandedProductId, setExpandedProductId] = useState<number | null>(
@@ -216,6 +187,29 @@ const AllProductsPage = () => {
     // Reset to page 1 when filters change
     setCurrentPage(1);
   }, [searchQuery, categoryFilter, activeFilter, sortBy]);
+
+  // Fetch categories from backend
+  useEffect(() => {
+    const fetchCategories = async () => {
+      try {
+        const response = await apiService.getCategories();
+        // Ensure response is an array
+        const categoryArray = Array.isArray(response) ? response : [];
+        const categoryOptions = [
+          { value: "", label: "All Categories" },
+          ...categoryArray.map((cat) => ({
+            value: cat.slug,
+            label: cat.name,
+          })),
+        ];
+        setCategories(categoryOptions);
+      } catch (err) {
+        console.error("Failed to fetch categories:", err);
+      }
+    };
+
+    fetchCategories();
+  }, []);
 
   const filteredProducts = useMemo(() => {
     if (!activeFilter) return products;
@@ -331,8 +325,7 @@ const AllProductsPage = () => {
   const handleEditVariantClick = (variant: ProductVariant) => {
     setEditingVariantId(variant.id);
     setEditVariantData({
-      color: variant.color,
-      size: variant.size,
+      attributes: { ...variant.attributes },
       price_adjustment: variant.price_adjustment,
       stock_quantity: variant.stock_quantity,
       is_available: variant.is_available,
@@ -350,8 +343,7 @@ const AllProductsPage = () => {
   ) => {
     try {
       const payload = {
-        color: editVariantData.color || null,
-        size: editVariantData.size || null,
+        attributes: editVariantData.attributes || {},
         price_adjustment: editVariantData.price_adjustment,
         stock_quantity: editVariantData.stock_quantity,
         is_available: editVariantData.is_available,
@@ -376,6 +368,7 @@ const AllProductsPage = () => {
   const handleAddVariantClick = (productId: number) => {
     setAddingVariantForProduct(productId);
     setNewVariantData({
+      attributes: {},
       price_adjustment: 0,
       stock_quantity: 10,
       is_available: true,
@@ -391,8 +384,7 @@ const AllProductsPage = () => {
     try {
       const payload = {
         product: productId,
-        color: newVariantData.color || null,
-        size: newVariantData.size || null,
+        attributes: newVariantData.attributes || {},
         price_adjustment: newVariantData.price_adjustment ?? 0,
         stock_quantity: newVariantData.stock_quantity ?? 0,
         is_available: newVariantData.is_available ?? true,
@@ -482,7 +474,7 @@ const AllProductsPage = () => {
                 setCategoryFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              options={CATEGORY_OPTIONS}
+              options={categories}
             />
           </div>
           <div className="space-y-1">
@@ -621,7 +613,7 @@ const AllProductsPage = () => {
                                 <p className="text-xs text-muted-foreground">
                                   ID: {product.id}
                                 </p>
-                                {(product as any).is_personalized && (
+                                {product.is_personalized && (
                                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-[10px] font-medium">
                                     ✦ Personalizable
                                   </span>
@@ -640,11 +632,11 @@ const AllProductsPage = () => {
                                   category: e.target.value,
                                 })
                               }
-                              options={CATEGORY_OPTIONS.filter((c) => c.value)}
+                              options={categories.filter((c) => c.value)}
                             />
                           ) : (
                             <span className="inline-flex rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
-                              {CATEGORY_OPTIONS.find(
+                              {categories.find(
                                 (c) => c.value === product.category,
                               )?.label || product.category}
                             </span>
@@ -797,8 +789,16 @@ const AllProductsPage = () => {
                                     <thead className="bg-muted/50 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
                                       <tr>
                                         <th className="px-4 py-2">SKU</th>
-                                        <th className="px-4 py-2">Color</th>
-                                        <th className="px-4 py-2">Size</th>
+                                        {(product.variant_attributes || []).map(
+                                          (attr) => (
+                                            <th
+                                              key={attr.name}
+                                              className="px-4 py-2"
+                                            >
+                                              {attr.name}
+                                            </th>
+                                          ),
+                                        )}
                                         <th className="px-4 py-2 text-right">
                                           Price Adj.
                                         </th>
@@ -833,34 +833,56 @@ const AllProductsPage = () => {
                                               <td className="px-4 py-2 font-medium text-foreground">
                                                 {variant.sku}
                                               </td>
-                                              <td className="px-4 py-2">
-                                                {variant.color ? (
-                                                  <span className="inline-flex items-center gap-2">
-                                                    <span
-                                                      className="h-4 w-4 rounded-full border"
-                                                      style={{
-                                                        background:
-                                                          variant.color ===
-                                                          "natural"
-                                                            ? "#f5f5dc"
-                                                            : variant.color,
-                                                      }}
-                                                    />
-                                                    {variant.color}
-                                                  </span>
-                                                ) : (
-                                                  <span className="text-muted-foreground">
-                                                    --
-                                                  </span>
-                                                )}
-                                              </td>
-                                              <td className="px-4 py-2">
-                                                {variant.size || (
-                                                  <span className="text-muted-foreground">
-                                                    --
-                                                  </span>
-                                                )}
-                                              </td>
+                                              {(
+                                                product.variant_attributes || []
+                                              ).map((attr) => (
+                                                <td
+                                                  key={attr.name}
+                                                  className="px-4 py-2"
+                                                >
+                                                  {variantEditing ? (
+                                                    <select
+                                                      value={
+                                                        editVariantData
+                                                          .attributes?.[
+                                                          attr.name
+                                                        ] || ""
+                                                      }
+                                                      onChange={(e) =>
+                                                        setEditVariantData({
+                                                          ...editVariantData,
+                                                          attributes: {
+                                                            ...editVariantData.attributes,
+                                                            [attr.name]:
+                                                              e.target.value,
+                                                          },
+                                                        })
+                                                      }
+                                                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                                                    >
+                                                      <option value="">
+                                                        --
+                                                      </option>
+                                                      {attr.values.map((v) => (
+                                                        <option
+                                                          key={v}
+                                                          value={v}
+                                                        >
+                                                          {v}
+                                                        </option>
+                                                      ))}
+                                                    </select>
+                                                  ) : (
+                                                    variant.attributes[
+                                                      attr.name
+                                                    ] || (
+                                                      <span className="text-muted-foreground">
+                                                        --
+                                                      </span>
+                                                    )
+                                                  )}
+                                                </td>
+                                              ))}
                                               <td className="px-4 py-2 text-right">
                                                 {variantEditing ? (
                                                   <Input
@@ -1025,50 +1047,43 @@ const AllProductsPage = () => {
                                           <td className="px-4 py-2 text-muted-foreground">
                                             Auto-generated
                                           </td>
-                                          <td className="px-4 py-2">
-                                            <select
-                                              value={newVariantData.color || ""}
-                                              onChange={(e) =>
-                                                setNewVariantData({
-                                                  ...newVariantData,
-                                                  color: e.target.value,
-                                                })
-                                              }
-                                              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                                          {(
+                                            product.variant_attributes || []
+                                          ).map((attr) => (
+                                            <td
+                                              key={attr.name}
+                                              className="px-4 py-2"
                                             >
-                                              <option value="">No Color</option>
-                                              {COLOR_OPTIONS.map((color) => (
-                                                <option
-                                                  key={color.value}
-                                                  value={color.value}
-                                                >
-                                                  {color.label}
-                                                </option>
-                                              ))}
-                                            </select>
-                                          </td>
-                                          <td className="px-4 py-2">
-                                            <select
-                                              value={newVariantData.size || ""}
-                                              onChange={(e) =>
-                                                setNewVariantData({
-                                                  ...newVariantData,
-                                                  size: e.target.value,
-                                                })
-                                              }
-                                              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-                                            >
-                                              <option value="">No Size</option>
-                                              {SIZE_OPTIONS.map((size) => (
-                                                <option
-                                                  key={size.value}
-                                                  value={size.value}
-                                                >
-                                                  {size.label}
-                                                </option>
-                                              ))}
-                                            </select>
-                                          </td>
+                                              <select
+                                                value={
+                                                  (
+                                                    newVariantData as ProductVariant
+                                                  ).attributes?.[attr.name] ||
+                                                  ""
+                                                }
+                                                onChange={(e) =>
+                                                  setNewVariantData({
+                                                    ...newVariantData,
+                                                    attributes: {
+                                                      ...(
+                                                        newVariantData as ProductVariant
+                                                      ).attributes,
+                                                      [attr.name]:
+                                                        e.target.value,
+                                                    },
+                                                  })
+                                                }
+                                                className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                                              >
+                                                <option value="">--</option>
+                                                {attr.values.map((v) => (
+                                                  <option key={v} value={v}>
+                                                    {v}
+                                                  </option>
+                                                ))}
+                                              </select>
+                                            </td>
+                                          ))}
                                           <td className="px-4 py-2 text-right">
                                             <Input
                                               type="number"

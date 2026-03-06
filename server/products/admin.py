@@ -1,12 +1,40 @@
 from django.contrib import admin
-from .models import Product, ProductVariant
+from .models import Category, Product, ProductVariant
+
+
+@admin.register(Category)
+class CategoryAdmin(admin.ModelAdmin):
+    """Admin interface for Category model"""
+    list_display = ['name', 'slug', 'display_order', 'is_active', 'product_count', 'created_at']
+    list_filter = ['is_active', 'created_at']
+    search_fields = ['name', 'description', 'slug']
+    prepopulated_fields = {'slug': ('name',)}
+    readonly_fields = ['created_at', 'updated_at', 'product_count']
+    ordering = ['display_order', 'name']
+    
+    fieldsets = (
+        ('Basic Information', {
+            'fields': ('name', 'slug', 'description')
+        }),
+        ('Display Settings', {
+            'fields': ('display_order', 'is_active')
+        }),
+        ('Statistics', {
+            'fields': ('product_count',),
+            'classes': ('collapse',)
+        }),
+        ('Timestamps', {
+            'fields': ('created_at', 'updated_at'),
+            'classes': ('collapse',)
+        }),
+    )
 
 
 class ProductVariantInline(admin.TabularInline):
     """Inline admin for product variants"""
     model = ProductVariant
     extra = 1
-    fields = ['sku', 'color', 'size', 'price_adjustment', 'stock_quantity', 'is_available']
+    fields = ['sku', 'attributes', 'price_adjustment', 'stock_quantity', 'is_available']
     readonly_fields = ['sku']
 
 
@@ -46,8 +74,8 @@ class ProductAdmin(admin.ModelAdmin):
 @admin.register(ProductVariant)
 class ProductVariantAdmin(admin.ModelAdmin):
     """Admin interface for ProductVariant model"""
-    list_display = ['__str__', 'sku', 'color', 'size', 'price', 'stock_quantity', 'is_available']
-    list_filter = ['color', 'size', 'is_available', 'product__category']
+    list_display = ['__str__', 'sku', 'price', 'stock_quantity', 'is_available']
+    list_filter = ['is_available', 'product__category']
     search_fields = ['sku', 'product__name']
     readonly_fields = ['created_at', 'updated_at', 'price']
     autocomplete_fields = ['product']
@@ -57,7 +85,7 @@ class ProductVariantAdmin(admin.ModelAdmin):
             'fields': ('product',)
         }),
         ('Variant Details', {
-            'fields': ('sku', 'color', 'size')
+            'fields': ('sku', 'attributes')
         }),
         ('Pricing', {
             'fields': ('price_adjustment', 'price')

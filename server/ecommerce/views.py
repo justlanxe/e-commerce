@@ -1,6 +1,7 @@
 from django.shortcuts import render
 from django.contrib.auth.models import User
 from django.db import IntegrityError
+from django.conf import settings
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny
@@ -11,6 +12,29 @@ from users.models import UserProfile
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+def check_and_update_admin_status(user, email):
+    """
+    Check if user's email matches ADMIN_EMAIL and update admin privileges accordingly.
+    Only grants admin if email matches. Does not revoke if it doesn't match (preserves manual grants).
+    """
+    admin_email = getattr(settings, 'ADMIN_EMAIL', '').lower()
+    
+    if not admin_email:
+        # No admin email configured, skip check
+        return
+    
+    if email and email.lower() == admin_email:
+        # Grant admin privileges if email matches
+        if not user.is_staff or not user.is_superuser:
+            user.is_staff = True
+            user.is_superuser = True
+            user.save()
+            logger.info(f"Admin privileges granted to {email}")
+            print(f"[ADMIN] Admin privileges automatically granted to {email}")
+    # Note: We don't revoke admin status if email doesn't match
+    # This allows manual admin designation via Django admin or management command
 
 
 # API Views
@@ -64,54 +88,27 @@ def api_product_detail(request, product_id):
 
 @api_view(['GET'])
 def api_categories(request):
-    """Get all categories"""
-    categories = [
-        {
-            'id': 1,
-            'name': 'Tote Bags',
-            'slug': 'tote-bags',
-            'description': 'Carry your style everywhere',
-            'product_count': 12
-        },
-        {
-            'id': 2,
-            'name': 'Mugs',
-            'slug': 'mugs',
-            'description': 'Start your day with personality',
-            'product_count': 8
-        },
-        {
-            'id': 3,
-            'name': 'Shirts',
-            'slug': 'shirts',
-            'description': 'Wear what makes you unique',
-            'product_count': 15
-        }
-    ]
-    
+    """Get all categories (backward compatibility - prefer using /api/categories/)"""
+    from products.models import Category
+    categories = Category.objects.filter(is_active=True)
     serializer = CategorySerializer(categories, many=True)
     return Response(serializer.data)
 
 
 @api_view(['GET'])
 def api_category_products(request, category_slug):
-    """Get products by category"""
-    # Mock data - replace with actual database query
-    products = [
-        {
-            'id': i,
-            'name': f'{category_slug.title()} Design {i}',
-            'description': 'Customizable product',
-            'price': 29.99 + (i * 3),
-            'category': category_slug,
-            'image_url': '',
-            'in_stock': True
-        }
-        for i in range(1, 10)
-    ]
-    
-    serializer = ProductSerializer(products, many=True)
-    return Response(serializer.data)
+    """Get products by category (backward compatibility - prefer using /api/categories/{slug}/products/)"""
+    from products.models import Category
+    try:
+        category = Category.objects.get(slug=category_slug, is_active=True)
+        products = category.products.filter(is_active=True)
+        serializer = ProductSerializer(products, many=True)
+        return Response(serializer.data)
+    except Category.DoesNotExist:
+        return Response(
+            {'error': 'Category not found'},
+            status=status.HTTP_404_NOT_FOUND
+        )
 
 
 # Auth Views
@@ -269,6 +266,9 @@ def sync_user_profile(request):
                         }
                     )
     
+    # Check and update admin status based on ADMIN_EMAIL setting
+    check_and_update_admin_status(user, email)
+    
     serializer = UserSerializer(user)
     return Response({
         'user': serializer.data,
@@ -276,6 +276,7 @@ def sync_user_profile(request):
         'firebase_uid': uid,
         'phone_number': phone_number,
         'photo_url': picture,
+        'is_admin': user.is_staff,
     })
 
 
@@ -302,6 +303,9 @@ def get_user_profile(request):
     addresses = user.addresses.all()
     addresses_data = UserAddressSerializer(addresses, many=True).data
     
+    # Check and update admin status based on ADMIN_EMAIL setting
+    check_and_update_admin_status(user, user.email)
+    
     serializer = UserSerializer(user)
     return Response({
         'user': serializer.data,
@@ -311,6 +315,7 @@ def get_user_profile(request):
         'phone_number': phone_number,
         'photo_url': photo_url,
         'addresses': addresses_data,
+        'is_admin': user.is_staff,
     })
 
 

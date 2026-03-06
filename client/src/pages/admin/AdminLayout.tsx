@@ -7,9 +7,11 @@ import { AdminProducts } from "./AdminProducts";
 import { AdminUsers } from "./AdminUsers";
 import AdminWarehouses from "./AdminWarehouses";
 import AdminTestimonials from "./AdminTestimonials";
+import AdminReviews from "./AdminReviews";
 import AdminSettings from "./AdminSettings";
 import AdminDesigns from "./AdminDesigns";
 import AddProductForm from "./AddProductForm";
+import AllCategoriesPage from "./AllCategoriesPage";
 import { apiService } from "../../services/api";
 import {
   mockSalesData,
@@ -24,6 +26,7 @@ import type {
   User,
   UserFormData,
   Testimonial,
+  Review,
   Design,
   DesignFormData,
 } from "../../types/admin";
@@ -36,6 +39,8 @@ export function AdminLayout() {
   const [users, setUsers] = useState<User[]>(mockUsers);
   const [testimonials, setTestimonials] =
     useState<Testimonial[]>(mockTestimonials);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
   const [designs, setDesigns] = useState<Design[]>([]);
   const [dashboardStats, setDashboardStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -56,6 +61,8 @@ export function AdminLayout() {
       setActiveSection("add-product");
     } else if (pathSegment === "products") {
       setActiveSection("products");
+    } else if (pathSegment === "categories") {
+      setActiveSection("categories");
     } else if (pathSegment === "users") {
       setActiveSection("users");
     } else if (pathSegment === "warehouses") {
@@ -64,6 +71,8 @@ export function AdminLayout() {
       setActiveSection("designs");
     } else if (pathSegment === "testimonials") {
       setActiveSection("testimonials");
+    } else if (pathSegment === "reviews") {
+      setActiveSection("reviews");
     } else if (pathSegment === "settings") {
       setActiveSection("settings");
     } else {
@@ -103,6 +112,42 @@ export function AdminLayout() {
     fetchData();
   }, []);
 
+  // Fetch reviews
+  const fetchReviews = async () => {
+    try {
+      setReviewsLoading(true);
+      const reviewsData = await apiService.admin.reviews.getAll();
+      const transformedReviews: Review[] = reviewsData.map((review) => ({
+        id: review.id.toString(),
+        userId: review.user,
+        userName: review.user_display_name,
+        productId: review.product,
+        productName: review.product_name,
+        orderItemId: review.order_item,
+        orderNumber: review.order_number,
+        rating: review.rating as 1 | 2 | 3 | 4 | 5,
+        title: review.title,
+        comment: review.comment,
+        imageUrl: review.image_url,
+        isApproved: review.is_approved,
+        createdAt: review.created_at,
+        updatedAt: review.updated_at,
+      }));
+      setReviews(transformedReviews);
+    } catch (error) {
+      console.error("Error fetching reviews:", error);
+    } finally {
+      setReviewsLoading(false);
+    }
+  };
+
+  // Fetch reviews when navigating to reviews section
+  useEffect(() => {
+    if (activeSection === "reviews") {
+      fetchReviews();
+    }
+  }, [activeSection]);
+
   // Theme management
   useEffect(() => {
     if (isDarkMode) {
@@ -139,19 +184,10 @@ export function AdminLayout() {
       const newProduct = await apiService.admin.createProduct({
         name: productData.name,
         description: productData.description,
-        category: productData.category,
+        category_id: productData.category,
         base_price: productData.price,
         image_url: productData.image || "",
         is_active: productData.status === "active",
-        set_options: (productData.setOptions || []).map((option) => ({
-          label: option.label?.trim() || "",
-          value: option.value?.trim() || option.label?.trim() || "",
-          price_adjustment: option.priceAdjustment || 0,
-        })),
-        add_ons: (productData.addOns || []).map((option) => ({
-          label: option.label?.trim() || "",
-          price_adjustment: option.priceAdjustment || 0,
-        })),
       });
       setProducts((prev) => [...prev, newProduct]);
       // Navigate back to products after successful creation
@@ -171,19 +207,14 @@ export function AdminLayout() {
       const updatedProduct = await apiService.admin.updateProduct(productId, {
         name: productData.name,
         description: productData.description,
-        category: productData.category,
+        category_id: productData.category,
         base_price: productData.price,
         image_url: productData.image || "",
+        image_urls: productData.images || [],
         is_active: productData.status === "active",
-        set_options: (productData.setOptions || []).map((option) => ({
-          label: option.label?.trim() || "",
-          value: option.value?.trim() || option.label?.trim() || "",
-          price_adjustment: option.priceAdjustment || 0,
-        })),
-        add_ons: (productData.addOns || []).map((option) => ({
-          label: option.label?.trim() || "",
-          price_adjustment: option.priceAdjustment || 0,
-        })),
+        minimum_quantity: productData.minimumQuantity,
+        maximum_quantity: productData.maximumQuantity,
+        variant_attributes: productData.variantAttributes,
       });
       setProducts((prev) =>
         prev.map((product) =>
@@ -307,6 +338,56 @@ export function AdminLayout() {
     }
   };
 
+  // Review management handlers
+  const handleApproveReview = async (reviewId: string) => {
+    try {
+      await apiService.admin.reviews.approve(Number(reviewId));
+      setReviews((prev) =>
+        prev.map((review) =>
+          review.id === reviewId
+            ? {
+                ...review,
+                isApproved: true,
+                updatedAt: new Date().toISOString(),
+              }
+            : review,
+        ),
+      );
+    } catch (error) {
+      console.error("Error approving review:", error);
+    }
+  };
+
+  const handleRejectReview = async (reviewId: string) => {
+    try {
+      await apiService.admin.reviews.reject(Number(reviewId));
+      setReviews((prev) =>
+        prev.map((review) =>
+          review.id === reviewId
+            ? {
+                ...review,
+                isApproved: false,
+                updatedAt: new Date().toISOString(),
+              }
+            : review,
+        ),
+      );
+    } catch (error) {
+      console.error("Error rejecting review:", error);
+    }
+  };
+
+  const handleDeleteReview = async (reviewId: string) => {
+    if (window.confirm("Are you sure you want to delete this review?")) {
+      try {
+        await apiService.admin.reviews.delete(Number(reviewId));
+        setReviews((prev) => prev.filter((review) => review.id !== reviewId));
+      } catch (error) {
+        console.error("Error deleting review:", error);
+      }
+    }
+  };
+
   // Design management handlers
   const handleAddDesign = (designData: DesignFormData) => {
     const newDesign: Design = {
@@ -373,6 +454,8 @@ export function AdminLayout() {
             onTogglePersonalized={handleTogglePersonalized}
           />
         );
+      case "categories":
+        return <AllCategoriesPage />;
       case "users":
         return (
           <AdminUsers
@@ -401,6 +484,16 @@ export function AdminLayout() {
             onApprove={handleApproveTestimonial}
             onReject={handleRejectTestimonial}
             onDelete={handleDeleteTestimonial}
+          />
+        );
+      case "reviews":
+        return (
+          <AdminReviews
+            reviews={reviews}
+            isLoading={reviewsLoading}
+            onApprove={handleApproveReview}
+            onReject={handleRejectReview}
+            onDelete={handleDeleteReview}
           />
         );
       case "settings":

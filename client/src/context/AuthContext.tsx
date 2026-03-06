@@ -37,6 +37,20 @@ interface AuthUser {
   photoURL: string | null;
   emailVerified: boolean;
   providerId: string;
+  isAdmin: boolean;
+}
+
+interface SyncUserResponse {
+  user: {
+    id: number;
+    username: string;
+    email: string;
+    first_name: string;
+    last_name: string;
+    is_admin: boolean;
+  };
+  created: boolean;
+  is_admin: boolean;
 }
 
 interface AuthContextType {
@@ -86,7 +100,7 @@ const isFirebaseError = (error: unknown): error is FirebaseError => {
 };
 
 // Helper to convert Firebase User to AuthUser
-const formatUser = (user: User): AuthUser => ({
+const formatUser = (user: User, isAdmin: boolean = false): AuthUser => ({
   uid: user.uid,
   email: user.email,
   displayName: user.displayName,
@@ -94,6 +108,7 @@ const formatUser = (user: User): AuthUser => ({
   photoURL: user.photoURL,
   emailVerified: user.emailVerified,
   providerId: user.providerData[0]?.providerId || "unknown",
+  isAdmin,
 });
 
 // Track synced users OUTSIDE component to survive React StrictMode double-mounting
@@ -115,37 +130,52 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     useState(false);
 
   // Sync user profile with backend (uses module-level tracking to handle StrictMode)
-  const syncUserWithBackend = useCallback(async (firebaseUser: User) => {
-    // Prevent duplicate syncs using module-level tracking
-    if (syncInProgress) {
-      return;
-    }
+  const syncUserWithBackend = useCallback(
+    async (firebaseUser: User): Promise<boolean> => {
+      // Prevent duplicate syncs using module-level tracking
+      if (syncInProgress) {
+        return false;
+      }
 
-    if (syncedUsers.has(firebaseUser.uid)) {
-      return;
-    }
+      if (syncedUsers.has(firebaseUser.uid)) {
+        // Already synced, fetch admin status from backend
+        try {
+          const profileData = (await apiService.getUserProfile()) as {
+            is_admin?: boolean;
+          };
+          return profileData.is_admin || false;
+        } catch (err) {
+          console.error("Failed to fetch user profile:", err);
+          return false;
+        }
+      }
 
-    try {
-      syncInProgress = true;
-      // Force token refresh to ensure we have a fresh, valid token
-      const idToken = await firebaseUser.getIdToken(true);
-      await apiService.syncUserProfile(idToken);
-      syncedUsers.add(firebaseUser.uid);
-    } catch (err: any) {
-      console.error("Failed to sync user with backend:", err);
-      // Don't throw - auth still succeeded even if sync failed
-    } finally {
-      syncInProgress = false;
-    }
-  }, []);
+      try {
+        syncInProgress = true;
+        // Force token refresh to ensure we have a fresh, valid token
+        const idToken = await firebaseUser.getIdToken(true);
+        const response =
+          (await apiService.syncUserProfile(idToken)) as SyncUserResponse;
+        syncedUsers.add(firebaseUser.uid);
+        return response.is_admin || false;
+      } catch (err: any) {
+        console.error("Failed to sync user with backend:", err);
+        // Don't throw - auth still succeeded even if sync failed
+        return false;
+      } finally {
+        syncInProgress = false;
+      }
+    },
+    [],
+  );
 
   // Listen for auth state and token changes
   useEffect(() => {
     // Use onIdTokenChanged to capture token refreshes
     const unsubscribe = onIdTokenChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
-        setUser(formatUser(firebaseUser));
-        await syncUserWithBackend(firebaseUser);
+        const isAdmin = await syncUserWithBackend(firebaseUser);
+        setUser(formatUser(firebaseUser, isAdmin));
       } else {
         setUser(null);
       }
