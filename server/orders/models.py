@@ -45,6 +45,22 @@ class CartItem(models.Model):
         default=False,
         help_text="Whether the customer chose the personalized option for this item"
     )
+    design_name = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text="Optional customer-provided design name"
+    )
+    design_preview_url = models.TextField(
+        blank=True,
+        default='',
+        help_text="Optional preview image payload or URL for personalized design"
+    )
+    design_payload = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Serialized design configuration captured from the editor"
+    )
     
     # Timestamps
     added_at = models.DateTimeField(auto_now_add=True)
@@ -179,6 +195,22 @@ class OrderItem(models.Model):
     is_personalized = models.BooleanField(
         default=False,
         help_text="Whether the customer chose the personalized option for this item"
+    )
+    design_name = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text="Optional customer-provided design name"
+    )
+    design_preview_url = models.TextField(
+        blank=True,
+        default='',
+        help_text="Optional preview image payload or URL for personalized design"
+    )
+    design_payload = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Serialized design configuration captured at checkout"
     )
     
     # Pricing snapshot

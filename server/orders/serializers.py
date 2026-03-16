@@ -19,7 +19,8 @@ class CartItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = CartItem
         fields = ['id', 'product_id', 'product_name', 'product_image', 'variant_id', 
-                  'variant_info', 'quantity', 'unit_price', 'line_total', 'is_personalized', 'added_at']
+                  'variant_info', 'quantity', 'unit_price', 'line_total', 'is_personalized',
+                  'design_name', 'design_preview_url', 'design_payload', 'added_at']
         read_only_fields = ['id', 'unit_price', 'line_total', 'added_at']
     
     def get_variant_info(self, obj):
@@ -39,6 +40,9 @@ class CartItemCreateSerializer(serializers.Serializer):
     variant_id = serializers.IntegerField(required=False, allow_null=True)
     quantity = serializers.IntegerField(min_value=1, default=1)
     is_personalized = serializers.BooleanField(required=False, default=False)
+    design_name = serializers.CharField(max_length=255, required=False, allow_blank=True, default='')
+    design_preview_url = serializers.CharField(required=False, allow_blank=True, default='')
+    design_payload = serializers.JSONField(required=False, default=dict)
     
     def validate_product_id(self, value):
         try:
@@ -116,7 +120,8 @@ class OrderItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = OrderItem
         fields = ['id', 'product_id', 'product_name', 'product_image', 'variant_info', 
-                  'sku', 'unit_price', 'quantity', 'line_total', 'is_personalized', 'has_review']
+                  'sku', 'unit_price', 'quantity', 'line_total', 'is_personalized',
+                  'design_name', 'design_preview_url', 'design_payload', 'has_review']
         read_only_fields = ['id']
     
     def get_has_review(self, obj):
