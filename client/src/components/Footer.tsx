@@ -1,8 +1,25 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Mail, MapPin, Phone } from "lucide-react";
+import { apiService } from "../services/api";
+import type { Category } from "../services/api";
 
 const Footer: React.FC = () => {
+  const [categories, setCategories] = useState<Category[]>([]);
+
+  useEffect(() => {
+    const loadCategories = async () => {
+      try {
+        const data = await apiService.getCategories();
+        setCategories(data.slice(0, 4));
+      } catch (error) {
+        console.error("Error loading footer categories:", error);
+      }
+    };
+
+    loadCategories();
+  }, []);
+
   return (
     <footer className="bg-card border-t border-border mt-auto">
       <div className="max-w-7xl mx-auto px-4 md:px-10 py-12">
@@ -43,10 +60,10 @@ const Footer: React.FC = () => {
             <h4 className="font-semibold mb-4 text-foreground">Shop</h4>
             <ul className="space-y-2.5 text-sm">
               {[
-                { to: "/category/chopping-boards", label: "Chopping Boards" },
-                { to: "/category/kitchen-knives", label: "Kitchen Knives" },
-                { to: "/category/can-openers", label: "Can Openers" },
-                { to: "/category/cheese-tags", label: "Cheese Tags" },
+                ...categories.map((category) => ({
+                  to: `/category/${category.slug}`,
+                  label: category.name,
+                })),
                 { to: "/category/all", label: "All Products" },
                 { to: "/design", label: "Design Your Own" },
               ].map((link) => (

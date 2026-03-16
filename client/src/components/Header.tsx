@@ -18,6 +18,9 @@ import { useCart } from "../context/CartContext";
 import { useWishlist } from "../context/WishlistContext";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
+import { apiService } from "../services/api";
+import type { Category } from "../services/api";
+import { getCategoryEmoji, sortStorefrontCategories } from "../lib/categoryDisplay";
 import boatLogo from "../assets/KST LOGO.png";
 
 interface HeaderProps {
@@ -36,6 +39,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
   const [cartOpen, setCartOpen] = useState(false);
   const [cartState, setCartState] = useState({ visible: false, active: false });
   const [itemsDropdownOpen, setItemsDropdownOpen] = useState(false);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [isDark, setIsDark] = useState(() => {
@@ -57,6 +61,19 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
       localStorage.setItem("theme", "light");
     }
   }, [isDark]);
+
+  useEffect(() => {
+    const loadCategories = async () => {
+      try {
+        const data = await apiService.getCategories();
+        setCategories(data);
+      } catch (error) {
+        console.error("Error loading categories:", error);
+      }
+    };
+
+    loadCategories();
+  }, []);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -102,6 +119,42 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     (sum, item) => sum + item.price * item.quantity,
     0,
   );
+
+  const fallbackCategories: Category[] = [
+    {
+      id: -1,
+      name: "Chopping Board",
+      slug: "chopping-boards",
+      description: "",
+      product_count: 0,
+    },
+    {
+      id: -2,
+      name: "Kitchen Knives",
+      slug: "kitchen-knives",
+      description: "",
+      product_count: 0,
+    },
+    {
+      id: -3,
+      name: "Can Opener",
+      slug: "can-openers",
+      description: "",
+      product_count: 0,
+    },
+    {
+      id: -4,
+      name: "Cheese Tags",
+      slug: "cheese-tags",
+      description: "",
+      product_count: 0,
+    },
+  ];
+
+  const navCategories =
+    categories.length > 0
+      ? sortStorefrontCategories(categories)
+      : sortStorefrontCategories(fallbackCategories);
 
   useEffect(() => {
     if (cartOpen) {
@@ -153,20 +206,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
               {itemsDropdownOpen && (
                 <div className="absolute top-full left-0 pt-3 w-52">
                   <div className="bg-card border border-border rounded-xl shadow-xl p-1.5 z-50">
-                    {[
-                      {
-                        name: "Chopping Board",
-                        slug: "chopping-boards",
-                        emoji: "🪵",
-                      },
-                      {
-                        name: "Kitchen Knives",
-                        slug: "kitchen-knives",
-                        emoji: "🔪",
-                      },
-                      { name: "Can Opener", slug: "can-openers", emoji: "🥫" },
-                      { name: "Cheese Tags", slug: "cheese-tags", emoji: "🏷️" },
-                    ].map((cat) => (
+                    {navCategories.map((cat) => (
                       <Link
                         key={cat.slug}
                         to={`/category/${cat.slug}`}
@@ -176,7 +216,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                             : "text-foreground hover:bg-muted"
                         }`}
                       >
-                        <span className="text-base">{cat.emoji}</span>
+                        <span className="text-base">{getCategoryEmoji(cat.slug)}</span>
                         {cat.name}
                       </Link>
                     ))}
@@ -361,29 +401,20 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
 
             {/* Mobile Nav Links */}
             <nav className="space-y-2">
+              {navCategories.map((category) => (
+                <Link
+                  key={category.slug}
+                  to={`/category/${category.slug}`}
+                  className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
+                >
+                  {category.name}
+                </Link>
+              ))}
               <Link
-                to="/category/chopping-boards"
+                to="/category/all"
                 className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
               >
-                Chopping Board
-              </Link>
-              <Link
-                to="/category/kitchen-knives"
-                className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
-              >
-                Kitchen Knives
-              </Link>
-              <Link
-                to="/category/can-openers"
-                className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
-              >
-                Can Opener
-              </Link>
-              <Link
-                to="/category/cheese-tags"
-                className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
-              >
-                Cheese Tags
+                All Products
               </Link>
               <Link
                 to="/design"

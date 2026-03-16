@@ -5,7 +5,7 @@ import Footer from "../components/Footer";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import { apiService } from "../services/api";
-import type { Product } from "../services/api";
+import type { Category as CategoryType, Product } from "../services/api";
 import {
   Pagination,
   PaginationContent,
@@ -22,9 +22,28 @@ const Category: React.FC = () => {
   const { addToast } = useToast();
   const [currentPage, setCurrentPage] = useState(1);
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<CategoryType[]>([]);
   const [loading, setLoading] = useState(true);
   const [totalCount, setTotalCount] = useState(0);
   const itemsPerPage = 9;
+  const selectedCategory = categories.find((cat) => cat.slug === categoryName);
+
+  useEffect(() => {
+    const fetchCategories = async () => {
+      try {
+        const data = await apiService.getCategories();
+        setCategories(data);
+      } catch (error) {
+        console.error("Error fetching categories:", error);
+      }
+    };
+
+    fetchCategories();
+  }, []);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [categoryName]);
 
   // Scroll to top when category changes or page changes
   useEffect(() => {
@@ -37,21 +56,22 @@ const Category: React.FC = () => {
       try {
         setLoading(true);
         const category = categoryName === "all" ? undefined : categoryName;
-        const data = await apiService.getProducts({
+        const data = await apiService.getProductsPaginated({
           category,
           page: currentPage,
           page_size: itemsPerPage,
         });
-        setProducts(data);
-        // For now, estimate total count (backend will provide this with pagination)
-        setTotalCount(data.length > 0 ? data.length * 5 : 0);
-      } catch (error: any) {
+        setProducts(data.results);
+        setTotalCount(data.count);
+      } catch (error: unknown) {
+        const apiError = error as { response?: { status?: number } };
         console.error("Error fetching products:", error);
         // Only show error if it's not an auth issue (401)
-        if (error.response?.status !== 401) {
+        if (apiError.response?.status !== 401) {
           addToast("Failed to load products", "error");
         }
         setProducts([]);
+        setTotalCount(0);
       } finally {
         setLoading(false);
       }
@@ -61,15 +81,16 @@ const Category: React.FC = () => {
   }, [categoryName, currentPage, addToast]);
 
   const getCategoryTitle = () => {
-    const titles: { [key: string]: string } = {
-      "chopping-boards": "Chopping Board",
-      "kitchen-knives": "Kitchen Knives",
-      "can-openers": "Can Opener",
-      "cheese-tags": "Cheese Tags",
-      all: "All Products",
-    };
-    return titles[categoryName || ""] || "Products";
+    if (categoryName === "all") return "All Products";
+    if (selectedCategory) return selectedCategory.name;
+    return "Products";
   };
+
+  const categoryDescription =
+    categoryName === "all"
+      ? "Discover our full collection of customizable products."
+      : selectedCategory?.description?.trim() ||
+        `Discover our collection of customizable ${getCategoryTitle().toLowerCase()}. Each product is ready to be personalized with your unique design.`;
 
   const totalPages = Math.max(1, Math.ceil(totalCount / itemsPerPage));
 
@@ -163,9 +184,7 @@ const Category: React.FC = () => {
             {getCategoryTitle()}
           </h1>
           <p className="text-base md:text-lg text-muted-foreground max-w-2xl">
-            Discover our collection of customizable{" "}
-            {getCategoryTitle().toLowerCase()}. Each product is ready to be
-            personalized with your unique design.
+            {categoryDescription}
           </p>
         </div>
       </section>
@@ -191,7 +210,11 @@ const Category: React.FC = () => {
                   </>
                 )}
               </p>
-              <select className="bg-card border border-border text-foreground rounded-xl px-4 py-2.5 text-sm hover:border-primary focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all duration-300 outline-none cursor-pointer">
+              <select
+                aria-label="Sort products"
+                title="Sort products"
+                className="bg-card border border-border text-foreground rounded-xl px-4 py-2.5 text-sm hover:border-primary focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all duration-300 outline-none cursor-pointer"
+              >
                 <option>Most Popular</option>
                 <option>Price: Low to High</option>
                 <option>Price: High to Low</option>
@@ -256,7 +279,7 @@ const Category: React.FC = () => {
                                   <div className="absolute -inset-2 bg-primary/5 rounded-full blur-xl -z-10 group-hover:bg-primary/10 transition-colors duration-500"></div>
                                 </div>
                                 <p className="text-sm font-semibold text-muted-foreground/70 uppercase tracking-wider">
-                                  {getCategoryTitle().slice(0, -1)}
+                                  {getCategoryTitle()}
                                 </p>
                               </div>
                             </div>
@@ -306,6 +329,8 @@ const Category: React.FC = () => {
                         </div>
                         <button
                           onClick={(e) => handleAddToCart(e, product)}
+                          aria-label={`Add ${product.name} to cart`}
+                          title={`Add ${product.name} to cart`}
                           className="size-10 flex items-center justify-center rounded-full bg-primary text-primary-foreground hover:scale-110 hover:shadow-lg hover:shadow-primary/25 active:scale-95 transition-all duration-300"
                         >
                           <svg

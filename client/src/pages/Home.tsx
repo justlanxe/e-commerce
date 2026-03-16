@@ -1,45 +1,116 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { Link } from "react-router-dom";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import { apiService } from "../services/api";
-import type { Product } from "../services/api";
+import type { Category, Product } from "../services/api";
 import TestimonialLoop from "../components/TestimonialLoop";
 import { mockTestimonials } from "../data/mockTestimonials";
 import FlowingMenu from "../components/FlowingMenu";
-import { HERO_IMAGES, CATEGORY_IMAGES, AVATAR_IMAGES } from "../config/images";
+import { AVATAR_IMAGES } from "../config/images";
+import {
+  getCategoryDescription,
+  getCategoryImage,
+  sortStorefrontCategories,
+} from "../lib/categoryDisplay";
 
 const Home: React.FC = () => {
+  const HOME_MENU_CATEGORY_LIMIT = 6;
+  const HOME_CATEGORY_CAROUSEL_SIZE = 3;
+
   const { addToCart } = useCart();
   const { addToast } = useToast();
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activeCategoryGroup, setActiveCategoryGroup] = useState<
+    "wearables" | "tools" | "others" | "all"
+  >("wearables");
+  const [carouselStartIndex, setCarouselStartIndex] = useState(0);
 
-  // FlowingMenu items
-  const menuItems = [
-    {
-      link: "/category/chopping-boards",
-      text: "Chopping Board",
-      image: HERO_IMAGES.choppingBoards,
-    },
-    {
-      link: "/category/kitchen-knives",
-      text: "Kitchen Knives",
-      image: HERO_IMAGES.kitchenKnives,
-    },
-    {
-      link: "/category/can-openers",
-      text: "Can Opener",
-      image: HERO_IMAGES.canOpeners,
-    },
-    {
-      link: "/category/cheese-tags",
-      text: "Cheese Tags",
-      image: HERO_IMAGES.cheeseTags,
-    },
-  ];
+  const orderedCategories = useMemo(
+    () => sortStorefrontCategories(categories),
+    [categories],
+  );
+
+  const groupedCategories = useMemo(() => {
+    const isWearable = (category: Category) => {
+      const source = `${category.slug} ${category.name}`.toLowerCase();
+      return ["shirt", "hoodie", "hat", "cap", "wear", "apparel", "tote"].some(
+        (keyword) => source.includes(keyword),
+      );
+    };
+
+    const isTool = (category: Category) => {
+      const source = `${category.slug} ${category.name}`.toLowerCase();
+      return ["knife", "board", "opener", "cheese", "kitchen"].some((keyword) =>
+        source.includes(keyword),
+      );
+    };
+
+    const wearables = orderedCategories.filter(isWearable);
+    const tools = orderedCategories.filter((category) => !isWearable(category) && isTool(category));
+    const others = orderedCategories.filter(
+      (category) => !isWearable(category) && !isTool(category),
+    );
+
+    return {
+      wearables,
+      tools,
+      others,
+      all: orderedCategories,
+    };
+  }, [orderedCategories]);
+
+  const displayedCategories = groupedCategories[activeCategoryGroup];
+
+  const menuItems = useMemo(() => {
+    const source = (displayedCategories.length > 0
+      ? displayedCategories
+      : groupedCategories.all
+    ).slice(0, HOME_MENU_CATEGORY_LIMIT);
+
+    if (source.length === 0) {
+      return [
+        {
+          link: "/category/all",
+          text: "All Products",
+          image: getCategoryImage("chopping-boards", "hero"),
+        },
+      ];
+    }
+
+    return source.map((category) => ({
+      link: `/category/${category.slug}`,
+      text: category.name,
+      image: getCategoryImage(category.slug, "hero"),
+    }));
+  }, [displayedCategories, groupedCategories.all]);
+
+  const carouselCategories = displayedCategories.slice(
+    carouselStartIndex,
+    carouselStartIndex + HOME_CATEGORY_CAROUSEL_SIZE,
+  );
+  const canSlidePrev = carouselStartIndex > 0;
+  const canSlideNext =
+    carouselStartIndex + HOME_CATEGORY_CAROUSEL_SIZE < displayedCategories.length;
+
+  useEffect(() => {
+    setCarouselStartIndex(0);
+  }, [activeCategoryGroup, displayedCategories.length]);
+
+  const handleSlidePrev = () => {
+    if (!canSlidePrev) return;
+    setCarouselStartIndex((prev) => Math.max(0, prev - 1));
+  };
+
+  const handleSlideNext = () => {
+    if (!canSlideNext) return;
+    setCarouselStartIndex((prev) => prev + 1);
+  };
 
   // Scroll to top on page load
   useEffect(() => {
@@ -51,8 +122,12 @@ const Home: React.FC = () => {
     const fetchProducts = async () => {
       try {
         setLoading(true);
-        const data = await apiService.getProducts({ page_size: 4 });
-        setProducts(data);
+        const [productsData, categoriesData] = await Promise.all([
+          apiService.getProducts({ page_size: 4 }),
+          apiService.getCategories(),
+        ]);
+        setProducts(productsData);
+        setCategories(categoriesData);
       } catch (error) {
         console.error("Error fetching products:", error);
         addToast("Failed to load products", "error");
@@ -134,6 +209,44 @@ const Home: React.FC = () => {
                 From chopping boards to kitchen knives, create something special
                 today.
               </p>
+
+              <div className="space-y-3">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                  Browse By Collection
+                </p>
+                <div className="inline-flex flex-wrap items-center gap-2 p-1 rounded-2xl bg-card border border-border">
+                  {[
+                    {
+                      id: "wearables",
+                      label: `Wearables (${groupedCategories.wearables.length})`,
+                    },
+                    {
+                      id: "tools",
+                      label: `Tools (${groupedCategories.tools.length})`,
+                    },
+                    {
+                      id: "others",
+                      label: `Others (${groupedCategories.others.length})`,
+                    },
+                  ].map((group) => (
+                    <button
+                      key={group.id}
+                      onClick={() =>
+                        setActiveCategoryGroup(
+                          group.id as "wearables" | "tools" | "others" | "all",
+                        )
+                      }
+                      className={`px-3.5 py-2 rounded-xl text-xs md:text-sm font-semibold transition-all ${
+                        activeCategoryGroup === group.id
+                          ? "bg-primary text-primary-foreground"
+                          : "text-foreground hover:bg-muted"
+                      }`}
+                    >
+                      {group.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               <div className="flex flex-wrap gap-4 pt-2">
                 <Link
@@ -346,41 +459,77 @@ const Home: React.FC = () => {
               Shop by Category
             </h2>
             <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-              Explore our wide range of customizable products
+              Browse by collection first, then slide through categories without visual overload
             </p>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {[
-              {
-                name: "Chopping Boards",
-                slug: "chopping-boards",
-                desc: "Handcrafted for your kitchen",
-                image: CATEGORY_IMAGES.choppingBoards,
-              },
-              {
-                name: "Kitchen Knives",
-                slug: "kitchen-knives",
-                desc: "Precision meets craftsmanship",
-                image: CATEGORY_IMAGES.kitchenKnives,
-              },
-              {
-                name: "Cheese Tags",
-                slug: "cheese-tags",
-                desc: "Label your cheeses with style",
-                image: CATEGORY_IMAGES.cheeseTags,
-              },
-            ].map((category, idx) => (
+
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
+            <div className="inline-flex items-center gap-2 p-1 rounded-full bg-card border border-border">
+              {[
+                {
+                  id: "wearables",
+                  label: `Wearables (${groupedCategories.wearables.length})`,
+                },
+                { id: "tools", label: `Tools (${groupedCategories.tools.length})` },
+                {
+                  id: "others",
+                  label: `Others (${groupedCategories.others.length})`,
+                },
+                { id: "all", label: `All (${groupedCategories.all.length})` },
+              ].map((group) => (
+                <button
+                  key={group.id}
+                  onClick={() =>
+                    setActiveCategoryGroup(
+                      group.id as "wearables" | "tools" | "others" | "all",
+                    )
+                  }
+                  className={`px-4 py-2 rounded-full text-sm font-semibold transition-all ${
+                    activeCategoryGroup === group.id
+                      ? "bg-primary text-primary-foreground"
+                      : "text-foreground hover:bg-muted"
+                  }`}
+                >
+                  {group.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2 self-end md:self-auto">
+              <button
+                onClick={handleSlidePrev}
+                disabled={!canSlidePrev}
+                className="size-10 rounded-full border border-border bg-card text-foreground hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center"
+                aria-label="Previous categories"
+                title="Previous categories"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <button
+                onClick={handleSlideNext}
+                disabled={!canSlideNext}
+                className="size-10 rounded-full border border-border bg-card text-foreground hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center"
+                aria-label="Next categories"
+                title="Next categories"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {carouselCategories.map((category, idx) => (
               <Link
                 key={category.slug}
                 to={`/category/${category.slug}`}
                 className="group relative overflow-hidden rounded-2xl h-72 flex flex-col justify-end"
                 style={{
-                  animation: `slideInUp 0.6s ease-out ${idx * 0.1}s backwards`,
+                  animation: `slideInUp 0.6s ease-out ${0.1 + idx * 0.1}s backwards`,
                 }}
               >
                 {/* Background image */}
                 <img
-                  src={category.image}
+                  src={getCategoryImage(category.slug)}
                   alt={category.name}
                   className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
                 />
@@ -392,7 +541,9 @@ const Home: React.FC = () => {
                   <h3 className="text-2xl font-bold mb-1 text-white">
                     {category.name}
                   </h3>
-                  <p className="text-white/70 text-sm mb-4">{category.desc}</p>
+                  <p className="text-white/70 text-sm mb-4">
+                    {getCategoryDescription(category.name, category.description)}
+                  </p>
                   <div className="inline-flex items-center gap-2 text-white text-sm font-semibold group-hover:gap-3 transition-all duration-300">
                     Shop Now
                     <svg
@@ -412,7 +563,23 @@ const Home: React.FC = () => {
                 </div>
               </Link>
             ))}
+
+            {displayedCategories.length === 0 && (
+              <div className="md:col-span-3 text-center text-muted-foreground py-8">
+                No categories available in this group yet. Try another group.
+              </div>
+            )}
           </div>
+
+          {displayedCategories.length > 0 && (
+            <p className="text-sm text-muted-foreground text-center mt-6">
+              Showing {Math.min(carouselStartIndex + 1, displayedCategories.length)}-
+              {Math.min(
+                carouselStartIndex + HOME_CATEGORY_CAROUSEL_SIZE,
+                displayedCategories.length,
+              )} of {displayedCategories.length} categories
+            </p>
+          )}
         </div>
       </section>
 
