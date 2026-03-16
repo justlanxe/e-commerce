@@ -625,7 +625,7 @@ const Product: React.FC = () => {
               </div>
               {product.isPersonalized && (
                 <Link
-                  to={`/design?category=${product.category}&locked=true`}
+                  to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`}
                   className="w-full h-14 rounded-full border-2 border-border text-foreground text-base font-bold hover:border-primary/60 hover:bg-primary/5 hover:shadow-md transition-all duration-300 flex items-center justify-center"
                 >
                   Customize Design

@@ -578,6 +578,11 @@ const Checkout: React.FC = () => {
                             ✦ Personalized
                           </span>
                         )}
+                        {item.designName && (
+                          <p className="text-[11px] text-muted-foreground mt-1 truncate">
+                            Design: {item.designName}
+                          </p>
+                        )}
                         <div className="flex items-center justify-between mt-1">
                           <span className="text-xs text-muted-foreground">
                             Qty: {item.quantity}

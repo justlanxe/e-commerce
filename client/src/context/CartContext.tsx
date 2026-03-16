@@ -21,6 +21,9 @@ export interface CartItem {
   image?: string;
   variant?: string;
   isPersonalized?: boolean;
+  designName?: string;
+  designPreviewUrl?: string;
+  designPayload?: Record<string, unknown>;
 }
 
 interface CartContextType {
@@ -68,6 +71,9 @@ const transformBackendCartItem = (item: CartItemResponse): CartItem => ({
   image: item.product_image,
   variant: item.variant_info || undefined,
   isPersonalized: item.is_personalized,
+  designName: item.design_name || undefined,
+  designPreviewUrl: item.design_preview_url || undefined,
+  designPayload: item.design_payload || undefined,
 });
 
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
@@ -145,6 +151,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         variant_id: item.variantId,
         quantity: item.quantity,
         is_personalized: item.isPersonalized,
+        design_name: item.designName,
+        design_preview_url: item.designPreviewUrl,
+        design_payload: item.designPayload,
       }));
 
       const response = await apiService.mergeCart(itemsToMerge);
@@ -224,6 +233,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           item.quantity,
           item.variantId,
           item.isPersonalized,
+          item.designName,
+          item.designPreviewUrl,
+          item.designPayload,
         );
         await fetchBackendCart(); // Refresh cart from backend
       } catch (error: any) {

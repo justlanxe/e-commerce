@@ -51,6 +51,10 @@ class CartViewSet(viewsets.GenericViewSet):
         variant = serializer.validated_data.get('variant')
         quantity = serializer.validated_data['quantity']
         is_personalized = serializer.validated_data.get('is_personalized', False)
+        design_name = serializer.validated_data.get('design_name', '')
+        design_preview_url = serializer.validated_data.get('design_preview_url', '')
+        design_payload = serializer.validated_data.get('design_payload', {})
+        has_custom_design = bool(design_name or design_preview_url or design_payload)
         
         # Check minimum quantity requirement
         if quantity < product.minimum_quantity:
@@ -65,7 +69,7 @@ class CartViewSet(viewsets.GenericViewSet):
         # For personalized items, always create new entries (don't merge)
         # For non-personalized items, check if item already exists in cart
         existing_item = None
-        if not is_personalized:
+        if not is_personalized and not has_custom_design:
             existing_item = CartItem.objects.filter(
                 cart=cart,
                 product=product,
@@ -93,7 +97,10 @@ class CartViewSet(viewsets.GenericViewSet):
                 product=product,
                 variant=variant,
                 quantity=quantity,
-                is_personalized=is_personalized
+                is_personalized=is_personalized,
+                design_name=design_name,
+                design_preview_url=design_preview_url,
+                design_payload=design_payload
             )
             item_serializer = CartItemSerializer(cart_item)
         
@@ -183,6 +190,10 @@ class CartViewSet(viewsets.GenericViewSet):
                 variant_id = item_data.get('variant_id')
                 quantity = item_data.get('quantity', 1)
                 is_personalized = item_data.get('is_personalized', False)
+                design_name = item_data.get('design_name', '')
+                design_preview_url = item_data.get('design_preview_url', '')
+                design_payload = item_data.get('design_payload', {})
+                has_custom_design = bool(design_name or design_preview_url or design_payload)
                 
                 try:
                     product = Product.objects.get(id=product_id, is_active=True)
@@ -198,7 +209,7 @@ class CartViewSet(viewsets.GenericViewSet):
                 
                 existing_item = None
                 # For personalized items, always create new entries (don't merge)
-                if not is_personalized:
+                if not is_personalized and not has_custom_design:
                     existing_item = CartItem.objects.filter(
                         cart=cart,
                         product=product,
@@ -215,7 +226,10 @@ class CartViewSet(viewsets.GenericViewSet):
                         product=product,
                         variant=variant,
                         quantity=quantity,
-                        is_personalized=is_personalized
+                        is_personalized=is_personalized,
+                        design_name=design_name,
+                        design_preview_url=design_preview_url,
+                        design_payload=design_payload,
                     )
         
         cart_serializer = CartSerializer(cart)
@@ -334,6 +348,9 @@ class OrderViewSet(viewsets.GenericViewSet):
                     quantity=cart_item.quantity,
                     unit_price=cart_item.unit_price,
                     is_personalized=cart_item.is_personalized,
+                    design_name=cart_item.design_name,
+                    design_preview_url=cart_item.design_preview_url,
+                    design_payload=cart_item.design_payload,
                 )
             
             # Clear the cart

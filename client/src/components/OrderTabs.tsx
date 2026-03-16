@@ -297,6 +297,9 @@ export default function OrderTabs() {
               (sum, i) => sum + i.quantity,
               0,
             );
+            const customDesignCount = order.items.filter(
+              (i) => i.design_name || i.design_preview_url,
+            ).length;
             const hasUnreviewedItems = order.items.some((i) => !i.has_review);
             const isUpdatingThisOrder = updatingStatusOrderId === order.id;
             const showStatusMenuForThis = showStatusMenuOrderId === order.id;
@@ -362,6 +365,15 @@ export default function OrderTabs() {
                               <span>•</span>
                               <span className="text-amber-600 dark:text-amber-400">
                                 ✦ Personalized
+                              </span>
+                            </>
+                          )}
+                          {customDesignCount > 0 && (
+                            <>
+                              <span>•</span>
+                              <span className="text-primary">
+                                {customDesignCount} custom design
+                                {customDesignCount > 1 ? "s" : ""}
                               </span>
                             </>
                           )}

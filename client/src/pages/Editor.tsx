@@ -27,6 +27,8 @@ import { Input } from "../components/ui/input";
 import { ScrollArea } from "../components/ui/scroll-area";
 import { Select } from "../components/ui/select";
 import { useToast } from "../context/ToastContext";
+import { useCart } from "../context/CartContext";
+import { apiService } from "../services/api";
 import choppingBoardImg from "../assets/chopping-board.png";
 import knifeHandleImg from "../assets/knife-handle.png";
 import mugLidImg from "../assets/wooden-muglid.png";
@@ -48,17 +50,29 @@ const PRODUCT_IMAGES: Record<string, string> = {
 type DesignPosition = "lower-left" | "lower-right" | "center";
 type WoodProductType = "chopping-board" | "knife-handle" | "mug-lid";
 
-interface CustomizationPayload {
-  text: string;
-  font: string;
-  designPosition: DesignPosition;
-  designImage: File | string | null;
-  hasOwnDesign: boolean;
-  premadeFont: string;
-  productId: string | null;
-  productCategory: string;
-  productType: WoodProductType;
-}
+const PRODUCT_TYPE_TO_CATEGORY: Record<WoodProductType, string> = {
+  "chopping-board": "chopping-boards",
+  "knife-handle": "kitchen-knives",
+  "mug-lid": "mugs",
+};
+
+const categoryToProductType = (category: string | null): WoodProductType => {
+  const source = (category ?? "").toLowerCase();
+  if (source.includes("knife")) return "knife-handle";
+  if (source.includes("mug")) return "mug-lid";
+  return "chopping-board";
+};
+
+const normalizeCategoryKey = (value: string | null | undefined): string => {
+  const raw = (value ?? "").toLowerCase().trim();
+  if (!raw) return "";
+  if (raw.includes("mug")) return "mug";
+  if (raw.includes("knife")) return "knife";
+  if (raw.includes("board")) return "board";
+  if (raw.includes("cheese")) return "cheese";
+  if (raw.includes("open")) return "opener";
+  return raw.replace(/[^a-z0-9]/g, "");
+};
 
 interface PositionConfig {
   id: DesignPosition;
@@ -140,13 +154,24 @@ const createNewLayer = (position: DesignPosition = "center"): DesignLayer => ({
   premadeFont: "Inter",
 });
 
-const createNewTab = (label = "Design"): DesignTab => ({
+const createNewTab = (
+  label = "Design",
+  productType: WoodProductType = "chopping-board",
+): DesignTab => ({
   id: crypto.randomUUID(),
   label,
-  productType: "chopping-board",
+  productType,
   layers: [createNewLayer()],
   activeLayerIndex: 0,
 });
+
+const fileToDataUrl = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Failed to read design image"));
+    reader.readAsDataURL(file);
+  });
 
 const getDefaultTransform = (
   productType: WoodProductType,
@@ -937,10 +962,11 @@ const Editor: React.FC = () => {
 
   const productCategory = searchParams.get("category") ?? "";
   const productId = searchParams.get("productId") ?? null;
+  const initialProductType = categoryToProductType(productCategory);
 
   // ---- Tab-based state ----
   const [tabs, setTabs] = useState<DesignTab[]>(() => [
-    createNewTab("Design 1"),
+    createNewTab("Design 1", initialProductType),
   ]);
   const [activeTabIndex, setActiveTabIndex] = useState(0);
   const activeTab = tabs[activeTabIndex];
@@ -1208,27 +1234,132 @@ const Editor: React.FC = () => {
     [activeTabIndex, updateActiveLayer],
   );
 
-  const handleSave = useCallback(() => {
+  const { addToCart } = useCart();
+
+  const handleSave = useCallback(async () => {
     if (!isValid) return;
-    const allDesigns = tabs.map((tab) => ({
-      productType: tab.productType,
-      layers: tab.layers.map((layer) => ({
-        text: layer.text,
-        font: layer.font,
-        designPosition: layer.designPosition,
-        designImage: layer.designImageFile ? "pending-upload" : null,
-        hasOwnDesign: layer.hasOwnDesign,
-        premadeFont: layer.premadeFont,
-      })),
-      productId,
-      productCategory,
-    }));
-    sessionStorage.setItem(
-      "customizationData",
-      JSON.stringify({ designs: allDesigns, quantity: effectiveQuantity }),
+    let resolvedProductId: number | null = null;
+    if (productId) {
+      const parsed = Number(productId);
+      if (Number.isFinite(parsed)) {
+        resolvedProductId = parsed;
+      }
+    }
+
+    const designCategories = Array.from(
+      new Set(tabs.map((tab) => PRODUCT_TYPE_TO_CATEGORY[tab.productType])),
     );
-    navigate("/cart?customized=true");
-  }, [isValid, tabs, productId, productCategory, navigate, effectiveQuantity]);
+
+    if (!resolvedProductId) {
+      try {
+        const candidateProducts = await apiService.getProducts({ page_size: 100 });
+        const preferredCategory =
+          productCategory ||
+          (designCategories.length === 1 ? designCategories[0] : "");
+
+        if (!preferredCategory) {
+          addToast(
+            "Please start customization from a specific product page so we can map your design to the correct item.",
+            "error",
+          );
+          return;
+        }
+
+        const preferredCategoryKey = normalizeCategoryKey(preferredCategory);
+        const matchingProducts = candidateProducts.filter((p) => {
+          const productCategoryKey = normalizeCategoryKey(p.category);
+          return (
+            productCategoryKey === preferredCategoryKey ||
+            (preferredCategoryKey &&
+              productCategoryKey.includes(preferredCategoryKey)) ||
+            (preferredCategoryKey &&
+              preferredCategoryKey.includes(productCategoryKey))
+          );
+        });
+        const fallbackProduct =
+          matchingProducts.find((p) => p.isPersonalized) || matchingProducts[0];
+
+        if (!fallbackProduct) {
+          addToast(
+            `No ${preferredCategory} product exists in the database yet. Please create one first.`,
+            "error",
+          );
+          return;
+        }
+
+        resolvedProductId = Number(fallbackProduct.id);
+      } catch (error) {
+        console.error("Failed to resolve fallback product:", error);
+        addToast("Unable to determine product for this design.", "error");
+        return;
+      }
+    }
+
+    const allDesigns = await Promise.all(
+      tabs.map(async (tab) => ({
+        productType: tab.productType,
+        layers: await Promise.all(
+          tab.layers.map(async (layer) => ({
+            text: layer.text,
+            font: layer.font,
+            designPosition: layer.designPosition,
+            designImage:
+              layer.designImageFile && layer.hasOwnDesign
+                ? await fileToDataUrl(layer.designImageFile)
+                : null,
+            hasOwnDesign: layer.hasOwnDesign,
+            premadeFont: layer.premadeFont,
+            imageTransform: layer.designImageTransform,
+          })),
+        ),
+        productId,
+        productCategory,
+      })),
+    );
+
+    try {
+      const product = await apiService.getProductById(resolvedProductId);
+      const firstLayerWithImage = allDesigns
+        .flatMap((tab) => tab.layers)
+        .find((layer) => typeof layer.designImage === "string");
+
+      await addToCart({
+        id: `custom-${Date.now()}`,
+        productId: resolvedProductId,
+        name: `${product.name} (Custom Design)`,
+        price: product.price,
+        quantity: effectiveQuantity,
+        image: (firstLayerWithImage?.designImage as string | undefined) || product.image,
+        isPersonalized: true,
+        designName: `${product.name} Custom`,
+        designPreviewUrl:
+          (firstLayerWithImage?.designImage as string | undefined) || "",
+        designPayload: {
+          source: "editor",
+          productId: resolvedProductId,
+          productSlug: searchParams.get("productSlug") || product.slug || "",
+          productCategory,
+          designs: allDesigns,
+        },
+      });
+
+      addToast("Custom design added to cart", "success");
+      navigate("/cart?customized=true");
+    } catch (error) {
+      console.error("Failed to save custom design to cart:", error);
+      addToast("Failed to add custom design to cart", "error");
+    }
+  }, [
+    isValid,
+    productId,
+    productCategory,
+    tabs,
+    effectiveQuantity,
+    addToCart,
+    addToast,
+    navigate,
+    searchParams,
+  ]);
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground overflow-hidden">

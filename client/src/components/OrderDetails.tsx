@@ -542,6 +542,23 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
                             ✦ Personalized
                           </span>
                         )}
+                        {item.design_name && (
+                          <p className="text-xs text-muted-foreground mt-1 truncate">
+                            Design: {item.design_name}
+                          </p>
+                        )}
+                        {item.design_preview_url && (
+                          <div className="mt-2">
+                            <p className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">
+                              Design Preview
+                            </p>
+                            <img
+                              src={item.design_preview_url}
+                              alt={item.design_name || `${item.product_name} custom preview`}
+                              className="w-16 h-16 rounded-md object-cover border border-border"
+                            />
+                          </div>
+                        )}
                         <div className="flex items-center justify-between mt-2">
                           <span className="text-sm text-muted-foreground">
                             x{item.quantity}

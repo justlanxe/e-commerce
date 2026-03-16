@@ -92,7 +92,9 @@ export interface BackendProduct {
   slug: string;
   description: string;
   price: number;
-  category: string;
+  category?: string;
+  category_slug?: string;
+  category_name?: string;
   image_url: string;
   in_stock: boolean;
   variant_attributes: Array<{ name: string; values: string[] }>;
@@ -185,7 +187,11 @@ export function transformProduct(
     price: backendProduct.price,
     image: backendProduct.image_url || (images.length > 0 ? images[0] : ""),
     images: images.length > 0 ? images : undefined,
-    category: backendProduct.category,
+    category:
+      backendProduct.category_slug ||
+      backendProduct.category ||
+      backendProduct.category_name ||
+      "",
     description: backendProduct.description,
     rating: backendProduct.rating,
     reviews: backendProduct.review_count,
@@ -307,6 +313,9 @@ export interface CartItemResponse {
   unit_price: number;
   line_total: number;
   is_personalized: boolean;
+  design_name: string;
+  design_preview_url: string;
+  design_payload: Record<string, unknown>;
 }
 
 export interface CartResponse {
@@ -322,6 +331,9 @@ export interface LocalCartItem {
   variant_id?: number;
   quantity: number;
   is_personalized?: boolean;
+  design_name?: string;
+  design_preview_url?: string;
+  design_payload?: Record<string, unknown>;
 }
 
 // Order types
@@ -335,6 +347,9 @@ export interface OrderItemResponse {
   unit_price: number;
   line_total: number;
   is_personalized: boolean;
+  design_name: string;
+  design_preview_url: string;
+  design_payload: Record<string, unknown>;
   has_review: boolean;
 }
 
@@ -585,12 +600,18 @@ export const apiService = {
     quantity: number = 1,
     variantId?: number,
     isPersonalized?: boolean,
+    designName?: string,
+    designPreviewUrl?: string,
+    designPayload?: Record<string, unknown>,
   ): Promise<CartItemResponse> => {
     const response = await api.post("/cart/items/", {
       product_id: productId,
       quantity,
       variant_id: variantId,
       is_personalized: isPersonalized ?? false,
+      design_name: designName ?? "",
+      design_preview_url: designPreviewUrl ?? "",
+      design_payload: designPayload ?? {},
     });
     return transformCartItem(response.data);
   },

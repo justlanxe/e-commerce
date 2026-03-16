@@ -226,6 +226,11 @@ const Cart: React.FC = () => {
                                       ✦ Personalized
                                     </span>
                                   )}
+                                  {item.designName && (
+                                    <p className="text-xs text-muted-foreground mt-1">
+                                      Design: {item.designName}
+                                    </p>
+                                  )}
                                 </div>
                                 <button
                                   onClick={() => handleRemove(item.id)}
@@ -349,6 +354,11 @@ const Cart: React.FC = () => {
                               <span className="inline-flex items-center gap-1 mb-2 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs font-medium">
                                 ✦ Personalized
                               </span>
+                            )}
+                            {item.designName && (
+                              <p className="text-xs text-muted-foreground mb-2 line-clamp-1">
+                                Design: {item.designName}
+                              </p>
                             )}
 
                             {/* Price */}
