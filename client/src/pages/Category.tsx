@@ -18,12 +18,13 @@ import {
 
 const Category: React.FC = () => {
   const { categoryName } = useParams<{ categoryName: string }>();
-  const { addToCart } = useCart();
+  const { addToCart, cartItems } = useCart();
   const { addToast } = useToast();
   const [currentPage, setCurrentPage] = useState(1);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryType[]>([]);
   const [loading, setLoading] = useState(true);
+  const [addingProductIds, setAddingProductIds] = useState<Set<string>>(new Set());
   const [totalCount, setTotalCount] = useState(0);
   const itemsPerPage = 9;
   const selectedCategory = categories.find((cat) => cat.slug === categoryName);
@@ -135,6 +136,21 @@ const Category: React.FC = () => {
     e.preventDefault();
     e.stopPropagation();
 
+    const cartQty = cartItems
+      .filter((item) => !item.isPersonalized && item.productId === parseInt(product.id))
+      .reduce((sum, item) => sum + item.quantity, 0);
+    const stockLimit = typeof product.totalStock === "number" ? product.totalStock : undefined;
+
+    if (typeof stockLimit === "number" && stockLimit > 0 && cartQty >= stockLimit) {
+      addToast(`Maximum available stock reached for ${product.name}`, "info");
+      return;
+    }
+
+    if (!product.inStock) {
+      addToast(`${product.name} is out of stock`, "error");
+      return;
+    }
+
     try {
       const productIdNum = parseInt(product.id);
       if (isNaN(productIdNum)) {
@@ -150,14 +166,23 @@ const Category: React.FC = () => {
         price: product.price,
         quantity: product.minimumQuantity || 1,
         image: product.image,
+        isAvailable: product.inStock,
+        availableStock: product.totalStock,
         isPersonalized: false,
       };
 
+      setAddingProductIds((prev) => new Set(prev).add(product.id));
       await addToCart(itemToAdd);
       addToast("Added to cart!", "success");
     } catch (error) {
       console.error("Error adding to cart:", error);
       addToast("Failed to add to cart", "error");
+    } finally {
+      setAddingProductIds((prev) => {
+        const next = new Set(prev);
+        next.delete(product.id);
+        return next;
+      });
     }
   };
 
@@ -240,16 +265,44 @@ const Category: React.FC = () => {
                   </div>
                 ))
               ) : products.length > 0 ? (
-                products.map((product, idx) => (
-                  <div
-                    key={product.id}
-                    className="group bg-card rounded-2xl overflow-hidden border border-border hover:border-primary/50 hover:shadow-xl hover:-translate-y-1 transform transition-all duration-300"
-                    style={{
-                      animation: `slideInUp 0.6s ease-out ${
-                        0.1 + (idx % 3) * 0.1
-                      }s backwards`,
-                    }}
-                  >
+                products.map((product, idx) => {
+                  const productIdNum = parseInt(product.id);
+                  const cartQty = cartItems
+                    .filter(
+                      (item) =>
+                        !item.isPersonalized && item.productId === productIdNum,
+                    )
+                    .reduce((sum, item) => sum + item.quantity, 0);
+                  const stockLimit =
+                    typeof product.totalStock === "number"
+                      ? product.totalStock
+                      : undefined;
+                  const isAtLimit =
+                    typeof stockLimit === "number" &&
+                    stockLimit > 0 &&
+                    cartQty >= stockLimit;
+                  const isAdding = addingProductIds.has(product.id);
+                  const addDisabled = !product.inStock || isAdding || isAtLimit;
+                  const statusText = !product.inStock
+                    ? "Out of stock"
+                    : isAdding
+                      ? "Adding to cart..."
+                      : isAtLimit
+                        ? `Max in cart reached (${stockLimit})`
+                        : typeof stockLimit === "number" && stockLimit <= 3
+                          ? `Low stock: only ${stockLimit} left`
+                          : null;
+
+                  return (
+                    <div
+                      key={product.id}
+                      className="group bg-card rounded-2xl overflow-hidden border border-border hover:border-primary/50 hover:shadow-xl hover:-translate-y-1 transform transition-all duration-300"
+                      style={{
+                        animation: `slideInUp 0.6s ease-out ${
+                          0.1 + (idx % 3) * 0.1
+                        }s backwards`,
+                      }}
+                    >
                     <Link to={`/product/${product.slug}`} className="block">
                       <div className="aspect-square bg-gradient-to-br from-primary/5 via-primary/10 to-primary/5 relative overflow-hidden">
                         {product.image ? (
@@ -330,8 +383,9 @@ const Category: React.FC = () => {
                         <button
                           onClick={(e) => handleAddToCart(e, product)}
                           aria-label={`Add ${product.name} to cart`}
-                          title={`Add ${product.name} to cart`}
-                          className="size-10 flex items-center justify-center rounded-full bg-primary text-primary-foreground hover:scale-110 hover:shadow-lg hover:shadow-primary/25 active:scale-95 transition-all duration-300"
+                          title={statusText || `Add ${product.name} to cart`}
+                          disabled={addDisabled}
+                          className="size-10 flex items-center justify-center rounded-full bg-primary text-primary-foreground hover:scale-110 hover:shadow-lg hover:shadow-primary/25 active:scale-95 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 disabled:hover:shadow-none"
                         >
                           <svg
                             className="size-5"
@@ -348,9 +402,15 @@ const Category: React.FC = () => {
                           </svg>
                         </button>
                       </div>
+                      {statusText && (
+                        <p className="mt-2 text-xs font-medium text-amber-600 dark:text-amber-400">
+                          {statusText}
+                        </p>
+                      )}
                     </div>
                   </div>
-                ))
+                  );
+                })
               ) : (
                 <div className="col-span-3 flex flex-col items-center justify-center py-20 text-center">
                   <div className="size-20 rounded-full bg-muted/50 flex items-center justify-center mb-5">

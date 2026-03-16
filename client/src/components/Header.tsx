@@ -12,6 +12,9 @@ import {
   LogOut,
   ChevronDown,
   Shield,
+  Plus,
+  Minus,
+  Loader2,
 } from "lucide-react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useCart } from "../context/CartContext";
@@ -28,7 +31,7 @@ interface HeaderProps {
 }
 
 const Header: React.FC<HeaderProps> = ({ activeNav }) => {
-  const { cartItems, removeFromCart } = useCart();
+  const { cartItems, removeFromCart, updateQuantity } = useCart();
   const { wishlistItems } = useWishlist();
   const { addToast } = useToast();
   const { user, loading: authLoading, signOut } = useAuth();
@@ -42,6 +45,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
   const [categories, setCategories] = useState<Category[]>([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [updatingCartItems, setUpdatingCartItems] = useState<Set<string>>(new Set());
   const [isDark, setIsDark] = useState(() => {
     if (typeof window !== "undefined") {
       const stored = localStorage.getItem("theme");
@@ -115,10 +119,31 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     }
   };
 
-  const cartTotal = cartItems.reduce(
+  const handleQuickUpdateQuantity = async (id: string, nextQuantity: number) => {
+    setUpdatingCartItems((prev) => new Set(prev).add(id));
+    try {
+      await updateQuantity(id, nextQuantity);
+    } catch {
+      addToast("Failed to update quantity", "error");
+    } finally {
+      setUpdatingCartItems((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  };
+
+  const checkoutEligibleItems = cartItems.filter(
+    (item) =>
+      item.isAvailable !== false &&
+      !(typeof item.availableStock === "number" && item.quantity > item.availableStock),
+  );
+  const cartTotal = checkoutEligibleItems.reduce(
     (sum, item) => sum + item.price * item.quantity,
     0,
   );
+  const unavailableCount = cartItems.length - checkoutEligibleItems.length;
 
   const fallbackCategories: Category[] = [
     {
@@ -530,9 +555,56 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                         <p className="text-sm font-semibold text-foreground truncate">
                           {item.name}
                         </p>
-                        <p className="text-xs text-muted-foreground">
-                          Qty {item.quantity}
-                        </p>
+                        <div className="mt-1 flex items-center gap-2">
+                          <button
+                            onClick={() =>
+                              handleQuickUpdateQuantity(item.id, item.quantity - 1)
+                            }
+                            disabled={
+                              item.quantity <= 1 ||
+                              updatingCartItems.has(item.id) ||
+                              item.isAvailable === false
+                            }
+                            className="size-6 rounded-full border border-border text-muted-foreground hover:text-foreground hover:border-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                            aria-label={`Decrease ${item.name} quantity`}
+                          >
+                            <Minus className="w-3 h-3 mx-auto" />
+                          </button>
+
+                          <span className="text-xs font-medium text-foreground min-w-[42px] text-center">
+                            {updatingCartItems.has(item.id) ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin mx-auto" />
+                            ) : (
+                              `Qty ${item.quantity}`
+                            )}
+                          </span>
+
+                          <button
+                            onClick={() =>
+                              handleQuickUpdateQuantity(item.id, item.quantity + 1)
+                            }
+                            disabled={
+                              updatingCartItems.has(item.id) ||
+                              item.isAvailable === false ||
+                              (typeof item.availableStock === "number" &&
+                                item.quantity >= item.availableStock)
+                            }
+                            className="size-6 rounded-full border border-border text-muted-foreground hover:text-foreground hover:border-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                            aria-label={`Increase ${item.name} quantity`}
+                          >
+                            <Plus className="w-3 h-3 mx-auto" />
+                          </button>
+                        </div>
+
+                        {(item.isAvailable === false ||
+                          (typeof item.availableStock === "number" &&
+                            item.quantity > item.availableStock)) && (
+                          <p className="text-[11px] text-red-600 dark:text-red-400 mt-1">
+                            {item.isAvailable === false
+                              ? "Out of stock"
+                              : `Only ${item.availableStock} left`}
+                          </p>
+                        )}
                         {item.variant && (
                           <p className="text-xs text-muted-foreground">
                             {item.variant}
@@ -558,11 +630,16 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
 
                 <div className="px-5 py-4 border-t border-border space-y-3">
                   <div className="flex items-center justify-between text-sm text-foreground">
-                    <span>Subtotal</span>
+                    <span>Checkout Subtotal</span>
                     <span className="font-bold text-base">
                       ₱{cartTotal.toFixed(2)}
                     </span>
                   </div>
+                  {unavailableCount > 0 && (
+                    <p className="text-xs text-amber-600 dark:text-amber-400">
+                      {unavailableCount} unavailable item(s) are not included in subtotal.
+                    </p>
+                  )}
                   <div className="grid grid-cols-2 gap-2">
                     <Link
                       to="/cart"

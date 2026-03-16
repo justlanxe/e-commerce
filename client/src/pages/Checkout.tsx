@@ -18,8 +18,8 @@ import { apiService } from "../services/api";
 const Checkout: React.FC = () => {
   const {
     cartItems,
-    getCartTotal,
-    clearCart,
+    selectedCartItemIds,
+    refreshCart,
     isLoading: cartLoading,
   } = useCart();
   const { user } = useAuth();
@@ -49,15 +49,26 @@ const Checkout: React.FC = () => {
 
   // Redirect if cart is empty (after loading completes), but not after placing an order
   useEffect(() => {
-    if (!cartLoading && cartItems.length === 0 && !orderPlacedRef.current) {
+    const selectedItems = cartItems.filter(
+      (item) =>
+        selectedCartItemIds.has(item.id) &&
+        item.isAvailable !== false &&
+        !(typeof item.availableStock === "number" && item.quantity > item.availableStock),
+    );
+
+    if (!cartLoading && selectedItems.length === 0 && !orderPlacedRef.current) {
       navigate("/cart");
     }
-  }, [cartItems.length, cartLoading, navigate]);
+  }, [cartItems, selectedCartItemIds, cartLoading, navigate]);
 
   // Scroll to top
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
+
+  useEffect(() => {
+    void refreshCart();
+  }, [refreshCart]);
 
   // Load user's default address and pre-fill billing info
   useEffect(() => {
@@ -115,7 +126,17 @@ const Checkout: React.FC = () => {
     }
   }, [user]);
 
-  const subtotal = getCartTotal();
+  const checkoutItems = cartItems.filter(
+    (item) =>
+      selectedCartItemIds.has(item.id) &&
+      item.isAvailable !== false &&
+      !(typeof item.availableStock === "number" && item.quantity > item.availableStock),
+  );
+
+  const subtotal = checkoutItems.reduce(
+    (sum, item) => sum + item.price * item.quantity,
+    0,
+  );
   const shipping = subtotal > 50 ? 0 : 5.99;
   const total = subtotal + shipping;
 
@@ -132,6 +153,14 @@ const Checkout: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent | React.MouseEvent) => {
     e.preventDefault();
 
+    if (checkoutItems.length === 0) {
+      addToast(
+        "No available selected items for checkout.",
+        "error",
+      );
+      return;
+    }
+
     if (!selectedAddressId) {
       addToast(
         "No shipping address found. Please save an address in your profile first.",
@@ -147,18 +176,26 @@ const Checkout: React.FC = () => {
         address_id: selectedAddressId,
         payment_method: paymentMethod,
         customer_notes: "",
+        cart_item_ids: checkoutItems
+          .map((item) => item.backendId)
+          .filter((id): id is number => typeof id === "number"),
       });
 
       // Prevent the empty-cart redirect from firing after clearCart
       orderPlacedRef.current = true;
 
-      // Clear the frontend cart to stay in sync (backend already cleared it)
-      await clearCart();
+      await refreshCart();
 
       addToast(
         `Order ${order.order_number} placed successfully! You will receive a confirmation email shortly.`,
         "success",
       );
+      if (order.skipped_items && order.skipped_items.length > 0) {
+        addToast(
+          `${order.skipped_items.length} item(s) were skipped because they are unavailable.`,
+          "info",
+        );
+      }
       navigate("/dashboard");
     } catch (err: unknown) {
       const error = err as {
@@ -551,7 +588,7 @@ const Checkout: React.FC = () => {
 
                 {/* Cart Items */}
                 <div className="space-y-4 mb-6">
-                  {cartItems.map((item) => (
+                  {checkoutItems.map((item) => (
                     <div key={item.id} className="flex gap-3">
                       <div className="w-16 h-16 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
                         {item.image ? (
@@ -619,7 +656,7 @@ const Checkout: React.FC = () => {
                 {/* Place Order Button */}
                 <button
                   type="button"
-                  disabled={isProcessing}
+                  disabled={isProcessing || checkoutItems.length === 0}
                   onClick={handleSubmit}
                   className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all mb-3 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                 >

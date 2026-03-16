@@ -20,6 +20,8 @@ export interface CartItem {
   quantity: number;
   image?: string;
   variant?: string;
+  isAvailable?: boolean;
+  availableStock?: number;
   isPersonalized?: boolean;
   designName?: string;
   designPreviewUrl?: string;
@@ -28,10 +30,17 @@ export interface CartItem {
 
 interface CartContextType {
   cartItems: CartItem[];
+  selectedCartItemIds: Set<string>;
   addToCart: (item: CartItem) => Promise<void>;
   removeFromCart: (id: string) => Promise<void>;
   updateQuantity: (id: string, quantity: number) => Promise<void>;
   clearCart: () => Promise<void>;
+  refreshCart: () => Promise<void>;
+  toggleCartItemSelection: (id: string) => void;
+  selectAllForCheckout: () => void;
+  clearCheckoutSelection: () => void;
+  getSelectedCheckoutItems: () => CartItem[];
+  getSelectedCheckoutTotal: () => number;
   getCartTotal: () => number;
   isLoading: boolean;
   syncError: string | null;
@@ -40,6 +49,23 @@ interface CartContextType {
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
 const CART_STORAGE_KEY = "kst_cart";
+
+const normalizeCartItem = (item: CartItem): CartItem => {
+  const normalizedPrice =
+    typeof item.price === "number" ? item.price : Number(item.price) || 0;
+  const normalizedQuantity = Math.max(1, Number(item.quantity) || 1);
+  const normalizedStock =
+    typeof item.availableStock === "number"
+      ? Math.max(0, Number(item.availableStock) || 0)
+      : undefined;
+
+  return {
+    ...item,
+    price: normalizedPrice,
+    quantity: normalizedQuantity,
+    availableStock: normalizedStock,
+  };
+};
 
 // Helper to generate unique cart item ID for localStorage
 const generateCartItemId = (
@@ -70,6 +96,8 @@ const transformBackendCartItem = (item: CartItemResponse): CartItem => ({
   quantity: item.quantity,
   image: item.product_image,
   variant: item.variant_info || undefined,
+  isAvailable: item.is_available,
+  availableStock: item.available_stock,
   isPersonalized: item.is_personalized,
   designName: item.design_name || undefined,
   designPreviewUrl: item.design_preview_url || undefined,
@@ -80,18 +108,31 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [selectedCartItemIds, setSelectedCartItemIds] = useState<Set<string>>(
+    new Set(),
+  );
   const [isLoading, setIsLoading] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
   const { user: currentUser, loading: authLoading } = useAuth();
   const hasMerged = useRef(false);
   const previousUserId = useRef<string | null>(null);
 
+  const isItemCheckoutEligible = useCallback((item: CartItem) => {
+    return !(
+      item.isAvailable === false ||
+      (typeof item.availableStock === "number" && item.quantity > item.availableStock)
+    );
+  }, []);
+
   // Load cart from localStorage (for guests)
   const loadLocalCart = useCallback((): CartItem[] => {
     const stored = localStorage.getItem(CART_STORAGE_KEY);
     if (stored) {
       try {
-        return JSON.parse(stored);
+        const parsed = JSON.parse(stored);
+        return Array.isArray(parsed)
+          ? parsed.map((item) => normalizeCartItem(item as CartItem))
+          : [];
       } catch (error) {
         console.error("Failed to load cart from storage:", error);
       }
@@ -128,6 +169,76 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       setIsLoading(false);
     }
   }, [currentUser]);
+
+  // Revalidate guest cart stock against live product/variant data
+  const refreshGuestCart = useCallback(async () => {
+    const localItems = loadLocalCart();
+
+    if (localItems.length === 0) {
+      setCartItems([]);
+      return;
+    }
+
+    const refreshedItems = await Promise.all(
+      localItems.map(async (item) => {
+        try {
+          const product = await apiService.getProductById(String(item.productId));
+
+          let availableStock: number | undefined =
+            typeof product.totalStock === "number" ? product.totalStock : undefined;
+          let isAvailable = product.inStock;
+
+          if (item.variantId && product.variants && product.variants.length > 0) {
+            const matchedVariant = product.variants.find((v) => v.id === item.variantId);
+            if (matchedVariant) {
+              availableStock = matchedVariant.stock_quantity;
+              isAvailable =
+                matchedVariant.is_available && matchedVariant.stock_quantity > 0;
+            } else {
+              availableStock = 0;
+              isAvailable = false;
+            }
+          }
+
+          return normalizeCartItem({
+            ...item,
+            name: product.name || item.name,
+            price: product.price ?? item.price,
+            image: product.image || item.image,
+            isAvailable,
+            availableStock,
+            quantity: Math.max(1, item.quantity || 1),
+          });
+        } catch {
+          return normalizeCartItem({
+            ...item,
+            isAvailable: false,
+            availableStock: 0,
+          });
+        }
+      }),
+    );
+
+    setCartItems(refreshedItems);
+    saveLocalCart(refreshedItems);
+  }, [loadLocalCart, saveLocalCart]);
+
+  const refreshCart = useCallback(async () => {
+    if (currentUser) {
+      await fetchBackendCart();
+      return;
+    }
+
+    setIsLoading(true);
+    setSyncError(null);
+    try {
+      await refreshGuestCart();
+    } catch {
+      setSyncError("Failed to refresh cart");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [currentUser, fetchBackendCart, refreshGuestCart]);
 
   // Merge localStorage cart with backend cart on login
   const mergeCartsOnLogin = useCallback(async () => {
@@ -222,20 +333,47 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }, [cartItems, currentUser, authLoading, saveLocalCart]);
 
+  useEffect(() => {
+    setSelectedCartItemIds((prev) => {
+      const next = new Set<string>();
+      const eligibleIds = cartItems
+        .filter(isItemCheckoutEligible)
+        .map((item) => item.id);
+
+      // Keep explicit user selections that are still valid.
+      for (const id of prev) {
+        if (eligibleIds.includes(id)) {
+          next.add(id);
+        }
+      }
+
+      // Auto-select new eligible items.
+      for (const id of eligibleIds) {
+        if (!prev.has(id)) {
+          next.add(id);
+        }
+      }
+
+      return next;
+    });
+  }, [cartItems, isItemCheckoutEligible]);
+
   const addToCart = async (item: CartItem) => {
+    const normalizedItem = normalizeCartItem(item);
+
     if (currentUser) {
       // Authenticated: sync with backend
       setIsLoading(true);
       setSyncError(null);
       try {
         await apiService.addToCart(
-          item.productId,
-          item.quantity,
-          item.variantId,
-          item.isPersonalized,
-          item.designName,
-          item.designPreviewUrl,
-          item.designPayload,
+          normalizedItem.productId,
+          normalizedItem.quantity,
+          normalizedItem.variantId,
+          normalizedItem.isPersonalized,
+          normalizedItem.designName,
+          normalizedItem.designPreviewUrl,
+          normalizedItem.designPayload,
         );
         await fetchBackendCart(); // Refresh cart from backend
       } catch (error: any) {
@@ -250,25 +388,37 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         } else {
           // For auth errors, fall back to local storage
           const itemId = generateCartItemId(
-            item.productId,
-            item.variantId,
-            item.isPersonalized,
+            normalizedItem.productId,
+            normalizedItem.variantId,
+            normalizedItem.isPersonalized,
           );
           // For personalized items, always create new entry
-          if (item.isPersonalized) {
-            setCartItems((prev) => [...prev, { ...item, id: itemId }]);
+          if (normalizedItem.isPersonalized) {
+            setCartItems((prev) => [...prev, { ...normalizedItem, id: itemId }]);
           } else {
             const existing = cartItems.find((i) => i.id === itemId);
             if (existing) {
+              const nextQuantity = existing.quantity + normalizedItem.quantity;
+              const cappedQuantity =
+                typeof normalizedItem.availableStock === "number"
+                  ? Math.min(nextQuantity, normalizedItem.availableStock)
+                  : nextQuantity;
               setCartItems((prev) =>
                 prev.map((i) =>
                   i.id === itemId
-                    ? { ...i, quantity: i.quantity + item.quantity }
+                    ? { ...i, quantity: cappedQuantity }
                     : i,
                 ),
               );
             } else {
-              setCartItems((prev) => [...prev, { ...item, id: itemId }]);
+              const initialQuantity =
+                typeof normalizedItem.availableStock === "number"
+                  ? Math.min(normalizedItem.quantity, normalizedItem.availableStock)
+                  : normalizedItem.quantity;
+              setCartItems((prev) => [
+                ...prev,
+                { ...normalizedItem, id: itemId, quantity: Math.max(1, initialQuantity) },
+              ]);
             }
           }
         }
@@ -280,24 +430,36 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       // Guest: update localStorage
       setCartItems((prev) => {
         const itemId = generateCartItemId(
-          item.productId,
-          item.variantId,
-          item.isPersonalized,
+          normalizedItem.productId,
+          normalizedItem.variantId,
+          normalizedItem.isPersonalized,
         );
         // For personalized items, always create new entry (don't merge)
-        if (item.isPersonalized) {
-          return [...prev, { ...item, id: itemId }];
+        if (normalizedItem.isPersonalized) {
+          return [...prev, { ...normalizedItem, id: itemId }];
         }
         // For non-personalized items, merge quantities
         const existing = prev.find((i) => i.id === itemId);
         if (existing) {
+          const nextQuantity = existing.quantity + normalizedItem.quantity;
+          const cappedQuantity =
+            typeof normalizedItem.availableStock === "number"
+              ? Math.min(nextQuantity, normalizedItem.availableStock)
+              : nextQuantity;
           return prev.map((i) =>
             i.id === itemId
-              ? { ...i, quantity: i.quantity + item.quantity }
+              ? { ...i, quantity: Math.max(1, cappedQuantity) }
               : i,
           );
         }
-        return [...prev, { ...item, id: itemId }];
+        const initialQuantity =
+          typeof normalizedItem.availableStock === "number"
+            ? Math.min(normalizedItem.quantity, normalizedItem.availableStock)
+            : normalizedItem.quantity;
+        return [
+          ...prev,
+          { ...normalizedItem, id: itemId, quantity: Math.max(1, initialQuantity) },
+        ];
       });
     }
   };
@@ -338,6 +500,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       return;
     }
 
+    const localItem = cartItems.find((i) => i.id === id);
+    const cappedQuantity =
+      localItem && typeof localItem.availableStock === "number"
+        ? Math.min(quantity, localItem.availableStock)
+        : quantity;
+
     if (currentUser) {
       // Authenticated: sync with backend
       const item = cartItems.find((i) => i.id === id);
@@ -348,7 +516,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       try {
         await apiService.updateCartItem(item.backendId, quantity);
         setCartItems((prev) =>
-          prev.map((item) => (item.id === id ? { ...item, quantity } : item)),
+          prev.map((item) =>
+            item.id === id ? { ...item, quantity: cappedQuantity } : item,
+          ),
         );
       } catch (error: any) {
         console.error("Failed to update quantity:", error);
@@ -362,7 +532,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         } else {
           // For auth errors, update locally
           setCartItems((prev) =>
-            prev.map((item) => (item.id === id ? { ...item, quantity } : item)),
+            prev.map((item) =>
+              item.id === id ? { ...item, quantity: cappedQuantity } : item,
+            ),
           );
         }
         throw error;
@@ -372,7 +544,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     } else {
       // Guest: update localStorage
       setCartItems((prev) =>
-        prev.map((item) => (item.id === id ? { ...item, quantity } : item)),
+        prev.map((item) =>
+          item.id === id ? { ...item, quantity: cappedQuantity } : item,
+        ),
       );
     }
   };
@@ -408,14 +582,60 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     return cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
   };
 
+  const toggleCartItemSelection = (id: string) => {
+    const item = cartItems.find((i) => i.id === id);
+    if (!item || !isItemCheckoutEligible(item)) return;
+
+    setSelectedCartItemIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const selectAllForCheckout = () => {
+    const eligibleIds = cartItems
+      .filter(isItemCheckoutEligible)
+      .map((item) => item.id);
+    setSelectedCartItemIds(new Set(eligibleIds));
+  };
+
+  const clearCheckoutSelection = () => {
+    setSelectedCartItemIds(new Set());
+  };
+
+  const getSelectedCheckoutItems = () => {
+    return cartItems.filter(
+      (item) => selectedCartItemIds.has(item.id) && isItemCheckoutEligible(item),
+    );
+  };
+
+  const getSelectedCheckoutTotal = () => {
+    return getSelectedCheckoutItems().reduce(
+      (sum, item) => sum + item.price * item.quantity,
+      0,
+    );
+  };
+
   return (
     <CartContext.Provider
       value={{
         cartItems,
+        selectedCartItemIds,
         addToCart,
         removeFromCart,
         updateQuantity,
         clearCart,
+        refreshCart,
+        toggleCartItemSelection,
+        selectAllForCheckout,
+        clearCheckoutSelection,
+        getSelectedCheckoutItems,
+        getSelectedCheckoutTotal,
         getCartTotal,
         isLoading,
         syncError,
