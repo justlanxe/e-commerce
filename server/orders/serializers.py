@@ -13,13 +13,15 @@ class CartItemSerializer(serializers.ModelSerializer):
     product_image = serializers.CharField(source='product.image_url', read_only=True)
     variant_id = serializers.IntegerField(source='variant.id', read_only=True, allow_null=True)
     variant_info = serializers.SerializerMethodField()
+    is_available = serializers.SerializerMethodField()
+    available_stock = serializers.SerializerMethodField()
     unit_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     line_total = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     
     class Meta:
         model = CartItem
-        fields = ['id', 'product_id', 'product_name', 'product_image', 'variant_id', 
-                  'variant_info', 'quantity', 'unit_price', 'line_total', 'is_personalized',
+        fields = ['id', 'product_id', 'product_name', 'product_image', 'variant_id',
+              'variant_info', 'is_available', 'available_stock', 'quantity', 'unit_price', 'line_total', 'is_personalized',
                   'design_name', 'design_preview_url', 'design_payload', 'added_at']
         read_only_fields = ['id', 'unit_price', 'line_total', 'added_at']
     
@@ -32,6 +34,25 @@ class CartItemSerializer(serializers.ModelSerializer):
                 parts.append(obj.variant.size)
             return ' - '.join(parts) if parts else None
         return None
+
+    def get_available_stock(self, obj):
+        if obj.variant:
+            if not obj.variant.is_available:
+                return 0
+            return max(obj.variant.stock_quantity, 0)
+
+        if obj.product.variants.exists():
+            return sum(
+                max(v.stock_quantity, 0)
+                for v in obj.product.variants.filter(is_available=True)
+            )
+
+        return 0
+
+    def get_is_available(self, obj):
+        if not obj.product.is_active:
+            return False
+        return self.get_available_stock(obj) > 0
 
 
 class CartItemCreateSerializer(serializers.Serializer):
@@ -166,6 +187,11 @@ class OrderCreateSerializer(serializers.Serializer):
     address_id = serializers.IntegerField(help_text="ID of a saved UserAddress")
     customer_notes = serializers.CharField(required=False, allow_blank=True, default='')
     payment_method = serializers.CharField(max_length=50, required=False, allow_blank=True, default='')
+    cart_item_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        allow_empty=False,
+    )
     
     def validate_address_id(self, value):
         """Validate the address exists and belongs to the requesting user"""

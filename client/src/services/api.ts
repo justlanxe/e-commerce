@@ -309,6 +309,8 @@ export interface CartItemResponse {
   product_image: string;
   variant_id: number | null;
   variant_info: string;
+  is_available: boolean;
+  available_stock: number;
   quantity: number;
   unit_price: number;
   line_total: number;
@@ -378,12 +380,23 @@ export interface OrderResponse {
   paid_at: string | null;
   shipped_at: string | null;
   delivered_at: string | null;
+  skipped_items?: Array<{
+    cart_item_id?: number;
+    product_id?: number;
+    product_name?: string;
+    variant_id?: number;
+    reason: string;
+    message: string;
+    available_stock?: number;
+    requested_quantity?: number;
+  }>;
 }
 
 export interface ShippingInfo {
   address_id: number;
   customer_notes?: string;
   payment_method?: string;
+  cart_item_ids?: number[];
 }
 
 // Review types

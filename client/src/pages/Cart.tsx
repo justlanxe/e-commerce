@@ -11,13 +11,26 @@ import {
   Grid,
   List,
   Loader2,
+  CheckSquare,
+  Square,
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 
 const Cart: React.FC = () => {
-  const { cartItems, updateQuantity, removeFromCart, isLoading } = useCart();
+  const {
+    cartItems,
+    selectedCartItemIds,
+    updateQuantity,
+    removeFromCart,
+    refreshCart,
+    toggleCartItemSelection,
+    selectAllForCheckout,
+    clearCheckoutSelection,
+    getSelectedCheckoutTotal,
+    isLoading,
+  } = useCart();
   const { user } = useAuth();
   const { addToast } = useToast();
   const [viewMode, setViewMode] = useState<"grid" | "list">("list");
@@ -27,6 +40,10 @@ const Cart: React.FC = () => {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
+
+  useEffect(() => {
+    void refreshCart();
+  }, [refreshCart]);
 
   const subtotal = cartItems.reduce((sum, item) => {
     if (
@@ -40,6 +57,21 @@ const Cart: React.FC = () => {
   }, 0);
   const shipping = subtotal > 50 ? 0 : 5.99;
   const total = subtotal + shipping;
+  const invalidCartItems = cartItems.filter(
+    (item) =>
+      item &&
+      (item.isAvailable === false ||
+        (typeof item.availableStock === "number" &&
+          item.quantity > item.availableStock)),
+  );
+  const hasInvalidItems = invalidCartItems.length > 0;
+  const selectedItems = cartItems.filter((item) =>
+    selectedCartItemIds.has(item.id),
+  );
+  const selectedCount = selectedItems.length;
+  const selectedSubtotal = getSelectedCheckoutTotal();
+  const selectedShipping = selectedSubtotal > 50 ? 0 : 5.99;
+  const selectedTotal = selectedSubtotal + selectedShipping;
 
   const handleRemove = async (id: string) => {
     setUpdatingItems((prev) => new Set(prev).add(id));
@@ -175,11 +207,32 @@ const Cart: React.FC = () => {
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
               {/* Cart Items */}
               <div className="lg:col-span-2">
+                <div className="mb-4 flex items-center justify-between">
+                  <p className="text-sm text-muted-foreground">
+                    {selectedCount} selected for checkout
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={selectAllForCheckout}
+                      className="text-xs font-medium text-primary hover:underline"
+                    >
+                      Select all available
+                    </button>
+                    <span className="text-muted-foreground">|</span>
+                    <button
+                      onClick={clearCheckoutSelection}
+                      className="text-xs font-medium text-muted-foreground hover:underline"
+                    >
+                      Clear selection
+                    </button>
+                  </div>
+                </div>
                 {viewMode === "list" ? (
                   /* List View */
                   <div className="space-y-4">
                     {cartItems.map((item, idx) => {
                       if (!item) return null; // Safety check
+                      const itemPrice = Number(item.price) || 0;
                       return (
                         <div
                           key={item.id}
@@ -191,6 +244,22 @@ const Cart: React.FC = () => {
                           }}
                         >
                           <div className="flex gap-6">
+                            <button
+                              onClick={() => toggleCartItemSelection(item.id)}
+                              className="self-start mt-1 text-primary disabled:text-muted-foreground"
+                              disabled={
+                                item.isAvailable === false ||
+                                (typeof item.availableStock === "number" &&
+                                  item.quantity > item.availableStock)
+                              }
+                              aria-label={`Select ${item.name} for checkout`}
+                            >
+                              {selectedCartItemIds.has(item.id) ? (
+                                <CheckSquare className="w-5 h-5" />
+                              ) : (
+                                <Square className="w-5 h-5" />
+                              )}
+                            </button>
                             {/* Product Image */}
                             <div className="relative w-32 h-32 rounded-xl bg-gradient-to-br from-primary/20 to-primary/5 flex-shrink-0 overflow-hidden group">
                               {item.image ? (
@@ -219,6 +288,15 @@ const Cart: React.FC = () => {
                                   {item.variant && (
                                     <p className="text-sm text-muted-foreground mt-1">
                                       {item.variant}
+                                    </p>
+                                  )}
+                                  {(item.isAvailable === false ||
+                                    (typeof item.availableStock === "number" &&
+                                      item.quantity > item.availableStock)) && (
+                                    <p className="text-xs text-red-600 dark:text-red-400 mt-1 font-medium">
+                                      {item.isAvailable === false
+                                        ? "Out of stock"
+                                        : `Only ${item.availableStock} left in stock`}
                                     </p>
                                   )}
                                   {item.isPersonalized && (
@@ -274,7 +352,11 @@ const Cart: React.FC = () => {
                                         item.quantity + 1,
                                       )
                                     }
-                                    disabled={updatingItems.has(item.id)}
+                                    disabled={
+                                      updatingItems.has(item.id) ||
+                                      (typeof item.availableStock === "number" &&
+                                        item.quantity >= item.availableStock)
+                                    }
                                     className="w-9 h-9 rounded-full border border-border hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
                                     aria-label="Increase quantity"
                                   >
@@ -285,11 +367,11 @@ const Cart: React.FC = () => {
                                 {/* Price */}
                                 <div className="text-right">
                                   <p className="text-xl font-bold text-primary">
-                                    ₱{(item.price * item.quantity).toFixed(2)}
+                                    ₱{(itemPrice * item.quantity).toFixed(2)}
                                   </p>
                                   {item.quantity > 1 && (
                                     <p className="text-sm text-muted-foreground">
-                                      ₱{item.price.toFixed(2)} each
+                                      ₱{itemPrice.toFixed(2)} each
                                     </p>
                                   )}
                                 </div>
@@ -305,6 +387,7 @@ const Cart: React.FC = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {cartItems.map((item, idx) => {
                       if (!item) return null; // Safety check
+                      const itemPrice = Number(item.price) || 0;
                       return (
                         <div
                           key={item.id}
@@ -315,6 +398,22 @@ const Cart: React.FC = () => {
                             }s backwards`,
                           }}
                         >
+                          <button
+                            onClick={() => toggleCartItemSelection(item.id)}
+                            className="text-primary disabled:text-muted-foreground"
+                            disabled={
+                              item.isAvailable === false ||
+                              (typeof item.availableStock === "number" &&
+                                item.quantity > item.availableStock)
+                            }
+                            aria-label={`Select ${item.name} for checkout`}
+                          >
+                            {selectedCartItemIds.has(item.id) ? (
+                              <CheckSquare className="w-5 h-5" />
+                            ) : (
+                              <Square className="w-5 h-5" />
+                            )}
+                          </button>
                           {/* Product Image */}
                           <div className="relative w-full aspect-square rounded-xl bg-gradient-to-br from-primary/20 to-primary/5 overflow-hidden mb-4 group">
                             {item.image ? (
@@ -350,6 +449,15 @@ const Cart: React.FC = () => {
                                 {item.variant}
                               </p>
                             )}
+                            {(item.isAvailable === false ||
+                              (typeof item.availableStock === "number" &&
+                                item.quantity > item.availableStock)) && (
+                              <p className="text-xs text-red-600 dark:text-red-400 mb-2 font-medium">
+                                {item.isAvailable === false
+                                  ? "Out of stock"
+                                  : `Only ${item.availableStock} left in stock`}
+                              </p>
+                            )}
                             {item.isPersonalized && (
                               <span className="inline-flex items-center gap-1 mb-2 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs font-medium">
                                 ✦ Personalized
@@ -364,11 +472,11 @@ const Cart: React.FC = () => {
                             {/* Price */}
                             <div className="mb-3">
                               <p className="text-xl font-bold text-primary">
-                                ₱{(item.price * item.quantity).toFixed(2)}
+                                ₱{(itemPrice * item.quantity).toFixed(2)}
                               </p>
                               {item.quantity > 1 && (
                                 <p className="text-xs text-muted-foreground">
-                                  ₱{item.price.toFixed(2)} each
+                                  ₱{itemPrice.toFixed(2)} each
                                 </p>
                               )}
                             </div>
@@ -405,7 +513,11 @@ const Cart: React.FC = () => {
                                     item.quantity + 1,
                                   )
                                 }
-                                disabled={updatingItems.has(item.id)}
+                                disabled={
+                                  updatingItems.has(item.id) ||
+                                  (typeof item.availableStock === "number" &&
+                                    item.quantity >= item.availableStock)
+                                }
                                 className="w-9 h-9 rounded-full border border-border hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
                                 aria-label="Increase quantity"
                               >
@@ -434,28 +546,28 @@ const Cart: React.FC = () => {
 
                   <div className="space-y-4 mb-6">
                     <div className="flex items-center justify-between text-foreground">
-                      <span>Subtotal</span>
+                      <span>Selected Subtotal</span>
                       <span className="font-semibold">
-                        ₱{subtotal.toFixed(2)}
+                        ₱{selectedSubtotal.toFixed(2)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-foreground">
-                      <span>Shipping</span>
+                      <span>Selected Shipping</span>
                       <span className="font-semibold">
-                        {shipping === 0 ? (
+                        {selectedShipping === 0 ? (
                           <span className="text-green-500">FREE</span>
                         ) : (
-                          `₱${shipping.toFixed(2)}`
+                          `₱${selectedShipping.toFixed(2)}`
                         )}
                       </span>
                     </div>
 
-                    {shipping > 0 && (
+                    {selectedShipping > 0 && (
                       <div className="bg-primary/10 rounded-lg p-3">
                         <p className="text-sm text-foreground">
                           Add{" "}
                           <span className="font-bold">
-                            ₱{(50 - subtotal).toFixed(2)}
+                            ₱{Math.max(0, 50 - selectedSubtotal).toFixed(2)}
                           </span>{" "}
                           more for FREE shipping!
                         </p>
@@ -465,16 +577,35 @@ const Cart: React.FC = () => {
                     <div className="h-px bg-border"></div>
 
                     <div className="flex items-center justify-between text-foreground">
-                      <span className="text-lg font-bold">Total</span>
+                      <span className="text-lg font-bold">Selected Total</span>
                       <span className="text-2xl font-bold text-primary">
-                        ₱{total.toFixed(2)}
+                        ₱{selectedTotal.toFixed(2)}
                       </span>
                     </div>
                   </div>
 
+                  {hasInvalidItems && (
+                    <p className="text-sm text-red-600 dark:text-red-400 mb-3 text-center font-medium">
+                      Unavailable items stay in cart and are ignored during checkout.
+                    </p>
+                  )}
+
                   <Link
-                    to="/checkout"
-                    className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all mb-3 flex items-center justify-center"
+                    to={selectedCount === 0 ? "#" : "/checkout"}
+                    onClick={(e) => {
+                      if (selectedCount === 0) {
+                        e.preventDefault();
+                        addToast(
+                          "Select at least one available item for checkout",
+                          "error",
+                        );
+                      }
+                    }}
+                    className={`w-full h-12 rounded-full text-base font-bold transition-all mb-3 flex items-center justify-center ${
+                      selectedCount === 0
+                        ? "bg-muted text-muted-foreground cursor-not-allowed"
+                        : "bg-primary text-primary-foreground hover:brightness-95 hover:scale-105"
+                    }`}
                   >
                     Proceed to Checkout
                   </Link>

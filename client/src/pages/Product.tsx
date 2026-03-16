@@ -12,7 +12,7 @@ import { Star, MessageSquare, Heart } from "lucide-react";
 
 const Product: React.FC = () => {
   const { productSlug = "" } = useParams<{ productSlug: string }>();
-  const { addToCart } = useCart();
+  const { addToCart, cartItems } = useCart();
   const { addToWishlist, removeFromWishlist, isInWishlist, wishlistItems } =
     useWishlist();
   const { addToast } = useToast();
@@ -29,6 +29,7 @@ const Product: React.FC = () => {
     useState<string>("pre-made");
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
+  const [isAddingToCart, setIsAddingToCart] = useState(false);
 
   // Helper function to check if current selection is personalized
   const isCurrentSelectionPersonalized = (): boolean => {
@@ -44,7 +45,17 @@ const Product: React.FC = () => {
 
   // Get max quantity based on personalization
   const getMaxQuantity = (): number => {
-    return isCurrentSelectionPersonalized() ? 1 : Infinity;
+    if (isCurrentSelectionPersonalized()) return 1;
+
+    if (selectedVariant) {
+      return Math.max(selectedVariant.stock_quantity, 1);
+    }
+
+    if (typeof product?.totalStock === "number" && product.totalStock > 0) {
+      return product.totalStock;
+    }
+
+    return 100;
   };
 
   // Scroll to top when productSlug changes
@@ -146,6 +157,47 @@ const Product: React.FC = () => {
   };
 
   const productImages = getProductImages();
+  const selectedVariant = product?.variants?.find((v) => {
+    return Object.keys(selectedAttributes).every(
+      (key) => v.attributes[key] === selectedAttributes[key],
+    );
+  });
+
+  const selectedVariantInStock = selectedVariant
+    ? selectedVariant.is_available && selectedVariant.stock_quantity > 0
+    : product?.inStock ?? false;
+
+  const currentCartQuantity = cartItems
+    .filter(
+      (item) =>
+        !item.isPersonalized &&
+        item.productId === parseInt(product?.id || "0") &&
+        item.variantId === selectedVariant?.id,
+    )
+    .reduce((sum, item) => sum + item.quantity, 0);
+
+  const selectedStockLimit = selectedVariant
+    ? selectedVariant.stock_quantity
+    : product?.totalStock;
+
+  const reachedStockLimit =
+    typeof selectedStockLimit === "number" &&
+    selectedStockLimit > 0 &&
+    currentCartQuantity >= selectedStockLimit;
+
+  const stockStatusText = isAddingToCart
+    ? "Adding item to cart..."
+    : !product?.inStock || !selectedVariantInStock
+      ? "Selected option is currently out of stock"
+      : reachedStockLimit
+        ? `Maximum available stock already in cart (${selectedStockLimit})`
+        : typeof selectedStockLimit === "number" && selectedStockLimit <= 3
+          ? `Low stock: only ${selectedStockLimit} left`
+          : null;
+
+  const canAddToCart = Boolean(
+    product?.inStock && selectedVariantInStock && !reachedStockLimit,
+  );
 
   // Calculate average rating from reviews
   const averageRating =
@@ -537,6 +589,11 @@ const Product: React.FC = () => {
               <div className="flex items-stretch gap-3">
                 <button
                   onClick={async () => {
+                    if (reachedStockLimit) {
+                      addToast(`Maximum available stock reached for ${product.name}`, "info");
+                      return;
+                    }
+
                     // Build variant display string from selected attributes
                     const variantParts: string[] = Object.entries(
                       selectedAttributes,
@@ -567,19 +624,32 @@ const Product: React.FC = () => {
                       quantity,
                       variant,
                       image: product.image,
+                      isAvailable: canAddToCart,
+                      availableStock: selectedVariant
+                        ? selectedVariant.stock_quantity
+                        : product.totalStock,
                       isPersonalized: isCurrentSelectionPersonalized(),
                     };
                     try {
+                      setIsAddingToCart(true);
                       await addToCart(itemToAdd);
                       addToast("Added to cart!", "success");
                     } catch {
                       addToast("Failed to add to cart", "error");
+                    } finally {
+                      setIsAddingToCart(false);
                     }
                   }}
-                  disabled={!product.inStock}
+                  disabled={!canAddToCart || isAddingToCart}
                   className="flex-1 h-14 rounded-full bg-primary text-primary-foreground text-base font-bold shadow-md hover:shadow-lg hover:brightness-95 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {product.inStock ? "Add to Cart" : "Out of Stock"}
+                  {isAddingToCart
+                    ? "Adding..."
+                    : canAddToCart
+                      ? "Add to Cart"
+                      : reachedStockLimit
+                        ? "Max Stock Reached"
+                        : "Out of Stock"}
                 </button>
 
                 {/* Wishlist Button */}
@@ -623,6 +693,18 @@ const Product: React.FC = () => {
                   />
                 </button>
               </div>
+              {(stockStatusText || canAddToCart) && (
+                <div className="space-y-1">
+                  {stockStatusText && (
+                    <p className="text-sm font-medium text-amber-600 dark:text-amber-400">
+                      {stockStatusText}
+                    </p>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    Items in cart do not reserve stock. Final stock is confirmed at checkout.
+                  </p>
+                </div>
+              )}
               {product.isPersonalized && (
                 <Link
                   to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`}

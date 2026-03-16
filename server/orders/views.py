@@ -3,6 +3,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 from django.conf import settings
 from products.models import Product, ProductVariant
@@ -31,6 +32,51 @@ class CartViewSet(viewsets.GenericViewSet):
         """Get or create cart for user"""
         cart, _ = Cart.objects.get_or_create(user=user)
         return cart
+
+    def _variant_stock_error(self, product, quantity, available_stock):
+        return {
+            'error': f'Only {available_stock} item(s) available for {product.name}',
+            'available_stock': available_stock,
+            'requested_quantity': quantity,
+        }
+
+    def _get_default_variant(self, product):
+        """Pick a default purchasable variant for quick-add flows."""
+        return (
+            product.variants.filter(is_available=True, stock_quantity__gt=0)
+            .order_by('-stock_quantity', 'id')
+            .first()
+        )
+
+    def _validate_stock(self, product, variant, quantity):
+        """Return (is_valid, payload_or_none)."""
+        if variant:
+            if not variant.is_available or variant.stock_quantity <= 0:
+                return False, {
+                    'error': f'{product.name} is out of stock',
+                    'available_stock': 0,
+                    'requested_quantity': quantity,
+                }
+            if quantity > variant.stock_quantity:
+                return False, self._variant_stock_error(product, quantity, variant.stock_quantity)
+            return True, None
+
+        # Fallback for products without selected variant.
+        if not product.in_stock:
+            return False, {
+                'error': f'{product.name} is out of stock',
+                'available_stock': 0,
+                'requested_quantity': quantity,
+            }
+
+        total_available = sum(
+            v.stock_quantity
+            for v in product.variants.filter(is_available=True, stock_quantity__gt=0)
+        )
+        if total_available and quantity > total_available:
+            return False, self._variant_stock_error(product, quantity, total_available)
+
+        return True, None
     
     def list(self, request):
         """Get the user's cart with all items"""
@@ -65,6 +111,18 @@ class CartViewSet(viewsets.GenericViewSet):
                 },
                 status=status.HTTP_400_BAD_REQUEST
             )
+
+        if variant is None:
+            variant = self._get_default_variant(product)
+            if product.variants.exists() and not variant:
+                return Response(
+                    {
+                        'error': f'{product.name} is out of stock',
+                        'available_stock': 0,
+                        'requested_quantity': quantity,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
         
         # For personalized items, always create new entries (don't merge)
         # For non-personalized items, check if item already exists in cart
@@ -79,6 +137,10 @@ class CartViewSet(viewsets.GenericViewSet):
         
         if existing_item:
             new_quantity = existing_item.quantity + quantity
+
+            stock_ok, stock_error = self._validate_stock(product, variant, new_quantity)
+            if not stock_ok:
+                return Response(stock_error, status=status.HTTP_400_BAD_REQUEST)
             
             if new_quantity < product.minimum_quantity:
                 return Response(
@@ -92,6 +154,10 @@ class CartViewSet(viewsets.GenericViewSet):
             existing_item.save()
             item_serializer = CartItemSerializer(existing_item)
         else:
+            stock_ok, stock_error = self._validate_stock(product, variant, quantity)
+            if not stock_ok:
+                return Response(stock_error, status=status.HTTP_400_BAD_REQUEST)
+
             cart_item = CartItem.objects.create(
                 cart=cart,
                 product=product,
@@ -135,15 +201,14 @@ class CartViewSet(viewsets.GenericViewSet):
                 },
                 status=status.HTTP_400_BAD_REQUEST
             )
-        
-        if quantity < cart_item.product.minimum_quantity:
-            return Response(
-                {
-                    'error': f'Minimum quantity for {cart_item.product.name} is {cart_item.product.minimum_quantity}',
-                    'minimum_quantity': cart_item.product.minimum_quantity
-                },
-                status=status.HTTP_400_BAD_REQUEST
-            )
+
+        stock_ok, stock_error = self._validate_stock(
+            cart_item.product,
+            cart_item.variant,
+            quantity,
+        )
+        if not stock_ok:
+            return Response(stock_error, status=status.HTTP_400_BAD_REQUEST)
         
         cart_item.quantity = quantity
         cart_item.save()
@@ -206,6 +271,14 @@ class CartViewSet(viewsets.GenericViewSet):
                         variant = ProductVariant.objects.get(id=variant_id, product=product)
                     except ProductVariant.DoesNotExist:
                         continue
+                else:
+                    variant = self._get_default_variant(product)
+                    if product.variants.exists() and not variant:
+                        continue
+
+                stock_ok, _ = self._validate_stock(product, variant, quantity)
+                if not stock_ok:
+                    continue
                 
                 existing_item = None
                 # For personalized items, always create new entries (don't merge)
@@ -218,7 +291,11 @@ class CartViewSet(viewsets.GenericViewSet):
                     ).first()
                 
                 if existing_item:
-                    existing_item.quantity += quantity
+                    new_quantity = existing_item.quantity + quantity
+                    stock_ok, _ = self._validate_stock(product, variant, new_quantity)
+                    if not stock_ok:
+                        continue
+                    existing_item.quantity = new_quantity
                     existing_item.save()
                 else:
                     CartItem.objects.create(
@@ -268,7 +345,7 @@ class OrderViewSet(viewsets.GenericViewSet):
         return Response(serializer.data)
     
     def create(self, request):
-        """Create an order from the user's cart using a saved address"""
+        """Create an order from selected cart items using a saved address."""
         serializer = OrderCreateSerializer(data=request.data, context={'request': request})
         
         if not serializer.is_valid():
@@ -284,9 +361,13 @@ class OrderViewSet(viewsets.GenericViewSet):
             )
         
         cart_items = cart.items.all()
+        selected_item_ids = serializer.validated_data.get('cart_item_ids')
+        if selected_item_ids:
+            cart_items = cart_items.filter(id__in=selected_item_ids)
+
         if not cart_items.exists():
             return Response(
-                {'error': 'Cart is empty'},
+                {'error': 'No selected items found in cart'},
                 status=status.HTTP_400_BAD_REQUEST
             )
         
@@ -301,8 +382,119 @@ class OrderViewSet(viewsets.GenericViewSet):
             )
         
         with transaction.atomic():
+            cart_items = list(cart_items.select_related('product', 'variant'))
+
+            variant_demands = {}
+            invalid_items = []
+            valid_cart_items = []
+
+            for cart_item in cart_items:
+                if not cart_item.product.is_active:
+                    invalid_items.append(
+                        {
+                            'cart_item_id': cart_item.id,
+                            'product_id': cart_item.product.id,
+                            'product_name': cart_item.product.name,
+                            'reason': 'inactive',
+                            'available_stock': 0,
+                            'requested_quantity': cart_item.quantity,
+                            'message': f'{cart_item.product.name} is no longer available',
+                        }
+                    )
+                    continue
+
+                if cart_item.variant_id:
+                    variant_demands[cart_item.variant_id] = (
+                        variant_demands.get(cart_item.variant_id, 0) + cart_item.quantity
+                    )
+                    valid_cart_items.append(cart_item)
+                    continue
+
+                # Legacy safety: require explicit variant for products that have variants.
+                if cart_item.product.variants.exists():
+                    invalid_items.append(
+                        {
+                            'cart_item_id': cart_item.id,
+                            'product_id': cart_item.product.id,
+                            'product_name': cart_item.product.name,
+                            'reason': 'variant_required',
+                            'available_stock': 0,
+                            'requested_quantity': cart_item.quantity,
+                            'message': f'Please update {cart_item.product.name} options in your cart',
+                        }
+                    )
+                    continue
+
+                # For products without variants, keep as valid.
+                valid_cart_items.append(cart_item)
+
+            locked_variants = {
+                v.id: v
+                for v in ProductVariant.objects.select_for_update().filter(id__in=variant_demands.keys())
+            }
+
+            invalid_variant_ids = set()
+            for variant_id, requested_quantity in variant_demands.items():
+                variant = locked_variants.get(variant_id)
+                if not variant:
+                    invalid_items.append(
+                        {
+                            'variant_id': variant_id,
+                            'reason': 'missing_variant',
+                            'message': 'A selected variant is no longer available',
+                            'available_stock': 0,
+                            'requested_quantity': requested_quantity,
+                        }
+                    )
+                    invalid_variant_ids.add(variant_id)
+                    continue
+
+                if not variant.is_available or variant.stock_quantity <= 0:
+                    invalid_items.append(
+                        {
+                            'variant_id': variant_id,
+                            'product_id': variant.product_id,
+                            'product_name': variant.product.name,
+                            'reason': 'out_of_stock',
+                            'message': f'{variant.product.name} is out of stock',
+                            'available_stock': 0,
+                            'requested_quantity': requested_quantity,
+                        }
+                    )
+                    invalid_variant_ids.add(variant_id)
+                    continue
+
+                if requested_quantity > variant.stock_quantity:
+                    invalid_items.append(
+                        {
+                            'variant_id': variant_id,
+                            'product_id': variant.product_id,
+                            'product_name': variant.product.name,
+                            'reason': 'insufficient_stock',
+                            'message': f'Only {variant.stock_quantity} item(s) left for {variant.product.name}',
+                            'available_stock': variant.stock_quantity,
+                            'requested_quantity': requested_quantity,
+                        }
+                    )
+                    invalid_variant_ids.add(variant_id)
+
+            valid_cart_items = [
+                item
+                for item in valid_cart_items
+                if not item.variant_id or item.variant_id not in invalid_variant_ids
+            ]
+
+            if not valid_cart_items:
+                return Response(
+                    {
+                        'error': 'No available selected items to checkout',
+                        'invalid_items': invalid_items,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
             # Calculate pricing
-            subtotal = sum(item.line_total for item in cart_items)
+            subtotal = sum(item.line_total for item in valid_cart_items)
             shipping_cost = 0  # TODO: Calculate based on address/weight
             total = subtotal + shipping_cost
             
@@ -329,22 +521,28 @@ class OrderViewSet(viewsets.GenericViewSet):
                 payment_method=serializer.validated_data.get('payment_method', ''),
             )
             
-            # Create order items from cart items
-            for cart_item in cart_items:
+            # Create order items from valid cart items
+            for cart_item in valid_cart_items:
+                resolved_variant = (
+                    locked_variants.get(cart_item.variant_id)
+                    if cart_item.variant_id
+                    else None
+                )
+
                 variant_info = ''
-                if cart_item.variant:
-                    attrs = cart_item.variant.attributes or {}
+                if resolved_variant:
+                    attrs = resolved_variant.attributes or {}
                     parts = [f"{k}: {v}" for k, v in attrs.items() if v]
                     variant_info = ', '.join(parts)
                 
                 OrderItem.objects.create(
                     order=order,
                     product=cart_item.product,
-                    variant=cart_item.variant,
+                    variant=resolved_variant,
                     product_name=cart_item.product.name,
                     product_image=cart_item.product.image_url or '',
                     variant_info=variant_info,
-                    sku=cart_item.variant.sku if cart_item.variant else '',
+                    sku=resolved_variant.sku if resolved_variant else '',
                     quantity=cart_item.quantity,
                     unit_price=cart_item.unit_price,
                     is_personalized=cart_item.is_personalized,
@@ -352,12 +550,28 @@ class OrderViewSet(viewsets.GenericViewSet):
                     design_preview_url=cart_item.design_preview_url,
                     design_payload=cart_item.design_payload,
                 )
+
+            # Deduct inventory after order item creation while locks are held.
+            for variant_id, requested_quantity in variant_demands.items():
+                if variant_id in invalid_variant_ids:
+                    continue
+                ProductVariant.objects.filter(id=variant_id).update(
+                    stock_quantity=F('stock_quantity') - requested_quantity
+                )
+                ProductVariant.objects.filter(id=variant_id, stock_quantity__lte=0).update(
+                    stock_quantity=0,
+                    is_available=False,
+                )
             
-            # Clear the cart
-            cart.items.all().delete()
+            # Remove only purchased items; keep skipped items in cart.
+            purchased_ids = [item.id for item in valid_cart_items]
+            cart.items.filter(id__in=purchased_ids).delete()
         
         order_serializer = OrderSerializer(order)
-        return Response(order_serializer.data, status=status.HTTP_201_CREATED)
+        payload = order_serializer.data
+        if invalid_items:
+            payload['skipped_items'] = invalid_items
+        return Response(payload, status=status.HTTP_201_CREATED)
     
     @action(detail=True, methods=['post'], url_path='mark-delivered')
     def mark_delivered(self, request, pk=None):

@@ -21,11 +21,12 @@ const Home: React.FC = () => {
   const HOME_MENU_CATEGORY_LIMIT = 6;
   const HOME_CATEGORY_CAROUSEL_SIZE = 3;
 
-  const { addToCart } = useCart();
+  const { addToCart, cartItems } = useCart();
   const { addToast } = useToast();
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
+  const [addingProductIds, setAddingProductIds] = useState<Set<string>>(new Set());
   const [activeCategoryGroup, setActiveCategoryGroup] = useState<
     "wearables" | "tools" | "others" | "all"
   >("wearables");
@@ -143,7 +144,23 @@ const Home: React.FC = () => {
     e.preventDefault();
     e.stopPropagation();
 
+      const cartQty = cartItems
+        .filter((item) => !item.isPersonalized && item.productId === parseInt(product.id))
+        .reduce((sum, item) => sum + item.quantity, 0);
+      const stockLimit = typeof product.totalStock === "number" ? product.totalStock : undefined;
+
+      if (typeof stockLimit === "number" && stockLimit > 0 && cartQty >= stockLimit) {
+        addToast(`Maximum available stock reached for ${product.name}`, "info");
+        return;
+      }
+
+    if (!product.inStock) {
+      addToast(`${product.name} is out of stock`, "error");
+      return;
+    }
+
     try {
+        setAddingProductIds((prev) => new Set(prev).add(product.id));
       await addToCart({
         id: product.id,
         productId: parseInt(product.id),
@@ -151,11 +168,19 @@ const Home: React.FC = () => {
         price: product.price,
         quantity: product.minimumQuantity || 1,
         image: product.image,
+        isAvailable: product.inStock,
+        availableStock: product.totalStock,
         isPersonalized: false,
       });
       addToast("Added to cart!", "success");
     } catch {
       addToast("Failed to add to cart", "error");
+      } finally {
+        setAddingProductIds((prev) => {
+          const next = new Set(prev);
+          next.delete(product.id);
+          return next;
+        });
     }
   };
 
@@ -864,17 +889,45 @@ const Home: React.FC = () => {
               </div>
             ))
           ) : products.length > 0 ? (
-            products.slice(0, 4).map((product, idx) => (
-              <Link
-                key={product.id}
-                to={`/product/${product.slug}`}
-                className="group bg-card rounded-2xl overflow-hidden border border-border hover:border-primary/50 hover:shadow-xl hover:-translate-y-1 transform transition-all duration-300"
-                style={{
-                  animation: `slideInUp 0.6s ease-out ${
-                    0.4 + idx * 0.1
-                  }s backwards`,
-                }}
-              >
+            products.slice(0, 4).map((product, idx) => {
+              const productIdNum = parseInt(product.id);
+              const cartQty = cartItems
+                .filter(
+                  (item) =>
+                    !item.isPersonalized && item.productId === productIdNum,
+                )
+                .reduce((sum, item) => sum + item.quantity, 0);
+              const stockLimit =
+                typeof product.totalStock === "number"
+                  ? product.totalStock
+                  : undefined;
+              const isAtLimit =
+                typeof stockLimit === "number" &&
+                stockLimit > 0 &&
+                cartQty >= stockLimit;
+              const isAdding = addingProductIds.has(product.id);
+              const addDisabled = !product.inStock || isAdding || isAtLimit;
+              const statusText = !product.inStock
+                ? "Out of stock"
+                : isAdding
+                  ? "Adding to cart..."
+                  : isAtLimit
+                    ? `Max in cart reached (${stockLimit})`
+                    : typeof stockLimit === "number" && stockLimit <= 3
+                      ? `Low stock: only ${stockLimit} left`
+                      : null;
+
+              return (
+                <Link
+                  key={product.id}
+                  to={`/product/${product.slug}`}
+                  className="group bg-card rounded-2xl overflow-hidden border border-border hover:border-primary/50 hover:shadow-xl hover:-translate-y-1 transform transition-all duration-300"
+                  style={{
+                    animation: `slideInUp 0.6s ease-out ${
+                      0.4 + idx * 0.1
+                    }s backwards`,
+                  }}
+                >
                 <div className="aspect-square bg-gradient-to-br from-primary/5 to-transparent group-hover:from-primary/10 transition-all duration-300 relative overflow-hidden">
                   {product.image ? (
                     <>
@@ -925,8 +978,10 @@ const Home: React.FC = () => {
                     </div>
                     <button
                       onClick={(e) => handleAddToCart(e, product)}
-                      className="size-10 flex items-center justify-center rounded-full bg-primary text-primary-foreground hover:scale-110 hover:shadow-lg transition-all duration-300"
+                      disabled={addDisabled}
+                      className="size-10 flex items-center justify-center rounded-full bg-primary text-primary-foreground hover:scale-110 hover:shadow-lg transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 disabled:hover:shadow-none"
                       aria-label="Add to cart"
+                      title={statusText || "Add to cart"}
                     >
                       <svg
                         className="size-5"
@@ -943,9 +998,15 @@ const Home: React.FC = () => {
                       </svg>
                     </button>
                   </div>
+                  {statusText && (
+                    <p className="mt-2 text-xs font-medium text-amber-600 dark:text-amber-400">
+                      {statusText}
+                    </p>
+                  )}
                 </div>
               </Link>
-            ))
+              );
+            })
           ) : (
             <div className="col-span-4 text-center py-12">
               <p className="text-muted-foreground">
