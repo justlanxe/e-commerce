@@ -16,6 +16,7 @@ import {
   getCategoryImage,
   sortStorefrontCategories,
 } from "../lib/categoryDisplay";
+import ScrollToTopButton from "./ScrollToTopButton";
 
 const Home: React.FC = () => {
   const HOME_MENU_CATEGORY_LIMIT = 6;
@@ -998,6 +999,7 @@ const Home: React.FC = () => {
       </section>
 
       <Footer />
+      <ScrollToTopButton />
     </div>
   );
 };
