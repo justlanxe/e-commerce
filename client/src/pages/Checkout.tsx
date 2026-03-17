@@ -14,6 +14,90 @@ import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiService } from "../services/api";
+import {
+  getRegions,
+  getProvinces,
+  getCitiesMunicipalities,
+  getCitiesByRegion,
+  getBarangays,
+  isNCR,
+} from "../services/psgc";
+
+type BillingInfo = {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  address: string;
+  barangay: string;
+  city: string;
+  province: string;
+  zipCode: string;
+  country: string;
+};
+
+type BillingField = keyof BillingInfo;
+type ProvinceOption = {
+  name: string;
+  code: string;
+  isNcr: boolean;
+};
+
+type CityOption = {
+  name: string;
+  code: string;
+};
+
+type BarangayOption = {
+  name: string;
+  code: string;
+};
+
+const ZIP_CODE_REGEX = /^\d{4}$/;
+const PH_PHONE_PATTERN = /^09\d{9}$/;
+
+const normalizePhilippinePhone = (input: string): string | null => {
+  const digits = input.replace(/\D/g, "");
+  if (/^09\d{9}$/.test(digits)) {
+    return `+63${digits.slice(1)}`;
+  }
+  return null;
+};
+
+const toLocalPhilippinePhone = (input: string): string => {
+  const digits = input.replace(/\D/g, "");
+
+  if (/^09\d{9}$/.test(digits)) {
+    return digits;
+  }
+
+  if (/^639\d{9}$/.test(digits)) {
+    return `0${digits.slice(2)}`;
+  }
+
+  if (/^9\d{9}$/.test(digits)) {
+    return `0${digits}`;
+  }
+
+  return digits.slice(0, 11);
+};
+
+const getProvinceByName = (
+  provinceName: string,
+  provinces: ProvinceOption[],
+): ProvinceOption | undefined => {
+  const trimmed = provinceName.trim().toLowerCase();
+  if (!trimmed) return undefined;
+
+  const exact = provinces.find((province) => province.name.toLowerCase() === trimmed);
+  if (exact) return exact;
+
+  if (trimmed === "ncr" || trimmed.includes("national capital") || trimmed.includes("metro manila")) {
+    return provinces.find((province) => province.name === "Metro Manila");
+  }
+
+  return undefined;
+};
 
 const Checkout: React.FC = () => {
   const {
@@ -27,17 +111,25 @@ const Checkout: React.FC = () => {
   const navigate = useNavigate();
 
   // Form states
-  const [billingInfo, setBillingInfo] = useState({
+  const [billingInfo, setBillingInfo] = useState<BillingInfo>({
     firstName: "",
     lastName: "",
     email: user?.email || "",
     phone: "",
     address: "",
+    barangay: "",
     city: "",
     province: "",
     zipCode: "",
     country: "Philippines",
   });
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<BillingField, string>>>({});
+  const [provinceOptions, setProvinceOptions] = useState<ProvinceOption[]>([]);
+  const [cityOptions, setCityOptions] = useState<CityOption[]>([]);
+  const [barangayOptions, setBarangayOptions] = useState<BarangayOption[]>([]);
+  const [loadingProvinces, setLoadingProvinces] = useState(false);
+  const [loadingCities, setLoadingCities] = useState(false);
+  const [loadingBarangays, setLoadingBarangays] = useState(false);
 
   const [selectedAddressId, setSelectedAddressId] = useState<number | null>(
     null,
@@ -70,6 +162,185 @@ const Checkout: React.FC = () => {
     void refreshCart();
   }, [refreshCart]);
 
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadProvinceOptions = async () => {
+      try {
+        setLoadingProvinces(true);
+        const regions = await getRegions();
+
+        const provinceGroups = await Promise.all(
+          regions
+            .filter((region) => !isNCR(region.code))
+            .map(async (region) => getProvinces(region.code)),
+        );
+
+        const provinces: ProvinceOption[] = provinceGroups
+          .flat()
+          .map((province) => ({
+            name: province.name,
+            code: province.code,
+            isNcr: false,
+          }));
+
+        provinces.push({
+          name: "Metro Manila",
+          code: "130000000",
+          isNcr: true,
+        });
+
+        const uniqueProvinces = Array.from(
+          new Map(provinces.map((province) => [province.name, province])).values(),
+        ).sort((a, b) => a.name.localeCompare(b.name));
+
+        if (!isMounted) return;
+        setProvinceOptions(uniqueProvinces);
+      } catch (error) {
+        console.error("Error loading provinces:", error);
+      } finally {
+        if (isMounted) {
+          setLoadingProvinces(false);
+        }
+      }
+    };
+
+    loadProvinceOptions();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const selectedProvince = getProvinceByName(billingInfo.province, provinceOptions);
+
+    if (!selectedProvince) {
+      setCityOptions([]);
+      setBarangayOptions([]);
+      return;
+    }
+
+    let isMounted = true;
+
+    const loadCityOptions = async () => {
+      try {
+        setLoadingCities(true);
+        const cities = selectedProvince.isNcr
+          ? await getCitiesByRegion(selectedProvince.code)
+          : await getCitiesMunicipalities(selectedProvince.code);
+
+        const cityMap = new Map<string, CityOption>();
+        cities.forEach((city) => {
+          if (!cityMap.has(city.name)) {
+            cityMap.set(city.name, {
+              name: city.name,
+              code: city.code,
+            });
+          }
+        });
+
+        const nextCityOptions = Array.from(cityMap.values()).sort((a, b) =>
+          a.name.localeCompare(b.name),
+        );
+
+        if (!isMounted) return;
+
+        setCityOptions(nextCityOptions);
+        setBarangayOptions([]);
+
+        setBillingInfo((prev) => {
+          if (!prev.city || nextCityOptions.some((city) => city.name === prev.city)) {
+            return prev;
+          }
+
+          return {
+            ...prev,
+            city: "",
+            barangay: "",
+          };
+        });
+      } catch (error) {
+        console.error("Error loading cities:", error);
+        if (isMounted) {
+          setCityOptions([]);
+        }
+      } finally {
+        if (isMounted) {
+          setLoadingCities(false);
+        }
+      }
+    };
+
+    void loadCityOptions();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [billingInfo.province, provinceOptions]);
+
+  useEffect(() => {
+    const selectedCity = cityOptions.find((city) => city.name === billingInfo.city);
+
+    if (!selectedCity) {
+      setBarangayOptions([]);
+      return;
+    }
+
+    let isMounted = true;
+
+    const loadBarangays = async () => {
+      try {
+        setLoadingBarangays(true);
+        const barangays = await getBarangays(selectedCity.code);
+
+        const barangayMap = new Map<string, BarangayOption>();
+        barangays.forEach((barangay) => {
+          if (!barangayMap.has(barangay.name)) {
+            barangayMap.set(barangay.name, {
+              name: barangay.name,
+              code: barangay.code,
+            });
+          }
+        });
+
+        const nextBarangayOptions = Array.from(barangayMap.values()).sort((a, b) =>
+          a.name.localeCompare(b.name),
+        );
+
+        if (!isMounted) return;
+
+        setBarangayOptions(nextBarangayOptions);
+
+        setBillingInfo((prev) => {
+          if (!prev.barangay || nextBarangayOptions.some((barangay) => barangay.name === prev.barangay)) {
+            return prev;
+          }
+
+          return {
+            ...prev,
+            barangay: "",
+          };
+        });
+      } catch (error) {
+        console.error("Error loading barangays:", error);
+        if (isMounted) {
+          setBarangayOptions([]);
+        }
+      } finally {
+        if (isMounted) {
+          setLoadingBarangays(false);
+        }
+      }
+    };
+
+    void loadBarangays();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [billingInfo.city, cityOptions]);
+
   // Load user's default address and pre-fill billing info
   useEffect(() => {
     const loadDefaultAddress = async () => {
@@ -90,10 +361,9 @@ const Checkout: React.FC = () => {
             firstName,
             lastName,
             email: user?.email || prev.email,
-            phone: defaultAddr.phone || prev.phone,
-            address: defaultAddr.street_address
-              ? `${defaultAddr.street_address}, ${defaultAddr.barangay}`
-              : prev.address,
+            phone: toLocalPhilippinePhone(defaultAddr.phone || prev.phone),
+            address: defaultAddr.street_address || prev.address,
+            barangay: defaultAddr.barangay || prev.barangay,
             city: defaultAddr.city || prev.city,
             province:
               defaultAddr.province || defaultAddr.region || prev.province,
@@ -144,14 +414,121 @@ const Checkout: React.FC = () => {
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ) => {
     const { name, value } = e.target;
-    setBillingInfo((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
+
+    setBillingInfo((prev) => {
+      if (name === "phone") {
+        const sanitizedPhone = value.replace(/\D/g, "").slice(0, 11);
+        return {
+          ...prev,
+          phone: sanitizedPhone,
+        };
+      }
+
+      if (name === "firstName" || name === "lastName") {
+        const sanitizedName = value.replace(/\d/g, "");
+        return {
+          ...prev,
+          [name]: sanitizedName,
+        };
+      }
+
+      if (name === "zipCode") {
+        const sanitizedZipCode = value.replace(/\D/g, "").slice(0, 4);
+        return {
+          ...prev,
+          zipCode: sanitizedZipCode,
+        };
+      }
+
+      if (name === "province") {
+        return {
+          ...prev,
+          province: value,
+          city: "",
+          barangay: "",
+        };
+      }
+
+      if (name === "city") {
+        return {
+          ...prev,
+          city: value,
+          barangay: "",
+        };
+      }
+
+      return {
+        ...prev,
+        [name]: value,
+      };
+    });
+
+    if (fieldErrors[name as BillingField]) {
+      setFieldErrors((prev) => ({ ...prev, [name]: "" }));
+    }
+  };
+
+  const validateBillingInfo = (): string | null => {
+    const errors: Partial<Record<BillingField, string>> = {};
+
+    if (!billingInfo.firstName.trim() || !/^[A-Za-z\s'.-]+$/.test(billingInfo.firstName.trim())) {
+      errors.firstName = "First name must contain letters only (no numbers).";
+    }
+
+    if (!billingInfo.lastName.trim() || !/^[A-Za-z\s'.-]+$/.test(billingInfo.lastName.trim())) {
+      errors.lastName = "Last name must contain letters only (no numbers).";
+    }
+
+    if (!PH_PHONE_PATTERN.test(billingInfo.phone.trim())) {
+      errors.phone = "Phone number must be exactly 11 digits (09XXXXXXXXX).";
+    }
+
+    const normalizedPhone = normalizePhilippinePhone(billingInfo.phone.trim());
+    if (!normalizedPhone) {
+      errors.phone = "Phone number must be a valid Philippine mobile number.";
+    }
+
+    const selectedProvince = getProvinceByName(billingInfo.province, provinceOptions);
+    if (!selectedProvince) {
+      errors.province = "Please select a valid province.";
+    }
+
+    if (!billingInfo.city.trim()) {
+      errors.city = "Please select a city.";
+    } else if (cityOptions.length > 0 && !cityOptions.some((city) => city.name === billingInfo.city)) {
+      errors.city = "Please select a city from the selected province.";
+    }
+
+    if (!billingInfo.barangay.trim()) {
+      errors.barangay = "Barangay is required.";
+    } else if (
+      barangayOptions.length > 0 &&
+      !barangayOptions.some((barangay) => barangay.name === billingInfo.barangay)
+    ) {
+      errors.barangay = "Please select a barangay from the selected city.";
+    }
+
+    if (!ZIP_CODE_REGEX.test(billingInfo.zipCode.trim())) {
+      errors.zipCode = "ZIP code must be exactly 4 digits.";
+    }
+
+    setFieldErrors(errors);
+
+    if (Object.keys(errors).length > 0) {
+      return null;
+    }
+
+    return normalizedPhone;
   };
 
   const handleSubmit = async (e: React.FormEvent | React.MouseEvent) => {
     e.preventDefault();
+
+    const normalizedPhone = validateBillingInfo();
+    if (!normalizedPhone) {
+      addToast("Please correct the highlighted checkout fields.", "error");
+      return;
+    }
 
     if (checkoutItems.length === 0) {
       addToast(
@@ -161,19 +538,69 @@ const Checkout: React.FC = () => {
       return;
     }
 
-    if (!selectedAddressId) {
-      addToast(
-        "No shipping address found. Please save an address in your profile first.",
-        "error",
-      );
-      return;
-    }
-
     setIsProcessing(true);
 
     try {
+      let addressIdForOrder = selectedAddressId;
+
+      if (!addressIdForOrder) {
+        const selectedProvinceOption = provinceOptions.find(
+          (p) => p.name === billingInfo.province,
+        );
+
+        if (!selectedProvinceOption) {
+          addToast("Unable to create address: invalid province selected.", "error");
+          setIsProcessing(false);
+          return;
+        }
+
+        const selectedCityOption = cityOptions.find((city) => city.name === billingInfo.city);
+        const selectedBarangayOption = barangayOptions.find(
+          (barangay) => barangay.name === billingInfo.barangay,
+        );
+
+          const addressPayload = {
+          label: "home",
+          recipient_name: `${billingInfo.firstName} ${billingInfo.lastName}`,
+          phone: normalizedPhone,
+          street_address: billingInfo.address,
+          barangay: billingInfo.barangay,
+          city: billingInfo.city,
+          province: billingInfo.province,
+          region: billingInfo.province,
+          postal_code: billingInfo.zipCode,
+          country: billingInfo.country,
+          region_code: selectedProvinceOption.isNcr
+            ? selectedProvinceOption.code
+            : "",
+          province_code: selectedProvinceOption.isNcr
+            ? ""
+            : selectedProvinceOption.code,
+          city_code: selectedCityOption?.code || "",
+          barangay_code: selectedBarangayOption?.code || "",
+          is_default: false,
+          notes: "",
+          };
+
+          console.log("[Checkout] Creating address with payload:", addressPayload);
+
+          let newAddress;
+          try {
+            newAddress = await apiService.addresses.create(addressPayload);
+            console.log("[Checkout] Address created successfully:", newAddress);
+          } catch (addressErr: unknown) {
+            console.error("[Checkout] Address creation failed:", addressErr);
+            const addressError = addressErr as {
+              response?: { data?: unknown };
+            };
+            console.error("[Checkout] Address error response:", addressError?.response?.data);
+            throw addressErr;
+          }
+        addressIdForOrder = newAddress.id;
+      }
+
       const order = await apiService.createOrder({
-        address_id: selectedAddressId,
+        address_id: addressIdForOrder,
         payment_method: paymentMethod,
         customer_notes: "",
         cart_item_ids: checkoutItems
@@ -198,13 +625,43 @@ const Checkout: React.FC = () => {
       }
       navigate("/dashboard");
     } catch (err: unknown) {
+      console.error("[Checkout] Order error:", err);
       const error = err as {
-        response?: { data?: { error?: string; detail?: string } };
+        response?: { data?: { error?: string; detail?: string; [key: string]: unknown } };
+        message?: string;
       };
-      const message =
-        error?.response?.data?.error ||
-        error?.response?.data?.detail ||
-        "Payment failed. Please try again.";
+
+      let message = "Payment failed. Please try again.";
+
+      if (error?.response?.data) {
+        const data = error.response.data;
+        if (typeof data === "object" && data !== null) {
+          const keys = Object.keys(data);
+          if (keys.length > 0 && keys[0] !== "error" && keys[0] !== "detail") {
+            const firstError = data[keys[0]];
+            if (Array.isArray(firstError) && firstError.length > 0) {
+              message = `Address error: ${firstError[0]}`;
+            } else if (typeof firstError === "string") {
+              message = `Address error: ${firstError}`;
+            }
+          }
+        }
+
+          if (typeof data === "object" && data !== null && "error" in data) {
+            const errorData = data as Record<string, unknown>;
+            if (typeof errorData.error === "string") {
+              message = errorData.error;
+            }
+          } else if (typeof data === "object" && data !== null && "detail" in data) {
+            const errorData = data as Record<string, unknown>;
+            if (typeof errorData.detail === "string") {
+              message = errorData.detail;
+            }
+        }
+      } else if (error?.message) {
+        message = error.message;
+      }
+
       addToast(message, "error");
     } finally {
       setIsProcessing(false);
@@ -251,33 +708,14 @@ const Checkout: React.FC = () => {
     },
   ];
 
-  const philippineProvinces = [
-    "Metro Manila",
-    "Cebu",
-    "Davao del Sur",
-    "Laguna",
-    "Cavite",
-    "Bulacan",
-    "Rizal",
-    "Pampanga",
-    "Batangas",
-    "Pangasinan",
-    "Negros Occidental",
-    "Iloilo",
-    "Zambales",
-    "Nueva Ecija",
-    "Tarlac",
-    "Misamis Oriental",
-    "Bohol",
-    "Leyte",
-    "Cagayan de Oro",
-    "Albay",
-    "Camarines Sur",
-    "Ilocos Norte",
-    "Ilocos Sur",
-    "La Union",
-    "Benguet",
-  ];
+  const selectedProvince = getProvinceByName(billingInfo.province, provinceOptions);
+  const shouldIncludeCurrentProvinceOption =
+    Boolean(billingInfo.province) && !selectedProvince;
+  const shouldIncludeCurrentCityOption =
+    Boolean(billingInfo.city) && !cityOptions.some((city) => city.name === billingInfo.city);
+  const shouldIncludeCurrentBarangayOption =
+    Boolean(billingInfo.barangay) &&
+    !barangayOptions.some((barangay) => barangay.name === billingInfo.barangay);
 
   return (
     <div className="relative flex min-h-screen flex-col">
@@ -366,40 +804,51 @@ const Checkout: React.FC = () => {
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-sm font-medium text-foreground mb-2">
+                        <label htmlFor="checkout-first-name" className="block text-sm font-medium text-foreground mb-2">
                           First Name *
                         </label>
                         <input
+                          id="checkout-first-name"
                           type="text"
                           name="firstName"
                           required
                           value={billingInfo.firstName}
                           onChange={handleInputChange}
+                          title="Use letters only. Numbers are not allowed."
                           className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                           placeholder="Enter your first name"
                         />
+                        {fieldErrors.firstName && (
+                          <p className="mt-1 text-xs text-red-500">{fieldErrors.firstName}</p>
+                        )}
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-foreground mb-2">
+                        <label htmlFor="checkout-last-name" className="block text-sm font-medium text-foreground mb-2">
                           Last Name *
                         </label>
                         <input
+                          id="checkout-last-name"
                           type="text"
                           name="lastName"
                           required
                           value={billingInfo.lastName}
                           onChange={handleInputChange}
+                          title="Use letters only. Numbers are not allowed."
                           className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                           placeholder="Enter your last name"
                         />
+                        {fieldErrors.lastName && (
+                          <p className="mt-1 text-xs text-red-500">{fieldErrors.lastName}</p>
+                        )}
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-foreground mb-2">
+                        <label htmlFor="checkout-email" className="block text-sm font-medium text-foreground mb-2">
                           Email Address *
                         </label>
                         <input
+                          id="checkout-email"
                           type="email"
                           name="email"
                           required
@@ -411,25 +860,34 @@ const Checkout: React.FC = () => {
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-foreground mb-2">
+                        <label htmlFor="checkout-phone" className="block text-sm font-medium text-foreground mb-2">
                           Phone Number *
                         </label>
                         <input
+                          id="checkout-phone"
                           type="tel"
                           name="phone"
                           required
                           value={billingInfo.phone}
                           onChange={handleInputChange}
+                          inputMode="numeric"
+                          maxLength={11}
+                          pattern="[0-9]{11}"
+                          title="Phone number must be exactly 11 digits (09XXXXXXXXX)"
                           className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-                          placeholder="+63 xxx xxx xxxx"
+                          placeholder="09XXXXXXXXX"
                         />
+                        {fieldErrors.phone && (
+                          <p className="mt-1 text-xs text-red-500">{fieldErrors.phone}</p>
+                        )}
                       </div>
 
                       <div className="md:col-span-2">
-                        <label className="block text-sm font-medium text-foreground mb-2">
+                        <label htmlFor="checkout-address" className="block text-sm font-medium text-foreground mb-2">
                           Address *
                         </label>
                         <input
+                          id="checkout-address"
                           type="text"
                           name="address"
                           required
@@ -441,64 +899,138 @@ const Checkout: React.FC = () => {
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-foreground mb-2">
+                        <label htmlFor="checkout-city" className="block text-sm font-medium text-foreground mb-2">
                           City *
                         </label>
-                        <input
-                          type="text"
+                        <select
+                          id="checkout-city"
                           name="city"
                           required
                           value={billingInfo.city}
                           onChange={handleInputChange}
+                          disabled={!billingInfo.province}
+                          title="Select city based on selected province"
                           className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-                          placeholder="Enter your city"
-                        />
+                        >
+                          <option value="">
+                            {!billingInfo.province
+                              ? "Select a province first"
+                              : loadingCities
+                                ? "Loading cities..."
+                                : "Select City / Municipality"}
+                          </option>
+                          {shouldIncludeCurrentCityOption && (
+                            <option value={billingInfo.city}>{billingInfo.city}</option>
+                          )}
+                          {cityOptions.map((city) => (
+                            <option key={city.code} value={city.name}>
+                              {city.name}
+                            </option>
+                          ))}
+                        </select>
+                        {fieldErrors.city && (
+                          <p className="mt-1 text-xs text-red-500">{fieldErrors.city}</p>
+                        )}
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-foreground mb-2">
+                        <label htmlFor="checkout-barangay" className="block text-sm font-medium text-foreground mb-2">
+                          Barangay *
+                        </label>
+                        <select
+                          id="checkout-barangay"
+                          name="barangay"
+                          required
+                          value={billingInfo.barangay}
+                          onChange={handleInputChange}
+                          disabled={!billingInfo.city}
+                          title="Select barangay based on selected city"
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                        >
+                          <option value="">
+                            {!billingInfo.city
+                              ? "Select a city first"
+                              : loadingBarangays
+                                ? "Loading barangays..."
+                                : "Select Barangay"}
+                          </option>
+                          {shouldIncludeCurrentBarangayOption && (
+                            <option value={billingInfo.barangay}>{billingInfo.barangay}</option>
+                          )}
+                          {barangayOptions.map((barangay) => (
+                            <option key={barangay.code} value={barangay.name}>
+                              {barangay.name}
+                            </option>
+                          ))}
+                        </select>
+                        {fieldErrors.barangay && (
+                          <p className="mt-1 text-xs text-red-500">{fieldErrors.barangay}</p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label htmlFor="checkout-province" className="block text-sm font-medium text-foreground mb-2">
                           Province *
                         </label>
                         <select
+                          id="checkout-province"
                           name="province"
                           required
                           value={billingInfo.province}
                           onChange={handleInputChange}
+                          title="Select your province"
                           className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                         >
-                          <option value="">Select Province</option>
-                          {philippineProvinces.map((province) => (
-                            <option key={province} value={province}>
-                              {province}
+                          <option value="">
+                            {loadingProvinces ? "Loading provinces..." : "Select Province"}
+                          </option>
+                          {shouldIncludeCurrentProvinceOption && (
+                            <option value={billingInfo.province}>{billingInfo.province}</option>
+                          )}
+                          {provinceOptions.map((province) => (
+                            <option key={province.code} value={province.name}>
+                              {province.name}
                             </option>
                           ))}
                         </select>
+                        {fieldErrors.province && (
+                          <p className="mt-1 text-xs text-red-500">{fieldErrors.province}</p>
+                        )}
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-foreground mb-2">
+                        <label htmlFor="checkout-zip" className="block text-sm font-medium text-foreground mb-2">
                           ZIP Code *
                         </label>
                         <input
+                          id="checkout-zip"
                           type="text"
                           name="zipCode"
                           required
                           value={billingInfo.zipCode}
                           onChange={handleInputChange}
+                          pattern="[0-9]{4}"
+                          maxLength={4}
+                          title="Philippine ZIP code must be exactly 4 digits"
                           className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                           placeholder="Enter ZIP code"
                         />
+                        {fieldErrors.zipCode && (
+                          <p className="mt-1 text-xs text-red-500">{fieldErrors.zipCode}</p>
+                        )}
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-foreground mb-2">
+                        <label htmlFor="checkout-country" className="block text-sm font-medium text-foreground mb-2">
                           Country
                         </label>
                         <input
+                          id="checkout-country"
                           type="text"
                           name="country"
                           value={billingInfo.country}
                           readOnly
+                          title="Country"
                           className="w-full h-12 px-4 rounded-xl border border-border bg-muted text-muted-foreground"
                         />
                       </div>
