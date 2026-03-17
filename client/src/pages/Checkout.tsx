@@ -13,7 +13,7 @@ import Footer from "../components/Footer";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
-import { apiService } from "../services/api";
+import { apiService, type UserAddress } from "../services/api";
 import {
   getRegions,
   getProvinces,
@@ -53,8 +53,17 @@ type BarangayOption = {
   code: string;
 };
 
+type AddressMode = "saved" | "custom";
+type AddressLabel = "home" | "work" | "office" | "other";
+
 const ZIP_CODE_REGEX = /^\d{4}$/;
 const PH_PHONE_PATTERN = /^09\d{9}$/;
+const ADDRESS_LABEL_OPTIONS: Array<{ value: AddressLabel; label: string }> = [
+  { value: "home", label: "Home" },
+  { value: "work", label: "Work" },
+  { value: "office", label: "Office" },
+  { value: "other", label: "Other" },
+];
 
 const normalizePhilippinePhone = (input: string): string | null => {
   const digits = input.replace(/\D/g, "");
@@ -134,6 +143,9 @@ const Checkout: React.FC = () => {
   const [selectedAddressId, setSelectedAddressId] = useState<number | null>(
     null,
   );
+  const [savedAddresses, setSavedAddresses] = useState<UserAddress[]>([]);
+  const [addressMode, setAddressMode] = useState<AddressMode>("custom");
+  const [customAddressLabel, setCustomAddressLabel] = useState<AddressLabel>("other");
   const [addressLoading, setAddressLoading] = useState(true);
   const [paymentMethod, setPaymentMethod] = useState("gcash");
   const [isProcessing, setIsProcessing] = useState(false);
@@ -343,34 +355,40 @@ const Checkout: React.FC = () => {
 
   // Load user's default address and pre-fill billing info
   useEffect(() => {
+    const applyAddressToBilling = (address: UserAddress) => {
+      const nameParts = address.recipient_name.trim().split(/\s+/);
+      const firstName = nameParts[0] || "";
+      const lastName = nameParts.slice(1).join(" ") || "";
+
+      setBillingInfo((prev) => ({
+        ...prev,
+        firstName,
+        lastName,
+        email: user?.email || prev.email,
+        phone: toLocalPhilippinePhone(address.phone || prev.phone),
+        address: address.street_address || prev.address,
+        barangay: address.barangay || prev.barangay,
+        city: address.city || prev.city,
+        province: address.province || address.region || prev.province,
+        zipCode: address.postal_code || prev.zipCode,
+        country: address.country || "Philippines",
+      }));
+    };
+
     const loadDefaultAddress = async () => {
       try {
         setAddressLoading(true);
         const addresses = await apiService.addresses.getAll();
+        setSavedAddresses(addresses);
         const defaultAddr = addresses.find((a) => a.is_default) || addresses[0];
 
         if (defaultAddr) {
-          // Split recipient_name into first/last name
-          const nameParts = defaultAddr.recipient_name.trim().split(/\s+/);
-          const firstName = nameParts[0] || "";
-          const lastName = nameParts.slice(1).join(" ") || "";
-
+          setAddressMode("saved");
           setSelectedAddressId(defaultAddr.id);
-          setBillingInfo((prev) => ({
-            ...prev,
-            firstName,
-            lastName,
-            email: user?.email || prev.email,
-            phone: toLocalPhilippinePhone(defaultAddr.phone || prev.phone),
-            address: defaultAddr.street_address || prev.address,
-            barangay: defaultAddr.barangay || prev.barangay,
-            city: defaultAddr.city || prev.city,
-            province:
-              defaultAddr.province || defaultAddr.region || prev.province,
-            zipCode: defaultAddr.postal_code || prev.zipCode,
-            country: defaultAddr.country || "Philippines",
-          }));
+          applyAddressToBilling(defaultAddr);
         } else {
+          setAddressMode("custom");
+          setSelectedAddressId(null);
           // No saved address — still pre-fill email
           setBillingInfo((prev) => ({
             ...prev,
@@ -379,6 +397,8 @@ const Checkout: React.FC = () => {
         }
       } catch (error) {
         console.error("Error loading default address:", error);
+        setAddressMode("custom");
+        setSelectedAddressId(null);
         // Still pre-fill email even if address fetch fails
         setBillingInfo((prev) => ({
           ...prev,
@@ -409,6 +429,55 @@ const Checkout: React.FC = () => {
   );
   const shipping = subtotal > 50 ? 0 : 5.99;
   const total = subtotal + shipping;
+
+  const handleSavedAddressChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const addressId = Number(e.target.value);
+    const selectedAddress = savedAddresses.find((address) => address.id === addressId);
+
+    if (!selectedAddress) {
+      return;
+    }
+
+    const nameParts = selectedAddress.recipient_name.trim().split(/\s+/);
+    const firstName = nameParts[0] || "";
+    const lastName = nameParts.slice(1).join(" ") || "";
+
+    setAddressMode("saved");
+    setSelectedAddressId(selectedAddress.id);
+
+    setBillingInfo((prev) => ({
+      ...prev,
+      firstName,
+      lastName,
+      phone: toLocalPhilippinePhone(selectedAddress.phone || prev.phone),
+      address: selectedAddress.street_address || prev.address,
+      barangay: selectedAddress.barangay || prev.barangay,
+      city: selectedAddress.city || prev.city,
+      province: selectedAddress.province || selectedAddress.region || prev.province,
+      zipCode: selectedAddress.postal_code || prev.zipCode,
+      country: selectedAddress.country || "Philippines",
+    }));
+  };
+
+  const switchAddressMode = (mode: AddressMode) => {
+    if (mode === "saved") {
+      if (savedAddresses.length === 0) {
+        return;
+      }
+
+      const currentAddress =
+        savedAddresses.find((address) => address.id === selectedAddressId) ||
+        savedAddresses[0];
+
+      setSelectedAddressId(currentAddress.id);
+      handleSavedAddressChange({
+        target: { value: String(currentAddress.id) },
+      } as React.ChangeEvent<HTMLSelectElement>);
+      return;
+    }
+
+    setAddressMode("custom");
+  };
 
   const handleInputChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
@@ -508,6 +577,10 @@ const Checkout: React.FC = () => {
       errors.barangay = "Please select a barangay from the selected city.";
     }
 
+    if (!billingInfo.address.trim()) {
+      errors.address = "Street address / house number is required.";
+    }
+
     if (!ZIP_CODE_REGEX.test(billingInfo.zipCode.trim())) {
       errors.zipCode = "ZIP code must be exactly 4 digits.";
     }
@@ -524,7 +597,8 @@ const Checkout: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent | React.MouseEvent) => {
     e.preventDefault();
 
-    const normalizedPhone = validateBillingInfo();
+    const normalizedPhone =
+      addressMode === "custom" ? validateBillingInfo() : normalizePhilippinePhone(billingInfo.phone.trim());
     if (!normalizedPhone) {
       addToast("Please correct the highlighted checkout fields.", "error");
       return;
@@ -541,7 +615,13 @@ const Checkout: React.FC = () => {
     setIsProcessing(true);
 
     try {
-      let addressIdForOrder = selectedAddressId;
+      let addressIdForOrder = addressMode === "saved" ? selectedAddressId : null;
+
+      if (addressMode === "saved" && !addressIdForOrder) {
+        addToast("Please select a saved address or switch to custom details.", "error");
+        setIsProcessing(false);
+        return;
+      }
 
       if (!addressIdForOrder) {
         const selectedProvinceOption = provinceOptions.find(
@@ -560,7 +640,7 @@ const Checkout: React.FC = () => {
         );
 
           const addressPayload = {
-          label: "home",
+            label: customAddressLabel,
           recipient_name: `${billingInfo.firstName} ${billingInfo.lastName}`,
           phone: normalizedPhone,
           street_address: billingInfo.address,
@@ -716,6 +796,10 @@ const Checkout: React.FC = () => {
   const shouldIncludeCurrentBarangayOption =
     Boolean(billingInfo.barangay) &&
     !barangayOptions.some((barangay) => barangay.name === billingInfo.barangay);
+  const isUsingSavedAddress = addressMode === "saved";
+  const selectedSavedAddress = savedAddresses.find(
+    (address) => address.id === selectedAddressId,
+  );
 
   return (
     <div className="relative flex min-h-screen flex-col">
@@ -802,7 +886,93 @@ const Checkout: React.FC = () => {
                       <span>Loading your saved address...</span>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-4">
+                      {savedAddresses.length > 0 && (
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                            <label htmlFor="checkout-saved-address" className="block text-sm font-medium text-foreground mb-2">
+                              Saved Billing Address
+                            </label>
+                            <select
+                              id="checkout-saved-address"
+                              value={selectedAddressId ?? ""}
+                              onChange={handleSavedAddressChange}
+                              disabled={addressMode === "custom"}
+                              className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
+                            >
+                              {savedAddresses.map((address) => (
+                                <option key={address.id} value={address.id}>
+                                  {address.label_display} - {address.city}, {address.province}
+                                  {address.is_default ? " (Default)" : ""}
+                                </option>
+                              ))}
+                            </select>
+                            {isUsingSavedAddress && selectedSavedAddress && (
+                              <div className="mt-2 rounded-lg border border-border bg-muted/50 p-3 text-xs text-muted-foreground space-y-1">
+                                <p className="font-medium text-foreground">
+                                  {selectedSavedAddress.recipient_name}
+                                </p>
+                                <p>{selectedSavedAddress.phone}</p>
+                                <p>{selectedSavedAddress.full_address}</p>
+                              </div>
+                            )}
+                            </div>
+                            <div className="flex w-full gap-2 md:pt-7">
+                              <button
+                                type="button"
+                                onClick={() => switchAddressMode("saved")}
+                                className={`flex-1 h-12 px-3 rounded-xl border text-sm font-medium transition-colors ${
+                                  isUsingSavedAddress
+                                    ? "border-primary bg-primary/10 text-primary"
+                                    : "border-border hover:border-primary hover:text-primary"
+                                }`}
+                              >
+                                Use Saved Address
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => switchAddressMode("custom")}
+                                className={`flex-1 h-12 px-3 rounded-xl border text-sm font-medium transition-colors ${
+                                  !isUsingSavedAddress
+                                    ? "border-primary bg-primary/10 text-primary"
+                                    : "border-border hover:border-primary hover:text-primary"
+                                }`}
+                              >
+                                Use Custom Address
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label htmlFor="checkout-address-label" className="block text-sm font-medium text-foreground mb-2">
+                          Address Label *
+                        </label>
+                        <select
+                          id="checkout-address-label"
+                          value={customAddressLabel}
+                          onChange={(e) => setCustomAddressLabel(e.target.value as AddressLabel)}
+                          disabled={isUsingSavedAddress}
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
+                        >
+                          {ADDRESS_LABEL_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                        {!isUsingSavedAddress && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            This label will be used when saving this address from checkout.
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="hidden md:block" aria-hidden="true"></div>
+
                       <div>
                         <label htmlFor="checkout-first-name" className="block text-sm font-medium text-foreground mb-2">
                           First Name *
@@ -814,8 +984,9 @@ const Checkout: React.FC = () => {
                           required
                           value={billingInfo.firstName}
                           onChange={handleInputChange}
+                          disabled={isUsingSavedAddress}
                           title="Use letters only. Numbers are not allowed."
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
                           placeholder="Enter your first name"
                         />
                         {fieldErrors.firstName && (
@@ -834,8 +1005,9 @@ const Checkout: React.FC = () => {
                           required
                           value={billingInfo.lastName}
                           onChange={handleInputChange}
+                          disabled={isUsingSavedAddress}
                           title="Use letters only. Numbers are not allowed."
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
                           placeholder="Enter your last name"
                         />
                         {fieldErrors.lastName && (
@@ -870,11 +1042,12 @@ const Checkout: React.FC = () => {
                           required
                           value={billingInfo.phone}
                           onChange={handleInputChange}
+                          disabled={isUsingSavedAddress}
                           inputMode="numeric"
                           maxLength={11}
                           pattern="[0-9]{11}"
                           title="Phone number must be exactly 11 digits (09XXXXXXXXX)"
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
                           placeholder="09XXXXXXXXX"
                         />
                         {fieldErrors.phone && (
@@ -884,7 +1057,7 @@ const Checkout: React.FC = () => {
 
                       <div className="md:col-span-2">
                         <label htmlFor="checkout-address" className="block text-sm font-medium text-foreground mb-2">
-                          Address *
+                          Street Address / House No. *
                         </label>
                         <input
                           id="checkout-address"
@@ -893,9 +1066,16 @@ const Checkout: React.FC = () => {
                           required
                           value={billingInfo.address}
                           onChange={handleInputChange}
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-                          placeholder="Enter your complete address"
+                          disabled={isUsingSavedAddress}
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
+                          placeholder="e.g. Block 10 Lot 4, Purok 3"
                         />
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Enter street/house details only. Barangay, city, province, and ZIP are selected below.
+                        </p>
+                        {fieldErrors.address && (
+                          <p className="mt-1 text-xs text-red-500">{fieldErrors.address}</p>
+                        )}
                       </div>
 
                       <div>
@@ -908,9 +1088,9 @@ const Checkout: React.FC = () => {
                           required
                           value={billingInfo.city}
                           onChange={handleInputChange}
-                          disabled={!billingInfo.province}
+                          disabled={!billingInfo.province || isUsingSavedAddress}
                           title="Select city based on selected province"
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
                         >
                           <option value="">
                             {!billingInfo.province
@@ -943,9 +1123,9 @@ const Checkout: React.FC = () => {
                           required
                           value={billingInfo.barangay}
                           onChange={handleInputChange}
-                          disabled={!billingInfo.city}
+                          disabled={!billingInfo.city || isUsingSavedAddress}
                           title="Select barangay based on selected city"
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
                         >
                           <option value="">
                             {!billingInfo.city
@@ -978,8 +1158,9 @@ const Checkout: React.FC = () => {
                           required
                           value={billingInfo.province}
                           onChange={handleInputChange}
+                          disabled={isUsingSavedAddress}
                           title="Select your province"
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
                         >
                           <option value="">
                             {loadingProvinces ? "Loading provinces..." : "Select Province"}
@@ -1009,10 +1190,11 @@ const Checkout: React.FC = () => {
                           required
                           value={billingInfo.zipCode}
                           onChange={handleInputChange}
+                          disabled={isUsingSavedAddress}
                           pattern="[0-9]{4}"
                           maxLength={4}
                           title="Philippine ZIP code must be exactly 4 digits"
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
                           placeholder="Enter ZIP code"
                         />
                         {fieldErrors.zipCode && (
@@ -1033,6 +1215,7 @@ const Checkout: React.FC = () => {
                           title="Country"
                           className="w-full h-12 px-4 rounded-xl border border-border bg-muted text-muted-foreground"
                         />
+                      </div>
                       </div>
                     </div>
                   )}
