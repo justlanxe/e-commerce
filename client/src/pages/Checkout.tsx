@@ -40,6 +40,8 @@ type BillingField = keyof BillingInfo;
 type ProvinceOption = {
   name: string;
   code: string;
+  regionName: string;
+  regionCode: string;
   isNcr: boolean;
 };
 
@@ -188,17 +190,28 @@ const Checkout: React.FC = () => {
             .map(async (region) => getProvinces(region.code)),
         );
 
+        const regionNameByCode = new Map(
+          regions.map((region) => [region.code, region.name]),
+        );
+
         const provinces: ProvinceOption[] = provinceGroups
           .flat()
           .map((province) => ({
             name: province.name,
             code: province.code,
+            regionName: regionNameByCode.get(province.regionCode) || "",
+            regionCode: province.regionCode,
             isNcr: false,
           }));
+
+        const ncrRegionName =
+          regionNameByCode.get("130000000") || "National Capital Region";
 
         provinces.push({
           name: "Metro Manila",
           code: "130000000",
+          regionName: ncrRegionName,
+          regionCode: "130000000",
           isNcr: true,
         });
 
@@ -647,12 +660,10 @@ const Checkout: React.FC = () => {
           barangay: billingInfo.barangay,
           city: billingInfo.city,
           province: billingInfo.province,
-          region: billingInfo.province,
+          region: selectedProvinceOption.regionName || selectedProvinceOption.name,
           postal_code: billingInfo.zipCode,
           country: billingInfo.country,
-          region_code: selectedProvinceOption.isNcr
-            ? selectedProvinceOption.code
-            : "",
+          region_code: selectedProvinceOption.regionCode,
           province_code: selectedProvinceOption.isNcr
             ? ""
             : selectedProvinceOption.code,
@@ -662,20 +673,7 @@ const Checkout: React.FC = () => {
           notes: "",
           };
 
-          console.log("[Checkout] Creating address with payload:", addressPayload);
-
-          let newAddress;
-          try {
-            newAddress = await apiService.addresses.create(addressPayload);
-            console.log("[Checkout] Address created successfully:", newAddress);
-          } catch (addressErr: unknown) {
-            console.error("[Checkout] Address creation failed:", addressErr);
-            const addressError = addressErr as {
-              response?: { data?: unknown };
-            };
-            console.error("[Checkout] Address error response:", addressError?.response?.data);
-            throw addressErr;
-          }
+          const newAddress = await apiService.addresses.create(addressPayload);
         addressIdForOrder = newAddress.id;
       }
 

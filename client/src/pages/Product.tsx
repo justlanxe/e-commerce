@@ -559,6 +559,7 @@ const Product: React.FC = () => {
                   −
                 </button>
                 <input
+                  id="product-quantity"
                   type="number"
                   value={quantity}
                   onChange={(e) => {
@@ -568,6 +569,8 @@ const Product: React.FC = () => {
                   }}
                   min={1}
                   max={getMaxQuantity()}
+                  aria-label="Quantity"
+                  title="Quantity"
                   className="w-16 text-center text-lg font-bold py-2 rounded-full border-2 border-border bg-transparent text-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary focus:shadow-md transition-all duration-300 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                 />
                 <button
