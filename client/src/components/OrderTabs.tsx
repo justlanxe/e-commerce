@@ -143,6 +143,9 @@ export default function OrderTabs() {
   const [showStatusMenuOrderId, setShowStatusMenuOrderId] = useState<
     number | null
   >(null);
+  const [processingOrderActionId, setProcessingOrderActionId] = useState<
+    number | null
+  >(null);
   const { addToast } = useToast();
 
   // Fetch orders from backend
@@ -194,6 +197,50 @@ export default function OrderTabs() {
   const handleReviewSuccess = async () => {
     await fetchOrders();
     setReviewingItem(null);
+  };
+
+  const handlePayNow = async (order: OrderResponse) => {
+    setProcessingOrderActionId(order.id);
+    try {
+      await apiService.payOrderNow(order.id, {
+        payment_method: order.payment_method || "gcash",
+      });
+      addToast("Payment recorded successfully. Order moved to To Ship.", "success");
+      await fetchOrders();
+    } catch (err) {
+      console.error("Failed to process payment:", err);
+      addToast("Unable to process payment for this order.", "error");
+    } finally {
+      setProcessingOrderActionId(null);
+    }
+  };
+
+  const handleRequestReturn = async (order: OrderResponse) => {
+    setProcessingOrderActionId(order.id);
+    try {
+      await apiService.requestOrderReturn(order.id);
+      addToast("Return request submitted. Order moved to Return/Refund.", "success");
+      await fetchOrders();
+    } catch (err) {
+      console.error("Failed to request return:", err);
+      addToast("Unable to submit return request for this order.", "error");
+    } finally {
+      setProcessingOrderActionId(null);
+    }
+  };
+
+  const handleConfirmReceived = async (order: OrderResponse) => {
+    setProcessingOrderActionId(order.id);
+    try {
+      await apiService.confirmOrderReceived(order.id);
+      addToast("Order marked as received successfully.", "success");
+      await fetchOrders();
+    } catch (err) {
+      console.error("Failed to confirm received order:", err);
+      addToast("Unable to confirm this order as received.", "error");
+    } finally {
+      setProcessingOrderActionId(null);
+    }
   };
 
   const getFilteredOrders = () => {
@@ -303,6 +350,7 @@ export default function OrderTabs() {
             const hasUnreviewedItems = order.items.some((i) => !i.has_review);
             const isUpdatingThisOrder = updatingStatusOrderId === order.id;
             const showStatusMenuForThis = showStatusMenuOrderId === order.id;
+            const isProcessingOrderAction = processingOrderActionId === order.id;
 
             return (
               <div
@@ -473,13 +521,21 @@ export default function OrderTabs() {
                         )}
 
                         {tabStatus === "to_pay" && (
-                          <button className="px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:brightness-95 transition-all">
-                            Pay Now
+                          <button
+                            onClick={() => handlePayNow(order)}
+                            disabled={isProcessingOrderAction}
+                            className="px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:brightness-95 transition-all disabled:opacity-60"
+                          >
+                            {isProcessingOrderAction ? "Processing..." : "Pay Now"}
                           </button>
                         )}
                         {tabStatus === "to_receive" && (
-                          <button className="px-4 py-2 rounded-full bg-green-600 text-white text-sm font-medium hover:bg-green-700 transition-all">
-                            Confirm Received
+                          <button
+                            onClick={() => handleConfirmReceived(order)}
+                            disabled={isProcessingOrderAction}
+                            className="px-4 py-2 rounded-full bg-green-600 text-white text-sm font-medium hover:bg-green-700 transition-all disabled:opacity-60"
+                          >
+                            {isProcessingOrderAction ? "Processing..." : "Confirm Received"}
                           </button>
                         )}
                         {(tabStatus === "delivered" ||
@@ -503,6 +559,13 @@ export default function OrderTabs() {
                             )}
                             <button className="px-4 py-2 rounded-full border border-border text-foreground text-sm font-medium hover:bg-muted transition-all">
                               Buy Again
+                            </button>
+                            <button
+                              onClick={() => handleRequestReturn(order)}
+                              disabled={isProcessingOrderAction}
+                              className="px-4 py-2 rounded-full border border-border text-foreground text-sm font-medium hover:bg-muted transition-all disabled:opacity-60"
+                            >
+                              {isProcessingOrderAction ? "Submitting..." : "Request Return"}
                             </button>
                           </>
                         )}

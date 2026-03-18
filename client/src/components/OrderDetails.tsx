@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import {
   X,
-  ArrowLeft,
   MapPin,
   Truck,
   Clock,
@@ -128,6 +127,7 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
   );
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [showStatusMenu, setShowStatusMenu] = useState(false);
+  const [processingOrderAction, setProcessingOrderAction] = useState(false);
   const statusMenuRef = useRef<HTMLDivElement>(null);
   const { addToast } = useToast();
 
@@ -178,7 +178,61 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
     setReviewingItem(null);
   };
 
+  const handlePayNow = async () => {
+    setProcessingOrderAction(true);
+    try {
+      await apiService.payOrderNow(order.id, {
+        payment_method: order.payment_method || "gcash",
+      });
+      addToast("Payment recorded successfully. Order moved to To Ship.", "success");
+      if (onOrderUpdated) {
+        onOrderUpdated();
+      }
+      onClose();
+    } catch (err) {
+      console.error("Failed to process payment:", err);
+      addToast("Unable to process payment for this order.", "error");
+    } finally {
+      setProcessingOrderAction(false);
+    }
+  };
+
+  const handleRequestReturn = async () => {
+    setProcessingOrderAction(true);
+    try {
+      await apiService.requestOrderReturn(order.id);
+      addToast("Return request submitted. Order moved to Return/Refund.", "success");
+      if (onOrderUpdated) {
+        onOrderUpdated();
+      }
+      onClose();
+    } catch (err) {
+      console.error("Failed to request return:", err);
+      addToast("Unable to submit return request for this order.", "error");
+    } finally {
+      setProcessingOrderAction(false);
+    }
+  };
+
+  const handleConfirmReceived = async () => {
+    setProcessingOrderAction(true);
+    try {
+      await apiService.confirmOrderReceived(order.id);
+      addToast("Order marked as received successfully.", "success");
+      if (onOrderUpdated) {
+        onOrderUpdated();
+      }
+      onClose();
+    } catch (err) {
+      console.error("Failed to confirm received order:", err);
+      addToast("Unable to confirm this order as received.", "error");
+    } finally {
+      setProcessingOrderAction(false);
+    }
+  };
+
   const tabStatus = backendStatusToTab[order.status] || "to_pay";
+  const canRequestReturn = tabStatus === "completed";
   const showMap =
     tabStatus === "to_receive" ||
     tabStatus === "completed" ||
@@ -345,7 +399,6 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-border">
           <div className="flex items-center gap-3">
-            <ArrowLeft className="w-5 h-5 text-muted-foreground" />
             <div>
               <h2 className="text-xl font-semibold text-foreground">
                 Order Details
@@ -371,6 +424,8 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
             </span>
             <button
               onClick={onClose}
+              title="Close order details"
+              aria-label="Close order details"
               className="size-8 rounded-lg hover:bg-muted transition-colors flex items-center justify-center text-muted-foreground hover:text-foreground"
             >
               <X className="w-4 h-4" />
@@ -635,17 +690,29 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
             <h3 className="font-semibold text-foreground mb-3">
               Support Center
             </h3>
-            <div className="flex items-center justify-between p-4 bg-muted/30 rounded-lg cursor-pointer hover:bg-muted/50 transition-colors">
+            <button
+              type="button"
+              onClick={handleRequestReturn}
+              disabled={!canRequestReturn || processingOrderAction}
+              className="w-full flex items-center justify-between p-4 bg-muted/30 rounded-lg hover:bg-muted/50 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+            >
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 bg-red-500 rounded-full flex items-center justify-center">
                   <Phone className="w-4 h-4 text-white" />
                 </div>
                 <span className="font-medium text-foreground">
-                  Request for Return/Refund
+                  {processingOrderAction
+                    ? "Submitting return request..."
+                    : "Request for Return/Refund"}
                 </span>
               </div>
               <ChevronRight className="w-5 h-5 text-muted-foreground" />
-            </div>
+            </button>
+            {!canRequestReturn && (
+              <p className="text-xs text-muted-foreground mt-2">
+                Return requests are available once the order is delivered.
+              </p>
+            )}
           </div>
 
           {/* Action Buttons */}
@@ -715,13 +782,21 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
             )}
 
             {tabStatus === "to_receive" && (
-              <button className="flex-1 py-3 px-4 rounded-lg bg-green-600 text-white font-medium hover:bg-green-700 transition-colors">
-                Order Received
+              <button
+                onClick={handleConfirmReceived}
+                disabled={processingOrderAction}
+                className="flex-1 py-3 px-4 rounded-lg bg-green-600 text-white font-medium hover:bg-green-700 transition-colors disabled:opacity-60"
+              >
+                {processingOrderAction ? "Processing..." : "Order Received"}
               </button>
             )}
             {tabStatus === "to_pay" && (
-              <button className="flex-1 py-3 px-4 rounded-lg bg-primary text-primary-foreground font-medium hover:brightness-95 transition-all">
-                Pay Now
+              <button
+                onClick={handlePayNow}
+                disabled={processingOrderAction}
+                className="flex-1 py-3 px-4 rounded-lg bg-primary text-primary-foreground font-medium hover:brightness-95 transition-all disabled:opacity-60"
+              >
+                {processingOrderAction ? "Processing..." : "Pay Now"}
               </button>
             )}
             <button

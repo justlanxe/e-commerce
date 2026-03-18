@@ -572,6 +572,108 @@ class OrderViewSet(viewsets.GenericViewSet):
         if invalid_items:
             payload['skipped_items'] = invalid_items
         return Response(payload, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['post'], url_path='pay-now')
+    def pay_now(self, request, pk=None):
+        """Allow customers to pay orders that are waiting for payment."""
+        try:
+            order = Order.objects.get(id=pk, user=request.user)
+        except Order.DoesNotExist:
+            return Response(
+                {'error': 'Order not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        payable_statuses = {'pending', 'confirmed'}
+        if order.status not in payable_statuses:
+            return Response(
+                {
+                    'error': f'Order cannot be paid in its current status ({order.status})',
+                    'status': order.status,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        payment_method = request.data.get('payment_method')
+        payment_id = request.data.get('payment_id')
+
+        order.status = 'paid'
+        order.paid_at = timezone.now()
+        if isinstance(payment_method, str) and payment_method.strip():
+            order.payment_method = payment_method.strip()
+        if isinstance(payment_id, str) and payment_id.strip():
+            order.payment_id = payment_id.strip()
+        order.save(update_fields=['status', 'paid_at', 'payment_method', 'payment_id', 'updated_at'])
+
+        serializer = OrderSerializer(order)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=['post'], url_path='request-return')
+    def request_return(self, request, pk=None):
+        """Allow customers to request a return/refund for delivered orders."""
+        try:
+            order = Order.objects.get(id=pk, user=request.user)
+        except Order.DoesNotExist:
+            return Response(
+                {'error': 'Order not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        if order.status != 'delivered':
+            return Response(
+                {
+                    'error': f'Return requests are only allowed for delivered orders (current: {order.status})',
+                    'status': order.status,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        reason = request.data.get('reason', '')
+        reason_text = reason.strip() if isinstance(reason, str) else ''
+        if reason_text:
+            prefix = 'Return request reason:'
+            existing_notes = order.customer_notes or ''
+            order.customer_notes = f"{existing_notes}\n{prefix} {reason_text}".strip()
+
+        # Current status model has no separate return-requested state.
+        # Use refunded so the order moves under Return/Refund tab.
+        order.status = 'refunded'
+        order.save(update_fields=['status', 'customer_notes', 'updated_at'])
+
+        serializer = OrderSerializer(order)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=['post'], url_path='confirm-received')
+    def confirm_received(self, request, pk=None):
+        """Allow customers to confirm that a shipped order was received."""
+        try:
+            order = Order.objects.get(id=pk, user=request.user)
+        except Order.DoesNotExist:
+            return Response(
+                {'error': 'Order not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        if order.status == 'delivered':
+            serializer = OrderSerializer(order)
+            return Response(serializer.data)
+
+        if order.status != 'shipped':
+            return Response(
+                {
+                    'error': f'Order cannot be confirmed as received in its current status ({order.status})',
+                    'status': order.status,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        order.status = 'delivered'
+        if not order.delivered_at:
+            order.delivered_at = timezone.now()
+        order.save(update_fields=['status', 'delivered_at', 'updated_at'])
+
+        serializer = OrderSerializer(order)
+        return Response(serializer.data)
     
     @action(detail=True, methods=['post'], url_path='mark-delivered')
     def mark_delivered(self, request, pk=None):
