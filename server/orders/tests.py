@@ -6,7 +6,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from ecommerce.serializers import UserAddressCreateUpdateSerializer
-from orders.models import Cart, CartItem, OrderItem
+from orders.models import Cart, CartItem, Order, OrderItem
 from products.models import Category, Product, ProductVariant
 from users.models import UserAddress
 
@@ -63,6 +63,26 @@ class CustomerFlowOrderTests(TestCase):
         )
 
         self.cart = Cart.objects.create(user=self.user)
+
+    def _create_order(self, status: str = "pending") -> Order:
+        return Order.objects.create(
+            user=self.user,
+            status=status,
+            subtotal=Decimal("199.00"),
+            shipping_cost=Decimal("0.00"),
+            total=Decimal("199.00"),
+            shipping_address=self.address,
+            shipping_recipient_name=self.address.recipient_name,
+            shipping_phone=self.address.phone,
+            shipping_street_address=self.address.street_address,
+            shipping_barangay=self.address.barangay,
+            shipping_city=self.address.city,
+            shipping_province=self.address.province,
+            shipping_region=self.address.region,
+            shipping_postal_code=self.address.postal_code,
+            shipping_country=self.address.country,
+            payment_method="gcash",
+        )
 
     def test_create_order_only_processes_selected_cart_items(self):
         red_item = CartItem.objects.create(
@@ -155,6 +175,83 @@ class CustomerFlowOrderTests(TestCase):
         remaining_ids = set(self.cart.items.values_list("id", flat=True))
         self.assertIn(invalid_item.id, remaining_ids)
         self.assertNotIn(valid_item.id, remaining_ids)
+
+    def test_pay_now_updates_pending_order_to_paid(self):
+        order = self._create_order(status="pending")
+
+        response = self.client.post(
+            f"/api/orders/{order.id}/pay-now/",
+            {"payment_method": "gcash", "payment_id": "TXN-123"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        order.refresh_from_db()
+        self.assertEqual(order.status, "paid")
+        self.assertIsNotNone(order.paid_at)
+        self.assertEqual(order.payment_id, "TXN-123")
+
+    def test_pay_now_rejects_non_payable_status(self):
+        order = self._create_order(status="shipped")
+
+        response = self.client.post(
+            f"/api/orders/{order.id}/pay-now/",
+            {"payment_method": "gcash"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("error", response.data)
+
+    def test_request_return_updates_delivered_order_to_refunded(self):
+        order = self._create_order(status="delivered")
+
+        response = self.client.post(
+            f"/api/orders/{order.id}/request-return/",
+            {"reason": "Wrong size delivered"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        order.refresh_from_db()
+        self.assertEqual(order.status, "refunded")
+        self.assertIn("Return request reason:", order.customer_notes)
+
+    def test_request_return_rejects_non_delivered_status(self):
+        order = self._create_order(status="processing")
+
+        response = self.client.post(
+            f"/api/orders/{order.id}/request-return/",
+            {"reason": "Changed mind"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("error", response.data)
+
+    def test_confirm_received_updates_shipped_order_to_delivered(self):
+        order = self._create_order(status="shipped")
+
+        response = self.client.post(
+            f"/api/orders/{order.id}/confirm-received/",
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        order.refresh_from_db()
+        self.assertEqual(order.status, "delivered")
+        self.assertIsNotNone(order.delivered_at)
+
+    def test_confirm_received_rejects_non_shipped_status(self):
+        order = self._create_order(status="processing")
+
+        response = self.client.post(
+            f"/api/orders/{order.id}/confirm-received/",
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("error", response.data)
 
 
 class UserAddressSerializerValidationTests(TestCase):

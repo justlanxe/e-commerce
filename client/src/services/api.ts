@@ -682,6 +682,27 @@ export const apiService = {
     return transformOrder(response.data);
   },
 
+  payOrderNow: async (
+    orderId: number,
+    payload?: { payment_method?: string; payment_id?: string },
+  ): Promise<OrderResponse> => {
+    const response = await api.post(`/orders/${orderId}/pay-now/`, payload || {});
+    return transformOrder(response.data);
+  },
+
+  requestOrderReturn: async (
+    orderId: number,
+    payload?: { reason?: string },
+  ): Promise<OrderResponse> => {
+    const response = await api.post(`/orders/${orderId}/request-return/`, payload || {});
+    return transformOrder(response.data);
+  },
+
+  confirmOrderReceived: async (orderId: number): Promise<OrderResponse> => {
+    const response = await api.post(`/orders/${orderId}/confirm-received/`);
+    return transformOrder(response.data);
+  },
+
   // Wishlist API
   getWishlist: async (): Promise<WishlistItem[]> => {
     const response = await api.get("/wishlist/");
