@@ -440,6 +440,7 @@ export interface WishlistItem {
   product_price: number;
   product_image?: string;
   product_category?: string;
+  product_description?: string;
   added_at: string;
 }
 

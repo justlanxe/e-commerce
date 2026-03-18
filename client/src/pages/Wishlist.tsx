@@ -17,6 +17,7 @@ const Wishlist: React.FC = () => {
     window.scrollTo(0, 0);
   }, []);
 
+  
   const handleRemove = async (itemId: number) => {
     try {
       await removeFromWishlist(itemId);
@@ -28,16 +29,16 @@ const Wishlist: React.FC = () => {
 
   const handleAddToCart = async (item: {
     product_id: number;
-    product_name: string;
-    product_price: number;
+    product_name?: string;
+    product_price?: number;
     product_image?: string;
   }) => {
     try {
       await addToCart({
-        id: `${item.product_id}`,
-        productId: item.product_id,
-        name: item.product_name,
-        price: item.product_price,
+        id: `${item.product_id ?? item}`,
+        productId: item.product_id ?? item,
+        name: item.product_name || "Unnamed product",
+        price: Number(item.product_price) || 0,
         quantity: 1,
         image: item.product_image,
         isPersonalized: false,
@@ -48,7 +49,8 @@ const Wishlist: React.FC = () => {
     }
   };
 
-  const handleGoToProduct = (productId: number) => {
+  const handleGoToProduct = (productId?: number) => {
+    if (!productId) return;
     navigate(`/product/${productId}`);
   };
 
@@ -92,7 +94,7 @@ const Wishlist: React.FC = () => {
       </section>
 
       <div className="flex-grow max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12 w-full">
-        {wishlistItems.length === 0 ? (
+                {wishlistItems.length === 0 ? (
           <div className="text-center py-20 bg-card rounded-2xl border border-border">
             <Heart className="mx-auto h-20 w-20 text-muted-foreground mb-6" />
             <h2 className="text-2xl font-semibold text-foreground mb-2">
@@ -112,7 +114,7 @@ const Wishlist: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
             {wishlistItems.map((item) => (
               <div
-                key={item.id}
+                key={item.id ?? item.product_id}
                 className="group bg-card rounded-2xl border border-border overflow-hidden hover:shadow-xl hover:scale-[1.02] transition-all duration-300"
               >
                 {/* Product Image */}
@@ -151,10 +153,15 @@ const Wishlist: React.FC = () => {
                     className="font-semibold text-foreground text-lg mb-2 cursor-pointer hover:text-primary transition-colors line-clamp-2 min-h-[3.5rem]"
                     onClick={() => handleGoToProduct(item.product_id)}
                   >
-                    {item.product_name}
+                    {item.product_name || "Unnamed product"}
                   </h3>
+                  {item && (
+                    <p className="text-sm text-muted-foreground line-clamp-2 mb-3">
+                      {item.product_description}
+                    </p>
+                  )}
                   <p className="text-2xl font-bold text-primary mb-4">
-                    ₱{item.product_price.toFixed(2)}
+                    ₱{(Number(item.product_price) || 0).toFixed(2)}
                   </p>
 
                   {/* Actions */}
