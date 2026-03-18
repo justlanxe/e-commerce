@@ -45,7 +45,7 @@ const Wishlist: React.FC = () => {
       });
       addToast("Added to cart", "success");
     } catch {
-      addToast("Failed to add to cart!", "error");
+      addToast("Failed to add to cart", "error");
     }
   };
 

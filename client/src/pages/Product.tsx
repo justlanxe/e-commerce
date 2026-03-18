@@ -119,7 +119,7 @@ const Product: React.FC = () => {
         }
       } catch (error) {
         console.error("Error fetching product:", error);
-        addToast("Failed to load product", "error");
+        addToast("Failed to load product.", "error");
       } finally {
         setLoading(false);
       }

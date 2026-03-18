@@ -127,7 +127,7 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
           return newItem;
         } catch (err) {
           console.error("Error adding to local wishlist:", err);
-          setError("Failed to add to wishlist");
+          setError("Failed to add to wishlist.");
           throw err;
         } finally {
           setIsLoading(false);
