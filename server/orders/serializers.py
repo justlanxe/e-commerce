@@ -27,11 +27,8 @@ class CartItemSerializer(serializers.ModelSerializer):
     
     def get_variant_info(self, obj):
         if obj.variant:
-            parts = []
-            if obj.variant.color:
-                parts.append(obj.variant.color)
-            if obj.variant.size:
-                parts.append(obj.variant.size)
+            attrs = obj.variant.attributes or {}
+            parts = [str(value) for value in attrs.values() if value]
             return ' - '.join(parts) if parts else None
         return None
 
