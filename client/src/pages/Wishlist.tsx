@@ -35,8 +35,8 @@ const Wishlist: React.FC = () => {
   }) => {
     try {
       await addToCart({
-        id: `${item.product_id ?? item.id}`,
-        productId: item.product_id ?? item.id,
+        id: `${item.product_id ?? item}`,
+        productId: item.product_id ?? item,
         name: item.product_name || "Unnamed product",
         price: Number(item.product_price) || 0,
         quantity: 1,
@@ -155,7 +155,7 @@ const Wishlist: React.FC = () => {
                   >
                     {item.product_name || "Unnamed product"}
                   </h3>
-                  {item.product_description && (
+                  {item && (
                     <p className="text-sm text-muted-foreground line-clamp-2 mb-3">
                       {item.product_description}
                     </p>
