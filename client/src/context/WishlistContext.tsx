@@ -12,7 +12,7 @@ import type { WishlistItem } from "../services/api";
 
 interface WishlistContextType {
   wishlistItems: WishlistItem[];
-  addToWishlist: (productId: number) => Promise<void>;
+  addToWishlist: (productId: number, productInfo?: Partial<WishlistItem>) => Promise<WishlistItem | void>;
   removeFromWishlist: (itemId: number) => Promise<void>;
   isInWishlist: (productId: number) => boolean;
   isLoading: boolean;
@@ -31,10 +31,47 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Fetch wishlist from backend
+  // Fetch wishlist from backend or localStorage
+  const LOCAL_KEY = "local_wishlist";
   const fetchWishlist = useCallback(async () => {
     if (!user) {
-      setWishlistItems([]);
+      // Load wishlist from localStorage for guest users (normalize older shapes)
+      try {
+        const raw = localStorage.getItem(LOCAL_KEY);
+        if (raw) {
+          const parsedRaw = JSON.parse(raw);
+          // Ensure parsed value is an array
+          if (Array.isArray(parsedRaw)) {
+            const normalized = (parsedRaw as WishlistItem[]).map((it) => ({
+              ...it,
+              product_price: Number((it as any).product_price) || 0,
+              product_description: (it as any).product_description || undefined,
+            }));
+            setWishlistItems(normalized);
+          } else if (
+            parsedRaw &&
+            typeof parsedRaw === "object" &&
+            Array.isArray((parsedRaw as any).items)
+          ) {
+            // older shape { items: [...] }
+            const normalized = (parsedRaw as any).items.map((it: any) => ({
+              ...it,
+              product_price: Number(it.product_price) || 0,
+              product_description: it.product_description || undefined,
+            }));
+            setWishlistItems(normalized as WishlistItem[]);
+          } else {
+            // Not an array - reset to empty to avoid rendering errors
+            console.warn("local_wishlist is not an array, resetting");
+            setWishlistItems([]);
+          }
+        } else {
+          setWishlistItems([]);
+        }
+      } catch (err) {
+        console.error("Error reading local wishlist:", err);
+        setWishlistItems([]);
+      }
       return;
     }
 
@@ -58,17 +95,52 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // Add item to wishlist
   const addToWishlist = useCallback(
-    async (productId: number) => {
+    async (productId: number, productInfo?: Partial<WishlistItem>) => {
+      // Guest user: persist locally
       if (!user) {
-        setError("Please log in to add items to wishlist");
-        return;
+        setIsLoading(true);
+        setError(null);
+        try {
+          const newItem: WishlistItem = {
+            id: Date.now(),
+            product_id: productId,
+            product_name: productInfo?.product_name || "Unknown Product",
+            product_price: Number(productInfo?.product_price) || 0,
+            product_image: productInfo?.product_image || undefined,
+            product_category: productInfo?.product_category || undefined,
+            // store description if provided
+            product_description: productInfo?.product_description || undefined,
+            added_at: new Date().toISOString(),
+          };
+
+          setWishlistItems((prev) => {
+            if (prev.some((it) => it.product_id === productId)) return prev;
+            const updated = [...prev, newItem];
+            try {
+              localStorage.setItem(LOCAL_KEY, JSON.stringify(updated));
+            } catch (e) {
+              console.error("Error saving local wishlist:", e);
+            }
+            return updated;
+          });
+
+          return newItem;
+        } catch (err) {
+          console.error("Error adding to local wishlist:", err);
+          setError("Failed to add to wishlist");
+          throw err;
+        } finally {
+          setIsLoading(false);
+        }
       }
 
+      // Authenticated user: call backend
       setIsLoading(true);
       setError(null);
       try {
         const newItem = await apiService.addToWishlist(productId);
         setWishlistItems((prev) => [...prev, newItem]);
+        return newItem;
       } catch (err: unknown) {
         console.error("Error adding to wishlist:", err);
         setError(
@@ -86,8 +158,31 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
   // Remove item from wishlist
   const removeFromWishlist = useCallback(
     async (itemId: number) => {
-      if (!user) return;
+      // Guest user: remove from localStorage
+      if (!user) {
+        setIsLoading(true);
+        setError(null);
+        try {
+          setWishlistItems((prev) => {
+            const updated = prev.filter((item) => item.id !== itemId);
+            try {
+              localStorage.setItem(LOCAL_KEY, JSON.stringify(updated));
+            } catch (e) {
+              console.error("Error saving local wishlist:", e);
+            }
+            return updated;
+          });
+          return;
+        } catch (err) {
+          console.error("Error removing from local wishlist:", err);
+          setError("Failed to remove from wishlist");
+          throw err;
+        } finally {
+          setIsLoading(false);
+        }
+      }
 
+      // Authenticated user: call backend
       setIsLoading(true);
       setError(null);
       try {
