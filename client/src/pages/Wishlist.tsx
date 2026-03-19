@@ -150,7 +150,7 @@ const Wishlist: React.FC = () => {
                 {/* Product Info */}
                 <div className="p-5">
                   <h3
-                    className="font-semibold text-foreground text-lg mb-2 cursor-pointer hover:text-primary transition-colors line-clamp-2 min-h-[3.5rem]"
+                    className="font-semibold text-foreground text-lg mb-2 cursor-pointer hover:text-primary transition-colors line-clamp-2 min-h-[2.5rem]"
                     onClick={() => handleGoToProduct(item.product_id)}
                   >
                     {item.product_name || "Unnamed product"}
@@ -160,7 +160,7 @@ const Wishlist: React.FC = () => {
                       {item.product_description}
                     </p>
                   )}
-                  <p className="text-2xl font-bold text-primary mb-4">
+                  <p className="text-2xl font-bold text-primary mb-5">
                     ₱{(Number(item.product_price) || 0).toFixed(2)}
                   </p>
 

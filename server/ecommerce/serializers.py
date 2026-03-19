@@ -390,11 +390,12 @@ class WishlistItemSerializer(serializers.ModelSerializer):
     product_image = serializers.CharField(source='product.image_url', read_only=True)
     product_price = serializers.DecimalField(source='product.base_price', max_digits=10, decimal_places=2, read_only=True)
     product_category = serializers.CharField(source='product.category.name', read_only=True)
+    product_description = serializers.CharField(source='product.description', read_only=True)
     
     class Meta:
         model = WishlistItem
         fields = ['id', 'product_id', 'product_name', 'product_image', 'product_price', 
-                  'product_category', 'added_at']
+                  'product_category', 'product_description', 'added_at']
         read_only_fields = ['id', 'added_at']
 
 

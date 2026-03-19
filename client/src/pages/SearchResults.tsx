@@ -17,19 +17,57 @@ const SearchResults: React.FC = () => {
     window.scrollTo(0, 0);
   }, [query]);
 
-  // Fetch search results from API
+  // Fetch search results from API with frontend fallback partial matching
   useEffect(() => {
     const fetchResults = async () => {
-      if (!query.trim()) {
+      const trimmedQuery = query.trim();
+
+      if (!trimmedQuery) {
         setResults([]);
         return;
       }
+
       try {
         setLoading(true);
-        const data = await apiService.getProducts({ search: query });
-        setResults(data);
+
+        const apiResults = await apiService.getProducts({ search: trimmedQuery });
+
+        if (apiResults.length > 0) {
+          setResults(apiResults);
+          return;
+        }
+
+        const allProducts = await apiService.getProducts({ page_size: 1000 });
+        const normalizedQuery = trimmedQuery.toLowerCase();
+
+        const filteredProducts = allProducts.filter((product) => {
+          const categoryText =
+            typeof product.category === "string" ? product.category : "";
+
+          return [product.name, product.description, categoryText].some((value) =>
+            value.toLowerCase().includes(normalizedQuery),
+          );
+        });
+
+        setResults(filteredProducts);
       } catch {
-        setResults([]);
+        try {
+          const allProducts = await apiService.getProducts({ page_size: 1000 });
+          const normalizedQuery = trimmedQuery.toLowerCase();
+
+          const filteredProducts = allProducts.filter((product) => {
+            const categoryText =
+              typeof product.category === "string" ? product.category : "";
+
+            return [product.name, product.description, categoryText].some(
+              (value) => value.toLowerCase().includes(normalizedQuery),
+            );
+          });
+
+          setResults(filteredProducts);
+        } catch {
+          setResults([]);
+        }
       } finally {
         setLoading(false);
       }
