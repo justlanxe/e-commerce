@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   LogOut,
   Edit3,
@@ -11,6 +11,8 @@ import {
   ArrowLeft,
   Mail,
   Phone,
+  Loader,
+  AlertCircle,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import Header from "../components/Header";
@@ -19,54 +21,79 @@ import OrderTabs from "../components/OrderTabs";
 import ProfileInfo from "../components/ProfileInfo";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
+import { apiService } from "../services/api";
 
 interface SavedDesign {
-  id: string;
+  id: number;
   name: string;
-  thumbnail: string;
-  createdAt: string;
-  modifiedAt: string;
+  product_type: string;
+  thumbnail_url: string;
+  created_at: string;
+  updated_at: string;
+  is_draft: boolean;
 }
-
-import { CATEGORY_IMAGES } from "../config/images";
-
-const mockDesigns: SavedDesign[] = [
-  {
-    id: "DESIGN-001",
-    name: "Chopping Board Engraving",
-    thumbnail: CATEGORY_IMAGES.choppingBoards,
-    createdAt: "2024-01-10",
-    modifiedAt: "2024-01-12",
-  },
-  {
-    id: "DESIGN-002",
-    name: "Cheese Tag Labels",
-    thumbnail: CATEGORY_IMAGES.cheeseTags,
-    createdAt: "2024-01-05",
-    modifiedAt: "2024-01-08",
-  },
-  {
-    id: "DESIGN-003",
-    name: "Knife Handle Design",
-    thumbnail: CATEGORY_IMAGES.kitchenKnives,
-    createdAt: "2024-01-01",
-    modifiedAt: "2024-01-02",
-  },
-];
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { user, signOut } = useAuth();
+  const { user, signOut, loading } = useAuth();
   const { addToast } = useToast();
   const [activeTab, setActiveTab] = useState<"profile" | "orders" | "designs">(
     "profile",
   );
-  const [deletingDesignId, setDeletingDesignId] = useState<string | null>(null);
+  const [designs, setDesigns] = useState<SavedDesign[]>([]);
+  const [loadingDesigns, setLoadingDesigns] = useState(false);
+  const [designsError, setDesignsError] = useState<string | null>(null);
+  const [deletingDesignId, setDeletingDesignId] = useState<number | null>(null);
+  const [deletingDesignLoading, setDeletingDesignLoading] = useState(false);
 
   // Scroll to top on page load
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
+
+  const fetchDesigns = useCallback(async () => {
+    if (loading) {
+      return;
+    }
+
+    if (!user) {
+      setDesigns([]);
+      setDesignsError("Please log in again to load your saved designs.");
+      return;
+    }
+
+    setLoadingDesigns(true);
+    setDesignsError(null);
+    try {
+      const response = await apiService.designs.list();
+      if (response.results) {
+        setDesigns(response.results);
+      } else if (Array.isArray(response)) {
+        setDesigns(response);
+      } else {
+        setDesigns([]);
+      }
+    } catch (error: any) {
+      console.error("Error loading designs:", error);
+
+      const status = error?.response?.status;
+      if (status === 401 || status === 403) {
+        setDesignsError("Session expired. Please log in again, then retry.");
+      } else {
+        setDesignsError("Failed to load saved designs.");
+      }
+
+      setDesigns([]);
+    } finally {
+      setLoadingDesigns(false);
+    }
+  }, [loading, user]);
+
+  useEffect(() => {
+    if (activeTab === "designs" && !loading) {
+      fetchDesigns();
+    }
+  }, [activeTab, loading, fetchDesigns]);
 
   const handleLogout = async () => {
     try {
@@ -78,13 +105,24 @@ export default function Dashboard() {
     }
   };
 
-  const handleEditDesign = (designId: string) => {
+  const handleEditDesign = (designId: number) => {
     navigate(`/design?design=${designId}`);
   };
 
-  const handleDeleteDesign = () => {
-    addToast("Design deleted successfully", "success");
-    setDeletingDesignId(null);
+  const handleDeleteDesign = async () => {
+    if (!deletingDesignId) return;
+    setDeletingDesignLoading(true);
+    try {
+      await apiService.designs.delete(deletingDesignId);
+      setDesigns((prev) => prev.filter((design) => design.id !== deletingDesignId));
+      addToast("Design deleted successfully", "success");
+      setDeletingDesignId(null);
+    } catch (error) {
+      console.error("Failed to delete design:", error);
+      addToast("Failed to delete design", "error");
+    } finally {
+      setDeletingDesignLoading(false);
+    }
   };
 
   const tabs = [
@@ -202,7 +240,33 @@ export default function Dashboard() {
                 </button>
               </div>
 
-              {mockDesigns.length === 0 ? (
+              {loadingDesigns && (
+                <div className="bg-card border border-border rounded-2xl p-12 text-center">
+                  <div className="flex items-center justify-center gap-3 text-muted-foreground">
+                    <Loader className="w-5 h-5 animate-spin" />
+                    Loading your saved designs...
+                  </div>
+                </div>
+              )}
+
+              {!loadingDesigns && designsError && (
+                <div className="bg-red-50 border border-red-200 rounded-2xl p-6">
+                  <div className="flex items-start gap-3">
+                    <AlertCircle className="w-5 h-5 text-red-600 mt-0.5" />
+                    <div>
+                      <p className="text-sm text-red-700">{designsError}</p>
+                      <button
+                        onClick={fetchDesigns}
+                        className="mt-3 px-4 py-2 rounded-md bg-red-100 text-red-700 text-sm font-medium hover:bg-red-200 transition-colors"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {!loadingDesigns && !designsError && designs.length === 0 ? (
                 <div className="bg-card border border-border rounded-2xl p-12 text-center">
                   <div className="size-16 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-4">
                     <Palette className="w-8 h-8 text-primary" />
@@ -222,23 +286,24 @@ export default function Dashboard() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                  {mockDesigns.map((design, idx) => (
+                  {designs.map((design) => (
                     <div
                       key={design.id}
                       className="bg-card border border-border rounded-2xl overflow-hidden hover:border-primary hover:shadow-lg transition-all group"
-                      style={{
-                        animation: `slideInUp 0.4s ease-out ${
-                          idx * 0.1
-                        }s backwards`,
-                      }}
                     >
                       {/* Thumbnail */}
                       <div className="relative aspect-square overflow-hidden bg-muted">
-                        <img
-                          src={design.thumbnail}
-                          alt={design.name}
-                          className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                        />
+                        {design.thumbnail_url ? (
+                          <img
+                            src={design.thumbnail_url}
+                            alt={design.name}
+                            className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center bg-muted">
+                            <Palette className="w-8 h-8 text-muted-foreground" />
+                          </div>
+                        )}
 
                         {/* Action Buttons Overlay */}
                         <div className="absolute inset-0 bg-black/0 group-hover:bg-black/50 transition-all duration-300 flex items-center justify-center gap-3 opacity-0 group-hover:opacity-100">
@@ -271,8 +336,11 @@ export default function Dashboard() {
                           {design.name}
                         </h3>
                         <p className="text-xs text-muted-foreground mt-1">
+                          {design.product_type} •
+                        </p>
+                        <p className="text-xs text-muted-foreground">
                           Modified:{" "}
-                          {new Date(design.modifiedAt).toLocaleDateString(
+                          {new Date(design.updated_at).toLocaleDateString(
                             "en-US",
                             {
                               month: "short",
@@ -281,6 +349,11 @@ export default function Dashboard() {
                             },
                           )}
                         </p>
+                        {design.is_draft && (
+                          <span className="inline-flex mt-2 rounded-full bg-amber-100 text-amber-700 px-2.5 py-0.5 text-xs font-medium">
+                            Draft
+                          </span>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -310,15 +383,17 @@ export default function Dashboard() {
             <div className="flex gap-3">
               <button
                 onClick={() => setDeletingDesignId(null)}
-                className="flex-1 h-11 rounded-full border border-border font-semibold text-foreground hover:bg-muted transition-all"
+                disabled={deletingDesignLoading}
+                className="flex-1 h-11 rounded-full border border-border font-semibold text-foreground hover:bg-muted transition-all disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 onClick={handleDeleteDesign}
-                className="flex-1 h-11 rounded-full bg-red-500 hover:bg-red-600 text-white font-semibold transition-all"
+                disabled={deletingDesignLoading}
+                className="flex-1 h-11 rounded-full bg-red-500 hover:bg-red-600 text-white font-semibold transition-all disabled:opacity-50"
               >
-                Delete
+                {deletingDesignLoading ? "Deleting..." : "Delete"}
               </button>
             </div>
           </div>

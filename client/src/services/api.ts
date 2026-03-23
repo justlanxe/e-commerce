@@ -906,6 +906,83 @@ export const apiService = {
       return response.data;
     },
   },
+
+  // Designs API
+  designs: {
+    list: async (params?: {
+      page?: number;
+      page_size?: number;
+    }): Promise<any> => {
+      const response = await api.get("/designs/", { params });
+      return response.data;
+    },
+
+    get: async (id: number | string): Promise<any> => {
+      const response = await api.get(`/designs/${id}/`);
+      return response.data;
+    },
+
+    create: async (data: {
+      name: string;
+      description?: string;
+      product_type: string;
+      design_payload?: Record<string, unknown>;
+      preview_url?: string;
+      thumbnail_url?: string;
+      is_draft?: boolean;
+      is_public?: boolean;
+    }): Promise<any> => {
+      const response = await api.post("/designs/", data);
+      return response.data;
+    },
+
+    update: async (
+      id: number | string,
+      data: Partial<{
+        name: string;
+        description: string;
+        product_type: string;
+        design_payload: Record<string, unknown>;
+        preview_url: string;
+        thumbnail_url: string;
+        is_draft: boolean;
+        is_public: boolean;
+      }>,
+    ): Promise<any> => {
+      const response = await api.patch(`/designs/${id}/`, data);
+      return response.data;
+    },
+
+    delete: async (id: number | string): Promise<void> => {
+      await api.delete(`/designs/${id}/`);
+    },
+
+    getDrafts: async (params?: {
+      page?: number;
+      page_size?: number;
+    }): Promise<any> => {
+      const response = await api.get("/designs/drafts/", { params });
+      return response.data;
+    },
+
+    getPublished: async (params?: {
+      page?: number;
+      page_size?: number;
+    }): Promise<any> => {
+      const response = await api.get("/designs/published/", { params });
+      return response.data;
+    },
+
+    publish: async (id: number | string): Promise<any> => {
+      const response = await api.post(`/designs/${id}/publish/`);
+      return response.data;
+    },
+
+    unpublish: async (id: number | string): Promise<any> => {
+      const response = await api.post(`/designs/${id}/unpublish/`);
+      return response.data;
+    },
+  },
 };
 
 export default api;

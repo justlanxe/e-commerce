@@ -692,7 +692,7 @@ const Checkout: React.FC = () => {
       await refreshCart();
 
       addToast(
-        `Order ${order.order_number} placed successfully! You will receive a confirmation email shortly.`,
+        `Order ${order.order_number} placed successfully!`,
         "success",
       );
       if (order.skipped_items && order.skipped_items.length > 0) {
