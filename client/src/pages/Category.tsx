@@ -21,6 +21,7 @@ const Category: React.FC = () => {
   const { addToCart, cartItems } = useCart();
   const { addToast } = useToast();
   const [currentPage, setCurrentPage] = useState(1);
+  const [sortValue, setSortValue] = useState("");  
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryType[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,6 +45,7 @@ const Category: React.FC = () => {
 
   useEffect(() => {
     setCurrentPage(1);
+    setSortValue("");
   }, [categoryName]);
 
   // Scroll to top when category changes or page changes
@@ -57,10 +59,15 @@ const Category: React.FC = () => {
       try {
         setLoading(true);
         const category = categoryName === "all" ? undefined : categoryName;
+        const ordering = sortValue === "newest" ? "-created_at" :
+                        sortValue === "price_asc" ? "price" :
+                        sortValue === "price_desc" ? "-price" :
+                        sortValue === "popular" ? "-total_sold" : undefined;
         const data = await apiService.getProductsPaginated({
           category,
           page: currentPage,
           page_size: itemsPerPage,
+          ordering,
         });
         setProducts(data.results);
         setTotalCount(data.count);
@@ -239,11 +246,16 @@ const Category: React.FC = () => {
                 aria-label="Sort products"
                 title="Sort products"
                 className="bg-card border border-border text-foreground rounded-xl px-4 py-2.5 text-sm hover:border-primary focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all duration-300 outline-none cursor-pointer"
+                value={sortValue}
+                onChange={(e) => {
+                  setSortValue(e.target.value);
+                  setCurrentPage(1);
+                }}
               >
-                <option>Most Popular</option>
-                <option>Price: Low to High</option>
-                <option>Price: High to Low</option>
-                <option>Newest</option>
+                <option value="">Most Popular</option>
+                <option value="price_asc">Low to High</option>
+                <option value="price_desc">High to Low</option>
+                <option value="newest">Newest</option>
               </select>
             </div>
 
@@ -354,9 +366,9 @@ const Category: React.FC = () => {
                         <h3 className="font-bold text-lg mb-1.5 text-foreground group-hover:text-primary transition-colors duration-300 line-clamp-1">
                           {product.name}
                         </h3>
-                        <p className="text-sm text-muted-foreground mb-4 flex items-center gap-1.5 line-clamp-1">
+                        <p className="text-base text-muted-foreground leading-relaxed line-clamp-2 mb-3">
                           <svg
-                            className="w-4 h-4"
+                            className="w-4 h-4 inline-block mr-1"
                             fill="none"
                             stroke="currentColor"
                             viewBox="0 0 24 24"
@@ -390,7 +402,7 @@ const Category: React.FC = () => {
                           <svg
                             className="size-5"
                             fill="none"
-                            stroke="currentColor"
+                            stroke="currentColor" 
                             viewBox="0 0 24 24"
                           >
                             <path
