@@ -26,7 +26,7 @@ const Category: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [addingProductIds, setAddingProductIds] = useState<Set<string>>(new Set());
   const [totalCount, setTotalCount] = useState(0);
-  const itemsPerPage = 9;
+  const itemsPerPage = 3;
   const selectedCategory = categories.find((cat) => cat.slug === categoryName);
 
   useEffect(() => {
@@ -248,7 +248,7 @@ const Category: React.FC = () => {
             </div>
 
             {/* Product Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
               {loading ? (
                 // Loading skeletons
                 [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (

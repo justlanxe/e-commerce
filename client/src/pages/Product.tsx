@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import { useParams, Link } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { Breadcrumb } from "../components/Breadcrumb";
@@ -16,7 +16,6 @@ const Product: React.FC = () => {
   const { addToWishlist, removeFromWishlist, isInWishlist, wishlistItems } =
     useWishlist();
   const { addToast } = useToast();
-  const navigate = useNavigate();
 
   const [product, setProduct] = useState<ProductType | null>(null);
   const [relatedProducts, setRelatedProducts] = useState<ProductType[]>([]);
@@ -369,7 +368,7 @@ const Product: React.FC = () => {
                   Free shipping on orders over ₱1000
                 </p>
               </div>
-              <p className="text-base text-muted-foreground leading-relaxed">
+              <p className="text-base text-muted-foreground leading-relaxed line-clamp-3 max-h-[4.5rem] overflow-hidden block">
                 {product.description}
               </p>
             </div>
