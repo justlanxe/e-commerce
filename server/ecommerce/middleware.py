@@ -159,8 +159,30 @@ class FirebaseAuthentication(BaseAuthentication):
                     )
                     print(f"[FirebaseAuth] Created UserProfile for existing user: {username}")
                 except IntegrityError:
-                    # Profile might have been created concurrently
-                    profile = UserProfile.objects.get(firebase_uid=uid)
+                    # Either created concurrently, or user already has a profile with an older UID.
+                    profile = UserProfile.objects.filter(firebase_uid=uid).first()
+                    if profile:
+                        print(f"[FirebaseAuth] Reused existing UserProfile by Firebase UID for: {profile.user.username}")
+                        return profile.user
+
+                    profile = UserProfile.objects.filter(user=user).first()
+                    if profile:
+                        profile.firebase_uid = uid
+                        if phone_number:
+                            profile.phone_number = phone_number
+                        if picture:
+                            profile.photo_url = picture
+                        profile.save()
+                        print(f"[FirebaseAuth] Updated existing UserProfile UID for user: {username}")
+                    else:
+                        # Final fallback for rare race cases.
+                        profile = UserProfile.objects.create(
+                            user=user,
+                            firebase_uid=uid,
+                            phone_number=phone_number or '',
+                            photo_url=picture or ''
+                        )
+                        print(f"[FirebaseAuth] Created UserProfile in fallback path for user: {username}")
                 
                 return user
                 
@@ -209,6 +231,13 @@ class FirebaseAuthentication(BaseAuthentication):
                                     'photo_url': picture or ''
                                 }
                             )
+                            if not created and profile.firebase_uid != uid:
+                                profile.firebase_uid = uid
+                                if phone_number:
+                                    profile.phone_number = phone_number
+                                if picture:
+                                    profile.photo_url = picture
+                                profile.save()
                             return user
                         except User.DoesNotExist:
                             # Fallback: create with UID-based username
