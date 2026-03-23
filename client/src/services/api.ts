@@ -392,6 +392,14 @@ export interface OrderResponse {
   }>;
 }
 
+export interface AdminOrderResponse extends OrderResponse {
+  user_id: number | null;
+  user_email: string;
+  user_name: string;
+  admin_notes: string;
+  updated_at: string;
+}
+
 export interface ShippingInfo {
   address_id: number;
   customer_notes?: string;
@@ -808,6 +816,52 @@ export const apiService = {
           usersGrowth: 0,
         };
       }
+    },
+
+    // Orders management
+    orders: {
+      getAll: async (params?: {
+        status?: string;
+        search?: string;
+      }): Promise<AdminOrderResponse[]> => {
+        const response = await api.get("/orders/admin/all/", { params });
+        const data = response.data;
+        if (!Array.isArray(data)) {
+          return [];
+        }
+
+        return data.map((order) => {
+          const transformed = transformOrder(order);
+          return {
+            ...transformed,
+            user_id: order.user_id ?? null,
+            user_email: order.user_email ?? "",
+            user_name: order.user_name ?? "",
+            admin_notes: order.admin_notes ?? "",
+            updated_at: order.updated_at ?? transformed.created_at,
+          };
+        });
+      },
+
+      updateStatus: async (
+        orderId: number,
+        payload: { status: string; admin_notes?: string },
+      ): Promise<AdminOrderResponse> => {
+        const response = await api.post(
+          `/orders/${orderId}/admin/update-status/`,
+          payload,
+        );
+        const order = response.data;
+        const transformed = transformOrder(order);
+        return {
+          ...transformed,
+          user_id: order.user_id ?? null,
+          user_email: order.user_email ?? "",
+          user_name: order.user_name ?? "",
+          admin_notes: order.admin_notes ?? "",
+          updated_at: order.updated_at ?? transformed.created_at,
+        };
+      },
     },
 
     // Reviews management

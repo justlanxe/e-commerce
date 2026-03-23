@@ -15,6 +15,7 @@ import {
   LogOut,
   FolderOpen,
   Star,
+  ShoppingCart,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { useAuth } from "../../context/AuthContext";
@@ -30,6 +31,7 @@ const menuItems = [
   { id: "categories", label: "Categories", icon: FolderOpen },
   { id: "designs", label: "Designs", icon: Palette },
   { id: "users", label: "Users", icon: Users },
+  { id: "orders", label: "Orders", icon: ShoppingCart },
   { id: "warehouses", label: "Warehouses", icon: Warehouse },
   { id: "testimonials", label: "Testimonials", icon: MessageSquareQuote },
   { id: "reviews", label: "Reviews", icon: Star },

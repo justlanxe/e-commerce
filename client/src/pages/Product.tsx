@@ -157,11 +157,17 @@ const Product: React.FC = () => {
   };
 
   const productImages = getProductImages();
-  const selectedVariant = product?.variants?.find((v) => {
-    return Object.keys(selectedAttributes).every(
-      (key) => v.attributes[key] === selectedAttributes[key],
-    );
-  });
+  const matchingVariants = (product?.variants || []).filter((variant) =>
+    Object.keys(selectedAttributes).every(
+      (key) => variant.attributes[key] === selectedAttributes[key],
+    ),
+  );
+
+  // Prefer a purchasable variant when multiple variants match the same selection.
+  const selectedVariant =
+    matchingVariants.find(
+      (variant) => variant.is_available && variant.stock_quantity > 0,
+    ) || matchingVariants[0];
 
   const selectedVariantInStock = selectedVariant
     ? selectedVariant.is_available && selectedVariant.stock_quantity > 0
@@ -608,14 +614,8 @@ const Product: React.FC = () => {
 
                     // Find the matching variant by comparing attributes
                     let variantId: number | undefined;
-                    if (product.variants && product.variants.length > 0) {
-                      const matchingVariant = product.variants.find((v) => {
-                        // Check if all selected attributes match
-                        return Object.keys(selectedAttributes).every(
-                          (key) => v.attributes[key] === selectedAttributes[key],
-                        );
-                      });
-                      variantId = matchingVariant?.id;
+                    if (matchingVariants.length > 0) {
+                      variantId = selectedVariant?.id;
                     }
 
                     const itemToAdd = {

@@ -21,6 +21,12 @@ import type { OrderResponse, OrderItemResponse } from "../services/api";
 import ReviewModal from "./ReviewModal";
 import { apiService } from "../services/api";
 import { useToast } from "../context/ToastContext";
+import {
+  getAdminStatusLabel,
+  getBackendStatusLabel,
+  getTabStatusFromBackend,
+  type BackendOrderStatus,
+} from "../lib/orderStatus";
 
 interface OrderDetailsProps {
   order: OrderResponse;
@@ -28,29 +34,6 @@ interface OrderDetailsProps {
   onClose: () => void;
   onOrderUpdated?: () => void;
 }
-
-// Same status mapping used in OrderTabs
-const backendStatusToTab: Record<string, string> = {
-  pending: "to_pay",
-  confirmed: "to_pay",
-  paid: "to_ship",
-  processing: "to_ship",
-  shipped: "to_receive",
-  delivered: "completed",
-  cancelled: "cancelled",
-  refunded: "return_refund",
-};
-
-const statusLabels: Record<string, string> = {
-  pending: "Pending",
-  confirmed: "Confirmed",
-  paid: "Paid",
-  processing: "Processing",
-  shipped: "Shipped",
-  delivered: "Delivered",
-  cancelled: "Cancelled",
-  refunded: "Refunded",
-};
 
 const paymentMethodLabels: Record<string, string> = {
   gcash: "GCash",
@@ -62,54 +45,50 @@ const paymentMethodLabels: Record<string, string> = {
 };
 
 // Status options for admin testing menu - organized by dashboard tabs
-const statusOptions = [
+const statusOptions: Array<{
+  value: BackendOrderStatus;
+  icon: typeof Clock;
+  color: string;
+}> = [
   {
     value: "pending",
-    label: "📋 To Pay (Pending)",
     icon: Clock,
     color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200",
   },
   {
     value: "confirmed",
-    label: "📋 To Pay (Confirmed)",
     icon: CheckCircle,
     color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200",
   },
   {
     value: "paid",
-    label: "📦 To Ship (Paid)",
     icon: DollarSign,
     color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200",
   },
   {
     value: "processing",
-    label: "📦 To Ship (Processing)",
     icon: Package,
     color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200",
   },
   {
     value: "shipped",
-    label: "🚚 To Receive (Shipped)",
     icon: Truck,
     color:
       "text-amber-600 bg-amber-100 dark:bg-amber-900/30 hover:bg-amber-200",
   },
   {
     value: "delivered",
-    label: "✅ Completed (Delivered)",
     icon: CheckCircle,
     color:
       "text-green-600 bg-green-100 dark:bg-green-900/30 hover:bg-green-200",
   },
   {
     value: "cancelled",
-    label: "❌ Cancelled",
     icon: XCircle,
     color: "text-gray-600 bg-gray-100 dark:bg-gray-900/30 hover:bg-gray-200",
   },
   {
     value: "refunded",
-    label: "↩️ Return/Refund",
     icon: RotateCcw,
     color:
       "text-purple-600 bg-purple-100 dark:bg-purple-900/30 hover:bg-purple-200",
@@ -156,8 +135,7 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
     setShowStatusMenu(false);
     try {
       await apiService.updateOrderStatus(order.id, newStatus);
-      const statusLabel =
-        statusOptions.find((s) => s.value === newStatus)?.label || newStatus;
+      const statusLabel = getAdminStatusLabel(newStatus);
       addToast(`Order status updated to ${statusLabel}`, "success");
       if (onOrderUpdated) {
         onOrderUpdated();
@@ -231,7 +209,7 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
     }
   };
 
-  const tabStatus = backendStatusToTab[order.status] || "to_pay";
+  const tabStatus = getTabStatusFromBackend(order.status);
   const canRequestReturn = tabStatus === "completed";
   const showMap =
     tabStatus === "to_receive" ||
@@ -420,7 +398,7 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
                       : "bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400"
               }`}
             >
-              {statusLabels[order.status] || order.status}
+              {getBackendStatusLabel(order.status)}
             </span>
             <button
               onClick={onClose}
@@ -767,7 +745,7 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
                           >
                             <Icon className="w-4 h-4" />
                             <span className="flex-1 text-left">
-                              {statusOption.label}
+                                    {getAdminStatusLabel(statusOption.value)}
                             </span>
                             {isCurrentStatus && (
                               <CheckCircle className="w-4 h-4" />

@@ -10,9 +10,11 @@ import AdminTestimonials from "./AdminTestimonials";
 import AdminReviews from "./AdminReviews";
 import AdminSettings from "./AdminSettings";
 import AdminDesigns from "./AdminDesigns";
+import AdminOrders from "./AdminOrders";
 import AddProductForm from "./AddProductForm";
 import AllCategoriesPage from "./AllCategoriesPage";
 import { apiService } from "../../services/api";
+import type { AdminOrderResponse } from "../../services/api";
 import {
   mockSalesData,
   mockRecentActivity,
@@ -41,6 +43,8 @@ export function AdminLayout() {
     useState<Testimonial[]>(mockTestimonials);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [orders, setOrders] = useState<AdminOrderResponse[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
   const [designs, setDesigns] = useState<Design[]>([]);
   const [dashboardStats, setDashboardStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -65,6 +69,8 @@ export function AdminLayout() {
       setActiveSection("categories");
     } else if (pathSegment === "users") {
       setActiveSection("users");
+    } else if (pathSegment === "orders") {
+      setActiveSection("orders");
     } else if (pathSegment === "warehouses") {
       setActiveSection("warehouses");
     } else if (pathSegment === "designs") {
@@ -141,10 +147,28 @@ export function AdminLayout() {
     }
   };
 
+  const fetchOrders = async () => {
+    try {
+      setOrdersLoading(true);
+      const ordersData = await apiService.admin.orders.getAll();
+      setOrders(ordersData);
+    } catch (error) {
+      console.error("Error fetching orders:", error);
+    } finally {
+      setOrdersLoading(false);
+    }
+  };
+
   // Fetch reviews when navigating to reviews section
   useEffect(() => {
     if (activeSection === "reviews") {
       fetchReviews();
+    }
+  }, [activeSection]);
+
+  useEffect(() => {
+    if (activeSection === "orders") {
+      fetchOrders();
     }
   }, [activeSection]);
 
@@ -418,6 +442,25 @@ export function AdminLayout() {
     setDesigns((prev) => prev.filter((design) => design.id !== designId));
   };
 
+  const handleUpdateOrderStatus = async (
+    orderId: number,
+    status: string,
+    adminNotes?: string,
+  ) => {
+    try {
+      const updatedOrder = await apiService.admin.orders.updateStatus(orderId, {
+        status,
+        admin_notes: adminNotes,
+      });
+
+      setOrders((prev) =>
+        prev.map((order) => (order.id === orderId ? updatedOrder : order)),
+      );
+    } catch (error) {
+      console.error("Error updating order status:", error);
+    }
+  };
+
   const renderContent = () => {
     if (activeSection === "add-product") {
       return (
@@ -463,6 +506,15 @@ export function AdminLayout() {
             onAddUser={handleAddUser}
             onUpdateUser={handleUpdateUser}
             onDeleteUser={handleDeleteUser}
+          />
+        );
+      case "orders":
+        return (
+          <AdminOrders
+            orders={orders}
+            isLoading={ordersLoading}
+            onRefresh={fetchOrders}
+            onUpdateStatus={handleUpdateOrderStatus}
           />
         );
       case "warehouses":
