@@ -17,6 +17,7 @@ const Product: React.FC = () => {
     useWishlist();
   const { addToast } = useToast();
 
+
   const [product, setProduct] = useState<ProductType | null>(null);
   const [relatedProducts, setRelatedProducts] = useState<ProductType[]>([]);
   const [reviews, setReviews] = useState<ReviewResponse[]>([]);
@@ -374,7 +375,7 @@ const Product: React.FC = () => {
                   Free shipping on orders over ₱1000
                 </p>
               </div>
-              <p className="text-base text-muted-foreground leading-relaxed line-clamp-3 max-h-[4.5rem] overflow-hidden block">
+              <p className="text-base text-muted-foreground leading-relaxed line-clamp-2 max-h-[5rem] overflow-hidden block">
                 {product.description}
               </p>
             </div>
