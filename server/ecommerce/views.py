@@ -206,8 +206,27 @@ def sync_user_profile(request):
                 profile_created = True
                 print(f"[sync_user_profile] Created UserProfile for existing user: {username}")
             except IntegrityError:
-                # Profile might have been created concurrently
-                profile = UserProfile.objects.get(firebase_uid=uid)
+                # Either created concurrently, or user already has a profile with an older UID.
+                profile = UserProfile.objects.filter(firebase_uid=uid).first()
+                if profile:
+                    user = profile.user
+                else:
+                    profile = UserProfile.objects.filter(user=user).first()
+                    if profile:
+                        profile.firebase_uid = uid
+                        if phone_number:
+                            profile.phone_number = phone_number
+                        if picture:
+                            profile.photo_url = picture
+                        profile.save()
+                    else:
+                        profile = UserProfile.objects.create(
+                            user=user,
+                            firebase_uid=uid,
+                            phone_number=phone_number,
+                            photo_url=picture
+                        )
+                        profile_created = True
                 
         except User.DoesNotExist:
             # Create new user and profile
@@ -265,6 +284,13 @@ def sync_user_profile(request):
                             'photo_url': picture
                         }
                     )
+                    if profile.firebase_uid != uid:
+                        profile.firebase_uid = uid
+                        if phone_number:
+                            profile.phone_number = phone_number
+                        if picture:
+                            profile.photo_url = picture
+                        profile.save()
     
     # Check and update admin status based on ADMIN_EMAIL setting
     check_and_update_admin_status(user, email)
