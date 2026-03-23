@@ -10,8 +10,8 @@ class UserSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = User
-        fields = ['id', 'username', 'email', 'first_name', 'last_name', 'is_admin']
-        read_only_fields = ['id', 'is_admin']
+        fields = ['id', 'username', 'email', 'first_name', 'last_name', 'date_joined', 'is_admin']
+        read_only_fields = ['id', 'date_joined', 'is_admin']
 
 
 class CategorySerializer(serializers.ModelSerializer):

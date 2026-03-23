@@ -15,11 +15,15 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "../components/ui/pagination";
+import { useWishlist } from "../context/WishlistContext";
+import { Heart } from "lucide-react";
 
 const Category: React.FC = () => {
   const { categoryName } = useParams<{ categoryName: string }>();
   const { addToCart, cartItems } = useCart();
   const { addToast } = useToast();
+  const { addToWishlist, removeFromWishlist, isInWishlist, wishlistItems, isLoading: wishlistLoading } = useWishlist();
+  const [togglingProductId, setTogglingProductId] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [sortValue, setSortValue] = useState("");  
   const [products, setProducts] = useState<Product[]>([]);
@@ -137,6 +141,48 @@ const Category: React.FC = () => {
     }
 
     return pages;
+  };
+
+  const handleToggleWishlist = async (e: React.MouseEvent, product: Product) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (!product.inStock || togglingProductId === product.id || wishlistLoading) {
+      return;
+    }
+
+    const productIdNum = parseInt(product.id);
+    if (isNaN(productIdNum)) {
+      console.error("Invalid product ID:", product.id);
+      addToast("Invalid product ID", "error");
+      return;
+    }
+
+    try {
+      setTogglingProductId(product.id);
+      
+      if (isInWishlist(productIdNum)) {
+        // Find the wishlist item ID and remove it
+        const wishlistItem = wishlistItems.find(
+          (item) => item.product_id === productIdNum
+        );
+        if (wishlistItem) {
+          await removeFromWishlist(wishlistItem.id);
+          addToast("Removed from wishlist", "success");
+        }
+      } else {
+        // Add to wishlist
+        await addToWishlist(productIdNum, {
+          product_name: product.name,
+        });
+        addToast("Added to wishlist!", "success");
+      }
+    } catch (error) {
+      console.error("Error toggling wishlist:", error);
+      addToast("Failed to update wishlist", "error");
+    } finally {
+      setTogglingProductId(null);
+    }
   };
 
   const handleAddToCart = async (e: React.MouseEvent, product: Product) => {
@@ -353,12 +399,55 @@ const Category: React.FC = () => {
                         {/* Hover overlay */}
                         <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
 
-                        {/* Out of Stock Indicator */}
+{/* Out of Stock Indicator */}
                         {!product.inStock && (
                           <div className="absolute top-4 right-4 px-3 py-1 rounded-full bg-red-500 text-white text-xs font-bold shadow-lg z-10">
                             Out of Stock
                           </div>
                         )}
+
+                        {/* Wishlist Button */}
+                        <button
+                          onClick={(e) => handleToggleWishlist(e, product)}
+                          disabled={!product.inStock || togglingProductId === product.id || wishlistLoading}
+className="absolute top-3 right-3 z-20 bg-white/90 dark:bg-gray-900/90 backdrop-blur-sm p-2.5 rounded-full shadow-lg hover:bg-red-500/10 dark:hover:bg-red-500/20 hover:border-red-500 hover:scale-110 active:scale-95 transition-all duration-300 border border-border/50 hover:border-red-500/50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          aria-label={
+                            isInWishlist(productIdNum)
+                              ? `Remove ${product.name} from wishlist`
+                              : `Add ${product.name} to wishlist`
+                          }
+                          title={
+                            isInWishlist(productIdNum)
+                              ? `Remove ${product.name} from wishlist`
+                              : `Add ${product.name} to wishlist`
+                          }
+                        >
+                          {togglingProductId === product.id ? (
+                            <svg
+                              className="size-5 animate-spin text-muted-foreground"
+                              fill="none"
+                              viewBox="0 0 24 24"
+                            >
+                              <circle
+                                className="opacity-25"
+                                cx="12"
+                                cy="12"
+                                r="10"
+                                stroke="currentColor"
+                                strokeWidth="4"
+                              />
+                              <path
+                                className="opacity-75"
+                                fill="currentColor"
+                                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                              />
+                            </svg>
+                          ) : isInWishlist(productIdNum) ? (
+                            <Heart className="size-5 fill-red-500 text-red-500 hover:fill-red-600 hover:text-red-600 transition-all duration-300" />
+                          ) : (
+                            <Heart className="size-5 stroke-current hover:fill-red-500 hover:stroke-red-500 transition-all duration-300" />
+                          )}
+                        </button>
                       </div>
                     </Link>
                     <div className="p-5">

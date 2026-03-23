@@ -6,11 +6,11 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import { apiService } from "../services/api";
-import type { Category, Product, OrderResponse } from "../services/api";
+import type { Category, Product } from "../services/api";
 import TestimonialLoop from "../components/TestimonialLoop";
 import { mockTestimonials } from "../data/mockTestimonials";
 import FlowingMenu from "../components/FlowingMenu";
-
+import { AVATAR_IMAGES } from "../config/images";
 import {
   getCategoryDescription,
   getCategoryImage,
@@ -32,9 +32,6 @@ const Home: React.FC = () => {
     "wearables" | "tools" | "others" | "all"
   >("wearables");
   const [carouselStartIndex, setCarouselStartIndex] = useState(0);
-  const [orders, setOrders] = useState<any[]>([]);
-  const [avgRating, setAvgRating] = useState(0);
-  const [totalCustomers, setTotalCustomers] = useState(0);
 
   const orderedCategories = useMemo(
     () => sortStorefrontCategories(categories),
@@ -122,36 +119,26 @@ const Home: React.FC = () => {
     window.scrollTo(0, 0);
   }, []);
 
-  // Fetch data including stats
+  // Fetch featured products
   useEffect(() => {
-    const fetchData = async () => {
+    const fetchProducts = async () => {
       try {
         setLoading(true);
-        const [productsData, categoriesData, ordersData] = await Promise.all([
-          apiService.getProducts({ page_size: 8 }), // More for stats
+        const [productsData, categoriesData] = await Promise.all([
+          apiService.getProducts({ page_size: 4 }),
           apiService.getCategories(),
-          apiService.getOrders(),
         ]);
         setProducts(productsData);
         setCategories(categoriesData);
-        setOrders(ordersData);
-        setTotalCustomers(ordersData.length);
-
-        // Compute avg rating from products (with fallback)
-        const ratings = productsData
-          .filter(p => p.rating > 0)
-          .map(p => p.rating);
-        const average = ratings.length > 0 ? (ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(1) : "0";
-        setAvgRating(parseFloat(average as string));
       } catch (error) {
-        console.error("Error fetching data:", error);
-        addToast("Failed to load data", "error");
+        console.error("Error fetching products:", error);
+        addToast("Failed to load products", "error");
       } finally {
         setLoading(false);
       }
     };
 
-    fetchData();
+    fetchProducts();
   }, [addToast]);
 
   const handleAddToCart = async (e: React.MouseEvent, product: Product) => {
@@ -317,41 +304,43 @@ const Home: React.FC = () => {
                 </Link>
               </div>
 
-              {/* Dynamic Quick stats */}
+              {/* Quick stats */}
               <div className="flex flex-wrap items-center gap-8 pt-4 border-t border-border/50">
                 <div className="flex items-center gap-3">
                   <div className="flex -space-x-2.5">
-                    {products.slice(0, 4).map((product, i) => (
+                    {[
+                      AVATAR_IMAGES.avatar1,
+                      AVATAR_IMAGES.avatar2,
+                      AVATAR_IMAGES.avatar3,
+                      AVATAR_IMAGES.avatar4,
+                    ].map((src, i) => (
                       <img
                         key={i}
-                        src={product.image}
-                        alt={product.name}
+                        src={src}
+                        alt=""
                         className="w-8 h-8 rounded-full object-cover border-2 border-background ring-1 ring-border/30"
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).style.display = 'none';
-                        }}
                       />
                     ))}
                     <div className="w-8 h-8 rounded-full bg-primary/10 border-2 border-background flex items-center justify-center">
                       <span className="text-[10px] font-bold text-primary">
-                        +{totalCustomers.toLocaleString() || 0}
+                        +50K
                       </span>
                     </div>
                   </div>
                   <div className="text-sm">
-                    <p className="font-semibold text-foreground">{totalCustomers.toLocaleString() || 0}+</p>
+                    <p className="font-semibold text-foreground">50,000+</p>
                     <p className="text-muted-foreground text-xs">
-                      Happy Customers
+                      Happy Creators
                     </p>
                   </div>
                 </div>
                 <div className="h-8 w-px bg-border/50 hidden sm:block"></div>
                 <div className="flex items-center gap-2">
                   <div className="flex gap-0.5">
-                    {Array.from({ length: 5 }, (_, i) => (
+                    {[1, 2, 3, 4, 5].map((i) => (
                       <svg
                         key={i}
-                        className={`w-4 h-4 ${i < Math.floor(avgRating) ? 'fill-yellow-400' : 'fill-yellow-200 text-yellow-400/50'}`}
+                        className="w-4 h-4 fill-yellow-400"
                         viewBox="0 0 20 20"
                       >
                         <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
@@ -359,7 +348,7 @@ const Home: React.FC = () => {
                     ))}
                   </div>
                   <div className="text-sm">
-                    <p className="font-semibold text-foreground">{avgRating}/5</p>
+                    <p className="font-semibold text-foreground">4.9/5</p>
                     <p className="text-muted-foreground text-xs">Avg. Rating</p>
                   </div>
                 </div>
@@ -967,7 +956,7 @@ const Home: React.FC = () => {
 
                   {/* Quick view badge */}
                   <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                    <span className="px-4 py-2 rounded-full bg-white/95 text-foreground font-semibold text-sm shadow-lg">
+                    <span className="px-4 py-2 rounded-full bg-white/95 text-black text-foreground font-semibold text-sm shadow-lg">
                       Quick View
                     </span>
                   </div>

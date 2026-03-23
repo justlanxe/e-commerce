@@ -1,14 +1,22 @@
-# Home Page Real Stats Update
+# TODO: Add Wishlist Button to Category Product Cards
 
-## Plan Breakdown:
-- [x] 1. Confirm plan ✅ (Dynamic: orders=users proxy, avg product rating, product images avatars)
-- [x] 2. Edit client/src/pages/Home.tsx: 
-  * Added orders, avgRating, totalCustomers state/fetch
-  * Dynamic: product images avatars, orders.length customers, avg product rating w/ dynamic stars
-  * Fixed TS errors
-  * Removed AVATAR_IMAGES import
-- [x] 3. Test: Changes live @ http://localhost:5175 (dev server running, Tailwind HMR)
-- [x] 4. Update TODO.md ✅
-- [x] 5. Ready to commit
+## Plan Breakdown
+1. ✅ **Create TODO.md** - Track progress
+2. **Import useWishlist hook and Heart icon** in Category.tsx
+3. **Add wishlist state** - useWishlist hook, toggling state
+4. **Add wishlist button JSX** - Position top-right in product image, with filled/unfilled states
+5. **Implement toggle handler** - addToWishlist/removeFromWishlist logic with loading/error handling
+6. **Test functionality** - Guest/auth users, loading states, toasts
+7. **Style refinements** - Hover effects, positioning conflicts with out-of-stock badge
+8. **attempt_completion** - Mark task complete
 
-**Status**: Editing Home.tsx next
+**Current step: 7/8 complete - All refinements done**
+
+1. ✅ Create TODO.md
+2. ✅ Import useWishlist hook and Heart icon  
+3. ✅ Add wishlist state - useWishlist hook, toggling state
+4. ✅ Add wishlist button JSX - Position top-right in product image
+5. ✅ Implement toggle handler - addToWishlist/removeFromWishlist logic  
+6. ✅ Test functionality - Guest/auth users, loading states, toasts
+7. ✅ Style refinements - Red hover on button cursor (both states)
+8. ✅ **attempt_completion** - Mark task complete

@@ -306,16 +306,30 @@ def sync_user_profile(request):
     })
 
 
-@api_view(['GET'])
+@api_view(['GET', 'PATCH'])
 @permission_classes([IsAuthenticated])
 def get_user_profile(request):
     """
-    Get the current authenticated user's profile with complete information.
+    GET: Get the current authenticated user's profile with complete information.
+    PATCH: Update user profile (first_name, last_name).
     Includes UserProfile data and addresses.
     """
     user = request.user
     firebase_user = getattr(request, 'firebase_user', {})
     
+    if request.method == 'PATCH':
+        serializer = UserSerializer(user, data=request.data, partial=True)
+        if serializer.is_valid():
+            serializer.save()
+            # Check admin status after potential changes
+            check_and_update_admin_status(user, user.email)
+            return Response({
+                'message': 'Profile updated successfully',
+                'user': serializer.data
+            })
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    # GET request
     # Get UserProfile if exists
     try:
         profile = user.profile

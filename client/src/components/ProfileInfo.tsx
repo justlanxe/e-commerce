@@ -6,11 +6,21 @@ import {
   Edit3,
   Plus,
   Trash2,
+  User as UserIcon,
+  X,
+  Check,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
-import { apiService, type UserAddress, type UserAddressInput } from "../services/api";
+import { apiService, type UserAddress, type UserAddressInput, type OrderResponse } from "../services/api";
+import { auth } from "../config/firebase";
+import { updateProfile } from "firebase/auth";
 import AddressModal from "./AddressModal";
+
+interface EditProfileData {
+  firstName: string;
+  lastName: string;
+}
 
 export default function ProfileInfo() {
   const { user } = useAuth();
@@ -23,24 +33,64 @@ export default function ProfileInfo() {
   const [editingAddress, setEditingAddress] = useState<UserAddress | null>(null);
   const [deletingAddressId, setDeletingAddressId] = useState<number | null>(null);
 
-  // Fetch addresses on mount
+  // Profile edit state
+  const [showEditProfileModal, setShowEditProfileModal] = useState(false);
+  const [editingProfile, setEditingProfile] = useState<EditProfileData>({ firstName: "", lastName: "" });
+  const [updatingProfile, setUpdatingProfile] = useState(false);
+  const [firstNameError, setFirstNameError] = useState("");
+  const [lastNameError, setLastNameError] = useState("");
+
+  // Dynamic account data state
+  const [profileData, setProfileData] = useState<any>(null);
+  const [orders, setOrders] = useState<OrderResponse[]>([]);
+  const [savedDesigns, setSavedDesigns] = useState(0);
+  const [loadingStats, setLoadingStats] = useState(true);
+
+  // Fetch addresses and stats on mount
   useEffect(() => {
-    const fetchAddresses = async () => {
+    const fetchData = async () => {
       try {
+        setLoadingStats(true);
         setLoadingAddresses(true);
-        const data = await apiService.addresses.getAll();
-        setAddresses(data);
+
+        // Fetch profile data
+        const profile = await apiService.getUserProfile();
+        setProfileData(profile);
+
+        // Fetch orders
+        const allOrders = await apiService.getOrders();
+        // Filter only completed orders for stats
+        const completedOrders = allOrders.filter((order: any) => 
+          ['delivered', 'completed'].includes(order.status?.toLowerCase())
+        );
+        setOrders(completedOrders);
+
+        // Fetch saved designs
+        try {
+          const designs = await apiService.designs.list({ page_size: 100 });
+          setSavedDesigns(designs.length || 0);
+        } catch (designError) {
+          console.warn("Could not fetch designs:", designError);
+          setSavedDesigns(0);
+        }
+
+        // Fetch addresses
+        const addressesData = await apiService.addresses.getAll();
+        setAddresses(addressesData);
       } catch (error) {
-        console.error("Error fetching addresses:", error);
-        addToast("Failed to load addresses", "error");
+        console.error("Error fetching profile data:", error);
+        addToast("Failed to load profile data", "error");
       } finally {
+        setLoadingStats(false);
         setLoadingAddresses(false);
       }
     };
 
-    fetchAddresses();
+    if (user) {
+      fetchData();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [user]);
 
   const fetchAddresses = async () => {
     try {
@@ -104,6 +154,59 @@ export default function ProfileInfo() {
     return colors[label] || colors.other;
   };
 
+  const validateProfileForm = (): boolean => {
+    let valid = true;
+    setFirstNameError("");
+    setLastNameError("");
+
+    if (!editingProfile.firstName.trim()) {
+      setFirstNameError("First name is required");
+      valid = false;
+    }
+    if (!editingProfile.lastName.trim()) {
+      setLastNameError("Last name is required");
+      valid = false;
+    }
+    return valid;
+  };
+
+  const handleSaveProfile = async () => {
+    if (!validateProfileForm()) return;
+
+    setUpdatingProfile(true);
+    try {
+      // Update backend
+      await apiService.updateUserProfile({
+        first_name: editingProfile.firstName,
+        last_name: editingProfile.lastName,
+      });
+      
+      // Update Firebase displayName
+      const firebaseUser = auth.currentUser;
+      if (firebaseUser) {
+        const newDisplayName = `${editingProfile.firstName} ${editingProfile.lastName}`.trim();
+        await updateProfile(firebaseUser, { displayName: newDisplayName });
+        // Trigger token refresh and AuthContext sync
+        await firebaseUser.getIdToken(true);
+      }
+
+      addToast("Profile updated successfully!", "success");
+      setShowEditProfileModal(false);
+    } catch (error) {
+      console.error("Error updating profile:", error);
+      addToast("Failed to update profile. Please try again.", "error");
+    } finally {
+      setUpdatingProfile(false);
+    }
+  };
+
+  const handleProfileInputChange = (field: keyof EditProfileData, value: string) => {
+    setEditingProfile(prev => ({ ...prev, [field]: value }));
+    // Clear error on input
+    if (field === "firstName") setFirstNameError("");
+    if (field === "lastName") setLastNameError("");
+  };
+
   return (
     <div className="space-y-8">
       {/* Profile Header */}
@@ -124,7 +227,20 @@ export default function ProfileInfo() {
                   Manage your account information and preferences
                 </p>
               </div>
-              <button className="inline-flex items-center gap-2 h-11 px-6 rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 hover:scale-105 transition-all active:scale-95">
+              <button 
+                onClick={() => {
+                  const displayName = user?.displayName || "";
+                  const names = displayName.split(" ");
+                  setEditingProfile({
+                    firstName: names[0] || "",
+                    lastName: names.slice(1).join(" ") || ""
+                  });
+                  setFirstNameError("");
+                  setLastNameError("");
+                  setShowEditProfileModal(true);
+                }}
+                className="inline-flex items-center gap-2 h-11 px-6 rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 hover:scale-105 transition-all active:scale-95"
+              >
                 <Edit3 className="w-4 h-4" />
                 Edit Profile
               </button>
@@ -249,45 +365,147 @@ export default function ProfileInfo() {
           Account Details
         </h3>
         <div className="space-y-4">
-          <div className="flex items-center gap-4 p-4 rounded-xl bg-muted/50">
-            <div className="size-10 rounded-full bg-primary/10 flex items-center justify-center">
-              <Calendar className="w-5 h-5 text-primary" />
+          {loadingStats ? (
+            <div className="flex items-center justify-center py-12">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm text-muted-foreground">Member Since</p>
-              <p className="font-medium text-foreground">December 2023</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-4 p-4 rounded-xl bg-muted/50">
-            <div className="size-10 rounded-full bg-primary/10 flex items-center justify-center">
-              <User className="w-5 h-5 text-primary" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm text-muted-foreground">Account Status</p>
-              <span className="inline-flex items-center gap-2 font-medium text-green-600">
-                <div className="w-2 h-2 rounded-full bg-green-600"></div>
-                Active
-              </span>
-            </div>
-          </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-4 p-4 rounded-xl bg-muted/50">
+                <div className="size-10 rounded-full bg-primary/10 flex items-center justify-center">
+                  <Calendar className="w-5 h-5 text-primary" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm text-muted-foreground">Member Since</p>
+                  <p className="font-medium text-foreground">
+                    {profileData?.user?.date_joined ? new Date(profileData.user.date_joined).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : 'Joined recently'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-4 p-4 rounded-xl bg-muted/50">
+                <div className="size-10 rounded-full bg-primary/10 flex items-center justify-center">
+                  <User className="w-5 h-5 text-primary" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm text-muted-foreground">Account Status</p>
+                  <span className="inline-flex items-center gap-2 font-medium text-green-600">
+                    <div className="w-2 h-2 rounded-full bg-green-600"></div>
+                    Active
+                  </span>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
       {/* Account Statistics */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-card border border-border rounded-2xl p-6 text-center">
-          <div className="text-2xl font-bold text-primary mb-1">12</div>
-          <div className="text-sm text-muted-foreground">Total Orders</div>
-        </div>
-        <div className="bg-card border border-border rounded-2xl p-6 text-center">
-          <div className="text-2xl font-bold text-primary mb-1">$1,249</div>
-          <div className="text-sm text-muted-foreground">Total Spent</div>
-        </div>
-        <div className="bg-card border border-border rounded-2xl p-6 text-center">
-          <div className="text-2xl font-bold text-primary mb-1">8</div>
-          <div className="text-sm text-muted-foreground">Saved Designs</div>
-        </div>
+        {loadingStats ? (
+          <div className="col-span-full flex items-center justify-center py-12">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+          </div>
+        ) : (
+          <>
+            <div className="bg-card border border-border rounded-2xl p-6 text-center">
+              <div className="text-2xl font-bold text-primary mb-1">{orders.length}</div>
+              <div className="text-sm text-muted-foreground">Total Orders</div>
+            </div>
+            <div className="bg-card border border-border rounded-2xl p-6 text-center">
+              <div className="text-2xl font-bold text-primary mb-1">
+                ₱{orders.reduce((sum: number, order: OrderResponse) => sum + (order.total || 0), 0).toLocaleString()}
+              </div>
+              <div className="text-sm text-muted-foreground">Total Spent</div>
+            </div>
+            <div className="bg-card border border-border rounded-2xl p-6 text-center">
+              <div className="text-2xl font-bold text-primary mb-1">{savedDesigns}</div>
+              <div className="text-sm text-muted-foreground">Saved Designs</div>
+            </div>
+          </>
+        )}
       </div>
+
+      {/* Edit Profile Modal */}
+      {showEditProfileModal && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-card border border-border rounded-2xl p-6 md:p-8 max-w-md w-full max-h-[90vh] overflow-y-auto animate-scaleIn">
+            <div className="flex items-center justify-between mb-6">
+              <h3 className="text-xl font-bold text-foreground">
+                Edit Profile
+              </h3>
+              <button
+                onClick={() => setShowEditProfileModal(false)}
+                className="size-8 rounded-lg hover:bg-muted flex items-center justify-center transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-6">
+              <div>
+                <label className="block text-sm font-semibold text-foreground mb-2 flex items-center gap-2">
+                  <UserIcon className="w-4 h-4 text-primary" />
+                  First Name
+                </label>
+                <input
+                  type="text"
+                  value={editingProfile.firstName}
+                  onChange={(e) => handleProfileInputChange("firstName", e.target.value)}
+                  className="w-full h-12 px-4 border border-border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                  placeholder="Enter first name"
+                />
+                {firstNameError && (
+                  <p className="text-sm text-destructive mt-1">{firstNameError}</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-foreground mb-2 flex items-center gap-2">
+                  <UserIcon className="w-4 h-4 text-primary" />
+                  Last Name
+                </label>
+                <input
+                  type="text"
+                  value={editingProfile.lastName}
+                  onChange={(e) => handleProfileInputChange("lastName", e.target.value)}
+                  className="w-full h-12 px-4 border border-border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+                  placeholder="Enter last name"
+                />
+                {lastNameError && (
+                  <p className="text-sm text-destructive mt-1">{lastNameError}</p>
+                )}
+              </div>
+
+              <div className="flex gap-3 pt-4">
+                <button
+                  onClick={() => setShowEditProfileModal(false)}
+                  disabled={updatingProfile}
+                  className="flex-1 h-12 rounded-xl border border-border font-semibold text-foreground hover:bg-muted transition-all"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleSaveProfile}
+                  disabled={updatingProfile}
+                  className="flex-1 h-12 rounded-xl bg-primary text-primary-foreground font-semibold hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2"
+                >
+                  {updatingProfile ? (
+                    <>
+                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+                      Saving...
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-4 h-4" />
+                      Save Changes
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Address Modal */}
       <AddressModal

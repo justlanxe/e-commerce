@@ -605,9 +605,15 @@ export const apiService = {
     return response.data;
   },
 
-  // Get current user profile from backend
+// Get current user profile from backend
   getUserProfile: async (): Promise<unknown> => {
     const response = await api.get("/auth/profile/");
+    return response.data;
+  },
+
+  // Update user profile on backend
+  updateUserProfile: async (data: { first_name: string; last_name: string }): Promise<unknown> => {
+    const response = await api.patch("/auth/profile/", data);
     return response.data;
   },
 
