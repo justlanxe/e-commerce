@@ -223,7 +223,7 @@ const Category: React.FC = () => {
             <div className="flex items-center justify-between mb-6 animate-slideInUp">
               <p className="text-sm text-muted-foreground">
                 {loading ? (
-                  "Loading..."
+                  "Loading.."
                 ) : (
                   <>
                     Showing{" "}

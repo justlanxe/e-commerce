@@ -955,7 +955,7 @@ const Home: React.FC = () => {
                   )}
 
                   {/* Quick view badge */}
-                  <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                  <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-99 transition-opacity duration-300">
                     <span className="px-4 py-2 rounded-full bg-white/95 text-black font-semibold text-sm shadow-lg">
                       Quick View
                     </span>
