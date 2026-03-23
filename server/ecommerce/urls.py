@@ -11,6 +11,7 @@ from . import views
 from products.views import CategoryViewSet, ProductViewSet, ProductVariantViewSet, WishlistViewSet, UserAddressViewSet
 from orders.views import CartViewSet, OrderViewSet
 from reviews.views import ReviewViewSet
+from designs.views import SavedDesignViewSet
 
 # Create router and register viewsets
 router = DefaultRouter()
@@ -22,6 +23,7 @@ router.register(r'orders', OrderViewSet, basename='order')
 router.register(r'wishlist', WishlistViewSet, basename='wishlist')
 router.register(r'addresses', UserAddressViewSet, basename='address')
 router.register(r'reviews', ReviewViewSet, basename='review')
+router.register(r'designs', SavedDesignViewSet, basename='design')
 
 urlpatterns = [
     path('admin/', admin.site.urls),

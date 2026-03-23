@@ -962,6 +962,7 @@ const Editor: React.FC = () => {
 
   const productCategory = searchParams.get("category") ?? "";
   const productId = searchParams.get("productId") ?? null;
+  const designId = searchParams.get("design") ?? null;
   const initialProductType = categoryToProductType(productCategory);
 
   // ---- Tab-based state ----
@@ -1233,9 +1234,134 @@ const Editor: React.FC = () => {
     },
     [activeTabIndex, updateActiveLayer],
   );
-
   const { addToCart } = useCart();
 
+  // Design saving state
+  const [showSaveDialog, setShowSaveDialog] = useState(false);
+  const [designName, setDesignName] = useState("");
+  const [isSavingDesign, setIsSavingDesign] = useState(false);
+  const [isLoadingDesign, setIsLoadingDesign] = useState(false);
+
+  useEffect(() => {
+    const loadDesign = async () => {
+      if (!designId) return;
+
+      setIsLoadingDesign(true);
+      try {
+        const savedDesign = await apiService.designs.get(designId);
+        setDesignName(savedDesign.name || "");
+
+        const payload = savedDesign.design_payload as {
+          tabs?: Array<{
+            productType?: WoodProductType;
+            layers?: Array<{
+              text?: string;
+              font?: string;
+              designPosition?: DesignPosition;
+              designImage?: string | null;
+              hasOwnDesign?: boolean;
+              premadeFont?: string;
+              imageTransform?: ImageTransform | null;
+            }>;
+          }>;
+        };
+
+        if (payload?.tabs && Array.isArray(payload.tabs) && payload.tabs.length > 0) {
+          const hydratedTabs: DesignTab[] = payload.tabs.map((tab, index) => ({
+            id: crypto.randomUUID(),
+            label: `Design ${index + 1}`,
+            productType: tab.productType ?? "chopping-board",
+            activeLayerIndex: 0,
+            layers:
+              tab.layers?.map((layer) => ({
+                id: crypto.randomUUID(),
+                text: layer.text ?? "",
+                font: layer.font ?? "Inter",
+                designPosition: layer.designPosition ?? "center",
+                hasOwnDesign: layer.hasOwnDesign ?? false,
+                designImageFile: null,
+                designImagePreview: layer.designImage ?? null,
+                designImageTransform: layer.imageTransform ?? null,
+                premadeFont: layer.premadeFont ?? "Inter",
+              })) ?? [createNewLayer()],
+          }));
+          setTabs(hydratedTabs);
+          setActiveTabIndex(0);
+        }
+      } catch (error) {
+        console.error("Failed to load saved design:", error);
+        addToast("Could not load the selected design.", "error");
+      } finally {
+        setIsLoadingDesign(false);
+      }
+    };
+
+    loadDesign();
+  }, [designId, addToast]);
+
+
+  // Function to save design to user's design library
+  const handleSaveDesign = useCallback(async () => {
+    if (!designName.trim()) {
+      addToast("Please enter a design name", "error");
+      return;
+    }
+
+    setIsSavingDesign(true);
+    try {
+      // Convert first layer with image to preview
+      const allDesigns = await Promise.all(
+        tabs.map(async (tab) => ({
+          productType: tab.productType,
+          layers: await Promise.all(
+            tab.layers.map(async (layer) => ({
+              text: layer.text,
+              font: layer.font,
+              designPosition: layer.designPosition,
+              designImage:
+                layer.designImageFile && layer.hasOwnDesign
+                  ? await fileToDataUrl(layer.designImageFile)
+                  : null,
+              hasOwnDesign: layer.hasOwnDesign,
+              premadeFont: layer.premadeFont,
+              imageTransform: layer.designImageTransform,
+            })),
+          ),
+        })),
+      );
+
+      const firstLayerWithImage = allDesigns
+        .flatMap((tab) => tab.layers)
+        .find((layer) => typeof layer.designImage === "string");
+
+      // Save to backend
+      await apiService.designs.create({
+        name: designName.trim(),
+        description: "",
+        product_type: activeTab.productType,
+        design_payload: {
+          source: "editor",
+          tabs: allDesigns,
+          createdAt: new Date().toISOString(),
+        },
+        preview_url: (firstLayerWithImage?.designImage as string | undefined) || "",
+        thumbnail_url: (firstLayerWithImage?.designImage as string | undefined) || "",
+        is_draft: true,
+      });
+
+      addToast(`Design "${designName}" saved successfully!`, "success");
+      setShowSaveDialog(false);
+      setDesignName("");
+      
+      // Optionally navigate to dashboard
+      // navigate("/dashboard?tab=designs");
+    } catch (error) {
+      console.error("Failed to save design:", error);
+      addToast("Failed to save design. Please try again.", "error");
+    } finally {
+      setIsSavingDesign(false);
+    }
+  }, [designName, tabs, activeTab.productType, addToast]);
   const handleSave = useCallback(async () => {
     if (!isValid) return;
     let resolvedProductId: number | null = null;
@@ -1360,6 +1486,17 @@ const Editor: React.FC = () => {
     navigate,
     searchParams,
   ]);
+
+  const openSaveDialog = useCallback(() => {
+    if (!isValid) {
+      addToast("Add text or upload a design before saving.", "warning");
+      return;
+    }
+    if (!designName.trim()) {
+      setDesignName(`${shapeConfig.label} Design`);
+    }
+    setShowSaveDialog(true);
+  }, [isValid, designName, shapeConfig.label, addToast]);
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground overflow-hidden">
@@ -1776,8 +1913,16 @@ const Editor: React.FC = () => {
               </p>
             )}
             <Button
+              onClick={openSaveDialog}
+              disabled={!isValid || isLoadingDesign}
+              variant="outline"
+              className="w-full h-10 rounded-lg text-sm font-semibold"
+            >
+              Save to My Designs
+            </Button>
+            <Button
               onClick={handleSave}
-              disabled={!isValid}
+              disabled={!isValid || isLoadingDesign}
               className="w-full h-10 rounded-lg bg-zinc-900 dark:bg-white hover:bg-zinc-800 dark:hover:bg-zinc-100 text-white dark:text-zinc-900 text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed gap-2"
             >
               <ShoppingCart className="h-4 w-4" />
@@ -1813,6 +1958,36 @@ const Editor: React.FC = () => {
           </main>
         </section>
       </div>
+
+      {showSaveDialog && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-xl border border-border bg-background p-6 space-y-4">
+            <h3 className="text-lg font-semibold text-foreground">Save Design</h3>
+            <p className="text-sm text-muted-foreground">
+              Give this design a name so it appears in your dashboard.
+            </p>
+            <Input
+              value={designName}
+              onChange={(e) => setDesignName(e.target.value)}
+              placeholder="My custom wood design"
+              disabled={isSavingDesign}
+              maxLength={255}
+            />
+            <div className="flex gap-2 justify-end">
+              <Button
+                variant="outline"
+                onClick={() => setShowSaveDialog(false)}
+                disabled={isSavingDesign}
+              >
+                Cancel
+              </Button>
+              <Button onClick={handleSaveDesign} disabled={isSavingDesign}>
+                {isSavingDesign ? "Saving..." : "Save Design"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

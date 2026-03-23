@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     'orders',
     'reviews',
     'users',
+    'designs',
 ]
 
 MIDDLEWARE = [
