@@ -29,7 +29,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
     name: "",
     description: "",
     base_price: "",
-    category: "other",
+    category: "",
     is_active: true,
     is_personalized: false,
     minimum_quantity: "1",
@@ -54,8 +54,12 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
           label: cat.name,
         }));
         setCategories(categoryOptions);
-        // Set default category if empty and we have categories
-        if (categoryOptions.length > 0 && !formData.category) {
+        // Keep a valid selected category value for submit mapping.
+        if (
+          categoryOptions.length > 0 &&
+          (!formData.category ||
+            !categoryOptions.some((option) => option.value === formData.category))
+        ) {
           setFormData((prev) => ({
             ...prev,
             category: categoryOptions[0].value,
@@ -195,11 +199,19 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
         .filter((a) => a.name.trim() && a.values.length > 0)
         .map((a) => ({ name: a.name.trim(), values: a.values }));
 
+      const selectedCategory = categories.find(
+        (cat) => cat.value === formData.category,
+      );
+
+      if (!selectedCategory) {
+        throw new Error("Please select a valid category");
+      }
+
       const productData = {
         name: formData.name,
         description: formData.description,
         base_price: parseFloat(formData.base_price),
-        category: formData.category,
+        category_slug: selectedCategory.value,
         image_urls: validImageUrls,
         image_url: validImageUrls[0] || "",
         is_active: formData.is_active,
@@ -210,7 +222,9 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
       };
 
       console.log("Creating product with data:", productData);
-      const productResponse = await api.post("/products/", productData);
+      const productResponse = await api.post("/products/", productData, {
+        timeout: 30000,
+      });
       const productId = productResponse.data.id;
       console.log("Product created with ID:", productId);
 
@@ -244,7 +258,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
         name: "",
         description: "",
         base_price: "",
-        category: "other",
+        category: categories[0]?.value || "",
         is_active: true,
         is_personalized: false,
         minimum_quantity: "1",
@@ -263,6 +277,10 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
         errorMessage = err.message;
       } else if (err && typeof err === "object") {
         const errorObj = err as Record<string, unknown>;
+        if ((errorObj.code as string | undefined) === "ECONNABORTED") {
+          errorMessage =
+            "Request timed out. Check backend server responsiveness and try again.";
+        }
         const response = errorObj.response as
           | Record<string, unknown>
           | undefined;

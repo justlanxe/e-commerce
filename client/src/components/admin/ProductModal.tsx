@@ -14,7 +14,7 @@ interface VariantAttribute {
 interface ProductModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (productData: ProductFormData) => void;
+  onSave: (productData: ProductFormData) => Promise<void> | void;
   product?: Product;
   mode: "add" | "edit" | "view";
 }
@@ -101,6 +101,18 @@ export function ProductModal({
 
   const isReadOnly = mode === "view";
 
+  const resolveCategoryOption = (rawValue: string) => {
+    const raw = String(rawValue || "").trim();
+    if (!raw) return undefined;
+    const lowered = raw.toLowerCase();
+    return categories.find(
+      (category) =>
+        String(category.id) === raw ||
+        category.value.toLowerCase() === lowered ||
+        category.label.toLowerCase() === lowered,
+    );
+  };
+
   // Fetch categories from backend
   useEffect(() => {
     const fetchCategories = async () => {
@@ -164,6 +176,24 @@ export function ProductModal({
       }
     }
   }, [isOpen, product, mode]);
+
+  // Normalize category to slug so the select shows the current category in edit mode.
+  useEffect(() => {
+    if (!isOpen || !product || (mode !== "edit" && mode !== "view")) return;
+    if (categoriesLoading || categories.length === 0) return;
+
+    const resolved = resolveCategoryOption(formData.category || product.category);
+    if (resolved && formData.category !== resolved.value) {
+      setFormData((prev) => ({ ...prev, category: resolved.value }));
+    }
+  }, [
+    isOpen,
+    product,
+    mode,
+    categoriesLoading,
+    categories,
+    formData.category,
+  ]);
 
   // Fetch variants when modal opens in edit/view mode
   useEffect(() => {
@@ -269,13 +299,13 @@ export function ProductModal({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (mode !== "view") {
       // Filter out empty image URLs and set in formData
       const validImageUrls = imageUrls.filter((url) => url.trim() !== "");
       // Find the selected category to get its ID
-      const selectedCategory = categories.find(c => c.value === formData.category);
+      const selectedCategory = resolveCategoryOption(formData.category);
       // Prepare variant attributes for save
       const validAttributes = variantAttributes
         .filter((attr) => attr.name.trim() && attr.values.length > 0)
@@ -284,10 +314,14 @@ export function ProductModal({
         ...formData,
         images: validImageUrls,
         image: validImageUrls[0] || "",
-        category: selectedCategory?.id.toString() || formData.category, // Send ID as string
+        category: selectedCategory?.id.toString() || formData.category, // Prefer ID for backend update
         variantAttributes: validAttributes,
       };
-      onSave(updatedFormData);
+      try {
+        await onSave(updatedFormData);
+      } catch {
+        addToast("Failed to save product changes", "error");
+      }
     }
   };
 

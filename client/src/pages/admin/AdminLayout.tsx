@@ -13,6 +13,7 @@ import AdminDesigns from "./AdminDesigns";
 import AddProductForm from "./AddProductForm";
 import AllCategoriesPage from "./AllCategoriesPage";
 import { apiService } from "../../services/api";
+import api from "../../services/api";
 import {
   mockSalesData,
   mockRecentActivity,
@@ -181,10 +182,22 @@ export function AdminLayout() {
   // Product management handlers
   const handleAddProduct = async (productData: ProductFormData) => {
     try {
+      const parsedCategoryId = Number(productData.category);
+      const categoryId = Number.isFinite(parsedCategoryId) && parsedCategoryId > 0
+        ? parsedCategoryId
+        : undefined;
+      const categorySlug = categoryId ? undefined : productData.category;
+
+      if (!categoryId && !categorySlug) {
+        console.error("Error adding product: category is required");
+        return;
+      }
+
       const newProduct = await apiService.admin.createProduct({
         name: productData.name,
         description: productData.description,
-        category_id: productData.category,
+        category_id: categoryId,
+        category_slug: categorySlug,
         base_price: productData.price,
         image_url: productData.image || "",
         is_active: productData.status === "active",
@@ -196,6 +209,7 @@ export function AdminLayout() {
       }, 500);
     } catch (error) {
       console.error("Error adding product:", error);
+      throw error;
     }
   };
 
@@ -204,10 +218,17 @@ export function AdminLayout() {
     productData: ProductFormData,
   ) => {
     try {
-      const updatedProduct = await apiService.admin.updateProduct(productId, {
+      const parsedCategoryId = Number(productData.category);
+      const categoryId = Number.isFinite(parsedCategoryId) && parsedCategoryId > 0
+        ? parsedCategoryId
+        : undefined;
+      const categorySlug = categoryId ? undefined : productData.category;
+
+      await apiService.admin.updateProduct(productId, {
         name: productData.name,
         description: productData.description,
-        category_id: productData.category,
+        category_id: categoryId,
+        category_slug: categorySlug,
         base_price: productData.price,
         image_url: productData.image || "",
         image_urls: productData.images || [],
@@ -216,13 +237,38 @@ export function AdminLayout() {
         maximum_quantity: productData.maximumQuantity,
         variant_attributes: productData.variantAttributes,
       });
-      setProducts((prev) =>
-        prev.map((product) =>
-          product.id === productId ? updatedProduct : product,
-        ),
-      );
+
+      const desiredStock = Number(productData.stock);
+      if (Number.isFinite(desiredStock) && desiredStock >= 0) {
+        const variantsResponse = await api.get("/variants/", {
+          params: { product: productId },
+        });
+        const variants = Array.isArray(variantsResponse.data)
+          ? variantsResponse.data
+          : [];
+
+        if (variants.length === 0) {
+          await api.post("/variants/", {
+            product: Number(productId),
+            attributes: {},
+            stock_quantity: desiredStock,
+            price_adjustment: 0,
+            is_available: desiredStock > 0,
+          });
+        } else if (variants.length === 1) {
+          await api.patch(`/variants/${variants[0].id}/`, {
+            stock_quantity: desiredStock,
+            is_available: desiredStock > 0,
+          });
+        }
+      }
+
+      // Refetch to keep total stock and category display in sync with backend.
+      const refreshedProducts = await apiService.admin.getAllProducts();
+      setProducts(refreshedProducts);
     } catch (error) {
       console.error("Error updating product:", error);
+      throw error;
     }
   };
 
