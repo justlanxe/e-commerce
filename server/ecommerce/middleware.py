@@ -56,6 +56,12 @@ class FirebaseAuthentication(BaseAuthentication):
             AuthenticationFailed: if authentication failed
         """
         auth_header = request.META.get('HTTP_AUTHORIZATION', '')
+
+        # Reuse token decoded by middleware when available.
+        existing_decoded = getattr(request, 'firebase_user', None)
+        if existing_decoded and isinstance(existing_decoded, dict) and existing_decoded.get('uid'):
+            user = self.get_or_create_user(existing_decoded)
+            return (user, existing_decoded)
         
         if not auth_header:
             print(f"[FirebaseAuth] No Authorization header found for {request.path}")
@@ -284,6 +290,12 @@ class FirebaseAuthMiddleware:
             print(f"Warning: Firebase initialization failed: {e}")
     
     def __call__(self, request):
+        # API requests are authenticated by DRF's FirebaseAuthentication.
+        # Skipping middleware verification prevents duplicate token checks per request.
+        if request.path.startswith('/api/'):
+            request.firebase_user = None
+            return self.get_response(request)
+
         # Try to authenticate if Authorization header is present
         auth_header = request.META.get('HTTP_AUTHORIZATION', '')
         

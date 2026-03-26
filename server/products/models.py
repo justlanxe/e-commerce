@@ -49,6 +49,12 @@ class Category(models.Model):
 
 class Product(models.Model):
     """Main product model representing a customizable product"""
+
+    CUSTOMIZATION_PRODUCT_TYPE_CHOICES = [
+        ('chopping-board', 'Chopping Board'),
+        ('knife-handle', 'Knife Handle'),
+        ('mug-lid', 'Mug Lid'),
+    ]
     
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=250, unique=True, blank=True)
@@ -81,6 +87,41 @@ class Product(models.Model):
         default=100,
         validators=[MinValueValidator(1)],
         help_text="Maximum quantity allowed when adding this product to cart"
+    )
+
+    # Customization editor settings
+    is_customizable = models.BooleanField(
+        default=False,
+        help_text="If true, this product can be used in Design Your Own editor"
+    )
+    customization_product_type = models.CharField(
+        max_length=40,
+        choices=CUSTOMIZATION_PRODUCT_TYPE_CHOICES,
+        blank=True,
+        default='',
+        help_text="Template/product type used by editor (required when customizable)"
+    )
+    customization_display_name = models.CharField(
+        max_length=120,
+        blank=True,
+        default='',
+        help_text="Optional label shown in editor product selector"
+    )
+    customization_preview_image_url = models.URLField(
+        max_length=500,
+        blank=True,
+        default='',
+        help_text="Optional preview image URL used by editor listing"
+    )
+    customization_supports_3d = models.BooleanField(
+        default=False,
+        help_text="If true, editor may allow 3D preview for this customizable product"
+    )
+    customization_3d_model_url = models.URLField(
+        max_length=500,
+        blank=True,
+        default='',
+        help_text="Optional GLB/GLTF model URL when 3D preview is enabled"
     )
     
     # Variant attribute definitions (dynamic, admin-defined)

@@ -104,6 +104,23 @@ export interface BackendProduct {
   minimum_quantity: number;
   is_active: boolean;
   is_personalized: boolean;
+  is_customizable?: boolean;
+  customization_product_type?: "chopping-board" | "knife-handle" | "mug-lid" | "";
+  customization_display_name?: string;
+  customization_preview_image_url?: string;
+  customization_supports_3d?: boolean;
+  customization_3d_model_url?: string;
+}
+
+export interface CustomizableProductOption {
+  id: number;
+  name: string;
+  categorySlug: string;
+  productType: "chopping-board" | "knife-handle" | "mug-lid";
+  displayName: string;
+  previewImageUrl: string;
+  supports3d: boolean;
+  model3dUrl: string;
 }
 
 // Backend Product Image
@@ -591,6 +608,38 @@ export const apiService = {
     }
 
     return [];
+  },
+
+  getCustomizableProducts: async (params?: {
+    category?: string;
+    product_type?: "chopping-board" | "knife-handle" | "mug-lid";
+    supports_3d?: boolean;
+  }): Promise<CustomizableProductOption[]> => {
+    const response = await api.get("/products/customizable/", { params });
+    const data = response.data;
+    const list: BackendProduct[] = Array.isArray(data)
+      ? data
+      : Array.isArray(data?.results)
+        ? data.results
+        : [];
+
+    return list
+      .filter((item) => Boolean(item.customization_product_type))
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        categorySlug: item.category_slug || item.category || "",
+        productType: (item.customization_product_type || "chopping-board") as
+          | "chopping-board"
+          | "knife-handle"
+          | "mug-lid",
+        displayName:
+          item.customization_display_name?.trim() || item.name,
+        previewImageUrl:
+          item.customization_preview_image_url?.trim() || item.image_url || "",
+        supports3d: Boolean(item.customization_supports_3d),
+        model3dUrl: item.customization_3d_model_url || "",
+      }));
   },
 
   // Auth - Sync user profile with backend
