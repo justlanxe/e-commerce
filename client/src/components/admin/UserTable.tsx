@@ -21,6 +21,8 @@ import type { User } from "../../types/admin";
 
 interface UserTableProps {
   users: User[];
+  isLoading?: boolean;
+  errorMessage?: string | null;
   onEdit: (user: User) => void;
   onDelete: (userId: string) => void;
   onView: (user: User) => void;
@@ -29,6 +31,8 @@ interface UserTableProps {
 
 export function UserTable({
   users,
+  isLoading = false,
+  errorMessage = null,
   onEdit,
   onDelete,
   onView,
@@ -197,6 +201,7 @@ export function UserTable({
           <select
             value={selectedRole}
             onChange={(e) => handleFilterChange("role", e.target.value)}
+            title="Filter by role"
             className="px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring text-sm"
           >
             <option value="all">All Roles</option>
@@ -213,6 +218,7 @@ export function UserTable({
           <select
             value={selectedStatus}
             onChange={(e) => handleFilterChange("status", e.target.value)}
+            title="Filter by status"
             className="px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring text-sm"
           >
             <option value="all">All Statuses</option>
@@ -226,6 +232,7 @@ export function UserTable({
           <select
             value={itemsPerPage}
             onChange={(e) => handleItemsPerPageChange(Number(e.target.value))}
+            title="Items per page"
             className="px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring text-sm"
           >
             <option value={5}>5 per page</option>
@@ -266,7 +273,13 @@ export function UserTable({
                 Orders
               </th>
               <th className="text-left p-4 font-medium text-sm text-muted-foreground">
-                Total Spent
+                Completed
+              </th>
+              <th className="text-left p-4 font-medium text-sm text-muted-foreground">
+                Cancelled
+              </th>
+              <th className="text-left p-4 font-medium text-sm text-muted-foreground">
+                Total Spend
               </th>
               <th className="text-left p-4 font-medium text-sm text-muted-foreground">
                 Joined
@@ -309,6 +322,16 @@ export function UserTable({
                     <ShoppingBag className="w-4 h-4 text-muted-foreground" />
                     <span className="font-medium">{user.totalOrders}</span>
                   </div>
+                </td>
+                <td className="p-4">
+                  <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                    {user.completedOrders ?? 0}
+                  </span>
+                </td>
+                <td className="p-4">
+                  <span className="font-medium text-red-600 dark:text-red-400">
+                    {user.cancelledOrders ?? 0}
+                  </span>
                 </td>
                 <td className="p-4">
                   <div className="flex items-center gap-1">
@@ -374,7 +397,19 @@ export function UserTable({
         </table>
       </div>
 
-      {paginatedUsers.length === 0 && filteredUsers.length === 0 && (
+      {isLoading && (
+        <div className="p-8 text-center text-sm text-muted-foreground">
+          Loading users...
+        </div>
+      )}
+
+      {!isLoading && errorMessage && (
+        <div className="p-6 border-t border-border bg-red-50/60 dark:bg-red-900/10 text-red-700 dark:text-red-300 text-sm">
+          {errorMessage}
+        </div>
+      )}
+
+      {!isLoading && !errorMessage && paginatedUsers.length === 0 && filteredUsers.length === 0 && (
         <div className="p-12 text-center">
           <Users className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
           <p className="text-foreground font-medium mb-1">No users found</p>

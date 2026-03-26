@@ -1,6 +1,11 @@
 import axios from "axios";
 import { auth } from "../config/firebase";
-import type { Product as AdminProduct, DashboardStats } from "../types/admin";
+import type {
+  Product as AdminProduct,
+  DashboardStats,
+  User as AdminPanelUser,
+  UserFormData,
+} from "../types/admin";
 
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api";
@@ -316,6 +321,8 @@ export interface Category {
   slug: string;
   description: string;
   product_count: number;
+  display_order?: number;
+  is_active?: boolean;
 }
 
 // Cart types
@@ -583,7 +590,12 @@ export const apiService = {
     const response = await api.get("/categories/");
     // Handle both array response and paginated response
     const data = response.data;
-    return Array.isArray(data) ? data : (data.results || []);
+    const categories = Array.isArray(data) ? data : (data.results || []);
+    return [...categories].sort((a, b) => {
+      const orderDiff = (a.display_order ?? 9999) - (b.display_order ?? 9999);
+      if (orderDiff !== 0) return orderDiff;
+      return a.name.localeCompare(b.name);
+    });
   },
 
   getCategoryProducts: async (
@@ -871,6 +883,31 @@ export const apiService = {
           usersGrowth: 0,
         };
       }
+    },
+
+    users: {
+      getAll: async (): Promise<AdminPanelUser[]> => {
+        const response = await api.get("/admin/users/");
+        const data = response.data;
+        return Array.isArray(data) ? data : [];
+      },
+
+      create: async (payload: UserFormData): Promise<AdminPanelUser> => {
+        const response = await api.post("/admin/users/", payload);
+        return response.data;
+      },
+
+      update: async (
+        userId: string,
+        payload: Partial<UserFormData>,
+      ): Promise<AdminPanelUser> => {
+        const response = await api.patch(`/admin/users/${userId}/`, payload);
+        return response.data;
+      },
+
+      delete: async (userId: string): Promise<void> => {
+        await api.delete(`/admin/users/${userId}/`);
+      },
     },
 
     // Orders management

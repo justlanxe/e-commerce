@@ -5,6 +5,8 @@ import type { User, UserFormData } from "../../types/admin";
 
 interface AdminUsersProps {
   users: User[];
+  isLoading?: boolean;
+  errorMessage?: string | null;
   onAddUser: (userData: UserFormData) => void;
   onUpdateUser: (userId: string, userData: UserFormData) => void;
   onDeleteUser: (userId: string) => void;
@@ -12,6 +14,8 @@ interface AdminUsersProps {
 
 export function AdminUsers({
   users,
+  isLoading = false,
+  errorMessage = null,
   onAddUser,
   onUpdateUser,
   onDeleteUser,
@@ -62,6 +66,8 @@ export function AdminUsers({
     <>
       <UserTable
         users={users}
+        isLoading={isLoading}
+        errorMessage={errorMessage}
         onEdit={handleEditUser}
         onDelete={handleDeleteUser}
         onView={handleViewUser}

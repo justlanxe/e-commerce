@@ -65,11 +65,12 @@ export function sortStorefrontCategories<T extends StorefrontCategoryLike>(
   categories: T[],
 ): T[] {
   return [...categories].sort((a, b) => {
-    const priorityDiff = getStorefrontPriority(a) - getStorefrontPriority(b);
-    if (priorityDiff !== 0) return priorityDiff;
-
     const orderDiff = (a.display_order ?? 9999) - (b.display_order ?? 9999);
     if (orderDiff !== 0) return orderDiff;
+
+    // Fall back to storefront grouping only when order is missing or tied.
+    const priorityDiff = getStorefrontPriority(a) - getStorefrontPriority(b);
+    if (priorityDiff !== 0) return priorityDiff;
 
     return a.name.localeCompare(b.name);
   });

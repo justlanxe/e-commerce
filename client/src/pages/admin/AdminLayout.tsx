@@ -20,7 +20,6 @@ import {
   mockSalesData,
   mockRecentActivity,
   mockNotifications,
-  mockUsers,
   mockTestimonials,
 } from "../../data/mockAdminData";
 import type {
@@ -39,7 +38,9 @@ export function AdminLayout() {
   const navigate = useNavigate();
   const [activeSection, setActiveSection] = useState("dashboard");
   const [products, setProducts] = useState<Product[]>([]);
-  const [users, setUsers] = useState<User[]>(mockUsers);
+  const [users, setUsers] = useState<User[]>([]);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [usersError, setUsersError] = useState<string | null>(null);
   const [testimonials, setTestimonials] =
     useState<Testimonial[]>(mockTestimonials);
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -160,6 +161,32 @@ export function AdminLayout() {
     }
   };
 
+  const fetchUsers = async () => {
+    try {
+      setUsersLoading(true);
+      setUsersError(null);
+      const usersData = await apiService.admin.users.getAll();
+      setUsers(usersData);
+    } catch (error: unknown) {
+      console.error("Error fetching users:", error);
+      const status =
+        error && typeof error === "object" && "response" in error
+          ? (error as { response?: { status?: number } }).response?.status
+          : undefined;
+
+      if (status === 401 || status === 403) {
+        setUsersError(
+          "You are signed in, but this account does not have admin permissions to view users.",
+        );
+      } else {
+        setUsersError("Failed to load users. Please try again.");
+      }
+      setUsers([]);
+    } finally {
+      setUsersLoading(false);
+    }
+  };
+
   // Fetch reviews when navigating to reviews section
   useEffect(() => {
     if (activeSection === "reviews") {
@@ -170,6 +197,12 @@ export function AdminLayout() {
   useEffect(() => {
     if (activeSection === "orders") {
       fetchOrders();
+    }
+  }, [activeSection]);
+
+  useEffect(() => {
+    if (activeSection === "users") {
+      void fetchUsers();
     }
   }, [activeSection]);
 
@@ -326,32 +359,38 @@ export function AdminLayout() {
 
   // User management handlers
   const handleAddUser = (userData: UserFormData) => {
-    const newUser: User = {
-      ...userData,
-      id: Math.random().toString(36).substr(2, 9),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    setUsers((prev) => [...prev, newUser]);
+    void (async () => {
+      try {
+        const createdUser = await apiService.admin.users.create(userData);
+        setUsers((prev) => [createdUser, ...prev]);
+      } catch (error) {
+        console.error("Error adding user:", error);
+      }
+    })();
   };
 
   const handleUpdateUser = (userId: string, userData: UserFormData) => {
-    setUsers((prev) =>
-      prev.map((user) =>
-        user.id === userId
-          ? {
-              ...userData,
-              id: user.id,
-              createdAt: user.createdAt,
-              updatedAt: new Date().toISOString(),
-            }
-          : user,
-      ),
-    );
+    void (async () => {
+      try {
+        const updatedUser = await apiService.admin.users.update(userId, userData);
+        setUsers((prev) =>
+          prev.map((user) => (user.id === userId ? updatedUser : user)),
+        );
+      } catch (error) {
+        console.error("Error updating user:", error);
+      }
+    })();
   };
 
   const handleDeleteUser = (userId: string) => {
-    setUsers((prev) => prev.filter((user) => user.id !== userId));
+    void (async () => {
+      try {
+        await apiService.admin.users.delete(userId);
+        setUsers((prev) => prev.filter((user) => user.id !== userId));
+      } catch (error) {
+        console.error("Error deleting user:", error);
+      }
+    })();
   };
 
   // Testimonial management handlers
@@ -549,6 +588,8 @@ export function AdminLayout() {
         return (
           <AdminUsers
             users={users}
+            isLoading={usersLoading}
+            errorMessage={usersError}
             onAddUser={handleAddUser}
             onUpdateUser={handleUpdateUser}
             onDeleteUser={handleDeleteUser}

@@ -17,6 +17,8 @@ export interface User {
   updatedAt: string;
   lastLogin?: string;
   totalOrders: number;
+  completedOrders?: number;
+  cancelledOrders?: number;
   totalSpent: number;
   phoneNumber?: string;
   address?: {

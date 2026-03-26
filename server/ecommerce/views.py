@@ -4,7 +4,7 @@ from django.db import IntegrityError
 from django.conf import settings
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticated, AllowAny
+from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
 from rest_framework.response import Response
 from .serializers import ProductSerializer, CategorySerializer, UserSerializer, UserAddressSerializer
 from .emails import send_welcome_email, send_login_notification_email
@@ -12,6 +12,78 @@ from users.models import UserProfile
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+def _get_role_from_user(user: User) -> str:
+    if user.is_superuser:
+        return 'super-admin'
+    if user.is_staff:
+        return 'admin'
+    return 'customer'
+
+
+def _get_status_from_user(user: User) -> str:
+    return 'active' if user.is_active else 'inactive'
+
+
+def _split_full_name(full_name: str) -> tuple[str, str]:
+    parts = (full_name or '').strip().split(' ', 1)
+    first_name = parts[0] if parts and parts[0] else ''
+    last_name = parts[1] if len(parts) > 1 else ''
+    return first_name, last_name
+
+
+def _serialize_admin_user(user: User) -> dict:
+    profile = getattr(user, 'profile', None)
+    phone_number = getattr(profile, 'phone_number', '') or ''
+    photo_url = getattr(profile, 'photo_url', '') or ''
+
+    all_orders_qs = user.orders.all()
+    completed_orders_qs = all_orders_qs.filter(status='delivered')
+    cancelled_orders_qs = all_orders_qs.filter(status__in=['cancelled', 'refunded'])
+
+    total_orders = all_orders_qs.count()
+    completed_orders = completed_orders_qs.count()
+    cancelled_orders = cancelled_orders_qs.count()
+    total_spent = float(sum((order.total for order in completed_orders_qs), 0))
+
+    address_obj = user.addresses.filter(is_default=True).first() or user.addresses.first()
+    address = {
+        'street': '',
+        'city': '',
+        'state': '',
+        'zipCode': '',
+        'country': '',
+    }
+    if address_obj:
+        address = {
+            'street': address_obj.street_address,
+            'city': address_obj.city,
+            'state': address_obj.province,
+            'zipCode': address_obj.postal_code,
+            'country': address_obj.country,
+        }
+
+    full_name = f"{user.first_name} {user.last_name}".strip() or user.username
+    updated_at = user.last_login or user.date_joined
+
+    return {
+        'id': str(user.id),
+        'name': full_name,
+        'email': user.email,
+        'avatar': photo_url,
+        'status': _get_status_from_user(user),
+        'role': _get_role_from_user(user),
+        'createdAt': user.date_joined.isoformat(),
+        'updatedAt': updated_at.isoformat() if updated_at else user.date_joined.isoformat(),
+        'lastLogin': user.last_login.isoformat() if user.last_login else None,
+        'totalOrders': total_orders,
+        'completedOrders': completed_orders,
+        'cancelledOrders': cancelled_orders,
+        'totalSpent': total_spent,
+        'phoneNumber': phone_number,
+        'address': address,
+    }
 
 
 def check_and_update_admin_status(user, email):
@@ -357,6 +429,127 @@ def get_user_profile(request):
         'addresses': addresses_data,
         'is_admin': user.is_staff,
     })
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated, IsAdminUser])
+def admin_users(request):
+    """Admin endpoint for listing and creating users."""
+    if request.method == 'GET':
+        queryset = (
+            User.objects.all()
+            .select_related('profile')
+            .prefetch_related('addresses', 'orders')
+            .order_by('-date_joined')
+        )
+        return Response([_serialize_admin_user(user) for user in queryset])
+
+    payload = request.data if isinstance(request.data, dict) else {}
+    name = (payload.get('name') or '').strip()
+    email = (payload.get('email') or '').strip().lower()
+    role = (payload.get('role') or 'customer').strip()
+    status_value = (payload.get('status') or 'active').strip()
+
+    if not email:
+        return Response({'error': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    username = email
+    if User.objects.filter(username=username).exists():
+        return Response({'error': 'A user with this email already exists.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    first_name, last_name = _split_full_name(name)
+    user = User.objects.create_user(
+        username=username,
+        email=email,
+        first_name=first_name,
+        last_name=last_name,
+        is_active=(status_value == 'active'),
+    )
+    user.set_unusable_password()
+
+    if role == 'super-admin':
+        user.is_staff = True
+        user.is_superuser = True
+    elif role in ['admin', 'manager']:
+        user.is_staff = True
+        user.is_superuser = False
+    else:
+        user.is_staff = False
+        user.is_superuser = False
+
+    user.save()
+    return Response(_serialize_admin_user(user), status=status.HTTP_201_CREATED)
+
+
+@api_view(['PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated, IsAdminUser])
+def admin_user_detail(request, user_id):
+    """Admin endpoint for updating and deleting a specific user."""
+    try:
+        target = (
+            User.objects
+            .select_related('profile')
+            .prefetch_related('addresses', 'orders')
+            .get(pk=user_id)
+        )
+    except User.DoesNotExist:
+        return Response({'error': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+    if request.method == 'DELETE':
+        if request.user.id == target.id:
+            return Response({'error': 'You cannot delete your own account.'}, status=status.HTTP_400_BAD_REQUEST)
+        target.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    payload = request.data if isinstance(request.data, dict) else {}
+
+    if 'name' in payload:
+        first_name, last_name = _split_full_name(payload.get('name') or '')
+        target.first_name = first_name
+        target.last_name = last_name
+
+    if 'email' in payload:
+        email = (payload.get('email') or '').strip().lower()
+        if not email:
+            return Response({'error': 'Email cannot be empty.'}, status=status.HTTP_400_BAD_REQUEST)
+        username_taken = User.objects.exclude(pk=target.pk).filter(username=email).exists()
+        if username_taken:
+            return Response({'error': 'A user with this email already exists.'}, status=status.HTTP_400_BAD_REQUEST)
+        target.email = email
+        target.username = email
+
+    if 'status' in payload:
+        target.is_active = str(payload.get('status')).strip() == 'active'
+
+    if 'role' in payload:
+        role = str(payload.get('role')).strip()
+        if role == 'super-admin':
+            target.is_staff = True
+            target.is_superuser = True
+        elif role in ['admin', 'manager']:
+            target.is_staff = True
+            target.is_superuser = False
+        else:
+            target.is_staff = False
+            target.is_superuser = False
+
+    target.save()
+
+    profile = getattr(target, 'profile', None)
+    if profile:
+        phone_number = payload.get('phoneNumber')
+        avatar = payload.get('avatar')
+        profile_updated = False
+        if phone_number is not None and profile.phone_number != str(phone_number):
+            profile.phone_number = str(phone_number)
+            profile_updated = True
+        if avatar is not None and profile.photo_url != str(avatar):
+            profile.photo_url = str(avatar)
+            profile_updated = True
+        if profile_updated:
+            profile.save()
+
+    return Response(_serialize_admin_user(target))
 
 
 # Template Views (for backward compatibility)
