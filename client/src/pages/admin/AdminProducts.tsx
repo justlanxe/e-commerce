@@ -6,9 +6,12 @@ import type { Product, ProductFormData } from "../../types/admin";
 
 interface AdminProductsProps {
   products: Product[];
-  onUpdateProduct: (productId: string, productData: ProductFormData) => void;
+  onUpdateProduct: (
+    productId: string,
+    productData: ProductFormData,
+  ) => Promise<void>;
   onDeleteProduct: (productId: string) => void;
-  onAddProduct: (productData: ProductFormData) => void;
+  onAddProduct: (productData: ProductFormData) => Promise<void>;
   onTogglePersonalized: (productId: string, isPersonalized: boolean) => void;
 }
 
@@ -56,13 +59,17 @@ export function AdminProducts({
     });
   };
 
-  const handleSaveProduct = (productData: ProductFormData) => {
+  const handleSaveProduct = async (productData: ProductFormData) => {
     if (modalState.mode === "add") {
-      onAddProduct(productData);
-    } else if (modalState.mode === "edit" && modalState.product) {
-      onUpdateProduct(modalState.product.id, productData);
+      await onAddProduct(productData);
+      handleCloseModal();
+      return;
     }
-    handleCloseModal();
+
+    if (modalState.mode === "edit" && modalState.product) {
+      await onUpdateProduct(modalState.product.id, productData);
+      handleCloseModal();
+    }
   };
 
   const handleDelete = (productId: string) => {
