@@ -3,7 +3,16 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Spinner } from "../../components/ui/Loading";
-import { FolderOpen, Plus, Edit2, Trash2, X, Package } from "lucide-react";
+import {
+  FolderOpen,
+  Plus,
+  Edit2,
+  Trash2,
+  X,
+  Package,
+  ArrowUp,
+  ArrowDown,
+} from "lucide-react";
 import api from "../../services/api";
 
 interface Category {
@@ -25,6 +34,26 @@ interface CategoryFormData {
   display_order: number;
 }
 
+const sortCategories = (items: Category[]): Category[] => {
+  return [...items].sort((a, b) => {
+    const orderDiff = a.display_order - b.display_order;
+    if (orderDiff !== 0) return orderDiff;
+    return a.name.localeCompare(b.name);
+  });
+};
+
+const normalizeCategoryOrder = (items: Category[]): Category[] => {
+  return sortCategories(items).map((category, index) => ({
+    ...category,
+    display_order: index,
+  }));
+};
+
+const getNextDisplayOrder = (items: Category[]): number => {
+  if (items.length === 0) return 0;
+  return Math.max(...items.map((category) => category.display_order)) + 1;
+};
+
 const AllCategoriesPage = () => {
   const navigate = useNavigate();
 
@@ -32,6 +61,7 @@ const AllCategoriesPage = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [reordering, setReordering] = useState(false);
 
   // Modal states
   const [showAddModal, setShowAddModal] = useState(false);
@@ -61,9 +91,9 @@ const AllCategoriesPage = () => {
       const data = response.data;
 
       if (data && data.results) {
-        setCategories(data.results);
+        setCategories(sortCategories(data.results));
       } else if (Array.isArray(data)) {
-        setCategories(data);
+        setCategories(sortCategories(data));
       } else {
         setCategories([]);
       }
@@ -102,7 +132,7 @@ const AllCategoriesPage = () => {
       name: "",
       description: "",
       is_active: true,
-      display_order: categories.length,
+      display_order: getNextDisplayOrder(categories),
     });
     setShowAddModal(true);
   };
@@ -114,7 +144,7 @@ const AllCategoriesPage = () => {
 
     try {
       const response = await api.post("/categories/", formData);
-      setCategories((prev) => [...prev, response.data]);
+      setCategories((prev) => sortCategories([...prev, response.data]));
       setSuccess("Category added successfully");
       setShowAddModal(false);
       setFormData({
@@ -169,7 +199,11 @@ const AllCategoriesPage = () => {
         formData,
       );
       setCategories((prev) =>
-        prev.map((cat) => (cat.id === selectedCategory.id ? response.data : cat)),
+        sortCategories(
+          prev.map((cat) =>
+            cat.id === selectedCategory.id ? response.data : cat,
+          ),
+        ),
       );
       setSuccess("Category updated successfully");
       setShowEditModal(false);
@@ -209,7 +243,9 @@ const AllCategoriesPage = () => {
 
     try {
       await api.delete(`/categories/${selectedCategory.slug}/`);
-      setCategories((prev) => prev.filter((cat) => cat.id !== selectedCategory.id));
+      setCategories((prev) =>
+        sortCategories(prev.filter((cat) => cat.id !== selectedCategory.id)),
+      );
       setSuccess("Category deleted successfully");
       setShowDeleteModal(false);
       setSelectedCategory(null);
@@ -245,6 +281,55 @@ const AllCategoriesPage = () => {
       display_order: 0,
     });
   };
+
+  const handleMoveCategory = async (
+    categoryId: number,
+    direction: "up" | "down",
+  ) => {
+    if (reordering) return;
+
+    const ordered = sortCategories(categories);
+    const currentIndex = ordered.findIndex((category) => category.id === categoryId);
+    if (currentIndex < 0) return;
+
+    const targetIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
+    if (targetIndex < 0 || targetIndex >= ordered.length) return;
+
+    const swapped = [...ordered];
+    [swapped[currentIndex], swapped[targetIndex]] = [
+      swapped[targetIndex],
+      swapped[currentIndex],
+    ];
+
+    const normalized = normalizeCategoryOrder(swapped);
+    const changedCategories = normalized.filter((updatedCategory, index) => {
+      const previous = ordered[index];
+      return previous && previous.display_order !== updatedCategory.display_order;
+    });
+
+    setCategories(normalized);
+    setReordering(true);
+    setError(null);
+
+    try {
+      await Promise.all(
+        changedCategories.map((category) =>
+          api.patch(`/categories/${category.slug}/`, {
+            display_order: category.display_order,
+          }),
+        ),
+      );
+      setSuccess("Category order updated");
+    } catch (err: unknown) {
+      console.error("Failed to update category order", err);
+      setCategories(ordered);
+      setError("Failed to update category order. Please try again.");
+    } finally {
+      setReordering(false);
+    }
+  };
+
+  const orderedCategories = sortCategories(categories);
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-10">
@@ -307,13 +392,12 @@ const AllCategoriesPage = () => {
                   <th className="px-6 py-4">Name</th>
                   <th className="px-6 py-4">Description</th>
                   <th className="px-6 py-4 text-center">Products</th>
-                  <th className="px-6 py-4 text-center">Order</th>
                   <th className="px-6 py-4 text-center">Status</th>
                   <th className="px-6 py-4 text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/80">
-                {categories.map((category) => (
+                {orderedCategories.map((category, index) => (
                   <tr key={category.id} className="bg-card hover:bg-muted/30">
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-3">
@@ -344,11 +428,6 @@ const AllCategoriesPage = () => {
                       </div>
                     </td>
                     <td className="px-6 py-4 text-center">
-                      <span className="inline-flex items-center justify-center rounded-full bg-muted px-3 py-1 text-xs font-medium text-foreground">
-                        {category.display_order}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-center">
                       <span
                         className={`inline-flex items-center justify-center rounded-full px-3 py-1 text-xs font-medium ${
                           category.is_active
@@ -361,6 +440,22 @@ const AllCategoriesPage = () => {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-center gap-2">
+                        <button
+                          onClick={() => void handleMoveCategory(category.id, "up")}
+                          className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+                          title="Move up"
+                          disabled={reordering || index === 0}
+                        >
+                          <ArrowUp className="h-4 w-4" />
+                        </button>
+                        <button
+                          onClick={() => void handleMoveCategory(category.id, "down")}
+                          className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+                          title="Move down"
+                          disabled={reordering || index === orderedCategories.length - 1}
+                        >
+                          <ArrowDown className="h-4 w-4" />
+                        </button>
                         <button
                           onClick={() => handleEditClick(category)}
                           className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
@@ -408,6 +503,7 @@ const AllCategoriesPage = () => {
               <button
                 onClick={handleCloseModal}
                 className="rounded-xl p-3 text-muted-foreground transition-all duration-200 hover:scale-105 hover:bg-muted/80 hover:text-foreground"
+                title="Close modal"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -447,25 +543,7 @@ const AllCategoriesPage = () => {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="mb-2 block text-sm font-medium text-foreground">
-                      Display Order
-                    </label>
-                    <Input
-                      type="number"
-                      value={formData.display_order}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          display_order: parseInt(e.target.value) || 0,
-                        })
-                      }
-                      min="0"
-                      disabled={submitting}
-                    />
-                  </div>
-
+                <div className="grid grid-cols-1 gap-4">
                   <div>
                     <label className="mb-2 block text-sm font-medium text-foreground">
                       Status
@@ -479,6 +557,7 @@ const AllCategoriesPage = () => {
                         })
                       }
                       disabled={submitting}
+                      title="Category status"
                       className="w-full rounded-xl border border-input bg-background px-4 py-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-50"
                     >
                       <option value="active">Active</option>
@@ -537,6 +616,7 @@ const AllCategoriesPage = () => {
               <button
                 onClick={handleCloseModal}
                 className="rounded-xl p-3 text-muted-foreground transition-all duration-200 hover:scale-105 hover:bg-muted/80 hover:text-foreground"
+                title="Close modal"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -576,25 +656,7 @@ const AllCategoriesPage = () => {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="mb-2 block text-sm font-medium text-foreground">
-                      Display Order
-                    </label>
-                    <Input
-                      type="number"
-                      value={formData.display_order}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          display_order: parseInt(e.target.value) || 0,
-                        })
-                      }
-                      min="0"
-                      disabled={submitting}
-                    />
-                  </div>
-
+                <div className="grid grid-cols-1 gap-4">
                   <div>
                     <label className="mb-2 block text-sm font-medium text-foreground">
                       Status
@@ -608,6 +670,7 @@ const AllCategoriesPage = () => {
                         })
                       }
                       disabled={submitting}
+                      title="Category status"
                       className="w-full rounded-xl border border-input bg-background px-4 py-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-50"
                     >
                       <option value="active">Active</option>

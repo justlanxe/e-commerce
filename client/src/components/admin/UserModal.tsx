@@ -1,6 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { X, User, MapPin, Shield } from "lucide-react";
 import type { User as UserType, UserFormData } from "../../types/admin";
+
+const emptyAddress = {
+  street: "",
+  city: "",
+  state: "",
+  zipCode: "",
+  country: "",
+};
 
 interface UserModalProps {
   isOpen: boolean;
@@ -17,15 +25,34 @@ const defaultFormData: UserFormData = {
   status: "active",
   role: "customer",
   totalOrders: 0,
+  completedOrders: 0,
+  cancelledOrders: 0,
   totalSpent: 0,
   phoneNumber: "",
-  address: {
-    street: "",
-    city: "",
-    state: "",
-    zipCode: "",
-    country: "",
-  },
+  address: emptyAddress,
+};
+
+const buildFormData = (user?: UserType): UserFormData => {
+  if (!user) {
+    return {
+      ...defaultFormData,
+      address: { ...emptyAddress },
+    };
+  }
+
+  return {
+    name: user.name,
+    email: user.email,
+    avatar: user.avatar || "",
+    status: user.status,
+    role: user.role,
+    totalOrders: user.totalOrders,
+    completedOrders: user.completedOrders ?? 0,
+    cancelledOrders: user.cancelledOrders ?? 0,
+    totalSpent: user.totalSpent,
+    phoneNumber: user.phoneNumber || "",
+    address: user.address || { ...emptyAddress },
+  };
 };
 
 export function UserModal({
@@ -35,27 +62,12 @@ export function UserModal({
   user,
   mode,
 }: UserModalProps) {
-  const [formData, setFormData] = useState<UserFormData>(
-    user
-      ? {
-          name: user.name,
-          email: user.email,
-          avatar: user.avatar || "",
-          status: user.status,
-          role: user.role,
-          totalOrders: user.totalOrders,
-          totalSpent: user.totalSpent,
-          phoneNumber: user.phoneNumber || "",
-          address: user.address || {
-            street: "",
-            city: "",
-            state: "",
-            zipCode: "",
-            country: "",
-          },
-        }
-      : defaultFormData,
-  );
+  const [formData, setFormData] = useState<UserFormData>(buildFormData(user));
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setFormData(buildFormData(mode === "add" ? undefined : user));
+  }, [isOpen, mode, user]);
 
   const isReadOnly = mode === "view";
   const roles = ["customer", "admin", "manager", "super-admin"];
@@ -91,6 +103,7 @@ export function UserModal({
           <button
             onClick={onClose}
             className="p-2 hover:bg-muted rounded-lg transition-colors"
+            title="Close modal"
           >
             <X className="w-5 h-5" />
           </button>
@@ -117,6 +130,7 @@ export function UserModal({
                     setFormData((prev) => ({ ...prev, name: e.target.value }))
                   }
                   className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  title="Full name"
                   required
                   readOnly={isReadOnly}
                 />
@@ -133,6 +147,7 @@ export function UserModal({
                     setFormData((prev) => ({ ...prev, email: e.target.value }))
                   }
                   className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  title="Email address"
                   required
                   readOnly={isReadOnly}
                 />
@@ -152,6 +167,7 @@ export function UserModal({
                     }))
                   }
                   className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  title="Phone number"
                   readOnly={isReadOnly}
                 />
               </div>
@@ -167,6 +183,7 @@ export function UserModal({
                     setFormData((prev) => ({ ...prev, avatar: e.target.value }))
                   }
                   className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  title="Avatar URL"
                   readOnly={isReadOnly}
                 />
               </div>
@@ -193,6 +210,7 @@ export function UserModal({
                       role: e.target.value as UserType["role"],
                     }))
                   }
+                  title="User role"
                   className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                   disabled={isReadOnly}
                 >
@@ -222,6 +240,7 @@ export function UserModal({
                       status: e.target.value as UserType["status"],
                     }))
                   }
+                  title="User status"
                   className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                   disabled={isReadOnly}
                 >
@@ -257,6 +276,7 @@ export function UserModal({
                     }))
                   }
                   className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  title="Street address"
                   readOnly={isReadOnly}
                 />
               </div>
@@ -275,6 +295,7 @@ export function UserModal({
                     }))
                   }
                   className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  title="City"
                   readOnly={isReadOnly}
                 />
               </div>
@@ -293,6 +314,7 @@ export function UserModal({
                     }))
                   }
                   className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  title="State or province"
                   readOnly={isReadOnly}
                 />
               </div>
@@ -311,6 +333,7 @@ export function UserModal({
                     }))
                   }
                   className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  title="ZIP code"
                   readOnly={isReadOnly}
                 />
               </div>
@@ -329,6 +352,7 @@ export function UserModal({
                     }))
                   }
                   className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  title="Country"
                   readOnly={isReadOnly}
                 />
               </div>
@@ -357,6 +381,22 @@ export function UserModal({
                   </p>
                   <p className="text-2xl font-bold text-green-600">
                     ${formData.totalSpent.toFixed(2)}
+                  </p>
+                </div>
+                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
+                  <p className="text-sm font-medium text-muted-foreground mb-1">
+                    Completed
+                  </p>
+                  <p className="text-2xl font-bold text-emerald-600">
+                    {formData.completedOrders ?? 0}
+                  </p>
+                </div>
+                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
+                  <p className="text-sm font-medium text-muted-foreground mb-1">
+                    Cancelled
+                  </p>
+                  <p className="text-2xl font-bold text-red-600">
+                    {formData.cancelledOrders ?? 0}
                   </p>
                 </div>
                 <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
@@ -392,8 +432,8 @@ export function UserModal({
                   </p>
                   <p className="text-lg font-semibold text-foreground">
                     $
-                    {formData.totalOrders > 0
-                      ? (formData.totalSpent / formData.totalOrders).toFixed(2)
+                    {(formData.completedOrders ?? 0) > 0
+                      ? (formData.totalSpent / (formData.completedOrders ?? 1)).toFixed(2)
                       : "0.00"}
                   </p>
                 </div>

@@ -39,6 +39,10 @@ urlpatterns = [
     # Auth endpoints
     path('api/auth/sync-profile/', views.sync_user_profile, name='sync_user_profile'),
     path('api/auth/profile/', views.get_user_profile, name='get_user_profile'),
+
+    # Admin user management endpoints
+    path('api/admin/users/', views.admin_users, name='admin_users'),
+    path('api/admin/users/<int:user_id>/', views.admin_user_detail, name='admin_user_detail'),
     
     # Template views (backward compatibility)
     path('login/', views.login, name='login'),
