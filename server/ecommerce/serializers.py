@@ -10,8 +10,8 @@ class UserSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = User
-        fields = ['id', 'username', 'email', 'first_name', 'last_name', 'is_admin']
-        read_only_fields = ['id', 'is_admin']
+        fields = ['id', 'username', 'email', 'first_name', 'last_name', 'date_joined', 'is_admin']
+        read_only_fields = ['id', 'date_joined', 'is_admin']
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -99,7 +99,9 @@ class ProductListSerializer(serializers.ModelSerializer):
                   'category_slug', 'image_url', 'images', 'in_stock', 'variant_attributes',
                   'available_attribute_values', 'rating', 'review_count', 
                   'is_active', 'is_personalized', 'minimum_quantity', 'maximum_quantity', 'variant_count',
-                  'total_stock', 'total_sold']
+                  'total_stock', 'total_sold', 'is_customizable', 'customization_product_type',
+                  'customization_display_name', 'customization_preview_image_url',
+                  'customization_supports_3d', 'customization_3d_model_url']
         read_only_fields = ['id', 'slug', 'in_stock', 'variant_attributes',
                            'available_attribute_values', 'images', 'variant_count',
                            'total_stock', 'total_sold', 'category_id', 'category_name', 'category_slug']
@@ -116,15 +118,31 @@ class ProductCreateSerializer(serializers.ModelSerializer):
     category_id = serializers.PrimaryKeyRelatedField(
         queryset=Category.objects.filter(is_active=True),
         source='category',
-        write_only=True
+        write_only=True,
+        required=False,
+        allow_null=True,
     )
+    category_slug = serializers.SlugField(write_only=True, required=False)
     variant_attributes = serializers.JSONField(required=False)
+
+    def _infer_product_type_from_category(self, category: Category) -> str:
+        slug = (category.slug or '').lower()
+        name = (category.name or '').lower()
+        source = f"{slug} {name}"
+        if 'knife' in source or 'knive' in source:
+            return 'knife-handle'
+        if 'mug' in source:
+            return 'mug-lid'
+        return 'chopping-board'
     
     class Meta:
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'base_price', 'category_id', 
-                  'image_url', 'image_urls', 'rating', 'review_count', 'is_personalized',
-                  'minimum_quantity', 'maximum_quantity', 'is_active', 'variant_attributes']
+                  'category_slug', 'image_url', 'image_urls', 'rating', 'review_count', 'is_personalized',
+                  'minimum_quantity', 'maximum_quantity', 'is_active', 'variant_attributes',
+                  'is_customizable', 'customization_product_type', 'customization_display_name',
+                  'customization_preview_image_url', 'customization_supports_3d',
+                  'customization_3d_model_url']
         read_only_fields = ['id', 'slug']
     
     def validate_category_id(self, value):
@@ -132,8 +150,84 @@ class ProductCreateSerializer(serializers.ModelSerializer):
         if not value.is_active:
             raise serializers.ValidationError("Cannot assign product to inactive category.")
         return value
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+
+        instance = getattr(self, 'instance', None)
+
+        if not attrs.get('category'):
+            category_slug = attrs.get('category_slug')
+            if category_slug:
+                try:
+                    attrs['category'] = Category.objects.get(
+                        slug=category_slug,
+                        is_active=True,
+                    )
+                except Category.DoesNotExist:
+                    raise serializers.ValidationError({
+                        'category_slug': 'Category not found or inactive.'
+                    })
+
+        # Category is mandatory on create, but optional on partial update.
+        if not attrs.get('category') and instance is None:
+            raise serializers.ValidationError({
+                'category': 'Provide either category_id or category_slug.'
+            })
+
+        category = attrs.get('category')
+        if category is None and instance is not None:
+            category = instance.category
+
+        is_personalized = attrs.get('is_personalized')
+        if is_personalized is None and instance is not None:
+            is_personalized = instance.is_personalized
+        if is_personalized is None:
+            is_personalized = False
+
+        is_customizable_provided = 'is_customizable' in attrs
+        is_customizable = attrs.get('is_customizable')
+        if is_customizable is None and instance is not None:
+            is_customizable = instance.is_customizable
+
+        if not is_customizable_provided and 'is_personalized' in attrs:
+            is_customizable = bool(is_personalized)
+            attrs['is_customizable'] = is_customizable
+        elif is_customizable is None:
+            is_customizable = bool(is_personalized)
+            attrs['is_customizable'] = is_customizable
+
+        customization_product_type = attrs.get('customization_product_type')
+        if customization_product_type is None and instance is not None:
+            customization_product_type = instance.customization_product_type
+
+        if is_customizable and not customization_product_type:
+            if category is not None:
+                attrs['customization_product_type'] = self._infer_product_type_from_category(category)
+            else:
+                raise serializers.ValidationError({
+                    'customization_product_type': 'This field is required when product is customizable.'
+                })
+
+        supports_3d = attrs.get('customization_supports_3d')
+        if supports_3d is None and instance is not None:
+            supports_3d = instance.customization_supports_3d
+        if supports_3d is None:
+            supports_3d = False
+
+        model_url = attrs.get('customization_3d_model_url')
+        if model_url is None and instance is not None:
+            model_url = instance.customization_3d_model_url
+
+        if supports_3d and not model_url:
+            raise serializers.ValidationError({
+                'customization_3d_model_url': 'Provide a model URL when 3D support is enabled.'
+            })
+
+        return attrs
     
     def create(self, validated_data):
+        validated_data.pop('category_slug', None)
         image_urls = validated_data.pop('image_urls', [])
         product = super().create(validated_data)
         
@@ -154,6 +248,7 @@ class ProductCreateSerializer(serializers.ModelSerializer):
         return product
     
     def update(self, instance, validated_data):
+        validated_data.pop('category_slug', None)
         image_urls = validated_data.pop('image_urls', None)
         
         # Update product fields
@@ -216,7 +311,10 @@ class ProductDetailSerializer(serializers.ModelSerializer):
                   'category_slug', 'image_url', 'images', 'in_stock', 'variant_attributes',
                   'available_attribute_values', 'rating', 
                   'review_count', 'is_personalized', 'minimum_quantity', 'maximum_quantity', 'variants', 
-                  'total_stock', 'total_sold', 'created_at', 'updated_at']
+                  'total_stock', 'total_sold', 'created_at', 'updated_at',
+                  'is_customizable', 'customization_product_type', 'customization_display_name',
+                  'customization_preview_image_url', 'customization_supports_3d',
+                  'customization_3d_model_url']
         read_only_fields = ['id', 'slug', 'in_stock', 'variant_attributes',
                            'available_attribute_values', 
                            'total_stock', 'total_sold', 'created_at', 'updated_at',

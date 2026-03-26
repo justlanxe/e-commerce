@@ -1,9 +1,9 @@
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, IsAdminUser
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.utils import timezone
 from django.conf import settings
 from products.models import Product, ProductVariant
@@ -15,6 +15,7 @@ from .serializers import (
     CartItemCreateSerializer,
     CartMergeSerializer,
     OrderSerializer,
+    AdminOrderSerializer,
     OrderCreateSerializer,
     OrderItemSerializer,
 )
@@ -329,6 +330,29 @@ class OrderViewSet(viewsets.GenericViewSet):
         """List all orders for the user"""
         orders = self.get_queryset()
         serializer = OrderSerializer(orders, many=True)
+        return Response(serializer.data)
+
+    @action(detail=False, methods=['get'], url_path='admin/all', permission_classes=[IsAdminUser])
+    def admin_all(self, request):
+        """Admin endpoint to list all orders with optional filters."""
+        queryset = Order.objects.select_related('user').prefetch_related('items').order_by('-created_at')
+
+        status_filter = request.query_params.get('status')
+        if status_filter:
+            queryset = queryset.filter(status=status_filter)
+
+        search = request.query_params.get('search')
+        if search:
+            search_value = search.strip()
+            if search_value:
+                queryset = queryset.filter(
+                    Q(order_number__icontains=search_value)
+                    | Q(user__username__icontains=search_value)
+                    | Q(user__email__icontains=search_value)
+                    | Q(shipping_recipient_name__icontains=search_value)
+                )
+
+        serializer = AdminOrderSerializer(queryset, many=True)
         return Response(serializer.data)
     
     def retrieve(self, request, pk=None):
@@ -755,4 +779,47 @@ class OrderViewSet(viewsets.GenericViewSet):
         order.save()
         
         serializer = OrderSerializer(order)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=['post'], url_path='admin/update-status', permission_classes=[IsAdminUser])
+    def admin_update_status(self, request, pk=None):
+        """Admin endpoint to update order status and internal notes."""
+        try:
+            order = Order.objects.get(id=pk)
+        except Order.DoesNotExist:
+            return Response(
+                {'error': 'Order not found'},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        new_status = request.data.get('status')
+        if not new_status:
+            return Response(
+                {'error': 'Status is required'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        valid_statuses = [choice[0] for choice in Order.STATUS_CHOICES]
+        if new_status not in valid_statuses:
+            return Response(
+                {'error': f'Invalid status. Must be one of: {", ".join(valid_statuses)}'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        admin_notes = request.data.get('admin_notes')
+
+        order.status = new_status
+        if new_status == 'paid' and not order.paid_at:
+            order.paid_at = timezone.now()
+        elif new_status == 'shipped' and not order.shipped_at:
+            order.shipped_at = timezone.now()
+        elif new_status == 'delivered' and not order.delivered_at:
+            order.delivered_at = timezone.now()
+
+        if isinstance(admin_notes, str):
+            order.admin_notes = admin_notes.strip()
+
+        order.save()
+
+        serializer = AdminOrderSerializer(order)
         return Response(serializer.data)

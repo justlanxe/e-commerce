@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   ChevronRight,
   Loader2,
@@ -12,113 +12,67 @@ import {
   Truck,
   XCircle,
   RotateCcw,
+  RefreshCw,
 } from "lucide-react";
 import OrderDetails from "./OrderDetails";
 import ReviewModal from "./ReviewModal";
 import { apiService } from "../services/api";
 import type { OrderResponse, OrderItemResponse } from "../services/api";
 import { useToast } from "../context/ToastContext";
-
-// Map backend statuses to frontend tab categories
-type TabStatus =
-  | "all"
-  | "to_pay"
-  | "to_ship"
-  | "to_receive"
-  | "delivered"
-  | "completed"
-  | "cancelled"
-  | "return_refund";
-
-const backendStatusToTab: Record<string, TabStatus> = {
-  pending: "to_pay",
-  confirmed: "to_pay",
-  paid: "to_ship",
-  processing: "to_ship",
-  shipped: "to_receive",
-  delivered: "delivered",
-  cancelled: "cancelled",
-  refunded: "return_refund",
-};
-
-const getTabStatus = (backendStatus: string): TabStatus =>
-  backendStatusToTab[backendStatus] || "to_pay";
-
-const statusStyles: Record<TabStatus, string> = {
-  delivered:
-    "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400",
-  completed:
-    "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400",
-  to_pay: "bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400",
-  to_ship: "bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400",
-  to_receive:
-    "bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400",
-  cancelled: "bg-gray-100 dark:bg-gray-900/30 text-gray-700 dark:text-gray-400",
-  return_refund:
-    "bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400",
-  all: "bg-primary/10 text-primary",
-};
-
-const statusLabels: Record<TabStatus, string> = {
-  all: "All",
-  to_pay: "To Pay",
-  to_ship: "To Ship",
-  to_receive: "To Receive",
-  delivered: "Delivered",
-  completed: "Completed",
-  cancelled: "Cancelled",
-  return_refund: "Return/Refund",
-};
+import {
+  CUSTOMER_TAB_LABELS,
+  getAdminStatusLabel,
+  getBackendStatusBadgeClass,
+  getTabStatusFromBackend,
+  type BackendOrderStatus,
+  type CustomerOrderTabStatus,
+} from "../lib/orderStatus";
 
 // Status options for admin testing menu - organized by dashboard tabs
-const statusOptions = [
+const statusOptions: Array<{
+  value: BackendOrderStatus;
+  icon: typeof Clock;
+  color: string;
+}> = [
   {
     value: "pending",
-    label: "📋 To Pay (Pending)",
     icon: Clock,
     color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200",
   },
   {
     value: "confirmed",
-    label: "📋 To Pay (Confirmed)",
     icon: CheckCircle,
     color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200",
   },
   {
     value: "paid",
-    label: "📦 To Ship (Paid)",
     icon: DollarSign,
     color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200",
   },
   {
     value: "processing",
-    label: "📦 To Ship (Processing)",
     icon: Package,
     color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200",
   },
   {
     value: "shipped",
-    label: "🚚 To Receive (Shipped)",
     icon: Truck,
     color:
       "text-amber-600 bg-amber-100 dark:bg-amber-900/30 hover:bg-amber-200",
   },
   {
     value: "delivered",
-    label: "✅ Completed (Delivered)",
     icon: CheckCircle,
     color:
       "text-green-600 bg-green-100 dark:bg-green-900/30 hover:bg-green-200",
   },
   {
     value: "cancelled",
-    label: "❌ Cancelled",
     icon: XCircle,
     color: "text-gray-600 bg-gray-100 dark:bg-gray-900/30 hover:bg-gray-200",
   },
   {
     value: "refunded",
-    label: "↩️ Return/Refund",
     icon: RotateCcw,
     color:
       "text-purple-600 bg-purple-100 dark:bg-purple-900/30 hover:bg-purple-200",
@@ -126,7 +80,8 @@ const statusOptions = [
 ];
 
 export default function OrderTabs() {
-  const [activeStatus, setActiveStatus] = useState<TabStatus>("all");
+  const [activeStatus, setActiveStatus] =
+    useState<CustomerOrderTabStatus>("all");
   const [selectedOrder, setSelectedOrder] = useState<OrderResponse | null>(
     null,
   );
@@ -146,11 +101,18 @@ export default function OrderTabs() {
   const [processingOrderActionId, setProcessingOrderActionId] = useState<
     number | null
   >(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const { addToast } = useToast();
 
   // Fetch orders from backend
-  const fetchOrders = async () => {
-    setIsLoading(true);
+  const fetchOrders = useCallback(async (options?: { silent?: boolean }) => {
+    const silent = options?.silent ?? false;
+    if (!silent) {
+      setIsLoading(true);
+    } else {
+      setIsRefreshing(true);
+    }
+
     setError(null);
     try {
       const data = await apiService.getOrders();
@@ -159,13 +121,52 @@ export default function OrderTabs() {
       console.error("Failed to fetch orders:", err);
       setError("Failed to load orders. Please try again.");
     } finally {
-      setIsLoading(false);
+      if (!silent) {
+        setIsLoading(false);
+      } else {
+        setIsRefreshing(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchOrders();
-  }, []);
+
+    // Keep order statuses fresh when admins update them.
+    const intervalId = window.setInterval(() => {
+      fetchOrders({ silent: true });
+    }, 15000);
+
+    const handleWindowFocus = () => {
+      fetchOrders({ silent: true });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        fetchOrders({ silent: true });
+      }
+    };
+
+    window.addEventListener("focus", handleWindowFocus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", handleWindowFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [fetchOrders]);
+
+  useEffect(() => {
+    if (!selectedOrder) {
+      return;
+    }
+
+    const updatedOrder = orders.find((o) => o.id === selectedOrder.id);
+    if (updatedOrder) {
+      setSelectedOrder(updatedOrder);
+    }
+  }, [orders, selectedOrder]);
 
   const handleViewDetails = (order: OrderResponse) => {
     setSelectedOrder(order);
@@ -182,8 +183,7 @@ export default function OrderTabs() {
     setShowStatusMenuOrderId(null);
     try {
       await apiService.updateOrderStatus(orderId, newStatus);
-      const statusLabel =
-        statusOptions.find((s) => s.value === newStatus)?.label || newStatus;
+      const statusLabel = getAdminStatusLabel(newStatus);
       addToast(`Order status updated to ${statusLabel}`, "success");
       await fetchOrders();
     } catch (err) {
@@ -245,12 +245,15 @@ export default function OrderTabs() {
 
   const getFilteredOrders = () => {
     if (activeStatus === "all") return orders;
-    return orders.filter((o) => getTabStatus(o.status) === activeStatus);
+    return orders.filter(
+      (order) => getTabStatusFromBackend(order.status) === activeStatus,
+    );
   };
 
-  const getStatusCount = (status: TabStatus) => {
+  const getStatusCount = (status: CustomerOrderTabStatus) => {
     if (status === "all") return orders.length;
-    return orders.filter((o) => getTabStatus(o.status) === status).length;
+    return orders.filter((o) => getTabStatusFromBackend(o.status) === status)
+      .length;
   };
 
   const filteredOrders = getFilteredOrders();
@@ -290,8 +293,21 @@ export default function OrderTabs() {
     <div className="w-full">
       {/* Status Tabs */}
       <div className="border-b border-border mb-6">
+        <div className="flex items-center justify-between gap-3 mb-2">
+          <p className="text-xs text-muted-foreground">
+            {isRefreshing ? "Refreshing orders..." : "Orders auto-refresh every 15s"}
+          </p>
+          <button
+            onClick={() => fetchOrders({ silent: true })}
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-border text-xs font-medium text-foreground hover:bg-muted transition-all"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+        </div>
+
         <div className="flex overflow-x-auto scrollbar-hide">
-          {(Object.keys(statusLabels) as TabStatus[]).map((status) => (
+          {(Object.keys(CUSTOMER_TAB_LABELS) as CustomerOrderTabStatus[]).map((status) => (
             <button
               key={status}
               onClick={() => setActiveStatus(status)}
@@ -302,7 +318,7 @@ export default function OrderTabs() {
               }`}
             >
               <span className="flex items-center gap-2">
-                {statusLabels[status]}
+                {CUSTOMER_TAB_LABELS[status]}
                 {getStatusCount(status) > 0 && (
                   <span
                     className={`px-2 py-0.5 text-xs rounded-full ${
@@ -333,12 +349,12 @@ export default function OrderTabs() {
             <p className="text-muted-foreground">
               {activeStatus === "all"
                 ? "You haven\'t placed any orders yet."
-                : `No orders with status "${statusLabels[activeStatus]}".`}
+                : `No orders with status "${CUSTOMER_TAB_LABELS[activeStatus]}".`}
             </p>
           </div>
         ) : (
           filteredOrders.map((order, idx) => {
-            const tabStatus = getTabStatus(order.status);
+            const tabStatus = getTabStatusFromBackend(order.status);
             const firstItem = order.items[0];
             const totalItems = order.items.reduce(
               (sum, i) => sum + i.quantity,
@@ -430,11 +446,11 @@ export default function OrderTabs() {
 
                       <div className="flex items-center gap-4">
                         <span
-                          className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap ${
-                            statusStyles[tabStatus]
-                          }`}
+                          className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap ${getBackendStatusBadgeClass(
+                            order.status,
+                          )}`}
                         >
-                          {statusLabels[tabStatus]}
+                          {CUSTOMER_TAB_LABELS[tabStatus]}
                         </span>
                       </div>
                     </div>
@@ -506,7 +522,7 @@ export default function OrderTabs() {
                                       >
                                         <Icon className="w-4 h-4" />
                                         <span className="flex-1 text-left">
-                                          {statusOption.label}
+                                          {getAdminStatusLabel(statusOption.value)}
                                         </span>
                                         {isCurrentStatus && (
                                           <CheckCircle className="w-4 h-4" />
@@ -538,8 +554,7 @@ export default function OrderTabs() {
                             {isProcessingOrderAction ? "Processing..." : "Confirm Received"}
                           </button>
                         )}
-                        {(tabStatus === "delivered" ||
-                          tabStatus === "completed") && (
+                        {tabStatus === "completed" && (
                           <>
                             {hasUnreviewedItems && (
                               <button

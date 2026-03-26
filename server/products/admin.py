@@ -41,8 +41,27 @@ class ProductVariantInline(admin.TabularInline):
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
     """Admin interface for Product model"""
-    list_display = ['name', 'category', 'base_price', 'rating', 'is_active', 'in_stock', 'created_at']
-    list_filter = ['category', 'is_active', 'created_at']
+    list_display = [
+        'name',
+        'category',
+        'base_price',
+        'is_personalized',
+        'is_customizable',
+        'customization_product_type',
+        'customization_supports_3d',
+        'is_active',
+        'in_stock',
+        'created_at',
+    ]
+    list_filter = [
+        'category',
+        'is_active',
+        'is_personalized',
+        'is_customizable',
+        'customization_product_type',
+        'customization_supports_3d',
+        'created_at',
+    ]
     search_fields = ['name', 'description', 'slug']
     prepopulated_fields = {'slug': ('name',)}
     readonly_fields = ['created_at', 'updated_at', 'in_stock']
@@ -62,7 +81,17 @@ class ProductAdmin(admin.ModelAdmin):
             'fields': ('rating', 'review_count')
         }),
         ('Status', {
-            'fields': ('is_active', 'in_stock')
+            'fields': ('is_active', 'in_stock', 'is_personalized', 'minimum_quantity', 'maximum_quantity')
+        }),
+        ('Customization Editor', {
+            'fields': (
+                'is_customizable',
+                'customization_product_type',
+                'customization_display_name',
+                'customization_preview_image_url',
+                'customization_supports_3d',
+                'customization_3d_model_url',
+            )
         }),
         ('Timestamps', {
             'fields': ('created_at', 'updated_at'),

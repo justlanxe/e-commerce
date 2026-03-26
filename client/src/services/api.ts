@@ -104,6 +104,23 @@ export interface BackendProduct {
   minimum_quantity: number;
   is_active: boolean;
   is_personalized: boolean;
+  is_customizable?: boolean;
+  customization_product_type?: "chopping-board" | "knife-handle" | "mug-lid" | "";
+  customization_display_name?: string;
+  customization_preview_image_url?: string;
+  customization_supports_3d?: boolean;
+  customization_3d_model_url?: string;
+}
+
+export interface CustomizableProductOption {
+  id: number;
+  name: string;
+  categorySlug: string;
+  productType: "chopping-board" | "knife-handle" | "mug-lid";
+  displayName: string;
+  previewImageUrl: string;
+  supports3d: boolean;
+  model3dUrl: string;
 }
 
 // Backend Product Image
@@ -392,6 +409,14 @@ export interface OrderResponse {
   }>;
 }
 
+export interface AdminOrderResponse extends OrderResponse {
+  user_id: number | null;
+  user_email: string;
+  user_name: string;
+  admin_notes: string;
+  updated_at: string;
+}
+
 export interface ShippingInfo {
   address_id: number;
   customer_notes?: string;
@@ -585,6 +610,38 @@ export const apiService = {
     return [];
   },
 
+  getCustomizableProducts: async (params?: {
+    category?: string;
+    product_type?: "chopping-board" | "knife-handle" | "mug-lid";
+    supports_3d?: boolean;
+  }): Promise<CustomizableProductOption[]> => {
+    const response = await api.get("/products/customizable/", { params });
+    const data = response.data;
+    const list: BackendProduct[] = Array.isArray(data)
+      ? data
+      : Array.isArray(data?.results)
+        ? data.results
+        : [];
+
+    return list
+      .filter((item) => Boolean(item.customization_product_type))
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        categorySlug: item.category_slug || item.category || "",
+        productType: (item.customization_product_type || "chopping-board") as
+          | "chopping-board"
+          | "knife-handle"
+          | "mug-lid",
+        displayName:
+          item.customization_display_name?.trim() || item.name,
+        previewImageUrl:
+          item.customization_preview_image_url?.trim() || item.image_url || "",
+        supports3d: Boolean(item.customization_supports_3d),
+        model3dUrl: item.customization_3d_model_url || "",
+      }));
+  },
+
   // Auth - Sync user profile with backend
   syncUserProfile: async (
     idToken?: string,
@@ -597,9 +654,15 @@ export const apiService = {
     return response.data;
   },
 
-  // Get current user profile from backend
+// Get current user profile from backend
   getUserProfile: async (): Promise<unknown> => {
     const response = await api.get("/auth/profile/");
+    return response.data;
+  },
+
+  // Update user profile on backend
+  updateUserProfile: async (data: { first_name: string; last_name: string }): Promise<unknown> => {
+    const response = await api.patch("/auth/profile/", data);
     return response.data;
   },
 
@@ -808,6 +871,52 @@ export const apiService = {
           usersGrowth: 0,
         };
       }
+    },
+
+    // Orders management
+    orders: {
+      getAll: async (params?: {
+        status?: string;
+        search?: string;
+      }): Promise<AdminOrderResponse[]> => {
+        const response = await api.get("/orders/admin/all/", { params });
+        const data = response.data;
+        if (!Array.isArray(data)) {
+          return [];
+        }
+
+        return data.map((order) => {
+          const transformed = transformOrder(order);
+          return {
+            ...transformed,
+            user_id: order.user_id ?? null,
+            user_email: order.user_email ?? "",
+            user_name: order.user_name ?? "",
+            admin_notes: order.admin_notes ?? "",
+            updated_at: order.updated_at ?? transformed.created_at,
+          };
+        });
+      },
+
+      updateStatus: async (
+        orderId: number,
+        payload: { status: string; admin_notes?: string },
+      ): Promise<AdminOrderResponse> => {
+        const response = await api.post(
+          `/orders/${orderId}/admin/update-status/`,
+          payload,
+        );
+        const order = response.data;
+        const transformed = transformOrder(order);
+        return {
+          ...transformed,
+          user_id: order.user_id ?? null,
+          user_email: order.user_email ?? "",
+          user_name: order.user_name ?? "",
+          admin_notes: order.admin_notes ?? "",
+          updated_at: order.updated_at ?? transformed.created_at,
+        };
+      },
     },
 
     // Reviews management

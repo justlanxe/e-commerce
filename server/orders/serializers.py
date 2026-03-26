@@ -179,6 +179,30 @@ class OrderSerializer(serializers.ModelSerializer):
         ]
 
 
+class AdminOrderSerializer(OrderSerializer):
+    """Serializer for admin order management views."""
+    user_id = serializers.IntegerField(source='user.id', read_only=True, allow_null=True)
+    user_email = serializers.CharField(source='user.email', read_only=True, allow_blank=True)
+    user_name = serializers.SerializerMethodField()
+    admin_notes = serializers.CharField(read_only=True)
+    updated_at = serializers.DateTimeField(read_only=True)
+
+    class Meta(OrderSerializer.Meta):
+        fields = OrderSerializer.Meta.fields + [
+            'user_id',
+            'user_email',
+            'user_name',
+            'admin_notes',
+            'updated_at',
+        ]
+
+    def get_user_name(self, obj):
+        if not obj.user:
+            return ''
+        full_name = obj.user.get_full_name().strip()
+        return full_name or obj.user.username
+
+
 class OrderCreateSerializer(serializers.Serializer):
     """Serializer for creating an order from cart using a saved address"""
     address_id = serializers.IntegerField(help_text="ID of a saved UserAddress")

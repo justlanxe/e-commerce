@@ -231,8 +231,6 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
       // Generate and create variants from dynamic attribute combinations
       const combinations = getVariantCombinations();
       for (const combo of combinations) {
-        // Skip the empty combo if no attributes defined
-        if (Object.keys(combo).length === 0 && variantAttrDefs.length === 0) continue;
         await api.post("/variants/", {
           product: productId,
           attributes: combo,

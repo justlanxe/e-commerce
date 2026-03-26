@@ -9,6 +9,7 @@ import { apiService } from "../services/api";
 import type { Category, Product } from "../services/api";
 import TestimonialLoop from "../components/TestimonialLoop";
 import { mockTestimonials } from "../data/mockTestimonials";
+import { mockBrands } from "../data/mockBrands";
 import FlowingMenu from "../components/FlowingMenu";
 import { AVATAR_IMAGES } from "../config/images";
 import {
@@ -197,8 +198,8 @@ const Home: React.FC = () => {
           <div className="absolute bottom-20 left-10 w-96 h-96 bg-primary/3 rounded-full blur-3xl"></div>
         </div>
 
-        <div className="max-w-7xl mx-auto px-4 md:px-10 py-16 md:py-28 relative z-10">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16 items-center">
+        <div className="max-w-7xl mx-auto px-4 md:px-10 py-20 md:py-10 relative z-10">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16 items-center"> 
             <div className="space-y-8 animate-slideInLeft">
               <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 border border-primary/20">
                 <span className="relative flex h-2 w-2">
@@ -367,7 +368,57 @@ const Home: React.FC = () => {
             </div>
           </div>
         </div>
-      </section>
+        <div className="absolute inset-0 overflow-hidden pointer-events-none">
+          <div className="absolute top-1/4 -left-20 w-48 h-48 bg-primary/4 rounded-full blur-2xl"></div>
+          <div className="absolute bottom-1/4 -right-20 w-64 h-64 bg-primary/3 rounded-full blur-3xl"></div>
+        </div>
+
+        <div className="max-w-7xl mx-auto px-4 md:px-10 relative z-10">
+          {/* Section header */}
+          {/* Brands Loop - Fixed Width */}
+            <div
+              className="relative"
+              style={{
+                ["--testimonialloop-fadeColor" as string]: "hsl(var(--background))",
+              }}
+            >
+              {/* Outer container with fixed width */}
+              <div className="mx-auto w-[1200px] overflow-hidden flex items-center h-[120px] px-4 md:px-10">
+                <TestimonialLoop
+                  testimonials={[
+                    ...mockBrands,
+                    ...mockBrands, // duplicate for seamless loop
+                  ].map((brand) => ({
+                    node: (
+                      <a
+                        href={brand.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Visit ${brand.name}`}
+                        className="flex flex-col items-center justify-center w-36 h-24 mx-4 transition-transform duration-300 hover:scale-105"
+                      >
+                        <img
+                          src={brand.logo}
+                          alt={brand.name}
+                          className="w-24 h-16 object-contain opacity-70 mt-20 grayscale hover:grayscale-0 hover:opacity-100 transition-all duration-300"
+                          loading="lazy"
+                        />
+                      </a>
+                    ),
+                    title: brand.name,
+                    ariaLabel: `Visit ${brand.name} (${brand.url})`,
+                  }))}
+                  speed={20}
+                  direction="left"
+                  itemHeight={100}
+                  gap={50}
+                  hoverSpeed={20}
+                  ariaLabel="Trusted kitchen brands"
+                />
+              </div>
+            </div>
+          </div>
+        </section>
 
       {/* How it Works Section */}
       <section className="max-w-7xl mx-auto px-4 md:px-10 py-16 md:py-24">
@@ -732,7 +783,7 @@ const Home: React.FC = () => {
                   ariaLabel: `Testimonial from ${testimonial.name}, ${testimonial.role}`,
                 }))}
                 speed={40}
-                direction="left"
+                direction="right"
                 itemHeight={260}
                 gap={24}
                 hoverSpeed={0}
@@ -956,7 +1007,7 @@ const Home: React.FC = () => {
 
                   {/* Quick view badge */}
                   <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                    <span className="px-4 py-2 rounded-full bg-white/95 text-black font-semibold text-sm shadow-lg">
+                    <span className="px-4 py-2 rounded-full bg-white/95 text-black text-foreground font-semibold text-sm shadow-lg">
                       Quick View
                     </span>
                   </div>

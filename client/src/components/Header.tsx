@@ -25,6 +25,7 @@ import { apiService } from "../services/api";
 import type { Category } from "../services/api";
 import { getCategoryEmoji, sortStorefrontCategories } from "../lib/categoryDisplay";
 import boatLogo from "../assets/KST LOGO.png";
+import { ScrollArea } from "./ui/scroll-area";
 
 interface HeaderProps {
   activeNav?: string;
@@ -545,8 +546,9 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
               </div>
             ) : (
               <>
-                <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
-                  {cartItems.map((item) => (
+                <ScrollArea className="flex-1">
+                  <div className="px-5 py-4 space-y-3">
+                    {cartItems.map((item) => (
                     <div
                       key={item.id}
                       className="flex items-center gap-3 rounded-xl border border-border bg-card/60 px-3 py-3 hover:border-primary/30 transition-colors"
@@ -626,7 +628,8 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                       </button>
                     </div>
                   ))}
-                </div>
+                  </div>
+                </ScrollArea>
 
                 <div className="px-5 py-4 border-t border-border space-y-3">
                   <div className="flex items-center justify-between text-sm text-foreground">

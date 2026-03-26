@@ -100,6 +100,8 @@ export function ProductModal({
   const { addToast } = useToast();
 
   const isReadOnly = mode === "view";
+  const hasMultipleVariants = variants.length > 1;
+  const hasSingleVariant = variants.length === 1;
 
   const resolveCategoryOption = (rawValue: string) => {
     const raw = String(rawValue || "").trim();
@@ -223,6 +225,23 @@ export function ProductModal({
     fetchVariants();
   }, [isOpen, product, mode]);
 
+  // Keep top-level stock field aligned with variant inventory totals.
+  useEffect(() => {
+    if (!isOpen || mode === "add") {
+      return;
+    }
+
+    const totalVariantStock = variants.reduce(
+      (sum, variant) => sum + (variant.stock_quantity || 0),
+      0,
+    );
+
+    setFormData((prev) => ({
+      ...prev,
+      stock: totalVariantStock,
+    }));
+  }, [variants, isOpen, mode]);
+
   if (!isOpen) return null;
 
   // Variant attribute management handlers
@@ -302,6 +321,40 @@ export function ProductModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (mode !== "view") {
+      // Product inventory is variant-based. For edit mode, sync stock field to variant stock.
+      if (mode === "edit" && product) {
+        const nextStock = Number.isFinite(formData.stock)
+          ? Math.max(0, formData.stock)
+          : 0;
+
+        try {
+          if (hasSingleVariant) {
+            const variantId = variants[0].id;
+            await api.patch(`/variants/${variantId}/`, {
+              stock_quantity: nextStock,
+              is_available: nextStock > 0,
+            });
+          } else if (variants.length === 0) {
+            await api.post("/variants/", {
+              product: product.id,
+              attributes: {},
+              stock_quantity: nextStock,
+              price_adjustment: 0,
+              is_available: nextStock > 0,
+            });
+          } else {
+            addToast(
+              "This product has multiple variants. Please edit stock per variant below.",
+              "error",
+            );
+          }
+        } catch (err) {
+          console.error("Failed to sync stock quantity:", err);
+          addToast("Failed to update stock quantity", "error");
+          return;
+        }
+      }
+
       // Filter out empty image URLs and set in formData
       const validImageUrls = imageUrls.filter((url) => url.trim() !== "");
       // Find the selected category to get its ID
@@ -709,6 +762,11 @@ export function ProductModal({
             <div>
               <label className="block text-sm font-medium text-foreground mb-2">
                 Stock *
+                {hasMultipleVariants && !isReadOnly && (
+                  <span className="ml-1 text-xs text-muted-foreground">
+                    (managed per variant below)
+                  </span>
+                )}
               </label>
               <input
                 type="number"
@@ -722,9 +780,15 @@ export function ProductModal({
                 }
                 className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                 required
-                readOnly={isReadOnly}
+                readOnly={isReadOnly || hasMultipleVariants}
                 placeholder="100"
               />
+              {hasMultipleVariants && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Total stock is the sum of all variants. Edit variant stock in the
+                  Variants section.
+                </p>
+              )}
             </div>
 
             <div>

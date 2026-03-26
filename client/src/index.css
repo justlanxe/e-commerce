@@ -160,6 +160,144 @@ body {
   display: none; /* Chrome, Safari, and Opera */
 }
 
+.scrollbar-modern {
+}
+
+.scrollbar-modern::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.scrollbar-modern::-webkit-scrollbar-track {
+  background: #f4f4f5;
+  border-radius: 9999px;
+}
+
+.scrollbar-modern::-webkit-scrollbar-thumb {
+  background: #a1a1aa;
+  border-radius: 9999px;
+  border: 2px solid #f4f4f5;
+}
+
+.scrollbar-modern::-webkit-scrollbar-thumb:hover {
+  background: #71717a;
+}
+
+.dark .scrollbar-modern::-webkit-scrollbar-track {
+  background: #18181b;
+}
+
+.dark .scrollbar-modern::-webkit-scrollbar-thumb {
+  background: #52525b;
+  border-color: #18181b;
+}
+
+.dark .scrollbar-modern::-webkit-scrollbar-thumb:hover {
+  background: #71717a;
+}
+
+.font-preview-headlines {
+  font-family: "Montserrat", "Space Grotesk", sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.font-preview-body {
+  font-family: "Inter", "DM Sans", sans-serif;
+}
+
+.font-preview-elegant {
+  font-family: "Playfair Display", "Merriweather", Georgia, serif;
+}
+
+.font-preview-display {
+  font-family: "Raleway", "Space Grotesk", sans-serif;
+  letter-spacing: 0.03em;
+}
+
+.font-preview-decorative {
+  font-family: "Pacifico", "Dancing Script", cursive;
+}
+
+.combo-preview-golden-hour-headline {
+  font-family: "Playfair Display", serif;
+  font-weight: 700;
+  font-style: normal;
+  font-size: 30px;
+  letter-spacing: 0.5px;
+}
+
+.combo-preview-golden-hour-subline {
+  font-family: "Montserrat", sans-serif;
+  font-weight: 500;
+  font-style: normal;
+  font-size: 14px;
+  letter-spacing: 1.2px;
+}
+
+.combo-preview-studio-bold-headline {
+  font-family: "Space Grotesk", sans-serif;
+  font-weight: 700;
+  font-style: normal;
+  font-size: 30px;
+  letter-spacing: 0.8px;
+}
+
+.combo-preview-studio-bold-subline {
+  font-family: "Inter", sans-serif;
+  font-weight: 500;
+  font-style: normal;
+  font-size: 13px;
+  letter-spacing: 0.8px;
+}
+
+.combo-preview-craft-house-headline {
+  font-family: "Merriweather", serif;
+  font-weight: 700;
+  font-style: normal;
+  font-size: 28px;
+  letter-spacing: 0.35px;
+}
+
+.combo-preview-craft-house-subline {
+  font-family: "DM Sans", sans-serif;
+  font-weight: 500;
+  font-style: normal;
+  font-size: 13px;
+  letter-spacing: 1px;
+}
+
+.combo-preview-coastal-club-headline {
+  font-family: "Raleway", sans-serif;
+  font-weight: 700;
+  font-style: normal;
+  font-size: 30px;
+  letter-spacing: 1.1px;
+}
+
+.combo-preview-coastal-club-subline {
+  font-family: "Open Sans", sans-serif;
+  font-weight: 600;
+  font-style: normal;
+  font-size: 13px;
+  letter-spacing: 0.9px;
+}
+
+.combo-preview-luxe-minimal-headline {
+  font-family: "Cormorant Garamond", serif;
+  font-weight: 700;
+  font-style: normal;
+  font-size: 32px;
+  letter-spacing: 0.4px;
+}
+
+.combo-preview-luxe-minimal-subline {
+  font-family: "Manrope", sans-serif;
+  font-weight: 500;
+  font-style: normal;
+  font-size: 12px;
+  letter-spacing: 1.35px;
+}
+
 /* Print preview helpers for common paper sizes */
 .print-preview-a4 {
   aspect-ratio: 210 / 297; /* A4 portrait ratio */

@@ -107,7 +107,7 @@ class ProductViewSet(viewsets.ModelViewSet):
     Supports lookup by both slug and pk.
     List and retrieve are public, but create/update/delete require admin permissions.
     """
-    queryset = Product.objects.filter(is_active=True)
+    queryset = Product.objects.all()
     lookup_field = 'pk'
     pagination_class = ProductPagination
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
@@ -120,7 +120,7 @@ class ProductViewSet(viewsets.ModelViewSet):
         Allow anyone to list/retrieve products.
         Require admin permissions for create/update/delete.
         """
-        if self.action in ['list', 'retrieve']:
+        if self.action in ['list', 'retrieve', 'customizable']:
             permission_classes = [AllowAny]
         else:
             permission_classes = [IsAdminUser]
@@ -156,7 +156,10 @@ class ProductViewSet(viewsets.ModelViewSet):
     
     def get_queryset(self):
         """Filter products by category if specified"""
-        queryset = Product.objects.filter(is_active=True).select_related('category')
+        queryset = Product.objects.select_related('category')
+        if not (self.request.user and self.request.user.is_staff):
+            queryset = queryset.filter(is_active=True)
+
         category = self.request.query_params.get('category', None)
         if category:
             # Try to filter by category slug first, fall back to ID
@@ -164,7 +167,38 @@ class ProductViewSet(viewsets.ModelViewSet):
                 queryset = queryset.filter(category__slug=category)
             except:
                 queryset = queryset.filter(category_id=category)
+
+        customization_product_type = self.request.query_params.get('customization_product_type', None)
+        if customization_product_type:
+            queryset = queryset.filter(customization_product_type=customization_product_type)
+
+        is_customizable = self.request.query_params.get('is_customizable', None)
+        if is_customizable is not None:
+            value = str(is_customizable).lower() in ['1', 'true', 'yes']
+            queryset = queryset.filter(is_customizable=value)
+
         return queryset
+
+    @action(detail=False, methods=['get'], url_path='customizable', permission_classes=[AllowAny])
+    def customizable(self, request):
+        """Return active products enabled for customization editor."""
+        queryset = Product.objects.filter(is_active=True, is_customizable=True).select_related('category')
+
+        category = request.query_params.get('category')
+        if category:
+            queryset = queryset.filter(category__slug=category)
+
+        product_type = request.query_params.get('product_type')
+        if product_type:
+            queryset = queryset.filter(customization_product_type=product_type)
+
+        supports_3d = request.query_params.get('supports_3d')
+        if supports_3d is not None:
+            value = str(supports_3d).lower() in ['1', 'true', 'yes']
+            queryset = queryset.filter(customization_supports_3d=value)
+
+        serializer = ProductListSerializer(queryset.order_by('name'), many=True)
+        return Response(serializer.data)
     
     def update(self, request, *args, **kwargs):
         """Override to return ProductListSerializer response with all fields"""
