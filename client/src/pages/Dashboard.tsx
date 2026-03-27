@@ -13,12 +13,14 @@ import {
   Phone,
   Loader,
   AlertCircle,
+  Settings,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import OrderTabs from "../components/OrderTabs";
 import ProfileInfo from "../components/ProfileInfo";
+import ForgotPasswordModal from "../components/ForgotPasswordModal";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiService } from "../services/api";
@@ -37,7 +39,7 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const { user, signOut, loading } = useAuth();
   const { addToast } = useToast();
-  const [activeTab, setActiveTab] = useState<"profile" | "orders" | "designs">(
+  const [activeTab, setActiveTab] = useState<"profile" | "orders" | "designs" | "account">(
     "profile",
   );
   const [designs, setDesigns] = useState<SavedDesign[]>([]);
@@ -45,6 +47,7 @@ export default function Dashboard() {
   const [designsError, setDesignsError] = useState<string | null>(null);
   const [deletingDesignId, setDeletingDesignId] = useState<number | null>(null);
   const [deletingDesignLoading, setDeletingDesignLoading] = useState(false);
+  const [showPasswordResetModal, setShowPasswordResetModal] = useState(false);
 
   // Scroll to top on page load
   useEffect(() => {
@@ -129,6 +132,7 @@ export default function Dashboard() {
     { id: "profile" as const, label: "Profile", icon: User },
     { id: "orders" as const, label: "Orders", icon: Package },
     { id: "designs" as const, label: "Designs", icon: Palette },
+    { id: "account" as const, label: "Account Management", icon: Settings },
   ];
 
   return (
@@ -361,10 +365,51 @@ export default function Dashboard() {
               )}
             </div>
           )}
+          {/* Account Tab */}
+          {activeTab === "account" && (
+            <div className="animate-fadeIn">
+              <div className="bg-card border border-border rounded-2xl p-12 text-center">
+                <Settings className="w-16 h-16 text-muted-foreground mx-auto mb-6 opacity-50" />
+                <h3 className="text-2xl font-bold text-foreground mb-4">Account Management</h3>
+                <p className="text-muted-foreground max-w-md mx-auto mb-8">
+                  Password changes, email updates, and account security features coming soon.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-4 justify-center">
+<button 
+                    onClick={() => setShowPasswordResetModal(true)}
+                    className="h-12 px-8 rounded-xl border-2 border-primary bg-primary/5 hover:bg-primary/10 text-primary font-semibold transition-all hover:shadow-md flex items-center gap-2"
+                  >
+                    Change Password
+                  </button>
+                  <button className="h-12 px-8 rounded-xl bg-primary text-primary-foreground font-semibold hover:brightness-95 transition-all">
+                    Email Preferences
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </main>
 
       <Footer />
+
+      {/* Password Reset Modal */}
+      {showPasswordResetModal && (
+        <ForgotPasswordModal
+          isOpen={showPasswordResetModal}
+          onClose={() => setShowPasswordResetModal(false)}
+          onSubmit={async (email) => {
+            try {
+              await apiService.requestPasswordReset(email);
+              addToast(`Password reset email sent to ${email}`, "success");
+              setShowPasswordResetModal(false);
+            } catch (error) {
+              console.error("Password reset failed:", error);
+              addToast("Failed to send reset email. Please try again.", "error");
+            }
+          }}
+        />
+      )}
 
       {/* Delete Confirmation Modal */}
       {deletingDesignId && (

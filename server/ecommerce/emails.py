@@ -89,3 +89,43 @@ def send_login_notification_email(user):
     except Exception as e:
         logger.error(f"Failed to send login notification to {user.email}: {str(e)}")
         return False
+
+
+def send_password_reset_email(user):
+    """
+    Send a password reset email to a user.
+    
+    Args:
+        user: Django User object
+    
+    Returns:
+        bool: True if email was sent successfully, False otherwise
+    """
+    try:
+        subject = 'Password Reset Request - KST Merchandising'
+        
+        # Render HTML email template
+        html_message = render_to_string('emails/password_reset.html', {
+            'user': user,
+            'site_name': 'KST Merchandising',
+        })
+        
+        # Create plain text version
+        plain_message = strip_tags(html_message)
+        
+        # Send email
+        send_mail(
+            subject=subject,
+            message=plain_message,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[user.email],
+            html_message=html_message,
+            fail_silently=False,
+        )
+        
+        logger.info(f"Password reset email sent successfully to {user.email}")
+        return True
+        
+    except Exception as e:
+        logger.error(f"Failed to send password reset email to {user.email}: {str(e)}")
+        return False

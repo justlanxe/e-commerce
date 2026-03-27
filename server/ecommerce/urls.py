@@ -43,6 +43,7 @@ urlpatterns = [
     # Admin user management endpoints
     path('api/admin/users/', views.admin_users, name='admin_users'),
     path('api/admin/users/<int:user_id>/', views.admin_user_detail, name='admin_user_detail'),
+    path('api/auth/password-reset/', views.request_password_reset, name='password_reset'),
     
     # Template views (backward compatibility)
     path('login/', views.login, name='login'),
