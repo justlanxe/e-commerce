@@ -28,6 +28,9 @@ const Home: React.FC = () => {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isDarkMode, setIsDarkMode] = useState(() =>
+    document.documentElement.classList.contains("dark"),
+  );
   const [addingProductIds, setAddingProductIds] = useState<Set<string>>(new Set());
   const [activeCategoryGroup, setActiveCategoryGroup] = useState<
     "wearables" | "tools" | "others" | "all"
@@ -104,6 +107,20 @@ const Home: React.FC = () => {
   useEffect(() => {
     setCarouselStartIndex(0);
   }, [activeCategoryGroup, displayedCategories.length]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const observer = new MutationObserver(() => {
+      setIsDarkMode(root.classList.contains("dark"));
+    });
+
+    observer.observe(root, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+
+    return () => observer.disconnect();
+  }, []);
 
   const handleSlidePrev = () => {
     if (!canSlidePrev) return;
@@ -359,8 +376,12 @@ const Home: React.FC = () => {
               <FlowingMenu
                 items={menuItems}
                 speed={15}
-                textColor="#ffffff"
-                bgColor="hsl(222.2 84% 4.9%)"
+                textColor="hsl(var(--primary))"
+                bgColor={
+                  isDarkMode
+                    ? "hsl(222.2 84% 4.9%)"
+                    : "hsl(var(--primary-foreground))"
+                }
                 marqueeBgColor="hsl(var(--primary))"
                 marqueeTextColor="hsl(var(--primary-foreground))"
                 borderColor="hsl(222.2 84% 15%)"
