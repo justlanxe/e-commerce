@@ -222,10 +222,55 @@ class OrderItem(models.Model):
         db_table = 'orders_orderitem'
         ordering = ['id']
     
-    def __str__(self):
-        return f"{self.quantity}x {self.product_name}"
-    
     def save(self, *args, **kwargs):
         """Calculate line total before saving"""
         self.line_total = self.unit_price * self.quantity
         super().save(*args, **kwargs)
+
+
+class Activity(models.Model):
+    """System activity log for tracking all admin actions and system events"""
+    
+    ACTIVITY_TYPES = [
+        ('order', 'Order'),
+        ('product', 'Product'),
+        ('user', 'User'),
+        ('system', 'System'),
+    ]
+    
+    STATUS_CHOICES = [
+        ('success', 'Success'),
+        ('warning', 'Warning'),
+        ('error', 'Error'),
+        ('info', 'Info'),
+    ]
+    
+    # Activity identification
+    type = models.CharField(max_length=20, choices=ACTIVITY_TYPES)
+    action = models.CharField(max_length=100)  # e.g., 'created', 'updated', 'deleted', 'status_changed'
+    message = models.TextField()
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='info')
+    
+    # Who performed the action (nullable for system-generated activities)
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='activities')
+    
+    # What was affected
+    target_type = models.CharField(max_length=50, blank=True, default='')  # e.g., 'Order', 'Product', 'User'
+    target_id = models.CharField(max_length=100, blank=True, default='')  # ID of affected resource
+    
+    # Timestamps
+    created_at = models.DateTimeField(auto_now_add=True)
+    
+    class Meta:
+        db_table = 'orders_activity'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['type']),
+            models.Index(fields=['status']),
+            models.Index(fields=['created_at']),
+            models.Index(fields=['user']),
+        ]
+        verbose_name_plural = 'Activities'
+    
+    def __str__(self):
+        return f"{self.get_type_display()} - {self.action} - {self.created_at.strftime('%Y-%m-%d %H:%M')}"

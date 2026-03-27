@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Cart, CartItem, Order, OrderItem
+from .models import Cart, CartItem, Order, OrderItem, Activity
 
 
 class CartItemInline(admin.TabularInline):
@@ -55,6 +55,27 @@ class OrderAdmin(admin.ModelAdmin):
         }),
         ('Timestamps', {
             'fields': ('created_at', 'updated_at', 'paid_at', 'shipped_at', 'delivered_at'),
+            'classes': ('collapse',)
+        }),
+    )
+
+
+@admin.register(Activity)
+class ActivityAdmin(admin.ModelAdmin):
+    list_display = ['id', 'type', 'action', 'user', 'status', 'created_at']
+    list_filter = ['type', 'action', 'status', 'created_at']
+    search_fields = ['message', 'target_id', 'user__username', 'user__email']
+    readonly_fields = ['created_at']
+    
+    fieldsets = (
+        ('Activity Info', {
+            'fields': ('type', 'action', 'message', 'status')
+        }),
+        ('Who & What', {
+            'fields': ('user', 'target_type', 'target_id')
+        }),
+        ('Timestamp', {
+            'fields': ('created_at',),
             'classes': ('collapse',)
         }),
     )
