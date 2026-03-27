@@ -673,14 +673,35 @@ export const apiService = {
   },
 
   // Update user profile on backend
-  updateUserProfile: async (data: { first_name: string; last_name: string }): Promise<unknown> => {
+  updateUserProfile: async (data: {
+    first_name?: string;
+    last_name?: string;
+    photo_url?: string;
+    avatar_url?: string;
+  }): Promise<unknown> => {
     const response = await api.patch("/auth/profile/", data);
+    return response.data;
+  },
+
+  uploadProfileAvatar: async (file: File): Promise<unknown> => {
+    const formData = new FormData();
+    formData.append("avatar", file);
+    const response = await api.post("/auth/profile/avatar/", formData, {
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
+    });
     return response.data;
   },
 
   // Request password reset email
   requestPasswordReset: async (email: string): Promise<void> => {
     await api.post("/auth/password-reset/", { email });
+  },
+
+  // Send email verification
+  verifyEmail: async (): Promise<void> => {
+    await api.post("/auth/verify-email/");
   },
 
   // Cart API

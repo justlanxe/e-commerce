@@ -6,6 +6,8 @@ The `urlpatterns` list routes URLs to views. For more information please see:
 """
 from django.contrib import admin
 from django.urls import path, include
+from django.conf import settings
+from django.conf.urls.static import static
 from rest_framework.routers import DefaultRouter
 from . import views
 from products.views import CategoryViewSet, ProductViewSet, ProductVariantViewSet, WishlistViewSet, UserAddressViewSet
@@ -39,11 +41,13 @@ urlpatterns = [
     # Auth endpoints
     path('api/auth/sync-profile/', views.sync_user_profile, name='sync_user_profile'),
     path('api/auth/profile/', views.get_user_profile, name='get_user_profile'),
+    path('api/auth/profile/avatar/', views.upload_profile_avatar, name='upload_profile_avatar'),
 
     # Admin user management endpoints
     path('api/admin/users/', views.admin_users, name='admin_users'),
     path('api/admin/users/<int:user_id>/', views.admin_user_detail, name='admin_user_detail'),
     path('api/auth/password-reset/', views.request_password_reset, name='password_reset'),
+    path('api/auth/verify-email/', views.send_verification_email, name='send_verification_email'),
     
     # Template views (backward compatibility)
     path('login/', views.login, name='login'),
@@ -52,3 +56,5 @@ urlpatterns = [
     path('product/', views.product, name='product'),
 ]
 
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

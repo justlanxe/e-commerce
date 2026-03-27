@@ -20,7 +20,7 @@ import Header from "../components/Header";
 import Footer from "../components/Footer";
 import OrderTabs from "../components/OrderTabs";
 import ProfileInfo from "../components/ProfileInfo";
-import ForgotPasswordModal from "../components/ForgotPasswordModal";
+import Avatar from "../components/Avatar";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiService } from "../services/api";
@@ -37,7 +37,7 @@ interface SavedDesign {
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { user, signOut, loading } = useAuth();
+  const { user, signOut, resetPassword, loading } = useAuth();
   const { addToast } = useToast();
   const [activeTab, setActiveTab] = useState<"profile" | "orders" | "designs" | "account">(
     "profile",
@@ -47,7 +47,7 @@ export default function Dashboard() {
   const [designsError, setDesignsError] = useState<string | null>(null);
   const [deletingDesignId, setDeletingDesignId] = useState<number | null>(null);
   const [deletingDesignLoading, setDeletingDesignLoading] = useState(false);
-  const [showPasswordResetModal, setShowPasswordResetModal] = useState(false);
+  const [sendingPasswordReset, setSendingPasswordReset] = useState(false);
 
   // Scroll to top on page load
   useEffect(() => {
@@ -128,6 +128,24 @@ export default function Dashboard() {
     }
   };
 
+  const handleSendPasswordReset = async () => {
+    if (!user?.email) {
+      addToast("No email address is available for this account.", "error");
+      return;
+    }
+
+    setSendingPasswordReset(true);
+    try {
+      await resetPassword(user.email);
+      addToast(`Password reset link sent to ${user.email}`, "success");
+    } catch (error) {
+      console.error("Password reset failed:", error);
+      addToast("Failed to send password reset email. Please try again.", "error");
+    } finally {
+      setSendingPasswordReset(false);
+    }
+  };
+
   const tabs = [
     { id: "profile" as const, label: "Profile", icon: User },
     { id: "orders" as const, label: "Orders", icon: Package },
@@ -153,10 +171,8 @@ export default function Dashboard() {
 
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
               <div className="flex items-center gap-4">
-                <div className="size-16 md:size-20 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-2xl md:text-3xl font-bold shadow-lg">
-                  {user?.displayName?.charAt(0)?.toUpperCase() ||
-                    user?.email?.charAt(0)?.toUpperCase() ||
-                    "U"}
+                <div className="size-16 md:size-20 rounded-full overflow-hidden shadow-lg ring-1 ring-border/50">
+<Avatar src={user?.photoURL ?? undefined} name={user?.displayName ?? undefined} size="size-16 md:size-20" />
                 </div>
                 <div>
                   <h1 className="text-2xl md:text-3xl font-bold text-foreground">
@@ -372,14 +388,21 @@ export default function Dashboard() {
                 <Settings className="w-16 h-16 text-muted-foreground mx-auto mb-6 opacity-50" />
                 <h3 className="text-2xl font-bold text-foreground mb-4">Account Management</h3>
                 <p className="text-muted-foreground max-w-md mx-auto mb-8">
-                  Password changes, email updates, and account security features coming soon.
+                  Send a secure password reset link to your email address and finish changing
+                  your password from your inbox.
                 </p>
+                {user?.email && (
+                  <p className="text-sm text-muted-foreground mb-6">
+                    Reset link destination: <span className="font-medium text-foreground">{user.email}</span>
+                  </p>
+                )}
                 <div className="flex flex-col sm:flex-row gap-4 justify-center">
-<button 
-                    onClick={() => setShowPasswordResetModal(true)}
+                  <button
+                    onClick={handleSendPasswordReset}
+                    disabled={sendingPasswordReset || !user?.email}
                     className="h-12 px-8 rounded-xl border-2 border-primary bg-primary/5 hover:bg-primary/10 text-primary font-semibold transition-all hover:shadow-md flex items-center gap-2"
                   >
-                    Change Password
+                    {sendingPasswordReset ? "Sending Reset Link..." : "Change Password"}
                   </button>
                   <button className="h-12 px-8 rounded-xl bg-primary text-primary-foreground font-semibold hover:brightness-95 transition-all">
                     Email Preferences
@@ -392,24 +415,6 @@ export default function Dashboard() {
       </main>
 
       <Footer />
-
-      {/* Password Reset Modal */}
-      {showPasswordResetModal && (
-        <ForgotPasswordModal
-          isOpen={showPasswordResetModal}
-          onClose={() => setShowPasswordResetModal(false)}
-          onSubmit={async (email) => {
-            try {
-              await apiService.requestPasswordReset(email);
-              addToast(`Password reset email sent to ${email}`, "success");
-              setShowPasswordResetModal(false);
-            } catch (error) {
-              console.error("Password reset failed:", error);
-              addToast("Failed to send reset email. Please try again.", "error");
-            }
-          }}
-        />
-      )}
 
       {/* Delete Confirmation Modal */}
       {deletingDesignId && (

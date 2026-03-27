@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   ShoppingBag,
   Search,
@@ -15,6 +15,7 @@ import {
   Plus,
   Minus,
   Loader2,
+  Mail,
 } from "lucide-react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useCart } from "../context/CartContext";
@@ -26,6 +27,8 @@ import type { Category } from "../services/api";
 import { getCategoryEmoji, sortStorefrontCategories } from "../lib/categoryDisplay";
 import boatLogo from "../assets/KST LOGO.png";
 import { ScrollArea } from "./ui/scroll-area";
+import Avatar from "./Avatar";
+import type { Product } from "../services/api";
 
 interface HeaderProps {
   activeNav?: string;
@@ -40,6 +43,8 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
   const location = useLocation();
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [allProducts, setAllProducts] = useState<Product[]>([]);
+  const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [cartState, setCartState] = useState({ visible: false, active: false });
   const [itemsDropdownOpen, setItemsDropdownOpen] = useState(false);
@@ -56,6 +61,8 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     return false;
   });
   const [scrolled, setScrolled] = useState(false);
+  const desktopSearchRef = useRef<HTMLDivElement>(null);
+  const mobileSearchRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (isDark) {
@@ -81,14 +88,43 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
   }, []);
 
   useEffect(() => {
+    const loadProducts = async () => {
+      try {
+        const products = await apiService.getProducts({ page_size: 1000 });
+        setAllProducts(products);
+      } catch (error) {
+        console.error("Error loading products for search:", error);
+      }
+    };
+
+    loadProducts();
+  }, []);
+
+  useEffect(() => {
     setMobileMenuOpen(false);
     setUserMenuOpen(false);
+    setSearchDropdownOpen(false);
   }, [location]);
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 10);
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      const clickedDesktop = desktopSearchRef.current?.contains(target);
+      const clickedMobile = mobileSearchRef.current?.contains(target);
+
+      if (!clickedDesktop && !clickedMobile) {
+        setSearchDropdownOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
   const toggleDarkMode = () => {
@@ -105,8 +141,33 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     e.preventDefault();
     if (searchQuery.trim()) {
       navigate(`/search?q=${encodeURIComponent(searchQuery)}`);
-      setSearchQuery("");
+      setSearchDropdownOpen(false);
     }
+  };
+
+  const normalizedSearchQuery = searchQuery.trim().toLowerCase();
+
+  const searchSuggestions = useMemo(() => {
+    if (!normalizedSearchQuery) {
+      return [];
+    }
+
+    return allProducts
+      .filter((product) =>
+      product.name.toLowerCase().startsWith(normalizedSearchQuery),
+      )
+      .slice(0, 8);
+  }, [allProducts, normalizedSearchQuery]);
+
+  const handleSearchInputChange = (value: string) => {
+    setSearchQuery(value);
+    setSearchDropdownOpen(value.trim().length > 0);
+  };
+
+  const handleSuggestionSelect = (product: Product) => {
+    setSearchQuery(product.name);
+    setSearchDropdownOpen(false);
+    navigate(product.slug ? `/product/${product.slug}` : `/search?q=${encodeURIComponent(product.name)}`);
   };
 
   const handleLogout = async () => {
@@ -117,6 +178,17 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
       navigate("/");
     } catch (error) {
       addToast("Failed to logout", "error");
+    }
+  };
+
+  const handleVerifyEmail = async () => {
+    try {
+      await apiService.verifyEmail();
+      addToast("Verification email sent! Please check your inbox.", "success");
+    } catch (error) {
+      addToast("Failed to send verification email. Please try again.", "error");
+    } finally {
+      setUserMenuOpen(false);
     }
   };
 
@@ -270,19 +342,64 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
         {/* Actions */}
         <div className="flex items-center gap-3 md:gap-4 shrink-0">
           {/* Search (Desktop) */}
-          <form
-            onSubmit={handleSearch}
-            className="hidden lg:flex w-64 items-center bg-card rounded-full h-10 px-3 border border-border focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 transition-all"
-          >
-            <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-transparent border-none focus:ring-0 focus:outline-none text-sm text-foreground placeholder:text-muted-foreground ml-2"
-              placeholder="Search products..."
-            />
-          </form>
+          <div ref={desktopSearchRef} className="hidden lg:block relative w-64">
+            <form
+              onSubmit={handleSearch}
+              className="flex w-full items-center bg-card rounded-full h-10 px-3 border border-border focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 transition-all"
+            >
+              <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => handleSearchInputChange(e.target.value)}
+                onFocus={() => {
+                  if (searchQuery.trim()) setSearchDropdownOpen(true);
+                }}
+                className="w-full bg-transparent border-none focus:ring-0 focus:outline-none text-sm text-foreground placeholder:text-muted-foreground ml-2"
+                placeholder="Search products..."
+              />
+            </form>
+
+            {searchDropdownOpen && normalizedSearchQuery && (
+              <div className="absolute top-full left-0 right-0 mt-2 bg-card border border-border rounded-2xl shadow-xl overflow-hidden z-50">
+                {searchSuggestions.length > 0 ? (
+                  <div className="py-2">
+                    {searchSuggestions.map((product) => (
+                      <button
+                        key={product.id}
+                        type="button"
+                        onClick={() => handleSuggestionSelect(product)}
+                        className="w-full px-4 py-3 text-left hover:bg-muted transition-colors flex items-center gap-3"
+                      >
+                        <div className="size-10 rounded-lg overflow-hidden bg-muted flex items-center justify-center shrink-0">
+                          {product.image ? (
+                            <img
+                              src={product.image}
+                              alt={product.name}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <span className="text-sm font-bold text-primary">
+                              {product.name.charAt(0).toUpperCase()}
+                            </span>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-foreground truncate">
+                            {product.name}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="px-4 py-3 text-sm text-muted-foreground">
+                    No products found for "{searchQuery.trim()}".
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Dark Mode Toggle */}
           <button
@@ -340,12 +457,10 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                   onClick={() => setUserMenuOpen(!userMenuOpen)}
                   className="h-10 px-4 flex items-center gap-2 rounded-full bg-card hover:bg-primary/10 transition-all border border-border hover:border-primary/50"
                 >
-                  <div className="size-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">
-                    {user.displayName?.charAt(0)?.toUpperCase() ||
-                      user.email?.charAt(0)?.toUpperCase() ||
-                      "U"}
+                  <div className="size-6 rounded-full overflow-hidden ring-1 ring-border/50">
+<Avatar src={user.photoURL} name={user.displayName || user.email?.split("@")[0] || "User"} size="size-6" />
                   </div>
-                  <span className="text-sm font-medium max-w-[100px] truncate">
+                  <span className="text-sm font-medium max-w-[100px] truncate ml-2">
                     {user.displayName || user.email?.split("@")[0] || "User"}
                   </span>
                   <ChevronDown className="size-4" />
@@ -361,6 +476,15 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                       <User className="size-4" />
                       <span className="text-sm font-medium">Dashboard</span>
                     </Link>
+                    {!user?.emailVerified && (
+                      <button
+                        onClick={handleVerifyEmail}
+                        className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-orange-50 dark:hover:bg-orange-900/20 transition-colors w-full text-left"
+                      >
+                        <Mail className="size-4" />
+                        <span className="text-sm font-medium text-orange-700 dark:text-orange-300">Verify Email</span>
+                      </button>
+                    )}
                     <Link
                       to="/admin"
                       className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-muted transition-colors"
@@ -411,19 +535,67 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
         <div className="md:hidden border-t border-border bg-background/95 backdrop-blur-md">
           <div className="px-4 py-4 space-y-3">
             {/* Mobile Search */}
-            <form
-              onSubmit={handleSearch}
-              className="flex items-center bg-card rounded-full h-10 px-3 border border-border focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 transition-all"
-            >
-              <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-transparent border-none focus:ring-0 focus:outline-none text-sm text-foreground placeholder:text-muted-foreground ml-2"
-                placeholder="Search..."
-              />
-            </form>
+            <div ref={mobileSearchRef} className="relative">
+              <form
+                onSubmit={handleSearch}
+                className="flex items-center bg-card rounded-full h-10 px-3 border border-border focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 transition-all"
+              >
+                <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => handleSearchInputChange(e.target.value)}
+                  onFocus={() => {
+                    if (searchQuery.trim()) setSearchDropdownOpen(true);
+                  }}
+                  className="w-full bg-transparent border-none focus:ring-0 focus:outline-none text-sm text-foreground placeholder:text-muted-foreground ml-2"
+                  placeholder="Search..."
+                />
+              </form>
+
+              {searchDropdownOpen && normalizedSearchQuery && (
+                <div className="absolute top-full left-0 right-0 mt-2 bg-card border border-border rounded-2xl shadow-xl overflow-hidden z-50">
+                  {searchSuggestions.length > 0 ? (
+                    <div className="py-2">
+                      {searchSuggestions.map((product) => (
+                        <button
+                          key={product.id}
+                          type="button"
+                          onClick={() => {
+                            setMobileMenuOpen(false);
+                            handleSuggestionSelect(product);
+                          }}
+                          className="w-full px-4 py-3 text-left hover:bg-muted transition-colors flex items-center gap-3"
+                        >
+                          <div className="size-10 rounded-lg overflow-hidden bg-muted flex items-center justify-center shrink-0">
+                            {product.image ? (
+                              <img
+                                src={product.image}
+                                alt={product.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <span className="text-sm font-bold text-primary">
+                                {product.name.charAt(0).toUpperCase()}
+                              </span>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-foreground truncate">
+                              {product.name}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="px-4 py-3 text-sm text-muted-foreground">
+                      No products found for "{searchQuery.trim()}".
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
 
             {/* Mobile Nav Links */}
             <nav className="space-y-2">
@@ -465,6 +637,15 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                     <User className="size-4" />
                     Dashboard
                   </Link>
+                  {!user?.emailVerified && (
+                    <button
+                      onClick={handleVerifyEmail}
+                      className="flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 text-sm font-medium text-orange-700 dark:text-orange-300 hover:bg-orange-100 dark:hover:bg-orange-900/30 transition-colors"
+                    >
+                      <Mail className="size-4" />
+                      Verify Email
+                    </button>
+                  )}
                   <Link
                     to="/admin"
                     className="flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-card border border-border text-sm font-medium hover:bg-primary/10 transition-colors"

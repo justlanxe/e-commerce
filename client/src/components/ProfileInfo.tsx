@@ -17,8 +17,8 @@ import { useToast } from "../context/ToastContext";
 import { apiService, type UserAddress, type UserAddressInput, type OrderResponse } from "../services/api";
 import { auth } from "../config/firebase";
 import { updateProfile } from "firebase/auth";
-import { getStorage, ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import AddressModal from "./AddressModal";
+import Avatar from "./Avatar";
 
 
 interface EditProfileData {
@@ -26,9 +26,22 @@ interface EditProfileData {
   lastName: string;
 }
 
+interface ProfileResponse {
+  user?: {
+    first_name?: string;
+    last_name?: string;
+    email?: string;
+    date_joined?: string;
+  };
+  email_verified?: boolean;
+  photo_url?: string;
+  avatar_url?: string;
+}
+
 export default function ProfileInfo() {
   const { user } = useAuth();
   const { addToast } = useToast();
+  const userId = user?.uid;
 
   // Address management state
   const [addresses, setAddresses] = useState<UserAddress[]>([]);
@@ -50,10 +63,15 @@ export default function ProfileInfo() {
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
   // Dynamic account data state
-  const [profileData, setProfileData] = useState<any>(null);
+  const [profileData, setProfileData] = useState<ProfileResponse | null>(null);
   const [orders, setOrders] = useState<OrderResponse[]>([]);
   const [savedDesigns, setSavedDesigns] = useState(0);
   const [loadingStats, setLoadingStats] = useState(true);
+  const profilePhotoUrl = profileData?.photo_url || profileData?.avatar_url;
+  const displayName =
+    `${profileData?.user?.first_name || ""} ${profileData?.user?.last_name || ""}`.trim() ||
+    user?.displayName ||
+    "User Profile";
 
   // Fetch addresses and stats on mount
   useEffect(() => {
@@ -98,7 +116,7 @@ export default function ProfileInfo() {
     if (user) {
       fetchData();
     }
-  }, [user, addToast]);
+  }, [userId, addToast]);
 
   const fetchAddresses = async () => {
     try {
@@ -194,8 +212,10 @@ export default function ProfileInfo() {
       if (firebaseUser) {
         const newDisplayName = `${editingProfile.firstName} ${editingProfile.lastName}`.trim();
         await updateProfile(firebaseUser, { displayName: newDisplayName });
-        await firebaseUser.getIdToken(true);
       }
+
+      const profile = (await apiService.getUserProfile()) as ProfileResponse;
+      setProfileData(profile);
 
       addToast("Profile updated successfully!", "success");
       setShowEditProfileModal(false);
@@ -229,25 +249,17 @@ export default function ProfileInfo() {
 
     setUploadingAvatar(true);
     try {
-      const storage = getStorage();
-      const fileExt = avatarFile.name.split('.').pop()?.toLowerCase() || 'jpg';
-      const storagePath = `avatars/${user.uid}.${fileExt}`;
-      const storageRef = ref(storage, storagePath);
-      await uploadBytes(storageRef, avatarFile);
-      const downloadURL = await getDownloadURL(storageRef);
+      const uploadResponse = (await apiService.uploadProfileAvatar(avatarFile)) as ProfileResponse;
+      const downloadURL = uploadResponse.photo_url || uploadResponse.avatar_url || "";
 
       // Update Firebase user
       const firebaseUser = auth.currentUser;
-      if (firebaseUser) {
+      if (firebaseUser && downloadURL) {
         await updateProfile(firebaseUser, { photoURL: downloadURL });
-        await firebaseUser.getIdToken(true);
       }
 
-      // Update backend profile
-      await apiService.updateUserProfile({ avatar_url: downloadURL } as any);
-
       // Refresh profile data
-      const profile = await apiService.getUserProfile();
+      const profile = (await apiService.getUserProfile()) as ProfileResponse;
       setProfileData(profile);
 
       addToast("Avatar uploaded successfully!", "success");
@@ -275,47 +287,47 @@ const handleProfileInputChange = (field: keyof EditProfileData, value: string) =
   if (field === "lastName") setLastNameError("");
 };
 
+const handleVerifyEmail = async () => {
+  try {
+    await apiService.verifyEmail();
+    addToast("Verification email sent! Please check your inbox.", "success");
+  } catch (error) {
+    addToast("Failed to send verification email. Please try again.", "error");
+  }
+};
+
   return (
     <>
+
       {/* Profile Header */}
       <div className="space-y-8">
         <div className="bg-card border border-border rounded-2xl p-8">
           <div className="flex flex-col sm:flex-row gap-6">
             <div className="flex-shrink-0">
-              <div className="relative size-24 rounded-full overflow-hidden bg-gradient-to-br from-primary to-primary/70 group hover:from-primary/90 hover:to-primary">
-                {user?.photoURL || profileData?.avatar_url ? (
-                  <img
-                    src={user?.photoURL || profileData?.avatar_url}
-                    alt="Profile avatar"
-                    className="size-full object-cover opacity-0 group-hover:opacity-100 transition-opacity"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).style.display = 'none';
-                    }}
-                  />
-                ) : null}
-                <div className="absolute inset-0 flex items-center justify-center text-primary-foreground text-2xl font-bold bg-gradient-to-br from-primary/50 to-primary/30 backdrop-blur-sm opacity-100 group-hover:opacity-0 transition-all duration-300">
-                  {user?.displayName?.charAt(0)?.toUpperCase() || user?.email?.charAt(0)?.toUpperCase() || "U"}
-                </div>
-              </div>
+              <Avatar src={(user?.photoURL || profilePhotoUrl) ?? undefined} name={displayName} size="size-24" className="ring-2 shadow-lg group hover:ring-primary/50" />
             </div>
             <div className="flex-1">
               <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-6">
-                <div>
-                  <h2 className="text-2xl font-bold text-foreground mb-2">
-                    {user?.displayName || "User Profile"}
+                <div className="space-y-1">
+                  <h2 className="text-2xl font-bold text-foreground mb-1">
+                    {displayName}
                   </h2>
-                  <p className="text-sm text-muted-foreground flex items-center gap-2 mb-2">
+                  <p className="text-sm text-muted-foreground flex items-center gap-2">
                     <Mail className="w-4 h-4 flex-shrink-0" />
                     {profileData?.user?.email || user?.email || 'No email set'}
+                  </p>
+                  <p className="text-sm text-muted-foreground max-w-md">
+                    Hey bro! Manage your profile, update your information.
                   </p>
                 </div>
                 <button 
                   onClick={() => {
-                    const displayName = user?.displayName || "";
-                    const names = displayName.split(" ");
                     setEditingProfile({
-                      firstName: names[0] || "",
-                      lastName: names.slice(1).join(" ") || ""
+                      firstName: profileData?.user?.first_name || user?.displayName?.split(" ")[0] || "",
+                      lastName:
+                        profileData?.user?.last_name ||
+                        user?.displayName?.split(" ").slice(1).join(" ") ||
+                        "",
                     });
                     setAvatarFile(null);
                     setAvatarPreview("");
@@ -540,24 +552,18 @@ const handleProfileInputChange = (field: keyof EditProfileData, value: string) =
                   <div className="flex flex-col items-center gap-4 mt-5 max-w-sm">
                     <div className="space-y-3">
                       <div 
-                        className="relative size-28 sm:size-32 lg:size-36 xl:size-40 rounded-full overflow-hidden bg-gradient-to-br from-primary/20 to-primary/30 ring-2 ring-border hover:ring-primary/50 transition-all group cursor-pointer shadow-xl mx-auto" 
+                        className="relative size-28 sm:size-32 lg:size-36 xl:size-40 rounded-full overflow-hidden ring-2 ring-border hover:ring-primary/50 transition-all group cursor-pointer shadow-xl mx-auto" 
                         onClick={() => avatarInputRef.current?.click()}
                       >
                         {avatarPreview ? (
                           <img src={avatarPreview} alt="Preview" className="size-full object-cover" />
-                        ) : user?.photoURL || profileData?.avatar_url ? (
-                          <img 
-                            src={user?.photoURL || profileData?.avatar_url} 
-                            alt="Avatar" 
-                            className="size-full object-cover" 
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).style.display = 'none';
-                            }} 
+                        ) : (
+                          <Avatar 
+                            src={(user?.photoURL || profilePhotoUrl) ?? undefined}
+                            name={displayName || profileData?.user?.first_name || 'U'}
+                            size="size-28 sm:size-32 lg:size-36 xl:size-40"
                           />
-                        ) : null}
-                        <div className="absolute inset-0 flex items-center justify-center text-primary-foreground text-3xl lg:text-4xl xl:text-5xl font-bold bg-primary/30 opacity-100 group-hover:opacity-0 transition-all duration-300 z-10">
-                          {user?.displayName?.charAt(0)?.toUpperCase() || user?.email?.charAt(0)?.toUpperCase() || "U"}
-                        </div>
+                        )}
                         <div className="absolute inset-0 bg-gradient-to-br from-primary/0 to-primary/20 opacity-0 group-hover:opacity-100 transition-all flex items-center justify-center z-20">
                           <Camera className="w-12 h-12 xl:w-16 xl:h-16 text-primary-foreground opacity-80" />
                         </div>
@@ -652,16 +658,20 @@ const handleProfileInputChange = (field: keyof EditProfileData, value: string) =
                           Change
                         </button>
                       </div>
-                      {(user?.emailVerified || profileData?.user?.email_verified) ? (
+                      {(user?.emailVerified || profileData?.email_verified) ? (
                         <div className="col-span-1 px-3 py-2 bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-200 text-xs font-medium rounded-xl border border-green-200 dark:border-green-800 flex items-center justify-center h-full shadow-sm">
                           <Check className="w-3 h-3 mr-1" />
                           Verified
                         </div>
                       ) : (
-                        <div className="col-span-1 px-3 py-2 bg-orange-100 dark:bg-orange-900/30 text-orange-800 dark:text-orange-200 text-xs font-medium rounded-xl border border-orange-200 dark:border-orange-800 flex items-center justify-center h-full shadow-sm">
-                          <X className="w-3 h-3 mr-1" />
-                          Unverified
-                        </div>
+                        <button
+                          onClick={handleVerifyEmail}
+                          className="col-span-1 px-3 py-2 bg-orange-100 dark:bg-orange-900/30 hover:bg-orange-200 dark:hover:bg-orange-800 text-orange-800 dark:text-orange-200 text-xs font-medium rounded-xl border border-orange-200 dark:border-orange-800 flex items-center justify-center h-full shadow-sm hover:shadow-md transition-all cursor-pointer"
+                          title="Click to verify your email"
+                        >
+                          <Mail className="w-3 h-3 mr-1" />
+                          Verify Email
+                        </button>
                       )}
                     </div>
                   </div>
@@ -746,4 +756,3 @@ const handleProfileInputChange = (field: keyof EditProfileData, value: string) =
     </>
   );
 }
-

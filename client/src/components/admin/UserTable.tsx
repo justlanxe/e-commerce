@@ -18,6 +18,7 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import type { User } from "../../types/admin";
+import Avatar from "../../components/Avatar";
 
 interface UserTableProps {
   users: User[];
@@ -294,19 +295,7 @@ export function UserTable({
               <tr key={user.id} className="hover:bg-muted/30 transition-colors">
                 <td className="p-4">
                   <div className="flex items-center gap-3">
-                    <div className="size-10 rounded-full overflow-hidden bg-muted flex items-center justify-center">
-                      {user.avatar ? (
-                        <img
-                          src={user.avatar}
-                          alt={user.name}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <span className="text-sm font-medium text-muted-foreground">
-                          {user.name.charAt(0).toUpperCase()}
-                        </span>
-                      )}
-                    </div>
+                    <Avatar src={user.avatar} name={user.name} size="size-10" />
                     <div>
                       <p className="font-medium text-foreground">{user.name}</p>
                       <p className="text-sm text-muted-foreground">

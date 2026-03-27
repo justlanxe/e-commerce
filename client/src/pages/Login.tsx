@@ -54,6 +54,16 @@ const Login: React.FC = () => {
     }
   }, [user, navigate, location, authMethod]);
 
+  useEffect(() => {
+    const state = location.state as
+      | { email?: string; verificationRequired?: boolean }
+      | undefined;
+
+    if (state?.email) {
+      setEmail(state.email);
+    }
+  }, [location.state]);
+
   // Show auth errors as toasts
   useEffect(() => {
     if (authError) {
@@ -233,6 +243,24 @@ const Login: React.FC = () => {
               Log in to access your account and saved designs.
             </p>
           </div>
+
+          {(location.state as { verificationRequired?: boolean } | undefined)
+            ?.verificationRequired && (
+            <div className="mb-4 p-4 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 animate-scaleIn">
+              <div className="flex items-start gap-3">
+                <Mail className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-medium text-blue-900 dark:text-blue-100">
+                    Verify your email first
+                  </p>
+                  <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
+                    We sent a verification link to your email address. Open it
+                    before logging in with your email and password.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Auth Method Tabs */}
           <div className="flex gap-2 mb-6 animate-scaleIn">

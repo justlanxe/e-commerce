@@ -140,7 +140,14 @@ const Signup: React.FC = () => {
     setIsLoading(true);
     try {
       await signUpWithEmail(formData.email, formData.password, formData.name);
-      addToast("Account created successfully!", "success");
+      addToast("Account created. Please verify your email before logging in.", "success");
+      navigate("/login", {
+        replace: true,
+        state: {
+          email: formData.email,
+          verificationRequired: true,
+        },
+      });
     } catch (error) {
       // Error is handled by auth context
     } finally {
@@ -222,7 +229,8 @@ const Signup: React.FC = () => {
               Create Account
             </h1>
             <p className="text-muted-foreground text-base leading-relaxed">
-              Join us to start designing and customizing products.
+              Join us to start designing and customizing products. Email sign-up
+              requires verification before first login.
             </p>
           </div>
 

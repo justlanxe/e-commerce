@@ -129,3 +129,42 @@ def send_password_reset_email(user):
     except Exception as e:
         logger.error(f"Failed to send password reset email to {user.email}: {str(e)}")
         return False
+
+
+def send_verification_email_firebase(email: str, verification_link: str):
+    """
+    Send Firebase email verification email.
+    
+    Args:
+        email: Recipient email address
+        verification_link: Firebase-generated verification link
+    
+    Returns:
+        bool: True if email sent successfully
+    """
+    try:
+        subject = 'Verify your KST Merchandising email address'
+        
+        html_message = render_to_string('emails/email_verification.html', {
+            'email': email,
+            'verification_link': verification_link,
+            'site_name': 'KST Merchandising',
+        })
+        
+        plain_message = strip_tags(html_message)
+        
+        send_mail(
+            subject=subject,
+            message=plain_message,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[email],
+            html_message=html_message,
+            fail_silently=False,
+        )
+        
+        logger.info(f"Verification email sent successfully to {email}")
+        return True
+        
+    except Exception as e:
+        logger.error(f"Failed to send verification email to {email}: {str(e)}")
+        return False
