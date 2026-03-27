@@ -431,7 +431,6 @@ def get_user_profile(request):
     })
 
 
-<<<<<<< Updated upstream
 @api_view(['GET', 'POST'])
 @permission_classes([IsAuthenticated, IsAdminUser])
 def admin_users(request):
@@ -551,7 +550,6 @@ def admin_user_detail(request, user_id):
             profile.save()
 
     return Response(_serialize_admin_user(target))
-=======
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def request_password_reset(request):
@@ -586,7 +584,6 @@ def request_password_reset(request):
             {'error': 'Internal server error. Please contact support.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
->>>>>>> Stashed changes
 
 
 # Template Views (for backward compatibility)
