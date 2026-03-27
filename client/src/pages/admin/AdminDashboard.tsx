@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   BarChart,
   TrendingUp,
@@ -10,18 +11,20 @@ import {
 import { StatCard } from "../../components/admin/StatCard";
 import { SalesChart } from "../../components/admin/SalesChart";
 import { RecentActivityTable } from "../../components/admin/RecentActivityTable";
+import { apiService } from "../../services/api";
+import type { AdminOrderResponse } from "../../services/api";
 import type {
   DashboardStats,
   SalesData,
   RecentActivity,
+  Product as AdminProduct,
+  User as AdminUser,
 } from "../../types/admin";
 
 type ModalType = "products" | "sales" | "revenue" | "users" | null;
 
 interface AdminDashboardProps {
   stats: DashboardStats;
-  salesData: SalesData[];
-  recentActivity: RecentActivity[];
 }
 
 interface DetailedStats {
@@ -43,12 +46,14 @@ interface DetailedStats {
   };
 }
 
-export function AdminDashboard({
-  stats,
-  salesData,
-  recentActivity,
-}: AdminDashboardProps) {
+export function AdminDashboard({ stats }: AdminDashboardProps) {
+  const navigate = useNavigate();
   const [activeModal, setActiveModal] = useState<ModalType>(null);
+  const [modalProducts, setModalProducts] = useState<AdminProduct[]>([]);
+  const [modalOrders, setModalOrders] = useState<AdminOrderResponse[]>([]);
+  const [modalUsers, setModalUsers] = useState<AdminUser[]>([]);
+  const [recentActivity, setRecentActivity] = useState<RecentActivity[]>([]);
+  const [modalDataError, setModalDataError] = useState<string | null>(null);
 
   // Lock/unlock body scroll when modal opens/closes
   useEffect(() => {
@@ -105,76 +110,388 @@ export function AdminDashboard({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [activeModal]);
 
-  // Mock detailed data - in real app, this would come from API
+  useEffect(() => {
+    const fetchModalData = async () => {
+      try {
+        setModalDataError(null);
+        const [products, orders, users, activities] = await Promise.all([
+          apiService.admin.getAllProducts(),
+          apiService.admin.orders.getAll(),
+          apiService.admin.users.getAll(),
+          apiService.admin.activities.getRecent(),
+        ]);
+
+        setModalProducts(products);
+        setModalOrders(orders);
+        setModalUsers(users);
+        setRecentActivity(activities);
+      } catch (error) {
+        console.error("Error fetching dashboard modal data:", error);
+        setModalDataError("Failed to load complete dashboard analytics.");
+      }
+    };
+
+    fetchModalData();
+  }, []);
+
+  const formatDate = (isoDate: string) => {
+    const date = new Date(isoDate);
+    if (Number.isNaN(date.getTime())) {
+      return "-";
+    }
+    return date.toISOString().slice(0, 10);
+  };
+
+  const monthName = (date: Date) =>
+    date.toLocaleDateString("en-US", { month: "long" });
+
+  const getGrowth = (current: number, previous: number) => {
+    if (previous <= 0) {
+      return current > 0 ? 100 : 0;
+    }
+    return Number((((current - previous) / previous) * 100).toFixed(1));
+  };
+
+  const completedStatuses = new Set(["delivered"]);
+  const completedOrders = modalOrders.filter((order) =>
+    completedStatuses.has(String(order.status || "").toLowerCase()),
+  );
+
+  const now = new Date();
+  const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const twoMonthsAgoStart = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+  const nextMonthStart = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+
+  const inRange = (value: string, start: Date, end: Date) => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      return false;
+    }
+    return date >= start && date < end;
+  };
+
+  const revenueThisMonth = completedOrders
+    .filter((order) => inRange(order.created_at, currentMonthStart, nextMonthStart))
+    .reduce((sum, order) => sum + order.total, 0);
+
+  const revenueLastMonth = completedOrders
+    .filter((order) => inRange(order.created_at, lastMonthStart, currentMonthStart))
+    .reduce((sum, order) => sum + order.total, 0);
+
+  const revenueTwoMonthsAgo = completedOrders
+    .filter((order) => inRange(order.created_at, twoMonthsAgoStart, lastMonthStart))
+    .reduce((sum, order) => sum + order.total, 0);
+
+  const byCategoryMap = modalProducts.reduce<Record<string, number>>(
+    (acc, product) => {
+      const category = product.category || "Uncategorized";
+      acc[category] = (acc[category] || 0) + 1;
+      return acc;
+    },
+    {},
+  );
+
+  const totalProducts = modalProducts.length;
+  const productsByCategory = Object.entries(byCategoryMap)
+    .map(([name, count]) => ({
+      name,
+      count,
+      percentage:
+        totalProducts > 0
+          ? Number(((count / totalProducts) * 100).toFixed(1))
+          : 0,
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  const recentProducts = [...modalProducts]
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    )
+    .slice(0, 5)
+    .map((product) => ({
+      name: product.name,
+      createdAt: formatDate(product.createdAt),
+      status: product.status,
+    }));
+
+  const monthlySales = [
+    {
+      month: monthName(now),
+      sales: completedOrders.filter((order) =>
+        inRange(order.created_at, currentMonthStart, nextMonthStart),
+      ).length,
+    },
+    {
+      month: monthName(lastMonthStart),
+      sales: completedOrders.filter((order) =>
+        inRange(order.created_at, lastMonthStart, currentMonthStart),
+      ).length,
+    },
+    {
+      month: monthName(twoMonthsAgoStart),
+      sales: completedOrders.filter((order) =>
+        inRange(order.created_at, twoMonthsAgoStart, lastMonthStart),
+      ).length,
+    },
+  ];
+
+  const salesByMonth = monthlySales.map((entry, index) => {
+    const previous = monthlySales[index + 1]?.sales ?? 0;
+    return {
+      month: entry.month,
+      sales: entry.sales,
+      growth: getGrowth(entry.sales, previous),
+    };
+  });
+
+  const productSalesMap = completedOrders.reduce<
+    Record<string, { sales: number; revenue: number }>
+  >((acc, order) => {
+    order.items.forEach((item) => {
+      const key = item.product_name || "Unknown Product";
+      if (!acc[key]) {
+        acc[key] = { sales: 0, revenue: 0 };
+      }
+      acc[key].sales += item.quantity;
+      acc[key].revenue += item.line_total;
+    });
+    return acc;
+  }, {});
+
+  const topProducts = Object.entries(productSalesMap)
+    .map(([name, value]) => ({
+      name,
+      sales: value.sales,
+      revenue: Number(value.revenue.toFixed(2)),
+    }))
+    .sort((a, b) => b.sales - a.sales)
+    .slice(0, 5);
+
+  const totalRevenue = completedOrders.reduce((sum, order) => sum + order.total, 0);
+  const shippingRevenue = completedOrders.reduce(
+    (sum, order) => sum + order.shipping_cost,
+    0,
+  );
+  const productRevenue = totalRevenue - shippingRevenue;
+
+  const revenueBreakdown = [
+    {
+      source: "Product Sales",
+      amount: Number(productRevenue.toFixed(2)),
+      percentage:
+        totalRevenue > 0
+          ? Number(((productRevenue / totalRevenue) * 100).toFixed(1))
+          : 0,
+    },
+    {
+      source: "Shipping",
+      amount: Number(shippingRevenue.toFixed(2)),
+      percentage:
+        totalRevenue > 0
+          ? Number(((shippingRevenue / totalRevenue) * 100).toFixed(1))
+          : 0,
+    },
+  ];
+
+  const revenueTrends = [
+    {
+      period: "This Month",
+      amount: Number(revenueThisMonth.toFixed(2)),
+      change: getGrowth(revenueThisMonth, revenueLastMonth),
+    },
+    {
+      period: "Last Month",
+      amount: Number(revenueLastMonth.toFixed(2)),
+      change: getGrowth(revenueLastMonth, revenueTwoMonthsAgo),
+    },
+    {
+      period: "2 Months Ago",
+      amount: Number(revenueTwoMonthsAgo.toFixed(2)),
+      change: 0,
+    },
+  ];
+
+  const statusBase = ["active", "inactive", "suspended"];
+  const usersByStatus = statusBase.map((status) => {
+    const count = modalUsers.filter(
+      (user) => String(user.status || "").toLowerCase() === status,
+    ).length;
+
+    return {
+      status: status.charAt(0).toUpperCase() + status.slice(1),
+      count,
+      percentage:
+        modalUsers.length > 0
+          ? Number(((count / modalUsers.length) * 100).toFixed(1))
+          : 0,
+    };
+  });
+
+  const recentUsers = [...modalUsers]
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    )
+    .slice(0, 5)
+    .map((user) => ({
+      name: user.name || user.email,
+      email: user.email,
+      joinedAt: formatDate(user.createdAt),
+      status: user.status,
+    }));
+
+  const topCategoryInsights = productsByCategory.slice(0, 3);
+
+  const getDailySalesData = (days: number): SalesData[] => {
+    const safeDays = Math.max(1, days);
+    const today = new Date();
+    const start = new Date(today);
+    start.setDate(today.getDate() - (safeDays - 1));
+    start.setHours(0, 0, 0, 0);
+
+    const dayKeys = Array.from({ length: safeDays }, (_, index) => {
+      const day = new Date(start);
+      day.setDate(start.getDate() + index);
+      return day.toISOString().slice(0, 10);
+    });
+
+    const dayMap = new Map<string, { sales: number; revenue: number }>();
+    dayKeys.forEach((key) => {
+      dayMap.set(key, { sales: 0, revenue: 0 });
+    });
+
+    completedOrders.forEach((order) => {
+      const orderDate = new Date(order.created_at);
+      if (Number.isNaN(orderDate.getTime())) {
+        return;
+      }
+
+      const key = orderDate.toISOString().slice(0, 10);
+      const existing = dayMap.get(key);
+      if (!existing) {
+        return;
+      }
+
+      dayMap.set(key, {
+        sales: existing.sales + 1,
+        revenue: Number((existing.revenue + order.total).toFixed(2)),
+      });
+    });
+
+    return dayKeys.map((key) => {
+      const entry = dayMap.get(key) || { sales: 0, revenue: 0 };
+      return {
+        date: key,
+        sales: entry.sales,
+        revenue: entry.revenue,
+      };
+    });
+  };
+
+  const liveSalesData = getDailySalesData(14);
+
+  const handleAddNewProduct = () => {
+    navigate("/admin/add-product");
+  };
+
+  const handleManageUsers = () => {
+    navigate("/admin/users");
+  };
+
+  const handleExportData = () => {
+    const headers = [
+      "order_number",
+      "status",
+      "total",
+      "shipping_cost",
+      "created_at",
+      "customer_name",
+      "customer_email",
+    ];
+
+    const rows = modalOrders.map((order) => [
+      order.order_number,
+      order.status,
+      order.total,
+      order.shipping_cost,
+      order.created_at,
+      order.user_name || "",
+      order.user_email || "",
+    ]);
+
+    const csvContent = [headers, ...rows]
+      .map((row) =>
+        row
+          .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
+          .join(","),
+      )
+      .join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `sales-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const orderStatusInsights = Object.entries(
+    modalOrders.reduce<Record<string, number>>((acc, order) => {
+      const status = String(order.status || "unknown").toLowerCase();
+      acc[status] = (acc[status] || 0) + 1;
+      return acc;
+    }, {}),
+  )
+    .map(([status, count]) => ({
+      status,
+      count,
+    }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6);
+
+  const getStatusClassName = (status: string) => {
+    const normalized = status.toLowerCase();
+
+    if (normalized === "delivered") {
+      return "text-green-600";
+    }
+    if (normalized === "shipped") {
+      return "text-purple-600";
+    }
+    if (normalized === "processing" || normalized === "paid") {
+      return "text-blue-600";
+    }
+    if (normalized === "pending" || normalized === "confirmed") {
+      return "text-yellow-600";
+    }
+    if (normalized === "cancelled" || normalized === "refunded") {
+      return "text-red-600";
+    }
+
+    return "text-muted-foreground";
+  };
+
   const detailedStats: DetailedStats = {
     products: {
-      byCategory: [
-        { name: "Chopping Board", count: 3, percentage: 37.5 },
-        { name: "Kitchen Knives", count: 2, percentage: 25 },
-        { name: "Can Opener", count: 2, percentage: 25 },
-        { name: "Cheese Tags", count: 1, percentage: 12.5 },
-      ],
-      recent: [
-        {
-          name: "Bamboo Chopping Board",
-          createdAt: "2026-01-28",
-          status: "active",
-        },
-        {
-          name: "Chef's Kitchen Knife",
-          createdAt: "2026-01-25",
-          status: "active",
-        },
-        {
-          name: "Stainless Can Opener",
-          createdAt: "2026-01-22",
-          status: "draft",
-        },
-      ],
+      byCategory: productsByCategory,
+      recent: recentProducts,
     },
     sales: {
-      byMonth: [
-        { month: "January", sales: 0, growth: 0 },
-        { month: "December", sales: 45, growth: 12 },
-        { month: "November", sales: 38, growth: -5 },
-      ],
-      topProducts: [
-        { name: "Chopping Board", sales: 25, revenue: 625 },
-        { name: "Kitchen Knife", sales: 15, revenue: 375 },
-        { name: "Can Opener", sales: 5, revenue: 175 },
-      ],
+      byMonth: salesByMonth,
+      topProducts,
     },
     revenue: {
-      breakdown: [
-        { source: "Product Sales", amount: 0, percentage: 0 },
-        { source: "Shipping", amount: 0, percentage: 0 },
-      ],
-      trends: [
-        { period: "This Month", amount: 0, change: 0 },
-        { period: "Last Month", amount: 1250, change: -100 },
-        { period: "3 Months Ago", amount: 980, change: 15 },
-      ],
+      breakdown: revenueBreakdown,
+      trends: revenueTrends,
     },
     users: {
-      byStatus: [
-        { status: "Active", count: 0, percentage: 0 },
-        { status: "Inactive", count: 0, percentage: 0 },
-        { status: "Suspended", count: 0, percentage: 0 },
-      ],
-      recent: [
-        {
-          name: "John Doe",
-          email: "john@example.com",
-          joinedAt: "2026-01-25",
-          status: "active",
-        },
-        {
-          name: "Jane Smith",
-          email: "jane@example.com",
-          joinedAt: "2026-01-20",
-          status: "active",
-        },
-      ],
+      byStatus: usersByStatus,
+      recent: recentUsers,
     },
   };
 
@@ -391,6 +708,9 @@ export function AdminDashboard({
                   <h4 className="font-semibold text-foreground mb-3">
                     User Status
                   </h4>
+                  {modalDataError && (
+                    <p className="text-xs text-red-500 mb-3">{modalDataError}</p>
+                  )}
                   <div className="space-y-3">
                     {detailedStats.users.byStatus.map((status, idx) => (
                       <div
@@ -484,6 +804,8 @@ export function AdminDashboard({
             </div>
             <button
               onClick={() => setActiveModal(null)}
+              title="Close modal"
+              aria-label="Close modal"
               className="size-8 rounded-lg hover:bg-muted transition-colors flex items-center justify-center text-muted-foreground hover:text-foreground"
             >
               <X className="w-4 h-4" />
@@ -513,7 +835,6 @@ export function AdminDashboard({
           changeLabel="from last month"
           subtitle="Active inventory items"
           icon={<Package className="w-7 h-7" />}
-          sparklineData={[12, 18, 15, 22, 19, 28, stats.totalProducts]}
           onClick={() => setActiveModal("products")}
         />
         <StatCard
@@ -523,7 +844,6 @@ export function AdminDashboard({
           changeLabel="from last month"
           subtitle="Completed orders"
           icon={<BarChart className="w-7 h-7" />}
-          sparklineData={[35, 42, 38, 51, 45, 58, stats.totalSales]}
           onClick={() => setActiveModal("sales")}
         />
         <StatCard
@@ -533,7 +853,6 @@ export function AdminDashboard({
           changeLabel="from last month"
           subtitle="Total earnings"
           icon={<DollarSign className="w-7 h-7" />}
-          sparklineData={[800, 1100, 950, 1350, 1180, 1450, stats.revenue]}
           onClick={() => setActiveModal("revenue")}
         />
         <StatCard
@@ -543,18 +862,20 @@ export function AdminDashboard({
           changeLabel="from last month"
           subtitle="Registered customers"
           icon={<Users className="w-7 h-7" />}
-          sparklineData={[65, 78, 72, 85, 80, 95, stats.activeUsers]}
           onClick={() => setActiveModal("users")}
         />
       </div>
 
       {/* Charts and Activity */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2">
-          <SalesChart data={salesData} />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+        <div className="lg:col-span-2 min-w-0">
+          <SalesChart data={liveSalesData} />
         </div>
-        <div>
-          <RecentActivityTable activities={recentActivity} />
+        <div className="h-full">
+          <RecentActivityTable
+            activities={recentActivity}
+            onViewAll={() => navigate("/admin/activities")}
+          />
         </div>
       </div>
 
@@ -565,35 +886,32 @@ export function AdminDashboard({
             <h3 className="font-semibold text-foreground">Top Categories</h3>
             <TrendingUp className="w-5 h-5 text-muted-foreground" />
           </div>
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-foreground">Electronics</span>
-              <div className="flex items-center gap-2">
-                <div className="w-16 h-2 bg-muted rounded-full">
-                  <div className="w-12 h-2 bg-primary rounded-full"></div>
+          {topCategoryInsights.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No category data yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {topCategoryInsights.map((category) => (
+                <div
+                  key={category.name}
+                  className="flex items-center justify-between gap-3"
+                >
+                  <span className="text-sm text-foreground truncate">
+                    {category.name}
+                  </span>
+                  <div className="flex items-center gap-2 min-w-[9rem]">
+                    <progress
+                      className="w-16 h-2 [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-value]:bg-primary [&::-webkit-progress-value]:rounded-full [&::-moz-progress-bar]:bg-primary [&::-moz-progress-bar]:rounded-full"
+                      max={100}
+                      value={category.percentage}
+                    />
+                    <span className="text-xs text-muted-foreground min-w-[2.5rem] text-right">
+                      {category.percentage}%
+                    </span>
+                  </div>
                 </div>
-                <span className="text-xs text-muted-foreground">75%</span>
-              </div>
+              ))}
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-foreground">Kitchen Knives</span>
-              <div className="flex items-center gap-2">
-                <div className="w-16 h-2 bg-muted rounded-full">
-                  <div className="w-10 h-2 bg-blue-500 rounded-full"></div>
-                </div>
-                <span className="text-xs text-muted-foreground">60%</span>
-              </div>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-foreground">Bags</span>
-              <div className="flex items-center gap-2">
-                <div className="w-16 h-2 bg-muted rounded-full">
-                  <div className="w-8 h-2 bg-green-500 rounded-full"></div>
-                </div>
-                <span className="text-xs text-muted-foreground">45%</span>
-              </div>
-            </div>
-          </div>
+          )}
         </div>
 
         <div className="bg-card rounded-xl border border-border p-6 shadow-sm">
@@ -601,24 +919,22 @@ export function AdminDashboard({
             <h3 className="font-semibold text-foreground">Order Status</h3>
             <Package className="w-5 h-5 text-muted-foreground" />
           </div>
-          <div className="space-y-2">
-            <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">Pending</span>
-              <span className="font-medium text-yellow-600">12</span>
+          {orderStatusInsights.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No orders yet.</p>
+          ) : (
+            <div className="space-y-2">
+              {orderStatusInsights.map((item) => (
+                <div key={item.status} className="flex justify-between text-sm">
+                  <span className="text-muted-foreground capitalize">
+                    {item.status}
+                  </span>
+                  <span className={`font-medium ${getStatusClassName(item.status)}`}>
+                    {item.count}
+                  </span>
+                </div>
+              ))}
             </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">Processing</span>
-              <span className="font-medium text-blue-600">28</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">Shipped</span>
-              <span className="font-medium text-purple-600">45</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">Delivered</span>
-              <span className="font-medium text-green-600">156</span>
-            </div>
-          </div>
+          )}
         </div>
 
         <div className="bg-card rounded-xl border border-border p-6 shadow-sm">
@@ -626,7 +942,11 @@ export function AdminDashboard({
             <h3 className="font-semibold text-foreground">Quick Actions</h3>
           </div>
           <div className="space-y-3">
-            <button className="w-full p-3 text-left bg-primary/10 hover:bg-primary/20 rounded-lg transition-colors">
+            <button
+              type="button"
+              onClick={handleAddNewProduct}
+              className="w-full p-3 text-left bg-primary/10 hover:bg-primary/20 rounded-lg transition-colors"
+            >
               <div className="font-medium text-primary text-sm">
                 Add New Product
               </div>
@@ -634,7 +954,11 @@ export function AdminDashboard({
                 Create a new product listing
               </div>
             </button>
-            <button className="w-full p-3 text-left bg-muted hover:bg-muted/80 rounded-lg transition-colors">
+            <button
+              type="button"
+              onClick={handleExportData}
+              className="w-full p-3 text-left bg-muted hover:bg-muted/80 rounded-lg transition-colors"
+            >
               <div className="font-medium text-foreground text-sm">
                 Export Data
               </div>
@@ -642,7 +966,11 @@ export function AdminDashboard({
                 Download sales report
               </div>
             </button>
-            <button className="w-full p-3 text-left bg-muted hover:bg-muted/80 rounded-lg transition-colors">
+            <button
+              type="button"
+              onClick={handleManageUsers}
+              className="w-full p-3 text-left bg-muted hover:bg-muted/80 rounded-lg transition-colors"
+            >
               <div className="font-medium text-foreground text-sm">
                 Manage Users
               </div>

@@ -11,6 +11,7 @@ import { cn } from "../../lib/utils";
 
 interface RecentActivityTableProps {
   activities: RecentActivity[];
+  onViewAll?: () => void;
 }
 
 const getActivityIcon = (type: string) => {
@@ -54,7 +55,10 @@ const getStatusColor = (status?: string) => {
   }
 };
 
-export function RecentActivityTable({ activities }: RecentActivityTableProps) {
+export function RecentActivityTable({
+  activities,
+  onViewAll,
+}: RecentActivityTableProps) {
   return (
     <div className="bg-card/95 backdrop-blur-md rounded-2xl border border-border/50 shadow-xl">
       <div className="p-8 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
@@ -123,7 +127,10 @@ export function RecentActivityTable({ activities }: RecentActivityTableProps) {
       </div>
 
       <div className="p-4 border-t border-border">
-        <button className="text-sm text-primary hover:text-primary/80 font-medium transition-colors">
+        <button
+          onClick={onViewAll}
+          className="text-sm text-primary hover:text-primary/80 font-medium transition-colors"
+        >
           View all activities →
         </button>
       </div>

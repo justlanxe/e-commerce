@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import Cart, CartItem, Order, OrderItem
+from .models import Cart, CartItem, Order, OrderItem, Activity
 from products.models import Product, ProductVariant
 from users.models import UserAddress
 
@@ -201,6 +201,29 @@ class AdminOrderSerializer(OrderSerializer):
             return ''
         full_name = obj.user.get_full_name().strip()
         return full_name or obj.user.username
+
+
+# ============ Activity Serializers ============
+
+class ActivitySerializer(serializers.ModelSerializer):
+    """Serializer for system activity logs"""
+    user_id = serializers.IntegerField(source='user.id', read_only=True, allow_null=True)
+    user_name = serializers.SerializerMethodField()
+    type_display = serializers.CharField(source='get_type_display', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    
+    class Meta:
+        model = Activity
+        fields = [
+            'id', 'type', 'type_display', 'action', 'message', 'status', 'status_display',
+            'user_id', 'user_name', 'target_type', 'target_id', 'created_at'
+        ]
+        read_only_fields = fields
+    
+    def get_user_name(self, obj):
+        if not obj.user:
+            return 'System'
+        return obj.user.get_full_name().strip() or obj.user.username
 
 
 class OrderCreateSerializer(serializers.Serializer):

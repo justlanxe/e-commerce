@@ -11,7 +11,7 @@ from django.conf.urls.static import static
 from rest_framework.routers import DefaultRouter
 from . import views
 from products.views import CategoryViewSet, ProductViewSet, ProductVariantViewSet, WishlistViewSet, UserAddressViewSet
-from orders.views import CartViewSet, OrderViewSet
+from orders.views import CartViewSet, OrderViewSet, ActivityViewSet
 from reviews.views import ReviewViewSet
 from designs.views import SavedDesignViewSet
 
@@ -26,6 +26,7 @@ router.register(r'wishlist', WishlistViewSet, basename='wishlist')
 router.register(r'addresses', UserAddressViewSet, basename='address')
 router.register(r'reviews', ReviewViewSet, basename='review')
 router.register(r'designs', SavedDesignViewSet, basename='design')
+router.register(r'activities', ActivityViewSet, basename='activity')
 
 urlpatterns = [
     path('admin/', admin.site.urls),

@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.conf import settings
 from products.models import Product, ProductVariant
 from users.models import UserAddress
-from .models import Cart, CartItem, Order, OrderItem
+from .models import Cart, CartItem, Order, OrderItem, Activity
 from .serializers import (
     CartSerializer,
     CartItemSerializer,
@@ -18,6 +18,7 @@ from .serializers import (
     AdminOrderSerializer,
     OrderCreateSerializer,
     OrderItemSerializer,
+    ActivitySerializer,
 )
 
 
@@ -775,7 +776,7 @@ class OrderViewSet(viewsets.GenericViewSet):
             order.shipped_at = timezone.now()
         elif new_status == 'delivered' and not order.delivered_at:
             order.delivered_at = timezone.now()
-        
+        order._activity_user = request.user
         order.save()
         
         serializer = OrderSerializer(order)
@@ -818,8 +819,45 @@ class OrderViewSet(viewsets.GenericViewSet):
 
         if isinstance(admin_notes, str):
             order.admin_notes = admin_notes.strip()
-
+        order._activity_user = request.user
         order.save()
 
         serializer = AdminOrderSerializer(order)
+        return Response(serializer.data)
+
+
+class ActivityViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    ViewSet for viewing system activity logs.
+    Admin only.
+    """
+    permission_classes = [IsAdminUser]
+    serializer_class = ActivitySerializer
+    queryset = Activity.objects.all()
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['message', 'target_id', 'user__username', 'user__email']
+    ordering_fields = ['created_at', 'type', 'status']
+    ordering = ['-created_at']
+    
+    def get_queryset(self):
+        """Get activities, optionally filtered by type"""
+        queryset = Activity.objects.all()
+        
+        # Filter by type if provided
+        activity_type = self.request.query_params.get('type')
+        if activity_type:
+            queryset = queryset.filter(type=activity_type)
+        
+        # Filter by status if provided
+        status_param = self.request.query_params.get('status')
+        if status_param:
+            queryset = queryset.filter(status=status_param)
+        
+        return queryset
+    
+    @action(detail=False, methods=['get'], url_path='recent')
+    def recent(self, request):
+        """Get recent activities (last 50)"""
+        activities = Activity.objects.all()[:50]
+        serializer = self.get_serializer(activities, many=True)
         return Response(serializer.data)

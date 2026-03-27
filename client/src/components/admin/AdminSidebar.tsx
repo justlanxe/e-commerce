@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
+  Activity,
   Package,
   Users,
   Settings,
@@ -25,17 +26,40 @@ interface SidebarProps {
   onSectionChange: (section: string) => void;
 }
 
-const menuItems = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "products", label: "Products", icon: Package },
-  { id: "categories", label: "Categories", icon: FolderOpen },
-  { id: "designs", label: "Designs", icon: Palette },
-  { id: "users", label: "Users", icon: Users },
-  { id: "orders", label: "Orders", icon: ShoppingCart },
-  { id: "warehouses", label: "Warehouses", icon: Warehouse },
-  { id: "testimonials", label: "Testimonials", icon: MessageSquareQuote },
-  { id: "reviews", label: "Reviews", icon: Star },
-  { id: "settings", label: "Settings", icon: Settings },
+const menuGroups = [
+  {
+    id: "core",
+    label: "Core",
+    items: [
+      { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+      { id: "orders", label: "Orders", icon: ShoppingCart },
+      { id: "activities", label: "System Activities", icon: Activity },
+    ],
+  },
+  {
+    id: "catalog",
+    label: "Catalog",
+    items: [
+      { id: "products", label: "Products", icon: Package },
+      { id: "categories", label: "Categories", icon: FolderOpen },
+      { id: "designs", label: "Designs", icon: Palette },
+      { id: "warehouses", label: "Warehouses", icon: Warehouse },
+    ],
+  },
+  {
+    id: "community",
+    label: "Community",
+    items: [
+      { id: "users", label: "Users", icon: Users },
+      { id: "reviews", label: "Reviews", icon: Star },
+      { id: "testimonials", label: "Testimonials", icon: MessageSquareQuote },
+    ],
+  },
+  {
+    id: "system",
+    label: "System",
+    items: [{ id: "settings", label: "Settings", icon: Settings }],
+  },
 ];
 
 export function AdminSidebar({ activeSection, onSectionChange }: SidebarProps) {
@@ -58,6 +82,7 @@ export function AdminSidebar({ activeSection, onSectionChange }: SidebarProps) {
       {/* Mobile Menu Button */}
       <button
         onClick={() => setIsMobileOpen(true)}
+        title="Open admin menu"
         className="lg:hidden fixed top-4 left-4 z-40 p-2.5 bg-card/95 backdrop-blur-md border border-border rounded-lg shadow-lg hover:shadow-xl transition-all duration-200 hover:scale-105"
       >
         <Menu className="w-5 h-5" />
@@ -106,6 +131,7 @@ export function AdminSidebar({ activeSection, onSectionChange }: SidebarProps) {
               {/* Mobile Close Button */}
               <button
                 onClick={() => setIsMobileOpen(false)}
+                title="Close menu"
                 className="lg:hidden p-2 hover:bg-muted/80 rounded-xl transition-all duration-200 hover:scale-105"
               >
                 <X className="w-4 h-4" />
@@ -114,6 +140,7 @@ export function AdminSidebar({ activeSection, onSectionChange }: SidebarProps) {
               {/* Desktop Collapse Button */}
               <button
                 onClick={() => setIsCollapsed(!isCollapsed)}
+                title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
                 className="hidden lg:block p-2 hover:bg-muted/80 rounded-xl transition-all duration-200 hover:scale-105"
               >
                 {isCollapsed ? (
@@ -127,42 +154,54 @@ export function AdminSidebar({ activeSection, onSectionChange }: SidebarProps) {
 
           {/* Navigation */}
           <nav className="flex-1 p-4 overflow-y-auto flex flex-col">
-            <ul className="space-y-1 flex-1">
-              {menuItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeSection === item.id;
+            <ul className="space-y-3 flex-1">
+              {menuGroups.map((group) => (
+                <li key={group.id}>
+                  {!isCollapsed && (
+                    <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground/80">
+                      {group.label}
+                    </p>
+                  )}
 
-                return (
-                  <li key={item.id}>
-                    <button
-                      onClick={() => {
-                        onSectionChange(item.id);
-                        setIsMobileOpen(false);
-                      }}
-                      className={cn(
-                        "w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all duration-200 ease-out",
-                        isActive
-                          ? "bg-primary text-primary-foreground shadow-md"
-                          : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
-                        isCollapsed && "justify-center px-2",
-                      )}
-                      title={isCollapsed ? item.label : undefined}
-                    >
-                      <Icon
-                        className={cn(
-                          "flex-shrink-0",
-                          isCollapsed ? "w-5 h-5" : "w-4 h-4",
-                        )}
-                      />
-                      {!isCollapsed && (
-                        <span className="font-medium text-sm truncate">
-                          {item.label}
-                        </span>
-                      )}
-                    </button>
-                  </li>
-                );
-              })}
+                  <ul className="space-y-1">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = activeSection === item.id;
+
+                      return (
+                        <li key={item.id}>
+                          <button
+                            onClick={() => {
+                              onSectionChange(item.id);
+                              setIsMobileOpen(false);
+                            }}
+                            className={cn(
+                              "w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all duration-200 ease-out",
+                              isActive
+                                ? "bg-primary text-primary-foreground shadow-md"
+                                : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                              isCollapsed && "justify-center px-2",
+                            )}
+                            title={isCollapsed ? item.label : undefined}
+                          >
+                            <Icon
+                              className={cn(
+                                "flex-shrink-0",
+                                isCollapsed ? "w-5 h-5" : "w-4 h-4",
+                              )}
+                            />
+                            {!isCollapsed && (
+                              <span className="font-medium text-sm truncate">
+                                {item.label}
+                              </span>
+                            )}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </li>
+              ))}
             </ul>
 
             {/* Logout Button */}

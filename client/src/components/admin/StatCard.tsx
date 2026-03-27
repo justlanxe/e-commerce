@@ -57,6 +57,53 @@ export function StatCard({
   const displayValue =
     typeof value === "number" ? animatedValue.toLocaleString() : value;
 
+  const parseNumericValue = (input: string | number): number => {
+    if (typeof input === "number") {
+      return input;
+    }
+
+    const normalized = input.replace(/[^0-9.-]/g, "");
+    const parsed = Number(normalized);
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+
+  const createTrendSparkline = (
+    currentValue: number,
+    percentChange?: number,
+  ): number[] => {
+    const points = 7;
+    const current = Math.max(0, currentValue);
+
+    if (!Number.isFinite(current) || current <= 0) {
+      return Array.from({ length: points }, (_, index) => index + 1);
+    }
+
+    const changeRatio = (percentChange ?? 0) / 100;
+    const previous =
+      changeRatio > -1
+        ? current / (1 + changeRatio)
+        : current * 0.5;
+
+    const result: number[] = [];
+    for (let i = 0; i < points; i++) {
+      const progress = i / (points - 1);
+      const easedProgress = progress * progress * (3 - 2 * progress);
+      const baseline = previous + (current - previous) * easedProgress;
+
+      const amplitude = Math.max(current, previous) * 0.05;
+      const wave = Math.sin(progress * Math.PI * 2) * amplitude;
+      result.push(Math.max(0, baseline + wave));
+    }
+
+    result[points - 1] = current;
+    return result;
+  };
+
+  const resolvedSparklineData =
+    sparklineData.length > 0
+      ? sparklineData
+      : createTrendSparkline(parseNumericValue(value), change);
+
   // Simple sparkline component
   const Sparkline = ({ data }: { data: number[] }) => {
     if (!data || data.length === 0) return null;
@@ -192,7 +239,7 @@ export function StatCard({
         </div>
 
         {/* Sparkline */}
-        <Sparkline data={sparklineData} />
+        <Sparkline data={resolvedSparklineData} />
       </div>
 
       {/* Click indicator */}

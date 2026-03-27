@@ -101,10 +101,12 @@ class ProductListSerializer(serializers.ModelSerializer):
                   'is_active', 'is_personalized', 'minimum_quantity', 'maximum_quantity', 'variant_count',
                   'total_stock', 'total_sold', 'is_customizable', 'customization_product_type',
                   'customization_display_name', 'customization_preview_image_url',
-                  'customization_supports_3d', 'customization_3d_model_url']
+                  'customization_supports_3d', 'customization_3d_model_url',
+                  'created_at', 'updated_at']
         read_only_fields = ['id', 'slug', 'in_stock', 'variant_attributes',
                            'available_attribute_values', 'images', 'variant_count',
-                           'total_stock', 'total_sold', 'category_id', 'category_name', 'category_slug']
+                           'total_stock', 'total_sold', 'category_id', 'category_name',
+                           'category_slug', 'created_at', 'updated_at']
 
 
 class ProductCreateSerializer(serializers.ModelSerializer):
