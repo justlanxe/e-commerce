@@ -13,6 +13,7 @@ import {
   signInWithPopup,
   signInWithPhoneNumber,
   onIdTokenChanged,
+  sendEmailVerification,
   sendPasswordResetEmail,
   updateProfile,
   RecaptchaVerifier,
@@ -111,6 +112,13 @@ const formatUser = (user: User, isAdmin: boolean = false): AuthUser => ({
   isAdmin,
 });
 
+const isUnverifiedPasswordUser = (user: User): boolean => {
+  const hasPasswordProvider = user.providerData.some(
+    (provider) => provider.providerId === "password",
+  );
+  return hasPasswordProvider && !user.emailVerified;
+};
+
 // Track synced users OUTSIDE component to survive React StrictMode double-mounting
 const syncedUsers = new Set<string>();
 let syncInProgress = false;
@@ -152,8 +160,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
       try {
         syncInProgress = true;
-        // Force token refresh to ensure we have a fresh, valid token
-        const idToken = await firebaseUser.getIdToken(true);
+        const idToken = await firebaseUser.getIdToken();
         const response =
           (await apiService.syncUserProfile(idToken)) as SyncUserResponse;
         syncedUsers.add(firebaseUser.uid);
@@ -174,6 +181,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     // Use onIdTokenChanged to capture token refreshes
     const unsubscribe = onIdTokenChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
+        await firebaseUser.reload();
+
+        if (isUnverifiedPasswordUser(firebaseUser)) {
+          syncedUsers.delete(firebaseUser.uid);
+          await firebaseSignOut(auth);
+          setUser(null);
+          setLoading(false);
+          return;
+        }
+
         const isAdmin = await syncUserWithBackend(firebaseUser);
         setUser(formatUser(firebaseUser, isAdmin));
       } else {
@@ -206,10 +223,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       setError(null);
       setLoading(true);
-      await signInWithEmailAndPassword(auth, email, password);
+      const result = await signInWithEmailAndPassword(auth, email, password);
+      await result.user.reload();
+
+      if (isUnverifiedPasswordUser(result.user)) {
+        await sendEmailVerification(result.user);
+        await firebaseSignOut(auth);
+        syncedUsers.delete(result.user.uid);
+        throw new Error(
+          "Please verify your email before logging in. We sent a new verification link to your inbox.",
+        );
+      }
     } catch (err: unknown) {
-      const errorCode = isFirebaseError(err) ? err.code : "unknown";
-      const errorMessage = getFirebaseErrorMessage(errorCode);
+      const errorMessage = isFirebaseError(err)
+        ? getFirebaseErrorMessage(err.code)
+        : err instanceof Error
+          ? err.message
+          : "An error occurred. Please try again.";
       setError(errorMessage);
       throw new Error(errorMessage);
     } finally {
@@ -233,10 +263,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       );
       // Update display name
       await updateProfile(result.user, { displayName });
-      setUser(formatUser(result.user));
+      await sendEmailVerification(result.user);
+      await firebaseSignOut(auth);
+      syncedUsers.delete(result.user.uid);
+      setUser(null);
     } catch (err: unknown) {
-      const errorCode = isFirebaseError(err) ? err.code : "unknown";
-      const errorMessage = getFirebaseErrorMessage(errorCode);
+      const errorMessage = isFirebaseError(err)
+        ? getFirebaseErrorMessage(err.code)
+        : err instanceof Error
+          ? err.message
+          : "An error occurred. Please try again.";
       setError(errorMessage);
       throw new Error(errorMessage);
     } finally {

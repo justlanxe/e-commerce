@@ -2,6 +2,8 @@ from django.shortcuts import render
 from django.contrib.auth.models import User
 from django.db import IntegrityError
 from django.conf import settings
+from django.core.files.storage import default_storage
+from django.core.files.base import ContentFile
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
@@ -10,6 +12,8 @@ from .serializers import ProductSerializer, CategorySerializer, UserSerializer, 
 from .emails import send_welcome_email, send_login_notification_email
 from users.models import UserProfile
 import logging
+import os
+import uuid
 
 logger = logging.getLogger(__name__)
 
@@ -378,26 +382,43 @@ def sync_user_profile(request):
     })
 
 
+
+
 @api_view(['GET', 'PATCH'])
 @permission_classes([IsAuthenticated])
 def get_user_profile(request):
     """
     GET: Get the current authenticated user's profile with complete information.
-    PATCH: Update user profile (first_name, last_name).
+    PATCH: Update user profile (first_name, last_name, photo_url).
     Includes UserProfile data and addresses.
     """
     user = request.user
     firebase_user = getattr(request, 'firebase_user', {})
     
     if request.method == 'PATCH':
+        profile, _ = UserProfile.objects.get_or_create(
+            user=user,
+            defaults={
+                'firebase_uid': firebase_user.get('uid') or f"legacy-{user.id}",
+            },
+        )
+
         serializer = UserSerializer(user, data=request.data, partial=True)
         if serializer.is_valid():
             serializer.save()
+
+            photo_url = request.data.get('photo_url', request.data.get('avatar_url'))
+            if photo_url is not None and profile.photo_url != str(photo_url):
+                profile.photo_url = str(photo_url)
+                profile.save(update_fields=['photo_url', 'updated_at'])
+
             # Check admin status after potential changes
             check_and_update_admin_status(user, user.email)
             return Response({
                 'message': 'Profile updated successfully',
-                'user': serializer.data
+                'user': serializer.data,
+                'photo_url': profile.photo_url,
+                'avatar_url': profile.photo_url,
             })
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
     
@@ -415,7 +436,7 @@ def get_user_profile(request):
     addresses = user.addresses.all()
     addresses_data = UserAddressSerializer(addresses, many=True).data
     
-    # Check and update admin status based on ADMIN_EMAIL setting
+    # Check admin status after potential changes
     check_and_update_admin_status(user, user.email)
     
     serializer = UserSerializer(user)
@@ -426,14 +447,91 @@ def get_user_profile(request):
         'provider': firebase_user.get('firebase', {}).get('sign_in_provider', 'unknown'),
         'phone_number': phone_number,
         'photo_url': photo_url,
+        'avatar_url': photo_url,
         'addresses': addresses_data,
         'is_admin': user.is_staff,
     })
 
 
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def upload_profile_avatar(request):
+    """
+    Upload a profile avatar to local media storage and update the user's profile photo URL.
+    """
+    user = request.user
+    firebase_user = getattr(request, 'firebase_user', {})
+    avatar = request.FILES.get('avatar')
+
+    if not avatar:
+      return Response({'error': 'No avatar file uploaded.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if not getattr(avatar, 'content_type', '').startswith('image/'):
+        return Response({'error': 'Only image uploads are allowed.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    max_size = 5 * 1024 * 1024
+    if avatar.size > max_size:
+        return Response({'error': 'Image must be 5MB or smaller.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    profile, _ = UserProfile.objects.get_or_create(
+        user=user,
+        defaults={
+            'firebase_uid': firebase_user.get('uid') or f"legacy-{user.id}",
+        },
+    )
+
+    file_ext = os.path.splitext(avatar.name)[1].lower() or '.jpg'
+    file_name = f"avatars/{user.id}_{uuid.uuid4().hex}{file_ext}"
+    saved_path = default_storage.save(file_name, ContentFile(avatar.read()))
+    avatar_url = request.build_absolute_uri(f"{settings.MEDIA_URL}{saved_path}")
+
+    if profile.photo_url.startswith(request.build_absolute_uri(settings.MEDIA_URL)):
+        old_path = profile.photo_url.replace(request.build_absolute_uri(settings.MEDIA_URL), '', 1)
+        if old_path and default_storage.exists(old_path):
+            default_storage.delete(old_path)
+
+    profile.photo_url = avatar_url
+    profile.save(update_fields=['photo_url', 'updated_at'])
+
+    return Response({
+        'message': 'Avatar uploaded successfully.',
+        'photo_url': avatar_url,
+        'avatar_url': avatar_url,
+    })
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def send_verification_email(request):
+    """
+    Send Firebase email verification email to the authenticated user.
+    """
+    firebase_user = getattr(request, 'firebase_user', None)
+    if not firebase_user or not firebase_user.get('email'):
+        return Response({'error': 'No email address found for this account'}, status=status.HTTP_400_BAD_REQUEST)
+    
+    email = firebase_user['email']
+    
+    try:
+        from firebase_admin import auth
+        verification_link = auth.generate_email_verification_link(email)
+        
+        from .emails import send_verification_email_firebase
+        success = send_verification_email_firebase(email, verification_link)
+        
+        if success:
+            return Response({'message': 'Verification email sent successfully. Please check your inbox.'})
+        else:
+            return Response({'error': 'Failed to send verification email. Please try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            
+    except Exception as e:
+        return Response({'error': f'Failed to generate verification link: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
 @api_view(['GET', 'POST'])
 @permission_classes([IsAuthenticated, IsAdminUser])
 def admin_users(request):
+
     """Admin endpoint for listing and creating users."""
     if request.method == 'GET':
         queryset = (
@@ -586,6 +684,34 @@ def request_password_reset(request):
         )
 
 
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def send_verification_email(request):
+    """
+    Send Firebase email verification email to the authenticated user.
+    """
+    firebase_user = getattr(request, 'firebase_user', None)
+    if not firebase_user or not firebase_user.get('email'):
+        return Response({'error': 'No email address found for this account'}, status=status.HTTP_400_BAD_REQUEST)
+    
+    email = firebase_user['email']
+    
+    try:
+        from firebase_admin import auth
+        verification_link = auth.generate_email_verification_link(email)
+        
+        from .emails import send_verification_email_firebase
+        success = send_verification_email_firebase(email, verification_link)
+        
+        if success:
+            return Response({'message': 'Verification email sent successfully. Please check your inbox.'})
+        else:
+            return Response({'error': 'Failed to send verification email. Please try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    except Exception as e:
+        return Response({'error': f'Failed to generate verification link: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+
 # Template Views (for backward compatibility)
 def home(request):
     """View function for the home page"""
@@ -605,4 +731,3 @@ def category(request):
 def product(request):
     """View function for the product page"""
     return render(request, 'product.html')
-
