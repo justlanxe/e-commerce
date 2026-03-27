@@ -27,6 +27,7 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const { user } = useAuth();
+  const userId = user?.uid;
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +35,7 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
   // Fetch wishlist from backend or localStorage
   const LOCAL_KEY = "local_wishlist";
   const fetchWishlist = useCallback(async () => {
-    if (!user) {
+    if (!userId) {
       // Load wishlist from localStorage for guest users (normalize older shapes)
       try {
         const raw = localStorage.getItem(LOCAL_KEY);
@@ -86,7 +87,7 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [user]);
+  }, [userId]);
 
   // Load wishlist when user logs in
   useEffect(() => {
@@ -97,7 +98,7 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
   const addToWishlist = useCallback(
     async (productId: number, productInfo?: Partial<WishlistItem>) => {
       // Guest user: persist locally
-      if (!user) {
+      if (!userId) {
         setIsLoading(true);
         setError(null);
         try {
@@ -152,14 +153,14 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
         setIsLoading(false);
       }
     },
-    [user],
+    [userId],
   );
 
   // Remove item from wishlist
   const removeFromWishlist = useCallback(
     async (itemId: number) => {
       // Guest user: remove from localStorage
-      if (!user) {
+      if (!userId) {
         setIsLoading(true);
         setError(null);
         try {
@@ -196,7 +197,7 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
         setIsLoading(false);
       }
     },
-    [user],
+    [userId],
   );
 
   // Check if product is in wishlist

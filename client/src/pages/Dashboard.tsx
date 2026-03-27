@@ -39,6 +39,7 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const { user, signOut, resetPassword, loading } = useAuth();
   const { addToast } = useToast();
+  const userId = user?.uid;
   const [activeTab, setActiveTab] = useState<"profile" | "orders" | "designs" | "account">(
     "profile",
   );
@@ -59,7 +60,7 @@ export default function Dashboard() {
       return;
     }
 
-    if (!user) {
+    if (!userId) {
       setDesigns([]);
       setDesignsError("Please log in again to load your saved designs.");
       return;
@@ -90,7 +91,7 @@ export default function Dashboard() {
     } finally {
       setLoadingDesigns(false);
     }
-  }, [loading, user]);
+  }, [loading, userId]);
 
   useEffect(() => {
     if (activeTab === "designs" && !loading) {
