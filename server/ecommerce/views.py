@@ -431,6 +431,7 @@ def get_user_profile(request):
     })
 
 
+<<<<<<< Updated upstream
 @api_view(['GET', 'POST'])
 @permission_classes([IsAuthenticated, IsAdminUser])
 def admin_users(request):
@@ -550,6 +551,42 @@ def admin_user_detail(request, user_id):
             profile.save()
 
     return Response(_serialize_admin_user(target))
+=======
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def request_password_reset(request):
+    """
+    Request password reset email for the authenticated user.
+    Sends reset email to user's email address.
+    """
+    user = request.user
+    
+    if not user.email:
+        return Response(
+            {'error': 'No email address associated with this account'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    
+    try:
+        success = send_password_reset_email(user)
+        if success:
+            logger.info(f"Password reset email requested by user {user.username} ({user.email})")
+            return Response({
+                'message': 'Password reset email sent successfully',
+                'email': user.email
+            })
+        else:
+            return Response(
+                {'error': 'Failed to send email. Please try again later.'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    except Exception as e:
+        logger.error(f"Error sending password reset email to {user.email}: {str(e)}")
+        return Response(
+            {'error': 'Internal server error. Please contact support.'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+>>>>>>> Stashed changes
 
 
 # Template Views (for backward compatibility)

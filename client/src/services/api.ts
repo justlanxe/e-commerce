@@ -678,6 +678,11 @@ export const apiService = {
     return response.data;
   },
 
+  // Request password reset email
+  requestPasswordReset: async (email: string): Promise<void> => {
+    await api.post("/auth/password-reset/", { email });
+  },
+
   // Cart API
   getCart: async (): Promise<CartResponse> => {
     const response = await api.get("/cart/");
