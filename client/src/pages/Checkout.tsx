@@ -120,12 +120,14 @@ const Checkout: React.FC = () => {
   const { user } = useAuth();
   const { addToast } = useToast();
   const navigate = useNavigate();
+  const userId = user?.uid;
+  const userEmail = user?.email || "";
 
   // Form states
   const [billingInfo, setBillingInfo] = useState<BillingInfo>({
     firstName: "",
     lastName: "",
-    email: user?.email || "",
+    email: userEmail,
     phone: "",
     address: "",
     barangay: "",
@@ -174,7 +176,7 @@ const Checkout: React.FC = () => {
 
   useEffect(() => {
     void refreshCart();
-  }, [refreshCart]);
+  }, [userId]);
 
   useEffect(() => {
     let isMounted = true;
@@ -377,7 +379,7 @@ const Checkout: React.FC = () => {
         ...prev,
         firstName,
         lastName,
-        email: user?.email || prev.email,
+        email: userEmail || prev.email,
         phone: toLocalPhilippinePhone(address.phone || prev.phone),
         address: address.street_address || prev.address,
         barangay: address.barangay || prev.barangay,
@@ -405,7 +407,7 @@ const Checkout: React.FC = () => {
           // No saved address — still pre-fill email
           setBillingInfo((prev) => ({
             ...prev,
-            email: user?.email || prev.email,
+            email: userEmail || prev.email,
           }));
         }
       } catch (error) {
@@ -415,19 +417,19 @@ const Checkout: React.FC = () => {
         // Still pre-fill email even if address fetch fails
         setBillingInfo((prev) => ({
           ...prev,
-          email: user?.email || prev.email,
+          email: userEmail || prev.email,
         }));
       } finally {
         setAddressLoading(false);
       }
     };
 
-    if (user) {
+    if (userId) {
       loadDefaultAddress();
     } else {
       setAddressLoading(false);
     }
-  }, [user]);
+  }, [userEmail, userId]);
 
   const checkoutItems = cartItems.filter(
     (item) =>
