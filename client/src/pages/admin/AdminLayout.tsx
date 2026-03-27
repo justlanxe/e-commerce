@@ -11,14 +11,13 @@ import AdminReviews from "./AdminReviews";
 import AdminSettings from "./AdminSettings";
 import AdminDesigns from "./AdminDesigns";
 import AdminOrders from "./AdminOrders";
+import AdminSystemActivities from "./AdminSystemActivities";
 import AddProductForm from "./AddProductForm";
 import AllCategoriesPage from "./AllCategoriesPage";
 import { apiService } from "../../services/api";
 import api from "../../services/api";
 import type { AdminOrderResponse } from "../../services/api";
 import {
-  mockSalesData,
-  mockRecentActivity,
   mockNotifications,
   mockTestimonials,
 } from "../../data/mockAdminData";
@@ -65,6 +64,8 @@ export function AdminLayout() {
     const pathSegment = location.pathname.split("/")[2] || "dashboard";
     if (pathSegment === "add-product") {
       setActiveSection("add-product");
+    } else if (pathSegment === "activities") {
+      setActiveSection("activities");
     } else if (pathSegment === "products") {
       setActiveSection("products");
     } else if (pathSegment === "categories") {
@@ -187,6 +188,15 @@ export function AdminLayout() {
     }
   };
 
+  const refreshDashboardStats = async () => {
+    try {
+      const statsData = await apiService.admin.getDashboardStats();
+      setDashboardStats(statsData);
+    } catch (error) {
+      console.error("Error refreshing dashboard stats:", error);
+    }
+  };
+
   // Fetch reviews when navigating to reviews section
   useEffect(() => {
     if (activeSection === "reviews") {
@@ -203,6 +213,12 @@ export function AdminLayout() {
   useEffect(() => {
     if (activeSection === "users") {
       void fetchUsers();
+    }
+  }, [activeSection]);
+
+  useEffect(() => {
+    if (activeSection === "dashboard") {
+      void refreshDashboardStats();
     }
   }, [activeSection]);
 
@@ -565,13 +581,9 @@ export function AdminLayout() {
 
     switch (activeSection) {
       case "dashboard":
-        return (
-          <AdminDashboard
-            stats={dashboardStats}
-            salesData={mockSalesData}
-            recentActivity={mockRecentActivity}
-          />
-        );
+        return <AdminDashboard stats={dashboardStats} />;
+      case "activities":
+        return <AdminSystemActivities />;
       case "products":
         return (
           <AdminProducts

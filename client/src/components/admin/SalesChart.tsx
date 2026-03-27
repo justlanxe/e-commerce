@@ -1,10 +1,10 @@
+import { useEffect, useRef, useState } from "react";
 import {
   AreaChart,
   Area,
   XAxis,
   YAxis,
   CartesianGrid,
-  ResponsiveContainer,
   Tooltip,
 } from "recharts";
 import type { SalesData } from "../../types/admin";
@@ -61,6 +61,33 @@ const CustomTooltip = ({ active, payload, label }: TooltipProps) => {
 };
 
 export function SalesChart({ data }: SalesChartProps) {
+  const chartContainerRef = useRef<HTMLDivElement | null>(null);
+  const [chartSize, setChartSize] = useState({ width: 0, height: 0 });
+
+  useEffect(() => {
+    const container = chartContainerRef.current;
+    if (!container) {
+      return;
+    }
+
+    const resizeObserver = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) {
+        return;
+      }
+
+      const nextWidth = Math.floor(entry.contentRect.width);
+      const nextHeight = Math.floor(entry.contentRect.height);
+
+      if (nextWidth > 0 && nextHeight > 0) {
+        setChartSize({ width: nextWidth, height: nextHeight });
+      }
+    });
+
+    resizeObserver.observe(container);
+    return () => resizeObserver.disconnect();
+  }, []);
+
   const chartData = data.map((item) => ({
     ...item,
     date: new Date(item.date).toLocaleDateString("en-US", {
@@ -69,8 +96,10 @@ export function SalesChart({ data }: SalesChartProps) {
     }),
   }));
 
+  const hasMeasuredSize = chartSize.width > 0 && chartSize.height > 0;
+
   return (
-    <div className="bg-card/95 backdrop-blur-md rounded-2xl border border-border/50 p-8 shadow-xl hover:shadow-2xl transition-all duration-300">
+    <div className="h-full bg-card/95 backdrop-blur-md rounded-2xl border border-border/50 p-8 shadow-xl hover:shadow-2xl transition-all duration-300 flex flex-col">
       <div className="flex items-center justify-between mb-8">
         <div className="space-y-1">
           <h3 className="text-2xl font-bold text-foreground flex items-center gap-3">
@@ -97,9 +126,13 @@ export function SalesChart({ data }: SalesChartProps) {
         </div>
       </div>
 
-      <div className="h-80">
-        <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={chartData}>
+      <div ref={chartContainerRef} className="w-full min-w-0 flex-1 min-h-[20rem]">
+        {hasMeasuredSize ? (
+          <AreaChart
+            width={Math.max(chartSize.width, 280)}
+            height={Math.max(chartSize.height, 240)}
+            data={chartData}
+          >
             <defs>
               <linearGradient id="salesGradient" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
@@ -140,7 +173,9 @@ export function SalesChart({ data }: SalesChartProps) {
               fill="url(#revenueGradient)"
             />
           </AreaChart>
-        </ResponsiveContainer>
+        ) : (
+          <div className="w-full h-full min-h-[20rem] rounded-xl bg-muted/30 animate-pulse" />
+        )}
       </div>
     </div>
   );

@@ -5,6 +5,7 @@ import type {
   DashboardStats,
   User as AdminPanelUser,
   UserFormData,
+  RecentActivity,
 } from "../types/admin";
 
 const API_BASE_URL =
@@ -312,6 +313,40 @@ function transformOrder(order: any): OrderResponse {
     subtotal: parseDecimal(order.subtotal),
     shipping_cost: parseDecimal(order.shipping_cost),
     total: parseDecimal(order.total),
+  };
+}
+
+function transformRecentActivity(activity: any): RecentActivity {
+  const normalizedType =
+    activity?.type === "order" ||
+    activity?.type === "product" ||
+    activity?.type === "user" ||
+    activity?.type === "system"
+      ? activity.type
+      : "system";
+
+  const normalizedStatus =
+    activity?.status === "success" ||
+    activity?.status === "warning" ||
+    activity?.status === "error" ||
+    activity?.status === "info"
+      ? activity.status
+      : "info";
+
+  return {
+    id: String(activity?.id ?? ""),
+    type: normalizedType,
+    message: String(activity?.message ?? ""),
+    timestamp: String(
+      activity?.timestamp ?? activity?.created_at ?? new Date().toISOString(),
+    ),
+    user:
+      typeof activity?.user === "string"
+        ? activity.user
+        : typeof activity?.user_name === "string"
+          ? activity.user_name
+          : undefined,
+    status: normalizedStatus,
   };
 }
 
@@ -880,21 +915,177 @@ export const apiService = {
     // Dashboard stats
     getDashboardStats: async (): Promise<DashboardStats> => {
       try {
-        // For now, calculate stats from products since we don't have dedicated endpoints
-        const products = await api.get("/products/", {
-          params: { page_size: 1000 },
-        });
-        const productData = products.data.results || products.data;
+        const [productsResponse, ordersResponse, usersResponse] =
+          await Promise.all([
+            api.get("/products/", {
+              params: { page_size: 1000 },
+            }),
+            api.get("/orders/admin/all/"),
+            api.get("/admin/users/"),
+          ]);
+
+        const productData: Array<Record<string, unknown>> = Array.isArray(
+          productsResponse.data?.results,
+        )
+          ? productsResponse.data.results
+          : Array.isArray(productsResponse.data)
+            ? productsResponse.data
+            : [];
+
+        const orderData: Array<Record<string, unknown>> = Array.isArray(
+          ordersResponse.data,
+        )
+          ? ordersResponse.data
+          : [];
+
+        const userData: Array<Record<string, unknown>> = Array.isArray(
+          usersResponse.data,
+        )
+          ? usersResponse.data
+          : [];
+
+        const now = new Date();
+        const currentMonthStart = new Date(
+          now.getFullYear(),
+          now.getMonth(),
+          1,
+        );
+        const nextMonthStart = new Date(
+          now.getFullYear(),
+          now.getMonth() + 1,
+          1,
+        );
+        const previousMonthStart = new Date(
+          now.getFullYear(),
+          now.getMonth() - 1,
+          1,
+        );
+
+        const parseDate = (value: unknown): Date | null => {
+          if (typeof value !== "string") {
+            return null;
+          }
+          const date = new Date(value);
+          return Number.isNaN(date.getTime()) ? null : date;
+        };
+
+        const inRange = (date: Date | null, start: Date, end: Date) => {
+          return Boolean(date && date >= start && date < end);
+        };
+
+        const getGrowthPercentage = (current: number, previous: number) => {
+          if (previous <= 0) {
+            return current > 0 ? 100 : 0;
+          }
+
+          return Number((((current - previous) / previous) * 100).toFixed(1));
+        };
+
+        const completedOrderStatuses = new Set(["delivered"]);
+
+        const completedOrders = orderData.filter((order) =>
+          completedOrderStatuses.has(String(order.status || "").toLowerCase()),
+        );
+
+        const currentMonthCompletedOrders = completedOrders.filter((order) =>
+          inRange(parseDate(order.created_at), currentMonthStart, nextMonthStart),
+        );
+
+        const previousMonthCompletedOrders = completedOrders.filter((order) =>
+          inRange(
+            parseDate(order.created_at),
+            previousMonthStart,
+            currentMonthStart,
+          ),
+        );
+
+        const currentMonthRevenue = currentMonthCompletedOrders.reduce(
+          (sum, order) => sum + parseDecimal(order.total),
+          0,
+        );
+
+        const previousMonthRevenue = previousMonthCompletedOrders.reduce(
+          (sum, order) => sum + parseDecimal(order.total),
+          0,
+        );
+
+        const currentMonthProducts = productData.filter((product) =>
+          inRange(
+            parseDate(
+              product.created_at ||
+                product.createdAt ||
+                product.updated_at ||
+                product.updatedAt,
+            ),
+            currentMonthStart,
+            nextMonthStart,
+          ),
+        ).length;
+
+        const previousMonthProducts = productData.filter((product) =>
+          inRange(
+            parseDate(
+              product.created_at ||
+                product.createdAt ||
+                product.updated_at ||
+                product.updatedAt,
+            ),
+            previousMonthStart,
+            currentMonthStart,
+          ),
+        ).length;
+
+        const currentMonthUsers = userData.filter((user) =>
+          inRange(
+            parseDate(user.createdAt || user.created_at),
+            currentMonthStart,
+            nextMonthStart,
+          ),
+        ).length;
+
+        const previousMonthUsers = userData.filter((user) =>
+          inRange(
+            parseDate(user.createdAt || user.created_at),
+            previousMonthStart,
+            currentMonthStart,
+          ),
+        ).length;
+
+        const activeUsers = userData.filter((user) => {
+          if (typeof user.status === "string") {
+            return user.status.toLowerCase() === "active";
+          }
+
+          if (typeof user.is_active === "boolean") {
+            return user.is_active;
+          }
+
+          return true;
+        }).length;
+
+        const totalRevenue = completedOrders.reduce(
+          (sum, order) => sum + parseDecimal(order.total),
+          0,
+        );
 
         return {
           totalProducts: productData.length,
-          totalSales: 0, // Would need orders data
-          revenue: 0, // Would need orders data
-          activeUsers: 0, // Would need user data
-          salesGrowth: 0,
-          revenueGrowth: 0,
-          productsGrowth: 0,
-          usersGrowth: 0,
+          totalSales: completedOrders.length,
+          revenue: Number(totalRevenue.toFixed(2)),
+          activeUsers,
+          salesGrowth: getGrowthPercentage(
+            currentMonthCompletedOrders.length,
+            previousMonthCompletedOrders.length,
+          ),
+          revenueGrowth: getGrowthPercentage(
+            Number(currentMonthRevenue.toFixed(2)),
+            Number(previousMonthRevenue.toFixed(2)),
+          ),
+          productsGrowth: getGrowthPercentage(
+            currentMonthProducts,
+            previousMonthProducts,
+          ),
+          usersGrowth: getGrowthPercentage(currentMonthUsers, previousMonthUsers),
         };
       } catch (error) {
         console.error("Error fetching dashboard stats:", error);
@@ -1001,6 +1192,39 @@ export const apiService = {
 
       delete: async (id: number): Promise<void> => {
         await api.delete(`/reviews/${id}/`);
+      },
+    },
+
+    // Activities management
+    activities: {
+      getAll: async (params?: {
+        type?: string;
+        status?: string;
+        search?: string;
+      }): Promise<RecentActivity[]> => {
+        const response = await api.get("/activities/", { params });
+        const data = response.data;
+        
+        // Handle paginated response
+        if (data.results && Array.isArray(data.results)) {
+          return data.results.map(transformRecentActivity);
+        }
+        
+        // Handle array response
+        if (Array.isArray(data)) {
+          return data.map(transformRecentActivity);
+        }
+        
+        return [];
+      },
+
+      getRecent: async (limit?: number): Promise<RecentActivity[]> => {
+        const response = await api.get("/activities/recent/", {
+          params: limit ? { limit } : {},
+        });
+        return Array.isArray(response.data)
+          ? response.data.map(transformRecentActivity)
+          : [];
       },
     },
   },
