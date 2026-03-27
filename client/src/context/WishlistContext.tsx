@@ -47,7 +47,59 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
               product_price: Number((it as any).product_price) || 0,
               product_description: (it as any).product_description || undefined,
             }));
-            setWishlistItems(normalized);
+            const itemsNeedingHydration = normalized.filter(
+              (item) =>
+                !item.product_image ||
+                !item.product_description ||
+                Number(item.product_price) <= 0,
+            );
+
+            if (itemsNeedingHydration.length > 0) {
+              const hydrated = await Promise.all(
+                normalized.map(async (item) => {
+                  const needsHydration =
+                    !item.product_image ||
+                    !item.product_description ||
+                    Number(item.product_price) <= 0;
+
+                  if (!needsHydration) {
+                    return item;
+                  }
+
+                  try {
+                    const product = await apiService.getProductById(item.product_id);
+                    return {
+                      ...item,
+                      product_name: item.product_name || product.name,
+                      product_price:
+                        Number(item.product_price) > 0
+                          ? item.product_price
+                          : Number(product.price) || 0,
+                      product_image: item.product_image || product.image || undefined,
+                      product_description:
+                        item.product_description || product.description || undefined,
+                      product_category: item.product_category || product.category || undefined,
+                    };
+                  } catch (hydrateError) {
+                    console.warn(
+                      `Unable to hydrate wishlist product ${item.product_id}`,
+                      hydrateError,
+                    );
+                    return item;
+                  }
+                }),
+              );
+
+              try {
+                localStorage.setItem(LOCAL_KEY, JSON.stringify(hydrated));
+              } catch (storageError) {
+                console.error("Error saving hydrated wishlist:", storageError);
+              }
+
+              setWishlistItems(hydrated);
+            } else {
+              setWishlistItems(normalized);
+            }
           } else if (
             parsedRaw &&
             typeof parsedRaw === "object" &&

@@ -147,7 +147,7 @@ const Category: React.FC = () => {
     e.preventDefault();
     e.stopPropagation();
 
-    if (!product.inStock || togglingProductId === product.id || wishlistLoading) {
+    if (togglingProductId === product.id || wishlistLoading) {
       return;
     }
 
@@ -174,6 +174,10 @@ const Category: React.FC = () => {
         // Add to wishlist
         await addToWishlist(productIdNum, {
           product_name: product.name,
+          product_price: product.price,
+          product_image: product.image,
+          product_category: product.category,
+          product_description: product.description,
         });
         addToast("Added to wishlist!", "success");
       }
@@ -335,21 +339,25 @@ const Category: React.FC = () => {
                     typeof product.totalStock === "number"
                       ? product.totalStock
                       : undefined;
+                  const isOutOfStock =
+                    (typeof stockLimit === "number" && stockLimit <= 0) ||
+                    !product.inStock;
+                  const isLowStock =
+                    !isOutOfStock &&
+                    typeof stockLimit === "number" &&
+                    stockLimit > 0 &&
+                    stockLimit <= 10;
                   const isAtLimit =
                     typeof stockLimit === "number" &&
                     stockLimit > 0 &&
                     cartQty >= stockLimit;
                   const isAdding = addingProductIds.has(product.id);
-                  const addDisabled = !product.inStock || isAdding || isAtLimit;
-                  const statusText = !product.inStock
-                    ? "Out of stock"
-                    : isAdding
+                  const addDisabled = isOutOfStock || isAdding || isAtLimit;
+                  const statusText = isAdding
                       ? "Adding to cart..."
                       : isAtLimit
                         ? `Max in cart reached (${stockLimit})`
-                        : typeof stockLimit === "number" && stockLimit <= 3
-                          ? `Low stock: only ${stockLimit} left`
-                          : null;
+                        : null;
 
                   return (
                     <div
@@ -399,18 +407,24 @@ const Category: React.FC = () => {
                         {/* Hover overlay */}
                         <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
 
-{/* Out of Stock Indicator */}
-                        {!product.inStock && (
-                          <div className="absolute top-4 right-4 px-3 py-1 rounded-full bg-red-500 text-white text-xs font-bold shadow-lg z-10">
-                            Out of Stock
+                        {/* Stock Status Badge */}
+                        {(isOutOfStock || isLowStock) && (
+                          <div
+                            className={`absolute top-3 left-3 px-3 py-1 rounded-full text-white text-xs font-bold shadow-lg z-20 ${
+                              isOutOfStock ? "bg-red-500" : "bg-amber-500"
+                            }`}
+                          >
+                            {isOutOfStock
+                              ? "Out of Stock"
+                              : `Low Stock (${stockLimit})`}
                           </div>
                         )}
 
                         {/* Wishlist Button */}
                         <button
                           onClick={(e) => handleToggleWishlist(e, product)}
-                          disabled={!product.inStock || togglingProductId === product.id || wishlistLoading}
-className="absolute top-3 right-3 z-20 bg-white/90 dark:bg-gray-900/90 backdrop-blur-sm p-2.5 rounded-full shadow-lg hover:bg-red-500/10 dark:hover:bg-red-500/20 hover:border-red-500 hover:scale-110 active:scale-95 transition-all duration-300 border border-border/50 hover:border-red-500/50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          disabled={togglingProductId === product.id || wishlistLoading}
+                          className="absolute top-3 right-3 z-20 bg-white/90 dark:bg-gray-900/90 backdrop-blur-sm p-2.5 rounded-full shadow-lg hover:bg-red-500/10 dark:hover:bg-red-500/20 hover:border-red-500 hover:scale-110 active:scale-95 transition-all duration-300 border border-border/50 hover:border-red-500/50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           aria-label={
                             isInWishlist(productIdNum)
                               ? `Remove ${product.name} from wishlist`
