@@ -66,6 +66,9 @@ const ADDRESS_LABEL_OPTIONS: Array<{ value: AddressLabel; label: string }> = [
   { value: "office", label: "Office" },
   { value: "other", label: "Other" },
 ];
+const FORM_CONTROL_CLASS =
+  "w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-colors disabled:opacity-60";
+const HELPER_TEXT_WRAPPER_CLASS = "mt-1 min-h-[1rem]";
 
 const normalizePhilippinePhone = (input: string): string | null => {
   const digits = input.replace(/\D/g, "");
@@ -154,6 +157,7 @@ const Checkout: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState("gcash");
   const [isProcessing, setIsProcessing] = useState(false);
   const orderPlacedRef = useRef(false);
+  const cartRefreshedRef = useRef(false);
 
   // Redirect if cart is empty (after loading completes), but not after placing an order
   useEffect(() => {
@@ -175,6 +179,11 @@ const Checkout: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (cartRefreshedRef.current) {
+      return;
+    }
+
+    cartRefreshedRef.current = true;
     void refreshCart();
   }, [userId]);
 
@@ -805,7 +814,7 @@ const Checkout: React.FC = () => {
     <div className="relative flex min-h-screen flex-col">
       <Header />
 
-      <main className="flex-1 bg-background">
+      <main className="flex-1 bg-background" style={{ scrollbarGutter: "stable" }}>
         {/* Hero */}
         <section className="relative bg-gradient-to-br from-primary/5 via-background to-background border-b border-border overflow-hidden">
           <div className="absolute inset-0 pointer-events-none">
@@ -899,7 +908,7 @@ const Checkout: React.FC = () => {
                               value={selectedAddressId ?? ""}
                               onChange={handleSavedAddressChange}
                               disabled={addressMode === "custom"}
-                              className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
+                              className={FORM_CONTROL_CLASS}
                             >
                               {savedAddresses.map((address) => (
                                 <option key={address.id} value={address.id}>
@@ -956,7 +965,7 @@ const Checkout: React.FC = () => {
                           value={customAddressLabel}
                           onChange={(e) => setCustomAddressLabel(e.target.value as AddressLabel)}
                           disabled={isUsingSavedAddress}
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
+                          className={FORM_CONTROL_CLASS}
                         >
                           {ADDRESS_LABEL_OPTIONS.map((option) => (
                             <option key={option.value} value={option.value}>
@@ -964,11 +973,13 @@ const Checkout: React.FC = () => {
                             </option>
                           ))}
                         </select>
-                        {!isUsingSavedAddress && (
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            This label will be used when saving this address from checkout.
-                          </p>
-                        )}
+                        <div className={HELPER_TEXT_WRAPPER_CLASS}>
+                          {!isUsingSavedAddress && (
+                            <p className="text-xs text-muted-foreground">
+                              This label will be used when saving this address from checkout.
+                            </p>
+                          )}
+                        </div>
                       </div>
 
                       <div className="hidden md:block" aria-hidden="true"></div>
@@ -986,12 +997,14 @@ const Checkout: React.FC = () => {
                           onChange={handleInputChange}
                           disabled={isUsingSavedAddress}
                           title="Use letters only. Numbers are not allowed."
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
+                          className={FORM_CONTROL_CLASS}
                           placeholder="Enter your first name"
                         />
-                        {fieldErrors.firstName && (
-                          <p className="mt-1 text-xs text-red-500">{fieldErrors.firstName}</p>
-                        )}
+                        <div className={HELPER_TEXT_WRAPPER_CLASS}>
+                          {fieldErrors.firstName && (
+                            <p className="text-xs text-red-500">{fieldErrors.firstName}</p>
+                          )}
+                        </div>
                       </div>
 
                       <div>
@@ -1007,12 +1020,14 @@ const Checkout: React.FC = () => {
                           onChange={handleInputChange}
                           disabled={isUsingSavedAddress}
                           title="Use letters only. Numbers are not allowed."
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
+                          className={FORM_CONTROL_CLASS}
                           placeholder="Enter your last name"
                         />
-                        {fieldErrors.lastName && (
-                          <p className="mt-1 text-xs text-red-500">{fieldErrors.lastName}</p>
-                        )}
+                        <div className={HELPER_TEXT_WRAPPER_CLASS}>
+                          {fieldErrors.lastName && (
+                            <p className="text-xs text-red-500">{fieldErrors.lastName}</p>
+                          )}
+                        </div>
                       </div>
 
                       <div>
@@ -1026,9 +1041,10 @@ const Checkout: React.FC = () => {
                           required
                           value={billingInfo.email}
                           onChange={handleInputChange}
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                          className={FORM_CONTROL_CLASS}
                           placeholder="Enter your email"
                         />
+                        <div className={HELPER_TEXT_WRAPPER_CLASS} />
                       </div>
 
                       <div>
@@ -1047,12 +1063,14 @@ const Checkout: React.FC = () => {
                           maxLength={11}
                           pattern="[0-9]{11}"
                           title="Phone number must be exactly 11 digits (09XXXXXXXXX)"
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
+                          className={FORM_CONTROL_CLASS}
                           placeholder="09XXXXXXXXX"
                         />
-                        {fieldErrors.phone && (
-                          <p className="mt-1 text-xs text-red-500">{fieldErrors.phone}</p>
-                        )}
+                        <div className={HELPER_TEXT_WRAPPER_CLASS}>
+                          {fieldErrors.phone && (
+                            <p className="text-xs text-red-500">{fieldErrors.phone}</p>
+                          )}
+                        </div>
                       </div>
 
                       <div className="md:col-span-2">
@@ -1067,15 +1085,17 @@ const Checkout: React.FC = () => {
                           value={billingInfo.address}
                           onChange={handleInputChange}
                           disabled={isUsingSavedAddress}
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
+                          className={FORM_CONTROL_CLASS}
                           placeholder="e.g. Block 10 Lot 4, Purok 3"
                         />
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          Enter street/house details only. Barangay, city, province, and ZIP are selected below.
-                        </p>
-                        {fieldErrors.address && (
-                          <p className="mt-1 text-xs text-red-500">{fieldErrors.address}</p>
-                        )}
+                        <div className="mt-1 min-h-[2rem]">
+                          <p className="text-xs text-muted-foreground">
+                            Enter street/house details only. Barangay, city, province, and ZIP are selected below.
+                          </p>
+                          {fieldErrors.address && (
+                            <p className="text-xs text-red-500">{fieldErrors.address}</p>
+                          )}
+                        </div>
                       </div>
 
                       <div>
@@ -1090,7 +1110,7 @@ const Checkout: React.FC = () => {
                           onChange={handleInputChange}
                           disabled={!billingInfo.province || isUsingSavedAddress}
                           title="Select city based on selected province"
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
+                          className={FORM_CONTROL_CLASS}
                         >
                           <option value="">
                             {!billingInfo.province
@@ -1108,9 +1128,11 @@ const Checkout: React.FC = () => {
                             </option>
                           ))}
                         </select>
-                        {fieldErrors.city && (
-                          <p className="mt-1 text-xs text-red-500">{fieldErrors.city}</p>
-                        )}
+                        <div className={HELPER_TEXT_WRAPPER_CLASS}>
+                          {fieldErrors.city && (
+                            <p className="text-xs text-red-500">{fieldErrors.city}</p>
+                          )}
+                        </div>
                       </div>
 
                       <div>
@@ -1125,7 +1147,7 @@ const Checkout: React.FC = () => {
                           onChange={handleInputChange}
                           disabled={!billingInfo.city || isUsingSavedAddress}
                           title="Select barangay based on selected city"
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
+                          className={FORM_CONTROL_CLASS}
                         >
                           <option value="">
                             {!billingInfo.city
@@ -1143,9 +1165,11 @@ const Checkout: React.FC = () => {
                             </option>
                           ))}
                         </select>
-                        {fieldErrors.barangay && (
-                          <p className="mt-1 text-xs text-red-500">{fieldErrors.barangay}</p>
-                        )}
+                        <div className={HELPER_TEXT_WRAPPER_CLASS}>
+                          {fieldErrors.barangay && (
+                            <p className="text-xs text-red-500">{fieldErrors.barangay}</p>
+                          )}
+                        </div>
                       </div>
 
                       <div>
@@ -1160,7 +1184,7 @@ const Checkout: React.FC = () => {
                           onChange={handleInputChange}
                           disabled={isUsingSavedAddress}
                           title="Select your province"
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
+                          className={FORM_CONTROL_CLASS}
                         >
                           <option value="">
                             {loadingProvinces ? "Loading provinces..." : "Select Province"}
@@ -1174,9 +1198,11 @@ const Checkout: React.FC = () => {
                             </option>
                           ))}
                         </select>
-                        {fieldErrors.province && (
-                          <p className="mt-1 text-xs text-red-500">{fieldErrors.province}</p>
-                        )}
+                        <div className={HELPER_TEXT_WRAPPER_CLASS}>
+                          {fieldErrors.province && (
+                            <p className="text-xs text-red-500">{fieldErrors.province}</p>
+                          )}
+                        </div>
                       </div>
 
                       <div>
@@ -1194,12 +1220,14 @@ const Checkout: React.FC = () => {
                           pattern="[0-9]{4}"
                           maxLength={4}
                           title="Philippine ZIP code must be exactly 4 digits"
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-all disabled:opacity-60"
+                          className={FORM_CONTROL_CLASS}
                           placeholder="Enter ZIP code"
                         />
-                        {fieldErrors.zipCode && (
-                          <p className="mt-1 text-xs text-red-500">{fieldErrors.zipCode}</p>
-                        )}
+                        <div className={HELPER_TEXT_WRAPPER_CLASS}>
+                          {fieldErrors.zipCode && (
+                            <p className="text-xs text-red-500">{fieldErrors.zipCode}</p>
+                          )}
+                        </div>
                       </div>
 
                       <div>
@@ -1215,6 +1243,7 @@ const Checkout: React.FC = () => {
                           title="Country"
                           className="w-full h-12 px-4 rounded-xl border border-border bg-muted text-muted-foreground"
                         />
+                        <div className={HELPER_TEXT_WRAPPER_CLASS} />
                       </div>
                       </div>
                     </div>
