@@ -254,14 +254,23 @@ class WishlistViewSet(viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
     serializer_class = WishlistSerializer
     
-    def get_wishlist(self, user):
+    def get_wishlist(self, user, prefetch_items=False):
         """Get or create wishlist for user"""
+        if prefetch_items:
+            wishlist = (
+                Wishlist.objects.filter(user=user)
+                .prefetch_related('items__product__variants', 'items__product__category')
+                .first()
+            )
+            if wishlist:
+                return wishlist
+
         wishlist, _ = Wishlist.objects.get_or_create(user=user)
         return wishlist
     
     def list(self, request):
         """Get the user's wishlist with all items"""
-        wishlist = self.get_wishlist(request.user)
+        wishlist = self.get_wishlist(request.user, prefetch_items=True)
         serializer = WishlistSerializer(wishlist)
         return Response(serializer.data)
     
@@ -437,6 +446,10 @@ class UserAddressViewSet(viewsets.GenericViewSet):
         address = serializer.save()
         response_serializer = UserAddressSerializer(address)
         return Response(response_serializer.data)
+
+    def partial_update(self, request, pk=None):
+        """Allow PATCH updates from the frontend address editor."""
+        return self.update(request, pk=pk)
     
     def destroy(self, request, pk=None):
         """Delete an address"""

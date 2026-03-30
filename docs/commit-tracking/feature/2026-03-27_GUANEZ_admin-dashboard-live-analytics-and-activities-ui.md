@@ -1,4 +1,4 @@
-# Local Activity Report: Admin Dashboard Live Analytics and Activities UI
+# Commit Activity Report: Admin Dashboard Live Analytics and Activities UI
 
 Owner: Guanez  
 Date: 2026-03-27  

@@ -348,7 +348,7 @@ export default function OrderTabs() {
             </h3>
             <p className="text-muted-foreground">
               {activeStatus === "all"
-                ? "You haven\'t placed any orders yet."
+                ? "You haven't placed any orders yet."
                 : `No orders with status "${CUSTOMER_TAB_LABELS[activeStatus]}".`}
             </p>
           </div>

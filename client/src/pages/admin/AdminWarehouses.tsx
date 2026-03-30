@@ -7,12 +7,32 @@ import type { Warehouse, InventoryItem } from "../../types/admin";
 
 type ModalType = "warehouse" | "inventory" | null;
 
+interface AdminWarehouseFormData {
+  name?: string;
+  type?: string;
+  location?: string;
+  manager?: string;
+  phone?: string;
+  email?: string;
+  capacity?: string;
+  productId?: string;
+  productName?: string;
+  sku?: string;
+  warehouseId?: string;
+  quantity?: string;
+  reorderPoint?: string;
+  maxStock?: string;
+  unitPrice?: string;
+  supplier?: string;
+  category?: string;
+}
+
 export default function AdminWarehouses() {
   const [warehouses, setWarehouses] = useState<Warehouse[]>(mockWarehouses);
   const [inventoryItems, setInventoryItems] =
     useState<InventoryItem[]>(mockInventoryItems);
   const [activeModal, setActiveModal] = useState<ModalType>(null);
-  const [formData, setFormData] = useState<any>({});
+  const [formData, setFormData] = useState<AdminWarehouseFormData>({});
 
   // Placeholder handlers (can be expanded later with modals)
   const handleWarehouseView = (warehouse: Warehouse) => {
@@ -50,12 +70,13 @@ export default function AdminWarehouses() {
 
   const handleAddWarehouse = (e: React.FormEvent) => {
     e.preventDefault();
+    const locationText = formData.location || "";
     const newWarehouse: Warehouse = {
       id: Math.random().toString(36).substr(2, 9),
-      name: formData.name,
-      location: formData.location || {
-        address: "",
-        city: "",
+      name: formData.name || "",
+      location: {
+        address: locationText,
+        city: locationText,
         state: "",
         zipCode: "",
         country: "",
@@ -63,7 +84,7 @@ export default function AdminWarehouses() {
       manager: formData.manager || "",
       phone: formData.phone || "",
       email: formData.email || "",
-      capacity: parseInt(formData.capacity),
+      capacity: parseInt(formData.capacity || "0", 10),
       totalProducts: 0,
       totalValue: 0,
       utilizationRate: 0,
@@ -80,19 +101,21 @@ export default function AdminWarehouses() {
     e.preventDefault();
     const newInventory: InventoryItem = {
       id: Math.random().toString(36).substr(2, 9),
-      productId: formData.productId,
-      productName: formData.productName,
+      productId: formData.productId || "",
+      productName: formData.productName || "",
       sku: formData.sku || `SKU-${Date.now()}`,
-      warehouseId: formData.warehouseId,
+      warehouseId: formData.warehouseId || "",
       warehouseName:
         warehouses.find((w) => w.id === formData.warehouseId)?.name || "",
-      quantity: parseInt(formData.quantity),
+      quantity: parseInt(formData.quantity || "0", 10),
       reservedQuantity: 0,
-      availableQuantity: parseInt(formData.quantity),
-      reorderPoint: parseInt(formData.reorderPoint) || 10,
-      maxStock: parseInt(formData.maxStock) || 100,
-      unitCost: parseFloat(formData.unitCost),
-      totalValue: parseInt(formData.quantity) * parseFloat(formData.unitCost),
+      availableQuantity: parseInt(formData.quantity || "0", 10),
+      reorderPoint: parseInt(formData.reorderPoint || "", 10) || 10,
+      maxStock: parseInt(formData.maxStock || "", 10) || 100,
+      unitCost: parseFloat(formData.unitPrice || "0"),
+      totalValue:
+        parseInt(formData.quantity || "0", 10) *
+        parseFloat(formData.unitPrice || "0"),
       lastRestocked: new Date().toISOString(),
       supplier: formData.supplier || "",
       category: formData.category || "",
@@ -108,7 +131,7 @@ export default function AdminWarehouses() {
 
     return (
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+        className="fixed inset-0 !m-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
         onClick={(e) => {
           if (e.target === e.currentTarget) {
             setActiveModal(null);

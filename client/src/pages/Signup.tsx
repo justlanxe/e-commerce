@@ -8,7 +8,8 @@ import { Spinner } from "../components/ui/Loading";
 type AuthMethod = "email" | "phone";
 
 interface SignupErrors {
-  name?: string;
+  firstName?: string;
+  lastName?: string;
   email?: string;
   password?: string;
   confirmPassword?: string;
@@ -16,10 +17,17 @@ interface SignupErrors {
   code?: string;
 }
 
+interface SignupNavigationState {
+  from?: {
+    pathname?: string;
+  };
+}
+
 const Signup: React.FC = () => {
   const [authMethod, setAuthMethod] = useState<AuthMethod>("email");
   const [formData, setFormData] = useState({
-    name: "",
+    firstName: "",
+    lastName: "",
     email: "",
     password: "",
     confirmPassword: "",
@@ -48,7 +56,9 @@ const Signup: React.FC = () => {
   // Redirect if already logged in
   useEffect(() => {
     if (user) {
-      const from = (location.state as any)?.from?.pathname || "/dashboard";
+      const from =
+        (location.state as SignupNavigationState | undefined)?.from
+          ?.pathname || "/dashboard";
       navigate(from, { replace: true });
     }
   }, [user, navigate, location]);
@@ -64,8 +74,12 @@ const Signup: React.FC = () => {
   const validateEmailForm = () => {
     const newErrors: SignupErrors = {};
 
-    if (!formData.name.trim()) {
-      newErrors.name = "Name is required";
+    if (!formData.firstName.trim()) {
+      newErrors.firstName = "First name is required";
+    }
+
+    if (!formData.lastName.trim()) {
+      newErrors.lastName = "Last name is required";
     }
 
     if (!formData.email) {
@@ -139,7 +153,8 @@ const Signup: React.FC = () => {
 
     setIsLoading(true);
     try {
-      await signUpWithEmail(formData.email, formData.password, formData.name);
+      const displayName = `${formData.firstName.trim()} ${formData.lastName.trim()}`;
+      await signUpWithEmail(formData.email, formData.password, displayName);
       addToast("Account created. Please verify your email before logging in.", "success");
       navigate("/login", {
         replace: true,
@@ -148,7 +163,7 @@ const Signup: React.FC = () => {
           verificationRequired: true,
         },
       });
-    } catch (error) {
+    } catch {
       // Error is handled by auth context
     } finally {
       setIsLoading(false);
@@ -166,7 +181,7 @@ const Signup: React.FC = () => {
     try {
       await sendPhoneVerification(phoneNumber);
       addToast("Verification code sent!", "success");
-    } catch (error) {
+    } catch {
       // Error is handled by auth context
     }
   };
@@ -183,7 +198,7 @@ const Signup: React.FC = () => {
     try {
       await verifyPhoneCode(verificationCode);
       addToast("Account created successfully!", "success");
-    } catch (error) {
+    } catch {
       // Error is handled by auth context
     } finally {
       setIsLoading(false);
@@ -194,7 +209,7 @@ const Signup: React.FC = () => {
     try {
       await signInWithGoogle();
       addToast("Account created successfully!", "success");
-    } catch (error) {
+    } catch {
       // Error is handled by auth context
     }
   };
@@ -203,29 +218,29 @@ const Signup: React.FC = () => {
     try {
       await signInWithFacebook();
       addToast("Account created successfully!", "success");
-    } catch (error) {
+    } catch {
       // Error is handled by auth context
     }
   };
 
   return (
-    <div className="flex h-screen w-full flex-row overflow-hidden">
+    <div className="flex min-h-screen w-full flex-col lg:flex-row bg-background overflow-x-hidden lg:overflow-hidden">
       {/* Left Section: Form */}
-      <div className="flex w-full flex-col justify-center px-6 lg:w-[45%] lg:px-20 xl:px-32 bg-background relative animate-fadeIn">
+      <div className="flex w-full flex-col px-4 pt-20 pb-8 sm:px-6 sm:pt-24 lg:w-[45%] lg:justify-center lg:px-20 lg:py-12 xl:px-32 bg-background relative animate-fadeIn overflow-y-auto">
         {/* Back Button */}
         <Link
           to="/login"
-          className="absolute top-8 right-8 lg:right-20 xl:right-32 inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors duration-300 animate-slideInRight"
-          aria-label="Go back"
+          className="absolute top-5 right-4 sm:top-8 sm:right-8 lg:right-20 xl:right-32 inline-flex items-center justify-center size-10 rounded-full bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-primary/10 hover:border-primary transition-all duration-300 animate-slideInRight group"
+          aria-label="Go back to login"
+          title="Back to login"
         >
-          <ArrowLeft className="w-5 h-5" />
-          <span className="text-sm font-medium">Back</span>
+          <ArrowLeft className="w-5 h-5 group-hover:-translate-x-1 transition-transform duration-300" />
         </Link>
 
         <div className="flex flex-col max-w-[480px] w-full mx-auto">
           {/* Text Content */}
           <div className="mb-6 animate-slideInUp">
-            <h1 className="text-4xl font-bold tracking-tight mb-3 text-foreground">
+            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight mb-3 text-foreground">
               Create Account
             </h1>
             <p className="text-muted-foreground text-base leading-relaxed">
@@ -271,31 +286,59 @@ const Signup: React.FC = () => {
               onSubmit={handleEmailSubmit}
               className="flex flex-col gap-5 animate-scaleIn"
             >
-              {/* Name Input */}
-              <div className="flex flex-col gap-2">
-                <label
-                  className="text-sm font-medium ml-2 text-foreground"
-                  htmlFor="name"
-                >
-                  Full Name *
-                </label>
-                <input
-                  id="name"
-                  type="text"
-                  name="name"
-                  value={formData.name}
-                  onChange={handleChange}
-                  className={`w-full h-12 px-4 rounded-xl border ${
-                    errors.name
-                      ? "border-red-500 focus:ring-red-500"
-                      : "border-border focus:ring-primary"
-                  } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
-                  placeholder="John Doe"
-                  disabled={isLoading}
-                />
-                {errors.name && (
-                  <p className="text-xs text-red-500 ml-2">{errors.name}</p>
-                )}
+              {/* Name Inputs */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="flex flex-col gap-2">
+                  <label
+                    className="text-sm font-medium ml-2 text-foreground"
+                    htmlFor="firstName"
+                  >
+                    First Name *
+                  </label>
+                  <input
+                    id="firstName"
+                    type="text"
+                    name="firstName"
+                    value={formData.firstName}
+                    onChange={handleChange}
+                    className={`w-full h-12 px-4 rounded-xl border ${
+                      errors.firstName
+                        ? "border-red-500 focus:ring-red-500"
+                        : "border-border focus:ring-primary"
+                    } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
+                    placeholder="John"
+                    disabled={isLoading}
+                  />
+                  {errors.firstName && (
+                    <p className="text-xs text-red-500 ml-2">{errors.firstName}</p>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <label
+                    className="text-sm font-medium ml-2 text-foreground"
+                    htmlFor="lastName"
+                  >
+                    Last Name *
+                  </label>
+                  <input
+                    id="lastName"
+                    type="text"
+                    name="lastName"
+                    value={formData.lastName}
+                    onChange={handleChange}
+                    className={`w-full h-12 px-4 rounded-xl border ${
+                      errors.lastName
+                        ? "border-red-500 focus:ring-red-500"
+                        : "border-border focus:ring-primary"
+                    } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
+                    placeholder="Doe"
+                    disabled={isLoading}
+                  />
+                  {errors.lastName && (
+                    <p className="text-xs text-red-500 ml-2">{errors.lastName}</p>
+                  )}
+                </div>
               </div>
 
               {/* Email Input */}
@@ -382,10 +425,10 @@ const Signup: React.FC = () => {
               </div>
 
               {/* Terms Agreement */}
-              <label className="flex items-center gap-2 cursor-pointer text-foreground hover:text-primary transition-colors duration-300 text-sm">
+              <label className="flex items-start gap-2 cursor-pointer text-foreground hover:text-primary transition-colors duration-300 text-sm">
                 <input
                   type="checkbox"
-                  className="rounded border-border transition-colors duration-200 cursor-pointer"
+                  className="mt-0.5 rounded border-border transition-colors duration-200 cursor-pointer"
                   required
                 />
                 <span>
@@ -458,10 +501,10 @@ const Signup: React.FC = () => {
               </div>
 
               {/* Terms Agreement */}
-              <label className="flex items-center gap-2 cursor-pointer text-foreground hover:text-primary transition-colors duration-300 text-sm">
+              <label className="flex items-start gap-2 cursor-pointer text-foreground hover:text-primary transition-colors duration-300 text-sm">
                 <input
                   type="checkbox"
-                  className="rounded border-border transition-colors duration-200 cursor-pointer"
+                  className="mt-0.5 rounded border-border transition-colors duration-200 cursor-pointer"
                   required
                 />
                 <span>
@@ -574,7 +617,7 @@ const Signup: React.FC = () => {
           </div>
 
           {/* Social Login Buttons */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               type="button"
               onClick={handleGoogleSignIn}
@@ -618,7 +661,7 @@ const Signup: React.FC = () => {
       </div>
 
       {/* Right Section: Image/Branding */}
-      <div className="hidden lg:flex lg:w-[55%] bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 items-center justify-center p-12 animate-slideInRight relative overflow-hidden">
+      <div className="hidden lg:flex lg:w-[55%] bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 items-center justify-center p-8 xl:p-12 animate-slideInRight relative overflow-hidden">
         {/* Decorative elements */}
         <div className="absolute inset-0 pointer-events-none">
           <div className="absolute -top-24 -right-24 w-96 h-96 bg-primary/10 rounded-full blur-3xl"></div>
@@ -627,12 +670,12 @@ const Signup: React.FC = () => {
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[350px] h-[350px] border border-white/[0.05] rounded-full"></div>
         </div>
 
-        <div className="relative z-10 max-w-md space-y-10">
+        <div className="relative z-10 max-w-md space-y-8 xl:space-y-10">
           <div className="space-y-4 text-center">
-            <h2 className="text-4xl font-bold text-white">
+            <h2 className="text-3xl xl:text-4xl font-bold text-white">
               Join Our <span className="text-primary">Community</span>
             </h2>
-            <p className="text-slate-300 text-lg leading-relaxed">
+            <p className="text-slate-300 text-base xl:text-lg leading-relaxed">
               Create personalized products that express your unique style.
             </p>
           </div>

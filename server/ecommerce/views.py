@@ -1,21 +1,82 @@
-from django.shortcuts import render
+from django.shortcuts import render, redirect
+from django.http import HttpResponse
 from django.contrib.auth.models import User
 from django.db import IntegrityError
 from django.conf import settings
 from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
+from django.core import signing
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
 from rest_framework.response import Response
 from .serializers import ProductSerializer, CategorySerializer, UserSerializer, UserAddressSerializer
-from .emails import send_welcome_email, send_login_notification_email
+from .emails import (
+    send_welcome_email,
+    send_login_notification_email,
+    send_email_change_verification_email,
+)
 from users.models import UserProfile
 import logging
 import os
 import uuid
 
 logger = logging.getLogger(__name__)
+
+EMAIL_CHANGE_SALT = 'email-change-verification'
+EMAIL_CHANGE_MAX_AGE_SECONDS = 60 * 60
+
+
+def _resolve_email_action_base_url(request) -> str:
+    """
+    Resolve public base URL for links sent by email.
+    Priority:
+    1) EMAIL_ACTION_BASE_URL setting
+    2) Backend request host fallback
+    """
+    configured_base = getattr(settings, 'EMAIL_ACTION_BASE_URL', '').strip().rstrip('/')
+    if configured_base:
+        return configured_base
+
+    return request.build_absolute_uri('/').rstrip('/')
+
+
+def _resolve_frontend_base_url() -> str:
+    configured_frontend = getattr(settings, 'FRONTEND_BASE_URL', '').strip().rstrip('/')
+    if configured_frontend:
+        return configured_frontend
+    return 'http://localhost:5173'
+
+
+def _resolve_firebase_uid_for_user(user: User, profile: UserProfile | None) -> str:
+    """
+    Best-effort resolver for the user's Firebase UID.
+    """
+    if profile and profile.firebase_uid:
+        return profile.firebase_uid
+
+    try:
+        from firebase_admin import auth as firebase_auth
+
+        candidate_email = (user.email or '').strip().lower()
+        if candidate_email:
+            try:
+                record = firebase_auth.get_user_by_email(candidate_email)
+                return record.uid
+            except firebase_auth.UserNotFoundError:
+                pass
+
+        username_email = (user.username or '').strip().lower()
+        if username_email and '@' in username_email:
+            try:
+                record = firebase_auth.get_user_by_email(username_email)
+                return record.uid
+            except firebase_auth.UserNotFoundError:
+                pass
+    except Exception as exc:
+        logger.warning("Failed to resolve Firebase UID for user %s: %s", user.id, exc)
+
+    return ''
 
 
 def _get_role_from_user(user: User) -> str:
@@ -455,6 +516,35 @@ def get_user_profile(request):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
+def check_email_availability(request):
+    """
+    Check whether an email is already used by another account.
+    """
+    email = str(request.data.get('email', '')).strip().lower()
+    if not email:
+        return Response({'error': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    exists = (
+        User.objects.exclude(pk=request.user.pk)
+        .filter(email__iexact=email)
+        .exists()
+        or User.objects.exclude(pk=request.user.pk)
+        .filter(username__iexact=email)
+        .exists()
+    )
+
+    if exists:
+        return Response({
+            'available': False,
+            'exists': True,
+            'message': 'This email is already registered.',
+        })
+
+    return Response({'available': True, 'exists': False})
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
 def upload_profile_avatar(request):
     """
     Upload a profile avatar to local media storage and update the user's profile photo URL.
@@ -526,6 +616,151 @@ def send_verification_email(request):
             
     except Exception as e:
         return Response({'error': f'Failed to generate verification link: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def request_email_change_verification(request):
+    """
+    Send a verification link to the new email address before applying email change.
+    """
+    user = request.user
+    new_email = str(request.data.get('email', '')).strip().lower()
+
+    if not new_email:
+        return Response({'error': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    if new_email == (user.email or '').strip().lower():
+        return Response(
+            {'error': 'New email must be different from your current email.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    email_in_use = (
+        User.objects.exclude(pk=user.pk).filter(email__iexact=new_email).exists()
+        or User.objects.exclude(pk=user.pk).filter(username__iexact=new_email).exists()
+    )
+    if email_in_use:
+        return Response(
+            {'error': 'This email is already registered.', 'exists': True},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # Also guard against addresses that already exist in Firebase auth but may not
+    # yet be present in the local Django database.
+    try:
+        profile = UserProfile.objects.filter(user=user).first()
+        current_uid = _resolve_firebase_uid_for_user(user, profile)
+
+        from firebase_admin import auth as firebase_auth
+        try:
+            firebase_record = firebase_auth.get_user_by_email(new_email)
+            if not current_uid or firebase_record.uid != current_uid:
+                return Response(
+                    {'error': 'This email is already registered.', 'exists': True},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        except firebase_auth.UserNotFoundError:
+            pass
+    except Exception as exc:
+        logger.warning("Firebase duplicate-email check skipped for %s: %s", new_email, exc)
+
+    token = signing.dumps(
+        {'user_id': user.id, 'new_email': new_email},
+        salt=EMAIL_CHANGE_SALT,
+    )
+    confirmation_path = f"/api/auth/email-change/confirm/?token={token}"
+    email_base_url = _resolve_email_action_base_url(request)
+    verification_link = f"{email_base_url}{confirmation_path}"
+
+    sent = send_email_change_verification_email(user, new_email, verification_link)
+    if not sent:
+        return Response(
+            {'error': 'Failed to send verification email. Please try again.'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+    return Response({
+        'message': 'Verification email sent successfully.',
+        'email': new_email,
+    })
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def confirm_email_change(request):
+    """
+    Confirm email change from signed link, then update Django + Firebase user emails.
+    """
+    token = request.query_params.get('token', '')
+    if not token:
+        return HttpResponse('Invalid or missing token.', status=400)
+
+    try:
+        payload = signing.loads(
+            token,
+            salt=EMAIL_CHANGE_SALT,
+            max_age=EMAIL_CHANGE_MAX_AGE_SECONDS,
+        )
+    except signing.SignatureExpired:
+        return HttpResponse('This verification link has expired. Please request a new one.', status=400)
+    except signing.BadSignature:
+        return HttpResponse('Invalid verification link.', status=400)
+
+    user_id = payload.get('user_id')
+    new_email = str(payload.get('new_email', '')).strip().lower()
+    if not user_id or not new_email:
+        return HttpResponse('Invalid verification payload.', status=400)
+
+    try:
+        user = User.objects.get(pk=user_id)
+    except User.DoesNotExist:
+        return HttpResponse('User account no longer exists.', status=404)
+
+    email_in_use = (
+        User.objects.exclude(pk=user.pk).filter(email__iexact=new_email).exists()
+        or User.objects.exclude(pk=user.pk).filter(username__iexact=new_email).exists()
+    )
+    if email_in_use:
+        return HttpResponse('This email is already in use by another account.', status=400)
+
+    profile = UserProfile.objects.filter(user=user).first()
+    firebase_uid = _resolve_firebase_uid_for_user(user, profile)
+
+    if not firebase_uid:
+        logger.error("No linked Firebase UID found for Django user %s during email change", user.id)
+        return HttpResponse(
+            'Could not find linked authentication account. Please log in again and retry.',
+            status=500,
+        )
+
+    try:
+        from firebase_admin import auth as firebase_auth
+        firebase_auth.update_user(firebase_uid, email=new_email, email_verified=True)
+    except Exception as e:
+        logger.error(f"Failed to update Firebase email for user {user.id}: {str(e)}")
+        return HttpResponse('Could not update email in authentication provider. Please try again later.', status=500)
+
+    # Ensure UserProfile stores resolved UID for legacy accounts missing profile link.
+    if not profile:
+        try:
+            UserProfile.objects.create(
+                user=user,
+                firebase_uid=firebase_uid,
+            )
+        except IntegrityError:
+            pass
+    elif not profile.firebase_uid:
+        profile.firebase_uid = firebase_uid
+        profile.save(update_fields=['firebase_uid'])
+
+    user.email = new_email
+    user.username = new_email
+    user.save(update_fields=['email', 'username'])
+    check_and_update_admin_status(user, new_email)
+
+    frontend_base = _resolve_frontend_base_url()
+    return redirect(f"{frontend_base}/dashboard?emailChanged=success&email={new_email}")
 
 
 @api_view(['GET', 'POST'])

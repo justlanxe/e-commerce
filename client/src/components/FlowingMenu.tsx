@@ -110,7 +110,7 @@ function MenuItem({
   }, [text, image]);
 
   useEffect(() => {
-    let retryTimeout: NodeJS.Timeout | null = null;
+    let retryTimeout: ReturnType<typeof setTimeout> | null = null;
     const setupMarquee = (retry = false) => {
       if (!marqueeInnerRef.current) return;
 

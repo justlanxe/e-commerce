@@ -27,6 +27,7 @@ export const mockProducts: Product[] = [
     updatedAt: "2024-01-20T14:30:00Z",
     tags: ["bamboo", "kitchen", "premium"],
     minimumQuantity: 1,
+    maximumQuantity: 100,
   },
   {
     id: "2",
@@ -43,6 +44,7 @@ export const mockProducts: Product[] = [
     updatedAt: "2024-01-22T11:15:00Z",
     tags: ["knife", "kitchen", "chef"],
     minimumQuantity: 1,
+    maximumQuantity: 100,
   },
   {
     id: "3",
@@ -59,6 +61,7 @@ export const mockProducts: Product[] = [
     updatedAt: "2024-01-25T13:45:00Z",
     tags: ["wireless", "charging", "electronics"],
     minimumQuantity: 1,
+    maximumQuantity: 100,
   },
   {
     id: "4",
@@ -75,6 +78,7 @@ export const mockProducts: Product[] = [
     updatedAt: "2024-01-24T15:30:00Z",
     tags: ["notebook", "artisan", "paper", "set"],
     minimumQuantity: 1,
+    maximumQuantity: 100,
   },
   {
     id: "5",
@@ -92,6 +96,7 @@ export const mockProducts: Product[] = [
     updatedAt: "2024-01-26T10:00:00Z",
     tags: ["bluetooth", "headphones", "noise-canceling"],
     minimumQuantity: 1,
+    maximumQuantity: 100,
   },
   {
     id: "6",
@@ -108,6 +113,7 @@ export const mockProducts: Product[] = [
     updatedAt: "2024-01-23T16:20:00Z",
     tags: ["travel", "insulated", "stainless-steel"],
     minimumQuantity: 1,
+    maximumQuantity: 100,
   },
 ];
 

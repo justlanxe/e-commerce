@@ -122,6 +122,7 @@ const isUnverifiedPasswordUser = (user: User): boolean => {
 // Track synced users OUTSIDE component to survive React StrictMode double-mounting
 const syncedUsers = new Set<string>();
 const syncedAdminStatus = new Map<string, boolean>();
+const syncedEmailByUid = new Map<string, string>();
 let syncInProgress = false;
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
@@ -146,7 +147,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         return false;
       }
 
-      if (syncedUsers.has(firebaseUser.uid)) {
+      const currentEmail = (firebaseUser.email || "").toLowerCase();
+
+      if (
+        syncedUsers.has(firebaseUser.uid) &&
+        syncedEmailByUid.get(firebaseUser.uid) === currentEmail
+      ) {
         // Already synced, reuse cached admin status to avoid repetitive profile calls.
         return syncedAdminStatus.get(firebaseUser.uid) || false;
       }
@@ -157,6 +163,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         const response =
           (await apiService.syncUserProfile(idToken)) as SyncUserResponse;
         syncedUsers.add(firebaseUser.uid);
+        syncedEmailByUid.set(firebaseUser.uid, currentEmail);
         const isAdmin = response.is_admin || false;
         syncedAdminStatus.set(firebaseUser.uid, isAdmin);
         return isAdmin;
@@ -179,6 +186,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         if (isUnverifiedPasswordUser(firebaseUser)) {
           syncedUsers.delete(firebaseUser.uid);
           syncedAdminStatus.delete(firebaseUser.uid);
+          syncedEmailByUid.delete(firebaseUser.uid);
           await firebaseSignOut(auth);
           setUser(null);
           setLoading(false);
@@ -224,6 +232,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         await sendEmailVerification(result.user);
         await firebaseSignOut(auth);
         syncedUsers.delete(result.user.uid);
+        syncedEmailByUid.delete(result.user.uid);
         throw new Error(
           "Please verify your email before logging in. We sent a new verification link to your inbox.",
         );
@@ -260,6 +269,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       await sendEmailVerification(result.user);
       await firebaseSignOut(auth);
       syncedUsers.delete(result.user.uid);
+      syncedEmailByUid.delete(result.user.uid);
       setUser(null);
     } catch (err: unknown) {
       const errorMessage = isFirebaseError(err)
@@ -334,12 +344,40 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       setError(null);
       setLoading(true);
-      await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(auth, googleProvider);
+
+      // Guard against stale Google-link scenarios after account email changes.
+      // If the Google provider identity email no longer matches the Firebase
+      // account email, force logout to prevent unintended account access.
+      const googleIdentityEmail = (
+        result.user.providerData.find(
+          (provider) => provider.providerId === "google.com",
+        )?.email || ""
+      ).toLowerCase();
+      const firebaseAccountEmail = (result.user.email || "").toLowerCase();
+
+      if (
+        googleIdentityEmail &&
+        firebaseAccountEmail &&
+        googleIdentityEmail !== firebaseAccountEmail
+      ) {
+        await firebaseSignOut(auth);
+        syncedUsers.delete(result.user.uid);
+        syncedAdminStatus.delete(result.user.uid);
+        syncedEmailByUid.delete(result.user.uid);
+        throw new Error(
+          "This Google account is no longer linked to the current profile. Please log in using your updated account email.",
+        );
+      }
     } catch (err: unknown) {
       const errorCode = isFirebaseError(err) ? err.code : "unknown";
       const errorMessage = getFirebaseErrorMessage(errorCode);
-      setError(errorMessage);
-      throw new Error(errorMessage);
+      const fallbackMessage =
+        err instanceof Error && err.message
+          ? err.message
+          : errorMessage;
+      setError(fallbackMessage);
+      throw new Error(fallbackMessage);
     } finally {
       setLoading(false);
     }
@@ -389,6 +427,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setUser(null);
       // Clear synced users so they can re-sync on next login
       syncedUsers.clear();
+      syncedEmailByUid.clear();
     } catch (err: unknown) {
       const errorCode = isFirebaseError(err) ? err.code : "unknown";
       const errorMessage = getFirebaseErrorMessage(errorCode);

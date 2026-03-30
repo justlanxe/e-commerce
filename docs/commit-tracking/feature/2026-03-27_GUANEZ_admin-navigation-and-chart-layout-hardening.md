@@ -1,4 +1,4 @@
-# Local Activity Report: Admin Navigation and Chart Layout Hardening
+# Commit Activity Report: Admin Navigation and Chart Layout Hardening
 
 Owner: Guanez  
 Date: 2026-03-27  

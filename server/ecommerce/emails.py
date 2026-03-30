@@ -168,3 +168,44 @@ def send_verification_email_firebase(email: str, verification_link: str):
     except Exception as e:
         logger.error(f"Failed to send verification email to {email}: {str(e)}")
         return False
+
+
+def send_email_change_verification_email(user, new_email: str, verification_link: str):
+    """
+    Send a verification email to confirm changing account email address.
+
+    Args:
+        user: Django User object requesting the email change
+        new_email: Target new email address
+        verification_link: Signed backend confirmation link
+
+    Returns:
+        bool: True if email sent successfully
+    """
+    try:
+        subject = 'Confirm your new email address - KST Merchandising'
+
+        html_message = render_to_string('emails/email_change_verification.html', {
+            'user': user,
+            'new_email': new_email,
+            'verification_link': verification_link,
+            'site_name': 'KST Merchandising',
+        })
+
+        plain_message = strip_tags(html_message)
+
+        send_mail(
+            subject=subject,
+            message=plain_message,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[new_email],
+            html_message=html_message,
+            fail_silently=False,
+        )
+
+        logger.info(f"Email change verification sent successfully to {new_email} for user {user.id}")
+        return True
+
+    except Exception as e:
+        logger.error(f"Failed to send email change verification to {new_email}: {str(e)}")
+        return False

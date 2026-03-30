@@ -483,7 +483,7 @@ const AllCategoriesPage = () => {
       {/* Add Category Modal */}
       {showAddModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
           onClick={handleCloseModal}
         >
           <div
@@ -596,7 +596,7 @@ const AllCategoriesPage = () => {
       {/* Edit Category Modal */}
       {showEditModal && selectedCategory && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
           onClick={handleCloseModal}
         >
           <div
@@ -719,7 +719,7 @@ const AllCategoriesPage = () => {
       {/* Delete Confirmation Modal */}
       {showDeleteModal && selectedCategory && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
           onClick={handleCloseModal}
         >
           <div

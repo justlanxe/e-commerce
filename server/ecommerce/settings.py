@@ -27,7 +27,11 @@ SECRET_KEY = 'django-insecure-+t#u-dbtki6$xqv3f-@bx2bs+j_%5^3zva8z+z&h&_e-59ts&9
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = config(
+    'ALLOWED_HOSTS',
+    default='localhost,127.0.0.1',
+    cast=Csv(),
+)
 
 
 # Application definition
@@ -167,3 +171,11 @@ DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default=EMAIL_HOST_USER)
 # Admin Configuration
 # Set the authorized admin email address (Google account)
 ADMIN_EMAIL = config('ADMIN_EMAIL', default='').strip().lower()
+
+# Public base URL used in links sent via email (e.g., email-change confirmation links).
+# Example production value: https://api.kst-merchandising.com
+EMAIL_ACTION_BASE_URL = config('EMAIL_ACTION_BASE_URL', default='').strip().rstrip('/')
+
+# Public frontend URL used for redirecting users after email-link actions.
+# Example production value: https://kst-merchandising.com
+FRONTEND_BASE_URL = config('FRONTEND_BASE_URL', default='http://localhost:5173').strip().rstrip('/')

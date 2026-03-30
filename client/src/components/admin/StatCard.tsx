@@ -17,6 +17,36 @@ interface StatCardProps {
   loading?: boolean;
 }
 
+const Sparkline = ({ data }: { data: number[] }) => {
+  if (!data || data.length === 0) return null;
+
+  const max = Math.max(...data);
+  const min = Math.min(...data);
+  const range = max - min || 1;
+
+  const points = data
+    .map((val, idx) => {
+      const x = (idx / (data.length - 1)) * 60;
+      const y = 20 - ((val - min) / range) * 20;
+      return `${x},${y}`;
+    })
+    .join(" ");
+
+  return (
+    <div className="absolute bottom-4 left-8 opacity-20 group-hover:opacity-40 transition-opacity">
+      <svg width="60" height="20" className="overflow-visible">
+        <polyline
+          points={points}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          className="text-primary"
+        />
+      </svg>
+    </div>
+  );
+};
+
 export function StatCard({
   title,
   value,
@@ -103,37 +133,6 @@ export function StatCard({
     sparklineData.length > 0
       ? sparklineData
       : createTrendSparkline(parseNumericValue(value), change);
-
-  // Simple sparkline component
-  const Sparkline = ({ data }: { data: number[] }) => {
-    if (!data || data.length === 0) return null;
-
-    const max = Math.max(...data);
-    const min = Math.min(...data);
-    const range = max - min || 1;
-
-    const points = data
-      .map((val, idx) => {
-        const x = (idx / (data.length - 1)) * 60;
-        const y = 20 - ((val - min) / range) * 20;
-        return `${x},${y}`;
-      })
-      .join(" ");
-
-    return (
-      <div className="absolute bottom-4 left-8 opacity-20 group-hover:opacity-40 transition-opacity">
-        <svg width="60" height="20" className="overflow-visible">
-          <polyline
-            points={points}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            className="text-primary"
-          />
-        </svg>
-      </div>
-    );
-  };
 
   const CardContent = (
     <div

@@ -1,5 +1,13 @@
-import React, { useState } from "react";
-import { X, Star, Loader2 } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  X,
+  Star,
+  Loader2,
+  ImagePlus,
+  Trash2,
+  Camera,
+  RefreshCw,
+} from "lucide-react";
 import { apiService } from "../services/api";
 import type { OrderItemResponse } from "../services/api";
 import { useToast } from "../context/ToastContext";
@@ -21,8 +29,172 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
   const [hoveredRating, setHoveredRating] = useState(0);
   const [title, setTitle] = useState("");
   const [comment, setComment] = useState("");
+  const [reviewImageFile, setReviewImageFile] = useState<File | null>(null);
+  const [reviewImagePreview, setReviewImagePreview] = useState("");
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [isStartingCamera, setIsStartingCamera] = useState(false);
+  const [cameraError, setCameraError] = useState("");
+  const [cameraFacingMode, setCameraFacingMode] = useState<
+    "user" | "environment"
+  >("environment");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { addToast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+
+  const stopCameraStream = () => {
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
+  };
+
+  const closeCamera = () => {
+    stopCameraStream();
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setIsCameraOpen(false);
+    setIsStartingCamera(false);
+    setCameraError("");
+  };
+
+  const startCamera = async (
+    preferredFacingMode: "user" | "environment" = cameraFacingMode,
+  ) => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      addToast("Camera is not supported on this browser. Using file upload instead.", "error");
+      fileInputRef.current?.click();
+      return;
+    }
+
+    setIsStartingCamera(true);
+    setCameraError("");
+
+    try {
+      stopCameraStream();
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: preferredFacingMode },
+        },
+        audio: false,
+      });
+
+      mediaStreamRef.current = stream;
+      setCameraFacingMode(preferredFacingMode);
+      setIsCameraOpen(true);
+
+      requestAnimationFrame(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.play().catch(() => {
+            // Ignore play race errors on some browsers.
+          });
+        }
+      });
+    } catch (error) {
+      console.error("Failed to start camera:", error);
+      setCameraError("Unable to access camera. Please allow permission or use Upload.");
+      addToast("Unable to access camera. Please allow camera permission.", "error");
+      setIsCameraOpen(false);
+    } finally {
+      setIsStartingCamera(false);
+    }
+  };
+
+  const switchCamera = async () => {
+    const nextFacing = cameraFacingMode === "environment" ? "user" : "environment";
+    await startCamera(nextFacing);
+  };
+
+  const captureFromCamera = () => {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+
+    if (!video || !canvas) {
+      addToast("Camera is not ready yet.", "error");
+      return;
+    }
+
+    const width = video.videoWidth || 1280;
+    const height = video.videoHeight || 720;
+
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      addToast("Failed to capture image.", "error");
+      return;
+    }
+
+    context.drawImage(video, 0, 0, width, height);
+
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          addToast("Failed to capture image.", "error");
+          return;
+        }
+
+        const file = new File([blob], `review-camera-${Date.now()}.jpg`, {
+          type: "image/jpeg",
+        });
+
+        if (file.size > 5 * 1024 * 1024) {
+          addToast("Captured image is too large. Please try again.", "error");
+          return;
+        }
+
+        if (reviewImagePreview.startsWith("blob:")) {
+          URL.revokeObjectURL(reviewImagePreview);
+        }
+
+        setReviewImageFile(file);
+        setReviewImagePreview(URL.createObjectURL(file));
+        closeCamera();
+      },
+      "image/jpeg",
+      0.9,
+    );
+  };
+
+  const clearSelectedImage = () => {
+    if (reviewImagePreview.startsWith("blob:")) {
+      URL.revokeObjectURL(reviewImagePreview);
+    }
+    setReviewImagePreview("");
+    setReviewImageFile(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
+  const resetForm = () => {
+    setRating(0);
+    setHoveredRating(0);
+    setTitle("");
+    setComment("");
+    closeCamera();
+    clearSelectedImage();
+  };
+
+  useEffect(() => {
+    return () => {
+      stopCameraStream();
+      if (reviewImagePreview.startsWith("blob:")) {
+        URL.revokeObjectURL(reviewImagePreview);
+      }
+    };
+  }, [reviewImagePreview]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      closeCamera();
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -42,19 +214,24 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
     setIsSubmitting(true);
 
     try {
+      let uploadedImageUrl: string | undefined;
+
+      if (reviewImageFile) {
+        const uploadResponse = await apiService.reviews.uploadImage(reviewImageFile);
+        uploadedImageUrl = uploadResponse.image_url;
+      }
+
       await apiService.reviews.create({
         order_item_id: orderItem.id,
         rating,
         comment: comment.trim(),
         title: title.trim() || undefined,
+        image_url: uploadedImageUrl,
       });
 
       addToast("Review submitted successfully!", "success");
-      
-      // Reset form
-      setRating(0);
-      setTitle("");
-      setComment("");
+
+      resetForm();
       
       onSuccess();
       onClose();
@@ -70,16 +247,44 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
 
   const handleClose = () => {
     if (!isSubmitting) {
-      setRating(0);
-      setTitle("");
-      setComment("");
+      resetForm();
       onClose();
     }
   };
 
+  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      addToast("Please select an image file.", "error");
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      addToast("Image must be 5MB or smaller.", "error");
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+      return;
+    }
+
+    if (reviewImagePreview.startsWith("blob:")) {
+      URL.revokeObjectURL(reviewImagePreview);
+    }
+
+    const previewUrl = URL.createObjectURL(file);
+    setReviewImageFile(file);
+    setReviewImagePreview(previewUrl);
+  };
+
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-card rounded-2xl border border-border shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden">
+    <>
+      <div className="fixed inset-0 !m-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+        <div className="bg-card rounded-2xl border border-border shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-border">
           <div>
@@ -202,6 +407,98 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
             </p>
           </div>
 
+          {/* Optional Photo */}
+          <div className="mb-6">
+            <label className="block text-sm font-medium text-foreground mb-2">
+              Add Photo (Optional)
+            </label>
+
+            <input
+              ref={fileInputRef}
+              id="review-image-upload"
+              type="file"
+              accept="image/*"
+              onChange={handleImageSelect}
+              disabled={isSubmitting}
+              className="hidden"
+            />
+            {!reviewImagePreview ? (
+              <div className="rounded-lg border border-dashed border-border p-4">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isSubmitting}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-muted transition-colors disabled:opacity-50"
+                  >
+                    <ImagePlus className="w-4 h-4" />
+                    Upload Product Photo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startCamera("environment")}
+                    disabled={isSubmitting || isStartingCamera}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-muted transition-colors disabled:opacity-50"
+                  >
+                    {isStartingCamera ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Camera className="w-4 h-4" />
+                    )}
+                    Open Camera
+                  </button>
+                </div>
+                {cameraError && (
+                  <p className="text-xs text-red-500 mt-2">{cameraError}</p>
+                )}
+                <p className="text-xs text-muted-foreground mt-2">
+                  JPG, PNG, WEBP up to 5MB.
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-lg border border-border p-3">
+                <img
+                  src={reviewImagePreview}
+                  alt="Selected review"
+                  className="w-full max-h-56 object-cover rounded-md"
+                />
+                <div className="mt-3 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isSubmitting}
+                    className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-border text-xs font-medium hover:bg-muted transition-colors disabled:opacity-50"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5" />
+                    Change Photo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startCamera(cameraFacingMode)}
+                    disabled={isSubmitting || isStartingCamera}
+                    className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-border text-xs font-medium hover:bg-muted transition-colors disabled:opacity-50"
+                  >
+                    {isStartingCamera ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Camera className="w-3.5 h-3.5" />
+                    )}
+                    Retake with Camera
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearSelectedImage}
+                    disabled={isSubmitting}
+                    className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-red-200 text-red-600 text-xs font-medium hover:bg-red-50 transition-colors disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Remove
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Action Buttons */}
           <div className="flex gap-3 pt-4 border-t border-border">
             <button
@@ -229,7 +526,71 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+      </div>
+
+      {isCameraOpen && (
+        <div className="fixed inset-0 !m-0 z-[120] bg-black/80 backdrop-blur-sm p-4 flex items-center justify-center">
+          <div className="w-full max-w-3xl rounded-2xl border border-border bg-card shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+              <h3 className="text-sm font-semibold text-foreground">Take Photo</h3>
+              <button
+                type="button"
+                onClick={closeCamera}
+                className="inline-flex items-center justify-center rounded-md p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-4">
+              <div className="w-full aspect-video rounded-xl overflow-hidden bg-black relative">
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="w-full h-full object-cover"
+                />
+              </div>
+
+              <canvas ref={canvasRef} className="hidden" />
+
+              {cameraError && (
+                <p className="text-sm text-red-500">{cameraError}</p>
+              )}
+
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={closeCamera}
+                  className="px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-muted transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={switchCamera}
+                  disabled={isStartingCamera}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-muted transition-colors disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isStartingCamera ? "animate-spin" : ""}`} />
+                  Switch Camera
+                </button>
+                <button
+                  type="button"
+                  onClick={captureFromCamera}
+                  disabled={isStartingCamera}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:brightness-95 transition-all disabled:opacity-50"
+                >
+                  <Camera className="w-4 h-4" />
+                  Capture Photo
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 };
 

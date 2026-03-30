@@ -1,4 +1,4 @@
-# Local Activity Report: Admin User Management and Category Ordering Hardening
+# Commit Activity Report: Admin User Management and Category Ordering Hardening
 
 Owner: Guanez  
 Date: 2026-03-26  

@@ -491,11 +491,24 @@ class WishlistItemSerializer(serializers.ModelSerializer):
     product_price = serializers.DecimalField(source='product.base_price', max_digits=10, decimal_places=2, read_only=True)
     product_category = serializers.CharField(source='product.category.name', read_only=True)
     product_description = serializers.CharField(source='product.description', read_only=True)
+    product_in_stock = serializers.SerializerMethodField()
+    product_total_stock = serializers.SerializerMethodField()
+
+    def get_product_total_stock(self, obj):
+        return sum(
+            max(variant.stock_quantity, 0)
+            for variant in obj.product.variants.all()
+            if variant.is_available
+        )
+
+    def get_product_in_stock(self, obj):
+        return self.get_product_total_stock(obj) > 0
     
     class Meta:
         model = WishlistItem
         fields = ['id', 'product_id', 'product_name', 'product_image', 'product_price', 
-                  'product_category', 'product_description', 'added_at']
+                  'product_category', 'product_description', 'product_in_stock',
+                  'product_total_stock', 'added_at']
         read_only_fields = ['id', 'added_at']
 
 
@@ -586,9 +599,23 @@ class UserAddressCreateUpdateSerializer(serializers.ModelSerializer):
     
     def validate(self, data):
         """Additional validation"""
-        # Ensure required fields
+        # Ensure required fields for both create and partial update.
+        # On PATCH, missing fields should fall back to existing instance values.
         required_fields = ['recipient_name', 'phone', 'street_address', 'barangay', 'city', 'region', 'postal_code']
+
+        def get_field_value(field_name):
+            if field_name in data:
+                return data.get(field_name)
+            if self.instance is not None:
+                return getattr(self.instance, field_name, None)
+            return None
+
         for field in required_fields:
-            if not data.get(field):
+            value = get_field_value(field)
+            if isinstance(value, str):
+                value = value.strip()
+
+            if not value:
                 raise serializers.ValidationError({field: f"{field.replace('_', ' ').title()} is required."})
+
         return data
