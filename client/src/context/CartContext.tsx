@@ -50,6 +50,8 @@ const CartContext = createContext<CartContextType | undefined>(undefined);
 
 const CART_STORAGE_KEY = "kst_cart";
 
+let personalizedIdSequence = 0;
+
 const normalizeCartItem = (item: CartItem): CartItem => {
   const normalizedPrice =
     typeof item.price === "number" ? item.price : Number(item.price) || 0;
@@ -67,15 +69,76 @@ const normalizeCartItem = (item: CartItem): CartItem => {
   };
 };
 
+const getDesignSignature = (item: CartItem) => {
+  const normalizedName = (item.designName || "").trim();
+  const normalizedPreview = (item.designPreviewUrl || "").trim();
+  const payload =
+    item.designPayload && typeof item.designPayload === "object"
+      ? item.designPayload
+      : {};
+
+  return {
+    normalizedName,
+    normalizedPreview,
+    payloadSignature: JSON.stringify(payload),
+  };
+};
+
+const isSamePersonalizedDesign = (a: CartItem, b: CartItem): boolean => {
+  if (!a.isPersonalized || !b.isPersonalized) return false;
+  if (a.productId !== b.productId) return false;
+  if ((a.variantId ?? null) !== (b.variantId ?? null)) return false;
+
+  const signatureA = getDesignSignature(a);
+  const signatureB = getDesignSignature(b);
+
+  return (
+    signatureA.normalizedName === signatureB.normalizedName &&
+    signatureA.normalizedPreview === signatureB.normalizedPreview &&
+    signatureA.payloadSignature === signatureB.payloadSignature
+  );
+};
+
 // Helper to generate unique cart item ID for localStorage
 const generateCartItemId = (
   productId: number,
   variantId?: number,
   isPersonalized?: boolean,
+  backendId?: number,
 ): string => {
   const base = variantId ? `${productId}-${variantId}` : `${productId}`;
-  // For personalized items, append timestamp to ensure uniqueness (each add creates separate entry)
-  return isPersonalized ? `${base}-personalized-${Date.now()}` : base;
+
+  // Backend cart items should use a stable identifier so updates/removals always target the same line item.
+  if (typeof backendId === "number") {
+    return `${base}-${isPersonalized ? "personalized" : "standard"}-b${backendId}`;
+  }
+
+  if (!isPersonalized) {
+    return base;
+  }
+
+  // Personalized guest items are separate lines; use sequence + timestamp to avoid key collisions on rapid adds.
+  personalizedIdSequence += 1;
+  return `${base}-personalized-${Date.now()}-${personalizedIdSequence}`;
+};
+
+const ensureUniqueCartItemIds = (items: CartItem[]): CartItem[] => {
+  const seen = new Set<string>();
+
+  return items.map((item, index) => {
+    let nextId = item.id;
+
+    if (!nextId) {
+      nextId = generateCartItemId(item.productId, item.variantId, item.isPersonalized);
+    }
+
+    while (seen.has(nextId)) {
+      nextId = `${nextId}-dup-${index}`;
+    }
+
+    seen.add(nextId);
+    return nextId === item.id ? item : { ...item, id: nextId };
+  });
 };
 
 // Transform backend cart item to frontend format
@@ -84,6 +147,7 @@ const transformBackendCartItem = (item: CartItemResponse): CartItem => ({
     item.product_id,
     item.variant_id || undefined,
     item.is_personalized,
+    item.id,
   ),
   backendId: item.id,
   productId: item.product_id,
@@ -132,7 +196,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       try {
         const parsed = JSON.parse(stored);
         return Array.isArray(parsed)
-          ? parsed.map((item) => normalizeCartItem(item as CartItem))
+          ? ensureUniqueCartItemIds(
+              parsed.map((item) => normalizeCartItem(item as CartItem)),
+            )
           : [];
       } catch (error) {
         console.error("Failed to load cart from storage:", error);
@@ -154,7 +220,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     setSyncError(null);
     try {
       const response = await apiService.getCart();
-      const transformedItems = response.items.map(transformBackendCartItem);
+      const transformedItems = ensureUniqueCartItemIds(
+        response.items.map(transformBackendCartItem),
+      );
       setCartItems(transformedItems);
     } catch (error: any) {
       console.error("[CartContext] Failed to fetch cart:", error);
@@ -269,7 +337,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       }));
 
       const response = await apiService.mergeCart(itemsToMerge);
-      const transformedItems = response.items.map(transformBackendCartItem);
+      const transformedItems = ensureUniqueCartItemIds(
+        response.items.map(transformBackendCartItem),
+      );
       setCartItems(transformedItems);
 
       // Clear localStorage after successful merge
@@ -385,9 +455,30 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
             normalizedItem.variantId,
             normalizedItem.isPersonalized,
           );
-          // For personalized items, always create new entry
           if (normalizedItem.isPersonalized) {
-            setCartItems((prev) => [...prev, { ...normalizedItem, id: itemId }]);
+            const personalizedItem = { ...normalizedItem, id: itemId };
+
+            setCartItems((prev) => {
+              const existing = prev.find((entry) =>
+                isSamePersonalizedDesign(entry, personalizedItem),
+              );
+
+              if (!existing) {
+                return [...prev, personalizedItem];
+              }
+
+              const nextQuantity = existing.quantity + normalizedItem.quantity;
+              const cappedQuantity =
+                typeof normalizedItem.availableStock === "number"
+                  ? Math.min(nextQuantity, normalizedItem.availableStock)
+                  : nextQuantity;
+
+              return prev.map((entry) =>
+                entry.id === existing.id
+                  ? { ...entry, quantity: Math.max(1, cappedQuantity) }
+                  : entry,
+              );
+            });
           } else {
             const existing = cartItems.find((i) => i.id === itemId);
             if (existing) {
@@ -427,9 +518,27 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           normalizedItem.variantId,
           normalizedItem.isPersonalized,
         );
-        // For personalized items, always create new entry (don't merge)
         if (normalizedItem.isPersonalized) {
-          return [...prev, { ...normalizedItem, id: itemId }];
+          const personalizedItem = { ...normalizedItem, id: itemId };
+          const existing = prev.find((entry) =>
+            isSamePersonalizedDesign(entry, personalizedItem),
+          );
+
+          if (!existing) {
+            return [...prev, personalizedItem];
+          }
+
+          const nextQuantity = existing.quantity + normalizedItem.quantity;
+          const cappedQuantity =
+            typeof normalizedItem.availableStock === "number"
+              ? Math.min(nextQuantity, normalizedItem.availableStock)
+              : nextQuantity;
+
+          return prev.map((entry) =>
+            entry.id === existing.id
+              ? { ...entry, quantity: Math.max(1, cappedQuantity) }
+              : entry,
+          );
         }
         // For non-personalized items, merge quantities
         const existing = prev.find((i) => i.id === itemId);
@@ -461,7 +570,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     if (currentUser) {
       // Authenticated: sync with backend
       const item = cartItems.find((i) => i.id === id);
-      if (!item?.backendId) return;
+      if (!item) return;
+      if (!item.backendId) {
+        setCartItems((prev) => prev.filter((entry) => entry.id !== id));
+        return;
+      }
 
       setIsLoading(true);
       setSyncError(null);
@@ -470,6 +583,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         setCartItems((prev) => prev.filter((item) => item.id !== id));
       } catch (error: any) {
         console.error("Failed to remove from cart:", error);
+        if (error.response?.status === 404) {
+          setCartItems((prev) => prev.filter((entry) => entry.id !== id));
+          return;
+        }
         // Only show sync error for non-auth issues
         if (error.response?.status !== 401) {
           setSyncError("Failed to remove item");
@@ -502,12 +619,20 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     if (currentUser) {
       // Authenticated: sync with backend
       const item = cartItems.find((i) => i.id === id);
-      if (!item?.backendId) return;
+      if (!item) return;
+      if (!item.backendId) {
+        setCartItems((prev) =>
+          prev.map((entry) =>
+            entry.id === id ? { ...entry, quantity: cappedQuantity } : entry,
+          ),
+        );
+        return;
+      }
 
       setIsLoading(true);
       setSyncError(null);
       try {
-        await apiService.updateCartItem(item.backendId, quantity);
+        await apiService.updateCartItem(item.backendId, cappedQuantity);
         setCartItems((prev) =>
           prev.map((item) =>
             item.id === id ? { ...item, quantity: cappedQuantity } : item,
@@ -515,6 +640,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         );
       } catch (error: any) {
         console.error("Failed to update quantity:", error);
+        if (error.response?.status === 404) {
+          setCartItems((prev) =>
+            prev.map((entry) =>
+              entry.id === id ? { ...entry, quantity: cappedQuantity } : entry,
+            ),
+          );
+          return;
+        }
         // Check for minimum quantity error
         if (error.response?.data?.minimum_quantity) {
           setSyncError(

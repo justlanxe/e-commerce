@@ -6,6 +6,7 @@ import Footer from "../components/Footer";
 import { useWishlist } from "../context/WishlistContext";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
+import type { WishlistItem } from "../services/api";
 
 const Wishlist: React.FC = () => {
   const { wishlistItems, removeFromWishlist, isLoading } = useWishlist();
@@ -32,7 +33,16 @@ const Wishlist: React.FC = () => {
     product_name?: string;
     product_price?: number;
     product_image?: string;
+    product_in_stock?: boolean;
+    product_total_stock?: number;
   }) => {
+    const isOutOfStock = isWishlistItemOutOfStock(item);
+
+    if (isOutOfStock) {
+      addToast("This item is out of stock", "error");
+      return;
+    }
+
     try {
       await addToCart({
         id: `${item.product_id ?? item}`,
@@ -41,6 +51,8 @@ const Wishlist: React.FC = () => {
         price: Number(item.product_price) || 0,
         quantity: 1,
         image: item.product_image,
+        isAvailable: item.product_in_stock,
+        availableStock: item.product_total_stock,
         isPersonalized: false,
       });
       addToast("Added to cart", "success");
@@ -52,6 +64,13 @@ const Wishlist: React.FC = () => {
   const handleGoToProduct = (productId?: number) => {
     if (!productId) return;
     navigate(`/product/${productId}`);
+  };
+
+  const isWishlistItemOutOfStock = (item: Partial<WishlistItem>) => {
+    return (
+      item.product_in_stock === false ||
+      (typeof item.product_total_stock === "number" && item.product_total_stock <= 0)
+    );
   };
 
   if (isLoading) {
@@ -112,11 +131,14 @@ const Wishlist: React.FC = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            {wishlistItems.map((item) => (
-              <div
-                key={item.id ?? item.product_id}
-                className="group bg-card rounded-2xl border border-border overflow-hidden hover:shadow-xl hover:scale-[1.02] transition-all duration-300"
-              >
+            {wishlistItems.map((item) => {
+              const isOutOfStock = isWishlistItemOutOfStock(item);
+
+              return (
+                <div
+                  key={item.id ?? item.product_id}
+                  className="group h-full flex flex-col bg-card rounded-2xl border border-border overflow-hidden hover:shadow-xl hover:scale-[1.02] transition-all duration-300"
+                >
                 {/* Product Image */}
                 <div
                   className="relative h-64 bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-800 cursor-pointer overflow-hidden"
@@ -148,7 +170,7 @@ const Wishlist: React.FC = () => {
                 </div>
 
                 {/* Product Info */}
-                <div className="p-5">
+                <div className="p-5 flex flex-col flex-1">
                   <h3
                     className="font-semibold text-foreground text-lg mb-2 cursor-pointer hover:text-primary transition-colors line-clamp-2 min-h-[2.5rem]"
                     onClick={() => handleGoToProduct(item.product_id)}
@@ -156,11 +178,11 @@ const Wishlist: React.FC = () => {
                     {item.product_name || "Unnamed product"}
                   </h3>
                   {item && (
-                    <p className="text-sm text-muted-foreground line-clamp-2 mb-3">
+                    <p className="text-sm text-muted-foreground line-clamp-2 min-h-[2.5rem] mb-3">
                       {item.product_description}
                     </p>
                   )}
-                  <p className="text-2xl font-bold text-primary mb-5">
+                  <p className="text-2xl font-bold text-primary mt-auto mb-5">
                     ₱{(Number(item.product_price) || 0).toFixed(2)}
                   </p>
 
@@ -168,10 +190,15 @@ const Wishlist: React.FC = () => {
                   <div className="flex gap-2">
                     <button
                       onClick={() => handleAddToCart(item)}
-                      className="flex-1 flex items-center justify-center gap-2 h-11 px-4 rounded-full bg-primary text-primary-foreground text-sm font-bold hover:brightness-95 hover:scale-105 transition-all duration-300"
+                      disabled={isOutOfStock}
+                      className={`flex-1 flex items-center justify-center gap-2 h-11 px-4 rounded-full text-sm font-bold transition-all duration-300 ${
+                        isOutOfStock
+                          ? "bg-muted text-muted-foreground cursor-not-allowed"
+                          : "bg-primary text-primary-foreground hover:brightness-95 hover:scale-105"
+                      }`}
                     >
                       <ShoppingCart className="h-4 w-4" />
-                      Add to Cart
+                      {isOutOfStock ? "Out of Stock" : "Add to Cart"}
                     </button>
                     <button
                       onClick={() => handleGoToProduct(item.product_id)}
@@ -182,7 +209,8 @@ const Wishlist: React.FC = () => {
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
