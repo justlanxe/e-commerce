@@ -36,6 +36,7 @@ import { Input } from "../components/ui/input";
 import { ScrollArea } from "../components/ui/scroll-area";
 import { useToast } from "../context/ToastContext";
 import { useCart } from "../context/CartContext";
+import { useAuth } from "../context/AuthContext";
 import { apiService } from "../services/api";
 import type { CustomizableProductOption } from "../services/api";
 import ChoppingBoard3DPreview from "../components/ChoppingBoard3DPreview";
@@ -92,6 +93,10 @@ interface EditorProductOption {
   label: string;
   categorySlug: string;
   supports3d: boolean;
+  inStock?: boolean;
+  minimumQuantity?: number;
+  maximumQuantity?: number;
+  totalStock?: number;
 }
 
 interface PositionConfig {
@@ -1632,44 +1637,13 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
 };
 
 // ---------------------------------------------------------------------------
-// Design signature — used for quantity rule enforcement
-// Image identity is approximated by name + size + lastModified so we avoid
-// reading file bytes synchronously.
-// ---------------------------------------------------------------------------
-
-const computeDesignSignature = (tab: DesignTab): string => {
-  const layerSigs = tab.layers.map((layer) => {
-    const imagePart = layer.designImageFile
-      ? `${layer.designImageFile.name}|${layer.designImageFile.size}|${layer.designImageFile.lastModified}`
-      : "no-image";
-    return [
-      layer.text.trim(),
-      layer.font,
-      String(layer.fontSize),
-      layer.fontStyle,
-      layer.fontWeight,
-      layer.textDecoration,
-      layer.textAlign,
-      layer.textColor,
-      layer.textEffect,
-      String(layer.letterSpacing),
-      layer.designPosition,
-      layer.textPosition ? `${layer.textPosition.x},${layer.textPosition.y}` : "auto-pos",
-      layer.hasOwnDesign ? "custom" : "premade",
-      layer.premadeFont,
-      imagePart,
-    ].join("||");
-  });
-  return [tab.productType, tab.knifeOrientation, ...layerSigs].join("@@");
-};
-
-// ---------------------------------------------------------------------------
 // Editor Component
 // ---------------------------------------------------------------------------
 
 const Editor: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { user, loading: authLoading } = useAuth();
 
   const productCategory = searchParams.get("category") ?? "";
   const productId = searchParams.get("productId") ?? null;
@@ -1707,6 +1681,7 @@ const Editor: React.FC = () => {
 
   // ---- Quantity rules ----
   const { addToast } = useToast();
+  const { addToCart, cartItems } = useCart();
   const [quantity, setQuantity] = useState(1);
   const [fontCategoryFilter, setFontCategoryFilter] = useState<FontCategory>("all");
   const [fontSearch, setFontSearch] = useState("");
@@ -1736,11 +1711,48 @@ const Editor: React.FC = () => {
     );
   }, [activeTab.productType, availableEditorProducts, selectedEditorProductId]);
 
-  const hasMixedDesigns = useMemo(() => {
-    if (tabs.length <= 1) return false;
-    const sigs = tabs.map(computeDesignSignature);
-    return new Set(sigs).size > 1;
-  }, [tabs]);
+  const editorMinQuantity = Math.max(activeEditorProduct?.minimumQuantity ?? 1, 1);
+  const editorBusinessMaxQuantity = Math.max(activeEditorProduct?.maximumQuantity ?? 100, 1);
+  const editorStockLimit =
+    typeof activeEditorProduct?.totalStock === "number"
+      ? Math.max(activeEditorProduct.totalStock, 0)
+      : undefined;
+  const editorMaxQuantity =
+    typeof editorStockLimit === "number"
+      ? Math.min(editorBusinessMaxQuantity, editorStockLimit)
+      : editorBusinessMaxQuantity;
+
+  const editorCurrentCartQuantity = useMemo(() => {
+    const productIdForLimit = activeEditorProduct?.productId;
+    if (!productIdForLimit) return 0;
+
+    return cartItems
+      .filter(
+        (item) => item.productId === productIdForLimit && item.variantId == null,
+      )
+      .reduce((sum, item) => sum + item.quantity, 0);
+  }, [activeEditorProduct?.productId, cartItems]);
+
+  const editorRemainingAddableQuantity = Math.max(
+    editorMaxQuantity - editorCurrentCartQuantity,
+    0,
+  );
+  const editorHasRoomForMinimum =
+    editorRemainingAddableQuantity >= editorMinQuantity;
+  const editorReachedCartLimit =
+    editorMaxQuantity > 0 &&
+    (!editorHasRoomForMinimum || editorCurrentCartQuantity >= editorMaxQuantity);
+
+  const editorEffectiveMaxQuantity = editorReachedCartLimit
+    ? editorMinQuantity
+    : Math.max(
+        editorMinQuantity,
+        Math.min(editorMaxQuantity, editorRemainingAddableQuantity),
+      );
+
+  const editorOutOfStock =
+    activeEditorProduct?.inStock === false ||
+    (typeof editorStockLimit === "number" && editorStockLimit < 1);
 
   useEffect(() => {
     if (!activeEditorProduct?.supports3d && previewMode === "3d") {
@@ -1789,23 +1801,26 @@ const Editor: React.FC = () => {
     [sidebarWidthStep],
   );
 
-  const quantityLocked = hasMixedDesigns;
-
-  // Derived — when locked, always 1; otherwise respect user's choice.
-  const effectiveQuantity = quantityLocked ? 1 : quantity;
-
-  // Show a toast the moment designs diverge and the user had qty > 1.
-  const prevLockedRef = useRef(false);
   useEffect(() => {
-    if (quantityLocked && !prevLockedRef.current && quantity > 1) {
-      addToast(
-        "Quantity reset to 1 — different personalized designs are limited to 1 per order.",
-        "warning",
-        4000,
-      );
+    if (editorOutOfStock || editorReachedCartLimit) {
+      return;
     }
-    prevLockedRef.current = quantityLocked;
-  }, [quantityLocked, addToast, quantity]);
+
+    const nextQuantity = Math.min(
+      Math.max(quantity, editorMinQuantity),
+      editorEffectiveMaxQuantity,
+    );
+
+    if (nextQuantity !== quantity) {
+      setQuantity(nextQuantity);
+    }
+  }, [
+    editorOutOfStock,
+    editorReachedCartLimit,
+    editorMinQuantity,
+    editorEffectiveMaxQuantity,
+    quantity,
+  ]);
   // ---- /Quantity rules ----
 
   const updateActiveTab = useCallback(
@@ -1880,6 +1895,10 @@ const Editor: React.FC = () => {
       label: item.displayName || item.name,
       categorySlug: item.categorySlug,
       supports3d: item.supports3d,
+      inStock: item.inStock,
+      minimumQuantity: item.minimumQuantity,
+      maximumQuantity: item.maximumQuantity,
+      totalStock: item.totalStock,
     });
 
     const loadCustomizableProducts = async () => {
@@ -2643,8 +2662,6 @@ const Editor: React.FC = () => {
     [updateActiveLayer],
   );
 
-  const { addToCart } = useCart();
-
   // Design saving state
   const [showSaveDialog, setShowSaveDialog] = useState(false);
   const [designName, setDesignName] = useState("");
@@ -2734,6 +2751,11 @@ const Editor: React.FC = () => {
 
   // Function to save design to user's design library
   const handleSaveDesign = useCallback(async () => {
+    if (!user) {
+      addToast("Log in first to use Save to My Designs.", "info");
+      return;
+    }
+
     if (!designName.trim()) {
       addToast("Please enter a design name", "error");
       return;
@@ -2797,13 +2819,23 @@ const Editor: React.FC = () => {
       
       // Optionally navigate to dashboard
       // navigate("/dashboard?tab=designs");
-    } catch (error) {
+    } catch (error: unknown) {
       console.error("Failed to save design:", error);
-      addToast("Failed to save design. Please try again.", "error");
+
+      const statusCode =
+        typeof error === "object" && error !== null
+          ? (error as { response?: { status?: number } }).response?.status
+          : undefined;
+
+      if (statusCode === 401) {
+        addToast("Your session expired. Log in again to save designs.", "info");
+      } else {
+        addToast("Failed to save design. Please try again.", "error");
+      }
     } finally {
       setIsSavingDesign(false);
     }
-  }, [designName, tabs, activeTab.productType, addToast]);
+  }, [designName, tabs, activeTab.productType, addToast, user]);
   const handleSave = useCallback(async () => {
     if (!isValid) return;
     let resolvedProductId: number | null = null;
@@ -2907,12 +2939,65 @@ const Editor: React.FC = () => {
         .flatMap((tab) => tab.layers)
         .find((layer) => typeof layer.designImage === "string");
 
+      const productMinQuantity = Math.max(product.minimumQuantity ?? 1, 1);
+      const productMaxBusinessQuantity = Math.max(product.maximumQuantity ?? 100, 1);
+      const productStockLimit =
+        typeof product.totalStock === "number"
+          ? Math.max(product.totalStock, 0)
+          : undefined;
+      const productMaxQuantity =
+        typeof productStockLimit === "number"
+          ? Math.min(productStockLimit, productMaxBusinessQuantity)
+          : productMaxBusinessQuantity;
+
+      const currentCartQuantityForProduct = cartItems
+        .filter(
+          (item) => item.productId === resolvedProductId && item.variantId == null,
+        )
+        .reduce((sum, item) => sum + item.quantity, 0);
+
+      const remainingAddableQuantity = Math.max(
+        productMaxQuantity - currentCartQuantityForProduct,
+        0,
+      );
+
+      if (product.inStock === false || productMaxQuantity < 1) {
+        addToast("This product is currently out of stock.", "error");
+        return;
+      }
+
+      if (remainingAddableQuantity < productMinQuantity) {
+        addToast(
+          `Per-order limit reached for ${product.name}. You already have ${currentCartQuantityForProduct} in cart (max ${productMaxQuantity}).`,
+          "info",
+        );
+        return;
+      }
+
+      const maxAddableNow = Math.max(
+        productMinQuantity,
+        Math.min(productMaxQuantity, remainingAddableQuantity),
+      );
+
+      const quantityToSubmit = Math.min(
+        Math.max(quantity, productMinQuantity),
+        maxAddableNow,
+      );
+
+      if (quantityToSubmit !== quantity) {
+        setQuantity(quantityToSubmit);
+        addToast(
+          `Quantity adjusted to ${quantityToSubmit}. Only ${remainingAddableQuantity} item(s) can be added right now.`,
+          "info",
+        );
+      }
+
       await addToCart({
         id: `custom-${Date.now()}`,
         productId: resolvedProductId,
         name: `${product.name} (Custom Design)`,
         price: product.price,
-        quantity: effectiveQuantity,
+        quantity: quantityToSubmit,
         image: (firstLayerWithImage?.designImage as string | undefined) || product.image,
         isPersonalized: true,
         designName: `${product.name} Custom`,
@@ -2929,9 +3014,21 @@ const Editor: React.FC = () => {
 
       addToast("Custom design added to cart", "success");
       navigate("/cart?customized=true");
-    } catch (error) {
+    } catch (error: unknown) {
       console.error("Failed to save custom design to cart:", error);
-      addToast("Failed to add custom design to cart", "error");
+
+      const backendMessage = (() => {
+        if (!error || typeof error !== "object") return null;
+
+        const maybeResponse = (
+          error as { response?: { data?: { error?: unknown } } }
+        ).response;
+        const maybeError = maybeResponse?.data?.error;
+
+        return typeof maybeError === "string" ? maybeError : null;
+      })();
+
+      addToast(backendMessage || "Failed to add custom design to cart", "error");
     }
   }, [
     isValid,
@@ -2940,7 +3037,8 @@ const Editor: React.FC = () => {
     selectedProductCategory,
     activeTab.productType,
     tabs,
-    effectiveQuantity,
+    quantity,
+    cartItems,
     addToCart,
     addToast,
     navigate,
@@ -2948,6 +3046,11 @@ const Editor: React.FC = () => {
   ]);
 
   const openSaveDialog = useCallback(() => {
+    if (!user) {
+      addToast("Log in first to save designs to My Designs.", "info");
+      return;
+    }
+
     if (!isValid) {
       addToast("Add text or upload a design before saving.", "warning");
       return;
@@ -2956,7 +3059,7 @@ const Editor: React.FC = () => {
       setDesignName(`${shapeConfig.label} Design`);
     }
     setShowSaveDialog(true);
-  }, [isValid, designName, shapeConfig.label, addToast]);
+  }, [user, isValid, designName, shapeConfig.label, addToast]);
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground overflow-hidden">
@@ -3616,43 +3719,92 @@ const Editor: React.FC = () => {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                  disabled={quantity <= 1}
+                  onClick={() =>
+                    setQuantity((q) => Math.max(editorMinQuantity, q - 1))
+                  }
+                  disabled={
+                    editorOutOfStock ||
+                    editorReachedCartLimit ||
+                    quantity <= editorMinQuantity
+                  }
                   className="h-7 w-7 rounded-md border border-border flex items-center justify-center text-sm font-semibold transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   −
                 </button>
-                <span className="w-6 text-center text-sm font-semibold tabular-nums">
-                  {effectiveQuantity}
-                </span>
+                <input
+                  type="number"
+                  min={editorMinQuantity}
+                  max={editorEffectiveMaxQuantity}
+                  value={quantity}
+                  disabled={editorOutOfStock || editorReachedCartLimit}
+                  onChange={(e) => {
+                    const parsed = Number.parseInt(e.target.value, 10);
+                    if (Number.isNaN(parsed)) {
+                      setQuantity(editorMinQuantity);
+                      return;
+                    }
+
+                    setQuantity(
+                      Math.min(
+                        Math.max(parsed, editorMinQuantity),
+                        editorEffectiveMaxQuantity,
+                      ),
+                    );
+                  }}
+                  className="h-7 w-14 rounded-md border border-border bg-transparent px-1 text-center text-sm font-semibold tabular-nums outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary focus:ring-1 focus:ring-primary/60 disabled:opacity-60"
+                  aria-label="Quantity"
+                  title="Quantity"
+                />
                 <button
                   type="button"
-                  onClick={() => setQuantity((q) => q + 1)}
-                  disabled={quantityLocked}
+                  onClick={() =>
+                    setQuantity((q) => Math.min(editorEffectiveMaxQuantity, q + 1))
+                  }
+                  disabled={
+                    editorOutOfStock ||
+                    editorReachedCartLimit ||
+                    quantity >= editorEffectiveMaxQuantity
+                  }
                   className="h-7 w-7 rounded-md border border-border flex items-center justify-center text-sm font-semibold transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   +
                 </button>
               </div>
             </div>
-            {quantityLocked && (
-              <p className="flex items-center gap-1.5 text-[11px] text-amber-600 dark:text-amber-400 pb-1">
-                <AlertCircle className="h-3 w-3 flex-shrink-0" />
-                Different personalized designs are limited to 1 quantity per
-                order.
-              </p>
-            )}
+            <p
+              className={`flex items-center gap-1.5 text-[11px] pb-1 ${
+                editorOutOfStock
+                  ? "text-amber-600 dark:text-amber-400"
+                  : "text-muted-foreground"
+              }`}
+            >
+              <AlertCircle className="h-3 w-3 flex-shrink-0" />
+              {editorOutOfStock
+                ? "Selected product is currently out of stock."
+                : editorReachedCartLimit
+                  ? `Per-order limit reached. You already have ${editorCurrentCartQuantity} in cart (max ${editorMaxQuantity}).`
+                  : `Allowed now: ${editorMinQuantity} to ${editorEffectiveMaxQuantity} (${editorRemainingAddableQuantity} remaining).`}
+            </p>
             <Button
               onClick={openSaveDialog}
-              disabled={!isValid || isLoadingDesign}
+              disabled={!isValid || isLoadingDesign || authLoading}
               variant="outline"
               className="w-full h-10 rounded-lg text-sm font-semibold"
             >
-              Save to My Designs
+              {authLoading
+                ? "Checking account..."
+                : user
+                  ? "Save to My Designs"
+                  : "Log in to Save Designs"}
             </Button>
             <Button
               onClick={handleSave}
-              disabled={!isValid || isLoadingDesign}
+              disabled={
+                !isValid ||
+                isLoadingDesign ||
+                editorOutOfStock ||
+                editorReachedCartLimit
+              }
               className="w-full h-10 rounded-lg bg-zinc-900 dark:bg-white hover:bg-zinc-800 dark:hover:bg-zinc-100 text-white dark:text-zinc-900 text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed gap-2"
             >
               <ShoppingCart className="h-4 w-4" />
