@@ -565,7 +565,7 @@ export function ProductModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-md flex items-center justify-center z-50 p-4">
+    <div className="fixed inset-0 !m-0 bg-black/60 backdrop-blur-md flex items-center justify-center z-50 p-4">
       <div className="bg-card rounded-2xl border border-border shadow-2xl w-full max-w-3xl max-h-[95vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-start justify-between p-8 border-b border-border bg-gradient-to-r from-primary/5 to-transparent">

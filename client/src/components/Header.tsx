@@ -34,6 +34,31 @@ interface HeaderProps {
   activeNav?: string;
 }
 
+const getOrderNotificationKeys = (uid: string) => ({
+  seenSignatureKey: `orders:seenSignature:${uid}`,
+  unreadFlagKey: `dashboard:ordersUnread:${uid}`,
+});
+
+const ORDERS_NOTIFICATION_EVENT = "orders-notification-updated";
+
+const buildOrderSignature = (
+  orders: Array<{
+    id: number;
+    status: string;
+    created_at?: string;
+    paid_at?: string | null;
+    shipped_at?: string | null;
+    delivered_at?: string | null;
+  }>,
+) =>
+  orders
+    .map(
+      (order) =>
+        `${order.id}:${order.status}:${order.created_at || ""}:${order.paid_at || ""}:${order.shipped_at || ""}:${order.delivered_at || ""}`,
+    )
+    .sort()
+    .join("|");
+
 const Header: React.FC<HeaderProps> = ({ activeNav }) => {
   const { cartItems, removeFromCart, updateQuantity } = useCart();
   const { wishlistItems } = useWishlist();
@@ -51,6 +76,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
   const [categories, setCategories] = useState<Category[]>([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [hasUnseenOrders, setHasUnseenOrders] = useState(false);
   const [updatingCartItems, setUpdatingCartItems] = useState<Set<string>>(new Set());
   const [isDark, setIsDark] = useState(() => {
     if (typeof window !== "undefined") {
@@ -99,6 +125,77 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
 
     loadProducts();
   }, []);
+
+  useEffect(() => {
+    if (authLoading) {
+      return;
+    }
+
+    const uid = user?.uid;
+    if (!uid) {
+      setHasUnseenOrders(false);
+      return;
+    }
+
+    let cancelled = false;
+
+    const syncUnreadOrders = async () => {
+      try {
+        const orders = await apiService.getOrders();
+        if (cancelled) return;
+
+        const signature = buildOrderSignature(orders);
+        const { seenSignatureKey, unreadFlagKey } = getOrderNotificationKeys(uid);
+
+        const forcedUnread = window.localStorage.getItem(unreadFlagKey) === "1";
+        if (forcedUnread) {
+          setHasUnseenOrders(true);
+          return;
+        }
+
+        const seenSignature = window.localStorage.getItem(seenSignatureKey);
+        if (seenSignature === null) {
+          // Initialize baseline for existing users.
+          window.localStorage.setItem(seenSignatureKey, signature);
+          setHasUnseenOrders(false);
+          return;
+        }
+
+        setHasUnseenOrders(seenSignature !== signature);
+      } catch (error) {
+        if (!cancelled) {
+          console.error("Error checking unread order notifications:", error);
+        }
+      }
+    };
+
+    syncUnreadOrders();
+
+    const intervalId = window.setInterval(syncUnreadOrders, 15000);
+    const handleWindowFocus = () => {
+      syncUnreadOrders();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        syncUnreadOrders();
+      }
+    };
+    const handleOrdersNotificationUpdated = () => {
+      syncUnreadOrders();
+    };
+
+    window.addEventListener("focus", handleWindowFocus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener(ORDERS_NOTIFICATION_EVENT, handleOrdersNotificationUpdated);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", handleWindowFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener(ORDERS_NOTIFICATION_EVENT, handleOrdersNotificationUpdated);
+    };
+  }, [user?.uid, authLoading]);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -475,6 +572,9 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                     >
                       <User className="size-4" />
                       <span className="text-sm font-medium">Dashboard</span>
+                      {hasUnseenOrders && (
+                        <span className="ml-auto size-2 rounded-full bg-red-500" />
+                      )}
                     </Link>
                     {!user?.emailVerified && (
                       <button
@@ -632,10 +732,13 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                 <>
                   <Link
                     to="/dashboard"
-                    className="flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-card border border-border text-sm font-medium hover:bg-primary/10 transition-colors"
+                    className="relative flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-card border border-border text-sm font-medium hover:bg-primary/10 transition-colors"
                   >
                     <User className="size-4" />
                     Dashboard
+                    {hasUnseenOrders && (
+                      <span className="absolute top-1.5 right-2 size-2 rounded-full bg-red-500" />
+                    )}
                   </Link>
                   {!user?.emailVerified && (
                     <button

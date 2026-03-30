@@ -586,9 +586,23 @@ class UserAddressCreateUpdateSerializer(serializers.ModelSerializer):
     
     def validate(self, data):
         """Additional validation"""
-        # Ensure required fields
+        # Ensure required fields for both create and partial update.
+        # On PATCH, missing fields should fall back to existing instance values.
         required_fields = ['recipient_name', 'phone', 'street_address', 'barangay', 'city', 'region', 'postal_code']
+
+        def get_field_value(field_name):
+            if field_name in data:
+                return data.get(field_name)
+            if self.instance is not None:
+                return getattr(self.instance, field_name, None)
+            return None
+
         for field in required_fields:
-            if not data.get(field):
+            value = get_field_value(field)
+            if isinstance(value, str):
+                value = value.strip()
+
+            if not value:
                 raise serializers.ValidationError({field: f"{field.replace('_', ' ').title()} is required."})
+
         return data

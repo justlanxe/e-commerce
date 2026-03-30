@@ -779,7 +779,7 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
 
     return (
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+        className="fixed inset-0 !m-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
         onClick={(e) => {
           // Close modal when clicking on backdrop
           if (e.target === e.currentTarget) {

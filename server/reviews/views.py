@@ -1,10 +1,15 @@
+import os
+import uuid
+
+from django.core.files.storage import default_storage
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
+from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 from orders.models import OrderItem
 from products.models import Product
-from .models import Review
+from .models import Review, ReviewLike
 from .serializers import ReviewSerializer, ReviewCreateSerializer, ReviewUpdateSerializer
 
 
@@ -24,7 +29,11 @@ class ReviewViewSet(viewsets.GenericViewSet):
     
     def get_queryset(self):
         """Filter reviews, optionally by product (supports slug or ID)"""
-        queryset = Review.objects.filter(is_approved=True).select_related('user', 'product', 'order_item')
+        queryset = Review.objects.filter(is_approved=True).select_related(
+            'user',
+            'product',
+            'order_item',
+        ).prefetch_related('likes')
         product_identifier = self.request.query_params.get('product_id')
         if product_identifier:
             # Try to resolve slug to product ID
@@ -45,17 +54,21 @@ class ReviewViewSet(viewsets.GenericViewSet):
     def list(self, request):
         """List reviews (public). Filter by ?product_id=<id>"""
         queryset = self.get_queryset()
-        serializer = ReviewSerializer(queryset, many=True)
+        serializer = ReviewSerializer(queryset, many=True, context={'request': request})
         return Response(serializer.data)
     
     def retrieve(self, request, pk=None):
         """Get a specific review"""
         try:
-            review = Review.objects.get(pk=pk, is_approved=True)
+            review = Review.objects.select_related(
+                'user',
+                'product',
+                'order_item',
+            ).prefetch_related('likes').get(pk=pk, is_approved=True)
         except Review.DoesNotExist:
             return Response({'error': 'Review not found'}, status=status.HTTP_404_NOT_FOUND)
         
-        serializer = ReviewSerializer(review)
+        serializer = ReviewSerializer(review, context={'request': request})
         return Response(serializer.data)
     
     def create(self, request):
@@ -78,7 +91,7 @@ class ReviewViewSet(viewsets.GenericViewSet):
             image_url=serializer.validated_data.get('image_url', ''),
         )
         
-        response_serializer = ReviewSerializer(review)
+        response_serializer = ReviewSerializer(review, context={'request': request})
         return Response(response_serializer.data, status=status.HTTP_201_CREATED)
     
     def update(self, request, pk=None):
@@ -96,7 +109,7 @@ class ReviewViewSet(viewsets.GenericViewSet):
             setattr(review, field, value)
         review.save()
         
-        response_serializer = ReviewSerializer(review)
+        response_serializer = ReviewSerializer(review, context={'request': request})
         return Response(response_serializer.data)
     
     def destroy(self, request, pk=None):
@@ -116,8 +129,11 @@ class ReviewViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=['get'], url_path='my-reviews')
     def my_reviews(self, request):
         """Get all reviews by the authenticated user"""
-        reviews = Review.objects.filter(user=request.user).select_related('product', 'order_item')
-        serializer = ReviewSerializer(reviews, many=True)
+        reviews = Review.objects.filter(user=request.user).select_related(
+            'product',
+            'order_item',
+        ).prefetch_related('likes')
+        serializer = ReviewSerializer(reviews, many=True, context={'request': request})
         return Response(serializer.data)
     
     @action(detail=False, methods=['get'], url_path='reviewable')
@@ -137,13 +153,80 @@ class ReviewViewSet(viewsets.GenericViewSet):
         
         serializer = OrderItemSerializer(reviewable, many=True)
         return Response(serializer.data)
+
+    @action(
+        detail=False,
+        methods=['post'],
+        url_path='upload-image',
+        parser_classes=[MultiPartParser, FormParser],
+    )
+    def upload_image(self, request):
+        """Upload an optional review image and return its public URL."""
+        image = request.FILES.get('image')
+
+        if not image:
+            return Response(
+                {'error': 'Image file is required.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        content_type = getattr(image, 'content_type', '') or ''
+        if not content_type.startswith('image/'):
+            return Response(
+                {'error': 'Only image files are allowed.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        max_size = 5 * 1024 * 1024
+        if image.size > max_size:
+            return Response(
+                {'error': 'Image must be 5MB or smaller.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        extension = os.path.splitext(image.name)[1].lower() or '.jpg'
+        file_name = f"reviews/{request.user.id}/{uuid.uuid4().hex}{extension}"
+        saved_path = default_storage.save(file_name, image)
+        image_url = request.build_absolute_uri(default_storage.url(saved_path))
+
+        return Response({'image_url': image_url}, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['post'], url_path='like')
+    def like_review(self, request, pk=None):
+        """Toggle like/unlike on a review."""
+        try:
+            review = Review.objects.get(pk=pk, is_approved=True)
+        except Review.DoesNotExist:
+            return Response({'error': 'Review not found'}, status=status.HTTP_404_NOT_FOUND)
+
+        existing_like = ReviewLike.objects.filter(review=review, user=request.user).first()
+        if existing_like:
+            existing_like.delete()
+            liked = False
+        else:
+            ReviewLike.objects.create(review=review, user=request.user)
+            liked = True
+
+        likes_count = ReviewLike.objects.filter(review=review).count()
+        return Response(
+            {
+                'liked': liked,
+                'liked_by_current_user': liked,
+                'likes_count': likes_count,
+            },
+            status=status.HTTP_200_OK,
+        )
     
     # Admin-only actions
     @action(detail=False, methods=['get'], url_path='admin/all', permission_classes=[IsAdminUser])
     def list_all_reviews(self, request):
         """Get all reviews (including unapproved) for admin management"""
-        queryset = Review.objects.all().select_related('user', 'product', 'order_item').order_by('-created_at')
-        serializer = ReviewSerializer(queryset, many=True)
+        queryset = Review.objects.all().select_related(
+            'user',
+            'product',
+            'order_item',
+        ).prefetch_related('likes').order_by('-created_at')
+        serializer = ReviewSerializer(queryset, many=True, context={'request': request})
         return Response(serializer.data)
     
     @action(detail=True, methods=['post'], url_path='admin/approve', permission_classes=[IsAdminUser])
@@ -157,7 +240,7 @@ class ReviewViewSet(viewsets.GenericViewSet):
         review.is_approved = True
         review.save()
         
-        serializer = ReviewSerializer(review)
+        serializer = ReviewSerializer(review, context={'request': request})
         return Response(serializer.data)
     
     @action(detail=True, methods=['post'], url_path='admin/reject', permission_classes=[IsAdminUser])
@@ -171,5 +254,5 @@ class ReviewViewSet(viewsets.GenericViewSet):
         review.is_approved = False
         review.save()
         
-        serializer = ReviewSerializer(review)
+        serializer = ReviewSerializer(review, context={'request': request})
         return Response(serializer.data)

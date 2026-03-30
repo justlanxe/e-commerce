@@ -5,6 +5,7 @@ import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
 import { Spinner } from "../../components/ui/Loading";
 import api, { apiService } from "../../services/api";
+import type { ReviewResponse } from "../../services/api";
 
 interface Product {
   id: number;
@@ -95,6 +96,12 @@ const AllProductsPage = () => {
   const [variantsData, setVariantsData] = useState<
     Record<number, ProductVariant[]>
   >({});
+  const [productReviewsData, setProductReviewsData] = useState<
+    Record<number, ReviewResponse[]>
+  >({});
+  const [loadingReviewProductId, setLoadingReviewProductId] = useState<
+    number | null
+  >(null);
 
   const [editingProductId, setEditingProductId] = useState<number | null>(null);
   const [editFormData, setEditFormData] = useState<Partial<Product>>({});
@@ -179,6 +186,24 @@ const AllProductsPage = () => {
     [variantsData],
   );
 
+  const loadProductReviews = useCallback(
+    async (productId: number) => {
+      setLoadingReviewProductId(productId);
+      try {
+        const reviews = await apiService.reviews.getByProduct(productId);
+        setProductReviewsData((prev) => ({ ...prev, [productId]: reviews }));
+      } catch (err: unknown) {
+        console.error("Failed to fetch product reviews", err);
+        setError("Unable to load reviews for this product");
+      } finally {
+        setLoadingReviewProductId((current) =>
+          current === productId ? null : current,
+        );
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     void fetchProducts();
   }, [fetchProducts]);
@@ -222,8 +247,13 @@ const AllProductsPage = () => {
     const nextId = expandedProductId === productId ? null : productId;
     setExpandedProductId(nextId);
     if (nextId) {
-      await loadVariants(nextId);
+      await Promise.all([loadVariants(nextId), loadProductReviews(nextId)]);
     }
+  };
+
+  const renderReviewStars = (rating: number) => {
+    const safeRating = Math.max(0, Math.min(5, rating));
+    return `${"★".repeat(safeRating)}${"☆".repeat(5 - safeRating)}`;
   };
 
   const handleToggleSelect = (productId: number) => {
@@ -1175,6 +1205,57 @@ const AllProductsPage = () => {
                                   one.
                                 </div>
                               )}
+
+                              <div className="rounded-lg border border-border/80 bg-card p-4">
+                                <h4 className="text-sm font-semibold text-foreground mb-3">
+                                  Recent Customer Reviews
+                                </h4>
+
+                                {loadingReviewProductId === product.id ? (
+                                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                    <Spinner size="sm" />
+                                    Loading reviews...
+                                  </div>
+                                ) : (productReviewsData[product.id] || [])
+                                    .length === 0 ? (
+                                  <p className="text-xs text-muted-foreground">
+                                    No reviews yet for this product.
+                                  </p>
+                                ) : (
+                                  <div className="space-y-3">
+                                    {(productReviewsData[product.id] || [])
+                                      .slice(0, 5)
+                                      .map((review) => (
+                                        <div
+                                          key={review.id}
+                                          className="rounded-md border border-border/70 bg-muted/30 px-3 py-2"
+                                        >
+                                          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                                            <p className="text-xs font-medium text-foreground">
+                                              {review.user_display_name}
+                                            </p>
+                                            <div className="flex items-center gap-2">
+                                              <span className="text-[11px] text-amber-500">
+                                                {renderReviewStars(review.rating)}
+                                              </span>
+                                              <span className="text-[11px] text-muted-foreground">
+                                                {review.rating}/5
+                                              </span>
+                                            </div>
+                                          </div>
+                                          {review.title ? (
+                                            <p className="text-xs font-semibold text-foreground mt-1">
+                                              {review.title}
+                                            </p>
+                                          ) : null}
+                                          <p className="text-xs text-muted-foreground mt-1">
+                                            {review.comment}
+                                          </p>
+                                        </div>
+                                      ))}
+                                  </div>
+                                )}
+                              </div>
                             </div>
                           </td>
                         </tr>

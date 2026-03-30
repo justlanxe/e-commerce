@@ -91,7 +91,7 @@ export function AdminSidebar({ activeSection, onSectionChange }: SidebarProps) {
       {/* Mobile Overlay */}
       {isMobileOpen && (
         <div
-          className="lg:hidden fixed inset-0 bg-black/50 backdrop-blur-sm z-40 transition-opacity"
+          className="lg:hidden fixed inset-0 !m-0 bg-black/50 backdrop-blur-sm z-40 transition-opacity"
           onClick={() => setIsMobileOpen(false)}
         />
       )}

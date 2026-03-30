@@ -712,6 +712,12 @@ const Checkout: React.FC = () => {
           "info",
         );
       }
+
+      if (user?.uid) {
+        const unreadFlagKey = `dashboard:ordersUnread:${user.uid}`;
+        window.localStorage.setItem(unreadFlagKey, "1");
+      }
+
       navigate("/dashboard");
     } catch (err: unknown) {
       console.error("[Checkout] Order error:", err);

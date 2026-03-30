@@ -15,7 +15,7 @@ import {
   AlertCircle,
   Settings,
 } from "lucide-react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import OrderTabs from "../components/OrderTabs";
@@ -24,6 +24,7 @@ import Avatar from "../components/Avatar";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiService } from "../services/api";
+import { auth } from "../config/firebase";
 
 interface SavedDesign {
   id: number;
@@ -35,8 +36,34 @@ interface SavedDesign {
   is_draft: boolean;
 }
 
+const getOrderNotificationKeys = (uid: string) => ({
+  seenSignatureKey: `orders:seenSignature:${uid}`,
+  unreadFlagKey: `dashboard:ordersUnread:${uid}`,
+});
+
+const ORDERS_NOTIFICATION_EVENT = "orders-notification-updated";
+
+const buildOrderSignature = (
+  orders: Array<{
+    id: number;
+    status: string;
+    created_at?: string;
+    paid_at?: string | null;
+    shipped_at?: string | null;
+    delivered_at?: string | null;
+  }>,
+) =>
+  orders
+    .map(
+      (order) =>
+        `${order.id}:${order.status}:${order.created_at || ""}:${order.paid_at || ""}:${order.shipped_at || ""}:${order.delivered_at || ""}`,
+    )
+    .sort()
+    .join("|");
+
 export default function Dashboard() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, signOut, resetPassword, loading } = useAuth();
   const { addToast } = useToast();
   const userId = user?.uid;
@@ -46,6 +73,7 @@ export default function Dashboard() {
   const [designs, setDesigns] = useState<SavedDesign[]>([]);
   const [loadingDesigns, setLoadingDesigns] = useState(false);
   const [designsError, setDesignsError] = useState<string | null>(null);
+  const [hasUnseenOrders, setHasUnseenOrders] = useState(false);
   const [deletingDesignId, setDeletingDesignId] = useState<number | null>(null);
   const [deletingDesignLoading, setDeletingDesignLoading] = useState(false);
   const [sendingPasswordReset, setSendingPasswordReset] = useState(false);
@@ -98,6 +126,87 @@ export default function Dashboard() {
       fetchDesigns();
     }
   }, [activeTab, loading, fetchDesigns]);
+
+  const fetchOrdersNotificationState = useCallback(async () => {
+    if (loading || !userId) {
+      setHasUnseenOrders(false);
+      return;
+    }
+
+    try {
+      const orders = await apiService.getOrders();
+      const signature = buildOrderSignature(orders);
+      const { seenSignatureKey, unreadFlagKey } = getOrderNotificationKeys(userId);
+
+      if (activeTab === "orders") {
+        window.localStorage.setItem(seenSignatureKey, signature);
+        window.localStorage.removeItem(unreadFlagKey);
+        setHasUnseenOrders(false);
+        window.dispatchEvent(new Event(ORDERS_NOTIFICATION_EVENT));
+        return;
+      }
+
+      const forcedUnread = window.localStorage.getItem(unreadFlagKey) === "1";
+      if (forcedUnread) {
+        setHasUnseenOrders(true);
+        return;
+      }
+
+      const storedSeenSignature = window.localStorage.getItem(seenSignatureKey);
+
+      if (storedSeenSignature === null) {
+        // Initialize seen state for existing users to avoid a false unread badge.
+        window.localStorage.setItem(seenSignatureKey, signature);
+        setHasUnseenOrders(false);
+        return;
+      }
+
+      setHasUnseenOrders(storedSeenSignature !== signature);
+    } catch (error) {
+      console.error("Error loading orders notification state:", error);
+    }
+  }, [loading, userId, activeTab]);
+
+  useEffect(() => {
+    fetchOrdersNotificationState();
+  }, [fetchOrdersNotificationState]);
+
+  useEffect(() => {
+    if (activeTab === "orders") {
+      setHasUnseenOrders(false);
+      fetchOrdersNotificationState();
+    }
+  }, [activeTab, fetchOrdersNotificationState]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get("emailChanged") !== "success") {
+      return;
+    }
+
+    const updatedEmail = params.get("email");
+
+    const refreshEmailState = async () => {
+      try {
+        if (auth.currentUser) {
+          await auth.currentUser.reload();
+          await auth.currentUser.getIdToken(true);
+        }
+        addToast(
+          updatedEmail
+            ? `Email changed and verified: ${updatedEmail}`
+            : "Email changed and verified successfully.",
+          "success",
+        );
+      } catch {
+        addToast("Email was changed, but profile refresh failed. Please reload.", "error");
+      } finally {
+        navigate("/dashboard", { replace: true });
+      }
+    };
+
+    refreshEmailState();
+  }, [location.search, addToast, navigate]);
 
   const handleLogout = async () => {
     try {
@@ -215,7 +324,7 @@ export default function Dashboard() {
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-2 px-4 md:px-6 py-4 font-medium border-b-2 transition-all whitespace-nowrap ${
+                  className={`relative flex items-center gap-2 px-4 md:px-6 py-4 font-medium border-b-2 transition-all whitespace-nowrap ${
                     activeTab === tab.id
                       ? "border-primary text-primary"
                       : "border-transparent text-muted-foreground hover:text-foreground hover:border-border"
@@ -223,6 +332,12 @@ export default function Dashboard() {
                 >
                   <tab.icon className="w-4 h-4" />
                   <span className="hidden sm:inline">{tab.label}</span>
+                  {tab.id === "orders" && hasUnseenOrders && (
+                    <span
+                      className="absolute top-3 right-2 size-2 rounded-full bg-red-500"
+                      aria-label="New orders"
+                    />
+                  )}
                 </button>
               ))}
             </div>
@@ -419,7 +534,7 @@ export default function Dashboard() {
 
       {/* Delete Confirmation Modal */}
       {deletingDesignId && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 !m-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
           <div className="bg-card border border-border rounded-2xl p-6 md:p-8 max-w-sm w-full animate-scaleIn">
             <div className="size-12 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center mx-auto mb-4">
               <Trash2 className="w-6 h-6 text-red-500" />

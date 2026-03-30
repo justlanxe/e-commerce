@@ -8,7 +8,7 @@ import { useWishlist } from "../context/WishlistContext";
 import { useToast } from "../context/ToastContext";
 import { apiService } from "../services/api";
 import type { Product as ProductType, ReviewResponse } from "../services/api";
-import { Star, MessageSquare, Heart } from "lucide-react";
+import { Star, MessageSquare, Heart, X } from "lucide-react";
 
 const Product: React.FC = () => {
   const { productSlug = "" } = useParams<{ productSlug: string }>();
@@ -29,6 +29,8 @@ const Product: React.FC = () => {
   const [selectedDesignType, setSelectedDesignType] =
     useState<string>("pre-made");
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+  const [selectedReviewImage, setSelectedReviewImage] = useState<string | null>(null);
+  const [likingReviewId, setLikingReviewId] = useState<number | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [isAddingToCart, setIsAddingToCart] = useState(false);
 
@@ -238,6 +240,71 @@ const Product: React.FC = () => {
       month: "long",
       day: "numeric",
     });
+  };
+
+  const handleToggleReviewLike = async (reviewId: number) => {
+    const currentReview = reviews.find((review) => review.id === reviewId);
+    if (!currentReview) return;
+
+    const optimisticLiked = !Boolean(currentReview.liked_by_current_user);
+    const currentLikes = Number(currentReview.likes_count || 0);
+    const optimisticLikes = Math.max(0, currentLikes + (optimisticLiked ? 1 : -1));
+
+    setLikingReviewId(reviewId);
+    setReviews((prevReviews) =>
+      prevReviews.map((review) =>
+        review.id === reviewId
+          ? {
+              ...review,
+              liked_by_current_user: optimisticLiked,
+              likes_count: optimisticLikes,
+            }
+          : review,
+      ),
+    );
+
+    try {
+      const response = await apiService.reviews.toggleLike(reviewId);
+      setReviews((prevReviews) =>
+        prevReviews.map((review) =>
+          review.id === reviewId
+            ? {
+                ...review,
+                liked_by_current_user: response.liked_by_current_user,
+                likes_count: response.likes_count,
+              }
+            : review,
+        ),
+      );
+    } catch (error: unknown) {
+      setReviews((prevReviews) =>
+        prevReviews.map((review) =>
+          review.id === reviewId
+            ? {
+                ...review,
+                liked_by_current_user: Boolean(currentReview.liked_by_current_user),
+                likes_count: currentLikes,
+              }
+            : review,
+        ),
+      );
+
+      const status =
+        typeof error === "object" &&
+        error !== null &&
+        "response" in error &&
+        typeof (error as { response?: { status?: number } }).response?.status === "number"
+          ? (error as { response?: { status?: number } }).response?.status
+          : undefined;
+
+      if (status === 401) {
+        addToast("Please log in to like reviews.", "error");
+      } else {
+        addToast("Failed to update review like.", "error");
+      }
+    } finally {
+      setLikingReviewId(null);
+    }
   };
 
   if (loading) {
@@ -837,15 +904,41 @@ const Product: React.FC = () => {
                     {review.comment}
                   </p>
 
-                  {review.image_url && (
-                    <div className="mt-4">
-                      <img
-                        src={review.image_url}
-                        alt="Review photo"
-                        className="max-w-[200px] rounded-lg border border-border"
+                  <div className="mt-4 flex items-end justify-between gap-3">
+                    {review.image_url ? (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedReviewImage(review.image_url)}
+                        className="group"
+                        aria-label="View review photo"
+                      >
+                        <img
+                          src={review.image_url}
+                          alt="Review photo"
+                          className="h-20 w-20 rounded-lg border border-border object-cover transition-all duration-200 group-hover:scale-105 group-hover:border-primary"
+                        />
+                      </button>
+                    ) : (
+                      <div />
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleReviewLike(review.id)}
+                      disabled={likingReviewId === review.id}
+                      className="inline-flex items-center gap-2 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted transition-all disabled:opacity-50"
+                      aria-label="Like this review"
+                    >
+                      <Heart
+                        className={`h-4 w-4 ${
+                          review.liked_by_current_user
+                            ? "fill-red-500 text-red-500"
+                            : "text-muted-foreground"
+                        }`}
                       />
-                    </div>
-                  )}
+                      <span>{review.likes_count || 0}</span>
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -911,6 +1004,28 @@ const Product: React.FC = () => {
           </section>
         )}
       </section>
+
+      {selectedReviewImage && (
+        <div
+          className="fixed inset-0 !m-0 z-[120] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setSelectedReviewImage(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setSelectedReviewImage(null)}
+            className="absolute top-4 right-4 inline-flex items-center justify-center rounded-full bg-black/50 p-2 text-white hover:bg-black/70 transition-colors"
+            aria-label="Close image preview"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={selectedReviewImage}
+            alt="Full review photo"
+            className="max-h-[90vh] max-w-[92vw] rounded-xl object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
 
       <Footer />
     </div>

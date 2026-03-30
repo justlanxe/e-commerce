@@ -43,6 +43,9 @@ urlpatterns = [
     path('api/auth/sync-profile/', views.sync_user_profile, name='sync_user_profile'),
     path('api/auth/profile/', views.get_user_profile, name='get_user_profile'),
     path('api/auth/profile/avatar/', views.upload_profile_avatar, name='upload_profile_avatar'),
+    path('api/auth/check-email-availability/', views.check_email_availability, name='check_email_availability'),
+    path('api/auth/email-change/request/', views.request_email_change_verification, name='request_email_change_verification'),
+    path('api/auth/email-change/confirm/', views.confirm_email_change, name='confirm_email_change'),
 
     # Admin user management endpoints
     path('api/admin/users/', views.admin_users, name='admin_users'),

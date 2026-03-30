@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { X, MapPin, Loader2, ChevronDown } from "lucide-react";
 import {
   getRegions,
@@ -27,6 +27,43 @@ export default function AddressModal({
   editingAddress,
   onSave,
 }: AddressModalProps) {
+  const extractLocalPhoneDigits = (value: string) => {
+    const digitsOnly = value.replace(/\D/g, "");
+    let localDigits = digitsOnly;
+
+    if (localDigits.startsWith("63")) {
+      localDigits = localDigits.slice(2);
+    }
+    if (localDigits.startsWith("0")) {
+      localDigits = localDigits.slice(1);
+    }
+
+    return localDigits.slice(0, 10);
+  };
+
+  const toE164Phone = (value: string) => {
+    const localDigits = extractLocalPhoneDigits(value);
+    return localDigits ? `+63${localDigits}` : "";
+  };
+
+  const formatPhoneDisplay = (value: string) => {
+    const localDigits = extractLocalPhoneDigits(value);
+    if (!localDigits) return "+63";
+
+    const part1 = localDigits.slice(0, 3);
+    const part2 = localDigits.slice(3, 7);
+    const part3 = localDigits.slice(7, 10);
+
+    let formatted = `+63 ${part1}`;
+    if (part2) formatted += ` ${part2}`;
+    if (part3) formatted += ` ${part3}`;
+
+    return formatted;
+  };
+
+  const isValidPhoneInput = (value: string) =>
+    extractLocalPhoneDigits(value).length === 10;
+
   const [formData, setFormData] = useState<UserAddressInput>({
     label: "home",
     recipient_name: "",
@@ -56,6 +93,10 @@ export default function AddressModal({
   const [loadingCities, setLoadingCities] = useState(false);
   const [_loadingBarangays, setLoadingBarangays] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+
+  const formRef = useRef<HTMLFormElement>(null);
+  const phoneInputRef = useRef<HTMLInputElement>(null);
 
   // Load regions on mount
   useEffect(() => {
@@ -71,10 +112,11 @@ export default function AddressModal({
   // Populate form when editing
   useEffect(() => {
     if (isOpen && editingAddress) {
+      setSubmitAttempted(false);
       setFormData({
         label: editingAddress.label,
         recipient_name: editingAddress.recipient_name,
-        phone: editingAddress.phone,
+        phone: toE164Phone(editingAddress.phone),
         street_address: editingAddress.street_address,
         barangay: editingAddress.barangay,
         city: editingAddress.city,
@@ -126,6 +168,7 @@ export default function AddressModal({
           .finally(() => setLoadingBarangays(false));
       }
     } else if (isOpen && !editingAddress) {
+      setSubmitAttempted(false);
       // Reset for new address
       setFormData({
         label: "home",
@@ -236,9 +279,56 @@ export default function AddressModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    setSubmitAttempted(true);
+
+    const localPhoneDigits = extractLocalPhoneDigits(formData.phone);
+    const phoneValue = isValidPhoneInput(formData.phone) ? `+63${localPhoneDigits}` : "";
+
+    if (phoneInputRef.current) {
+      phoneInputRef.current.setCustomValidity(
+        phoneValue ? "" : "Please enter a valid phone number (e.g. +63 933 3288 897).",
+      );
+    }
+
+    const provinceRequired = !!formData.region_code && !isNCR(formData.region_code);
+    const hasValidationError =
+      !formData.recipient_name.trim() ||
+      !phoneValue ||
+      !formData.region_code ||
+      (provinceRequired && !formData.province_code) ||
+      !formData.city_code ||
+      !formData.barangay.trim() ||
+      !formData.street_address.trim() ||
+      !formData.postal_code.trim();
+
+    if (hasValidationError) {
+      if (formRef.current) {
+        formRef.current.reportValidity();
+
+        const firstInvalidField = formRef.current.querySelector<HTMLElement>(
+          "input:invalid, select:invalid, textarea:invalid",
+        );
+
+        if (firstInvalidField) {
+          firstInvalidField.scrollIntoView({ behavior: "smooth", block: "center" });
+          window.setTimeout(() => {
+            if (firstInvalidField instanceof HTMLElement) {
+              firstInvalidField.focus({ preventScroll: true });
+            }
+          }, 120);
+        }
+      }
+      return;
+    }
+
     setSaving(true);
     try {
-      await onSave(formData);
+      await onSave({
+        ...formData,
+        phone: phoneValue,
+      });
+      setSubmitAttempted(false);
       onClose();
     } catch (error) {
       console.error("Error saving address:", error);
@@ -255,8 +345,31 @@ export default function AddressModal({
   const inputClasses =
     "w-full h-11 px-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary placeholder:text-muted-foreground";
 
+  const invalidFieldClasses =
+    "border-red-500 dark:border-red-500 focus:border-red-500 focus:ring-red-500/30";
+
+  const handlePhoneChange = (value: string) => {
+    if (phoneInputRef.current) {
+      phoneInputRef.current.setCustomValidity("");
+    }
+
+    setFormData((prev) => ({
+      ...prev,
+      phone: toE164Phone(value),
+    }));
+  };
+
+  const handleInvalidCapture = (e: React.FormEvent<HTMLFormElement>) => {
+    setSubmitAttempted(true);
+
+    const invalidField = e.target as HTMLElement;
+    if (invalidField && invalidField.scrollIntoView) {
+      invalidField.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  };
+
   return (
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+    <div className="fixed inset-0 !m-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
       <div className="bg-card border border-border rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col animate-scaleIn">
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-border">
@@ -277,7 +390,13 @@ export default function AddressModal({
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6">
+        <form
+          id="address-form"
+          ref={formRef}
+          onSubmit={handleSubmit}
+          onInvalidCapture={handleInvalidCapture}
+          className="flex-1 overflow-y-auto p-6"
+        >
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {/* Label */}
             <div className="space-y-1.5">
@@ -314,7 +433,11 @@ export default function AddressModal({
                   setFormData({ ...formData, recipient_name: e.target.value })
                 }
                 placeholder="Full name"
-                className={inputClasses}
+                className={`${inputClasses} ${
+                  submitAttempted && !formData.recipient_name.trim()
+                    ? invalidFieldClasses
+                    : ""
+                }`}
                 required
               />
             </div>
@@ -325,13 +448,23 @@ export default function AddressModal({
                 Phone Number <span className="text-red-500">*</span>
               </label>
               <input
-                type="tel"
-                value={formData.phone}
-                onChange={(e) =>
-                  setFormData({ ...formData, phone: e.target.value })
-                }
-                placeholder="+63 912 345 6789"
-                className={inputClasses}
+                ref={phoneInputRef}
+                type="text"
+                value={formatPhoneDisplay(formData.phone)}
+                onChange={(e) => handlePhoneChange(e.target.value)}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  const pasted = e.clipboardData.getData("text");
+                  handlePhoneChange(pasted);
+                }}
+                inputMode="numeric"
+                maxLength={16}
+                placeholder="+63 933 3288 897"
+                className={`${inputClasses} ${
+                  submitAttempted && !isValidPhoneInput(formData.phone)
+                    ? invalidFieldClasses
+                    : ""
+                }`}
                 required
               />
             </div>
@@ -346,7 +479,11 @@ export default function AddressModal({
                   value={formData.region_code}
                   onChange={(e) => handleRegionChange(e.target.value)}
                   disabled={loadingRegions}
-                  className={selectClasses}
+                  className={`${selectClasses} ${
+                    submitAttempted && !formData.region_code
+                      ? invalidFieldClasses
+                      : ""
+                  }`}
                   required
                 >
                   <option value="">Select Region</option>
@@ -377,7 +514,11 @@ export default function AddressModal({
                     value={formData.province_code}
                     onChange={(e) => handleProvinceChange(e.target.value)}
                     disabled={loadingProvinces || provinces.length === 0}
-                    className={selectClasses}
+                    className={`${selectClasses} ${
+                      submitAttempted && !formData.province_code
+                        ? invalidFieldClasses
+                        : ""
+                    }`}
                     required
                   >
                     <option value="">Select Province</option>
@@ -408,7 +549,11 @@ export default function AddressModal({
                   value={formData.city_code}
                   onChange={(e) => handleCityChange(e.target.value)}
                   disabled={loadingCities || cities.length === 0}
-                  className={selectClasses}
+                  className={`${selectClasses} ${
+                    submitAttempted && !formData.city_code
+                      ? invalidFieldClasses
+                      : ""
+                  }`}
                   required
                 >
                   <option value="">Select City / Municipality</option>
@@ -440,7 +585,11 @@ export default function AddressModal({
                   setFormData({ ...formData, barangay: e.target.value })
                 }
                 placeholder="Enter barangay"
-                className={inputClasses}
+                className={`${inputClasses} ${
+                  submitAttempted && !formData.barangay.trim()
+                    ? invalidFieldClasses
+                    : ""
+                }`}
                 required
                 list="barangay-suggestions"
               />
@@ -465,7 +614,11 @@ export default function AddressModal({
                   setFormData({ ...formData, street_address: e.target.value })
                 }
                 placeholder="House/Unit No., Street, Building"
-                className={inputClasses}
+                className={`${inputClasses} ${
+                  submitAttempted && !formData.street_address.trim()
+                    ? invalidFieldClasses
+                    : ""
+                }`}
                 required
               />
             </div>
@@ -483,7 +636,11 @@ export default function AddressModal({
                 }
                 placeholder="e.g. 1000"
                 maxLength={4}
-                className={inputClasses}
+                className={`${inputClasses} ${
+                  submitAttempted && !formData.postal_code.trim()
+                    ? invalidFieldClasses
+                    : ""
+                }`}
                 required
               />
             </div>
@@ -534,7 +691,8 @@ export default function AddressModal({
             Cancel
           </button>
           <button
-            onClick={handleSubmit}
+            type="submit"
+            form="address-form"
             disabled={saving}
             className="flex-1 h-11 rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
           >

@@ -16,7 +16,7 @@ import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiService, type UserAddress, type UserAddressInput, type OrderResponse } from "../services/api";
 import { auth } from "../config/firebase";
-import { updateProfile } from "firebase/auth";
+import { updateProfile, verifyBeforeUpdateEmail } from "firebase/auth";
 import AddressModal from "./AddressModal";
 import Avatar from "./Avatar";
 
@@ -59,8 +59,13 @@ export default function ProfileInfo() {
   const [updatingProfile, setUpdatingProfile] = useState(false);
   const [firstNameError, setFirstNameError] = useState("");
   const [lastNameError, setLastNameError] = useState("");
+  const [showEmailChangeForm, setShowEmailChangeForm] = useState(false);
+  const [newEmail, setNewEmail] = useState("");
+  const [newEmailError, setNewEmailError] = useState("");
+  const [sendingEmailChangeVerification, setSendingEmailChangeVerification] = useState(false);
 
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const newEmailInputRef = useRef<HTMLInputElement>(null);
 
   // Dynamic account data state
   const [profileData, setProfileData] = useState<ProfileResponse | null>(null);
@@ -68,6 +73,8 @@ export default function ProfileInfo() {
   const [savedDesigns, setSavedDesigns] = useState(0);
   const [loadingStats, setLoadingStats] = useState(true);
   const profilePhotoUrl = profileData?.photo_url || profileData?.avatar_url;
+  const currentEmail = user?.email || profileData?.user?.email || "";
+  const isEmailVerified = Boolean(user?.emailVerified || profileData?.email_verified);
   const displayName =
     `${profileData?.user?.first_name || ""} ${profileData?.user?.last_name || ""}`.trim() ||
     user?.displayName ||
@@ -81,7 +88,7 @@ export default function ProfileInfo() {
         setLoadingAddresses(true);
 
         // Fetch profile data
-        const profile = await apiService.getUserProfile();
+        const profile = (await apiService.getUserProfile()) as ProfileResponse;
         setProfileData(profile);
 
         // Fetch orders
@@ -117,6 +124,17 @@ export default function ProfileInfo() {
       fetchData();
     }
   }, [userId, addToast]);
+
+  useEffect(() => {
+    if (!showEmailChangeForm) return;
+
+    const timer = window.setTimeout(() => {
+      newEmailInputRef.current?.focus();
+      newEmailInputRef.current?.select();
+    }, 50);
+
+    return () => window.clearTimeout(timer);
+  }, [showEmailChangeForm]);
 
   const fetchAddresses = async () => {
     try {
@@ -287,6 +305,81 @@ const handleProfileInputChange = (field: keyof EditProfileData, value: string) =
   if (field === "lastName") setLastNameError("");
 };
 
+const handleEmailInputChange = (value: string) => {
+  setNewEmail(value);
+  setNewEmailError("");
+};
+
+const handleChangeEmailVerification = async () => {
+  const normalizedEmail = newEmail.trim().toLowerCase();
+  const firebaseUser = auth.currentUser;
+
+  if (!firebaseUser) {
+    addToast("Please log in again before changing your email.", "error");
+    return;
+  }
+
+  if (!normalizedEmail) {
+    setNewEmailError("New email is required.");
+    return;
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    setNewEmailError("Please enter a valid email address.");
+    return;
+  }
+
+  if ((currentEmail || "").toLowerCase() === normalizedEmail) {
+    setNewEmailError("New email must be different from your current email.");
+    return;
+  }
+
+  setSendingEmailChangeVerification(true);
+  try {
+    const availability = await apiService.checkEmailAvailability(normalizedEmail);
+    if (!availability.available) {
+      const message = availability.message || "This email is already registered.";
+      setNewEmailError(message);
+      addToast(message, "error");
+      return;
+    }
+
+    await verifyBeforeUpdateEmail(firebaseUser, normalizedEmail);
+    addToast(
+      `Verification link sent to ${normalizedEmail}. Please check inbox and spam folder.`,
+      "success",
+    );
+    setShowEmailChangeForm(false);
+    setNewEmail("");
+    setNewEmailError("");
+  } catch (error) {
+    const firebaseErrorCode =
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      typeof (error as { code?: unknown }).code === "string"
+        ? (error as { code: string }).code
+        : "";
+
+    if (firebaseErrorCode === "auth/requires-recent-login") {
+      addToast("For security, please log out and log back in before changing your email.", "error");
+    } else if (firebaseErrorCode === "auth/email-already-in-use") {
+      const message = "This email is already in use.";
+      setNewEmailError(message);
+      addToast(message, "error");
+    } else if (firebaseErrorCode === "auth/invalid-email") {
+      const message = "Please enter a valid email address.";
+      setNewEmailError(message);
+      addToast(message, "error");
+    } else {
+      setNewEmailError("");
+      addToast("Failed to send verification link for email change.", "error");
+    }
+  } finally {
+    setSendingEmailChangeVerification(false);
+  }
+};
+
 const handleVerifyEmail = async () => {
   try {
     await apiService.verifyEmail();
@@ -314,7 +407,7 @@ const handleVerifyEmail = async () => {
                   </h2>
                   <p className="text-sm text-muted-foreground flex items-center gap-2">
                     <Mail className="w-4 h-4 flex-shrink-0" />
-                    {profileData?.user?.email || user?.email || 'No email set'}
+                    {currentEmail || 'No email set'}
                   </p>
                   <p className="text-sm text-muted-foreground max-w-md">
                     Hey bro! Manage your profile, update your information.
@@ -333,6 +426,9 @@ const handleVerifyEmail = async () => {
                     setAvatarPreview("");
                     setFirstNameError("");
                     setLastNameError("");
+                    setShowEmailChangeForm(false);
+                    setNewEmail(currentEmail);
+                    setNewEmailError("");
                     setShowEditProfileModal(true);
                   }}
                   className="inline-flex items-center gap-2 h-11 px-6 rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 hover:scale-105 transition-all active:scale-95"
@@ -523,7 +619,7 @@ const handleVerifyEmail = async () => {
 
         {/* Edit Profile Modal */}
         {showEditProfileModal && (
-          <div role="dialog" aria-modal="true" aria-labelledby="edit-profile-title" className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-6 sm:p-8">
+          <div role="dialog" aria-modal="true" aria-labelledby="edit-profile-title" className="fixed inset-0 !m-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-6 sm:p-8">
             <div className="bg-card border border-border rounded-2xl max-w-sm sm:max-w-md lg:max-w-2xl xl:max-w-4xl w-full max-h-[90vh] overflow-y-auto animate-scaleIn">
               <div className="px-4 sm:px-6 py-6 sm:py-8 border-b border-border">
                 <div className="flex items-center justify-between">
@@ -640,40 +736,100 @@ const handleVerifyEmail = async () => {
                       <Mail className="w-4 h-4 text-primary" />
                       Email
                     </label>
-                    <div className="grid grid-cols-5 items-center gap-3 h-14">
-                      <div className="col-span-4 relative">
+                    <div className="grid grid-cols-1 sm:grid-cols-5 items-center gap-3 min-h-14">
+                      <div className="sm:col-span-4 relative">
                         <input
                           type="email"
-                          value={maskEmail(user?.email || profileData?.user?.email || '')}
-                          className="h-full px-5 py-3 text-base border border-border rounded-xl bg-background text-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm w-full"
+                          value={maskEmail(currentEmail)}
+                          className="h-full px-5 pr-28 py-3 text-base border border-border rounded-xl bg-background text-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm w-full"
                           disabled
                           readOnly
                         />
-                        <button
-                          type="button"
-                          onClick={() => window.open('https://kst-merchandising.com/login?forgot=true', '_blank')}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 text-xs bg-primary text-primary-foreground px-3 py-1 rounded-full hover:brightness-95 transition-all whitespace-nowrap"
-                          title="Reset Password"
-                        >
-                          Change
-                        </button>
+                        {isEmailVerified && (
+                          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-200 text-[11px] font-semibold border border-green-200 dark:border-green-800">
+                            <Check className="w-3 h-3" />
+                            <span className="hidden sm:inline">Verified</span>
+                          </span>
+                        )}
                       </div>
-                      {(user?.emailVerified || profileData?.email_verified) ? (
-                        <div className="col-span-1 px-3 py-2 bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-200 text-xs font-medium rounded-xl border border-green-200 dark:border-green-800 flex items-center justify-center h-full shadow-sm">
-                          <Check className="w-3 h-3 mr-1" />
-                          Verified
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowEmailChangeForm((prev) => {
+                            const next = !prev;
+                            if (next) {
+                              setNewEmail(currentEmail);
+                            }
+                            setNewEmailError("");
+                            return next;
+                          });
+                        }}
+                        className="sm:col-span-1 h-10 text-xs bg-primary text-primary-foreground px-3 py-1 rounded-xl hover:brightness-95 transition-all whitespace-nowrap"
+                        title="Change email"
+                      >
+                        Change
+                      </button>
+                    </div>
+
+                    {showEmailChangeForm && (
+                      <div className="mt-4 p-4 rounded-xl border border-border bg-muted/20 space-y-3">
+                        <label className="block text-sm font-medium text-foreground">
+                          New Email Address
+                        </label>
+                        <input
+                          ref={newEmailInputRef}
+                          type="email"
+                          value={newEmail}
+                          onChange={(e) => handleEmailInputChange(e.target.value)}
+                          placeholder="Enter your new email"
+                          className={`w-full h-12 px-4 rounded-xl border bg-background text-foreground focus:outline-none focus:ring-2 transition-all ${
+                            newEmailError
+                              ? "border-red-500 focus:ring-red-500/30"
+                              : "border-border focus:ring-primary/40"
+                          }`}
+                        />
+                        {newEmailError && (
+                          <p className="text-sm text-red-500">{newEmailError}</p>
+                        )}
+                        <p className="text-xs text-muted-foreground">
+                          We will send a verification link to this new email. Your current email will only change after you verify that link.
+                        </p>
+                        <div className="flex flex-col sm:flex-row gap-3 sm:justify-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowEmailChangeForm(false);
+                              setNewEmailError("");
+                            }}
+                            className="h-10 px-4 rounded-lg border border-border text-foreground hover:bg-muted transition-all"
+                            disabled={sendingEmailChangeVerification}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleChangeEmailVerification}
+                            disabled={sendingEmailChangeVerification}
+                            className="h-10 px-4 rounded-lg bg-primary text-primary-foreground hover:brightness-95 disabled:opacity-50 transition-all"
+                          >
+                            {sendingEmailChangeVerification ? "Sending..." : "Send Verification Link"}
+                          </button>
                         </div>
-                      ) : (
+                      </div>
+                    )}
+
+                    {!isEmailVerified && (
+                      <div className="mt-3">
                         <button
                           onClick={handleVerifyEmail}
-                          className="col-span-1 px-3 py-2 bg-orange-100 dark:bg-orange-900/30 hover:bg-orange-200 dark:hover:bg-orange-800 text-orange-800 dark:text-orange-200 text-xs font-medium rounded-xl border border-orange-200 dark:border-orange-800 flex items-center justify-center h-full shadow-sm hover:shadow-md transition-all cursor-pointer"
+                          className="px-3 py-2 bg-orange-100 dark:bg-orange-900/30 hover:bg-orange-200 dark:hover:bg-orange-800 text-orange-800 dark:text-orange-200 text-xs font-medium rounded-xl border border-orange-200 dark:border-orange-800 inline-flex items-center justify-center h-full shadow-sm hover:shadow-md transition-all cursor-pointer"
                           title="Click to verify your email"
                         >
                           <Mail className="w-3 h-3 mr-1" />
                           Verify Email
                         </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -723,7 +879,7 @@ const handleVerifyEmail = async () => {
 
         {/* Delete Confirmation Modal */}
         {deletingAddressId && (
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="fixed inset-0 !m-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
             <div className="bg-card border border-border rounded-2xl p-6 md:p-8 max-w-sm w-full animate-scaleIn">
               <div className="size-12 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center mx-auto mb-4">
                 <Trash2 className="w-6 h-6 text-red-500" />
