@@ -47,12 +47,22 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
               ...it,
               product_price: Number((it as any).product_price) || 0,
               product_description: (it as any).product_description || undefined,
+              product_in_stock:
+                typeof (it as any).product_in_stock === "boolean"
+                  ? (it as any).product_in_stock
+                  : undefined,
+              product_total_stock:
+                typeof (it as any).product_total_stock === "number"
+                  ? (it as any).product_total_stock
+                  : undefined,
             }));
             const itemsNeedingHydration = normalized.filter(
               (item) =>
                 !item.product_image ||
                 !item.product_description ||
-                Number(item.product_price) <= 0,
+                Number(item.product_price) <= 0 ||
+                typeof item.product_in_stock !== "boolean" ||
+                typeof item.product_total_stock !== "number",
             );
 
             if (itemsNeedingHydration.length > 0) {
@@ -61,7 +71,9 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
                   const needsHydration =
                     !item.product_image ||
                     !item.product_description ||
-                    Number(item.product_price) <= 0;
+                    Number(item.product_price) <= 0 ||
+                    typeof item.product_in_stock !== "boolean" ||
+                    typeof item.product_total_stock !== "number";
 
                   if (!needsHydration) {
                     return item;
@@ -80,6 +92,11 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
                       product_description:
                         item.product_description || product.description || undefined,
                       product_category: item.product_category || product.category || undefined,
+                      product_in_stock: product.inStock,
+                      product_total_stock:
+                        typeof product.totalStock === "number"
+                          ? product.totalStock
+                          : undefined,
                     };
                   } catch (hydrateError) {
                     console.warn(
@@ -111,6 +128,14 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
               ...it,
               product_price: Number(it.product_price) || 0,
               product_description: it.product_description || undefined,
+              product_in_stock:
+                typeof it.product_in_stock === "boolean"
+                  ? it.product_in_stock
+                  : undefined,
+              product_total_stock:
+                typeof it.product_total_stock === "number"
+                  ? it.product_total_stock
+                  : undefined,
             }));
             setWishlistItems(normalized as WishlistItem[]);
           } else {
@@ -163,6 +188,8 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
             product_category: productInfo?.product_category || undefined,
             // store description if provided
             product_description: productInfo?.product_description || undefined,
+            product_in_stock: productInfo?.product_in_stock,
+            product_total_stock: productInfo?.product_total_stock,
             added_at: new Date().toISOString(),
           };
 

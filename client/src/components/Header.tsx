@@ -14,8 +14,9 @@ import {
   Shield,
   Plus,
   Minus,
-  Loader2,
   Mail,
+  CheckSquare,
+  Square,
 } from "lucide-react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useCart } from "../context/CartContext";
@@ -60,7 +61,16 @@ const buildOrderSignature = (
     .join("|");
 
 const Header: React.FC<HeaderProps> = ({ activeNav }) => {
-  const { cartItems, removeFromCart, updateQuantity } = useCart();
+  const {
+    cartItems,
+    selectedCartItemIds,
+    removeFromCart,
+    updateQuantity,
+    toggleCartItemSelection,
+    selectAllForCheckout,
+    clearCheckoutSelection,
+    getSelectedCheckoutTotal,
+  } = useCart();
   const { wishlistItems } = useWishlist();
   const { addToast } = useToast();
   const { user, loading: authLoading, signOut } = useAuth();
@@ -78,6 +88,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [hasUnseenOrders, setHasUnseenOrders] = useState(false);
   const [updatingCartItems, setUpdatingCartItems] = useState<Set<string>>(new Set());
+  const [drawerQuantityDrafts, setDrawerQuantityDrafts] = useState<Record<string, string>>({});
   const [isDark, setIsDark] = useState(() => {
     if (typeof window !== "undefined") {
       const stored = localStorage.getItem("theme");
@@ -273,7 +284,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
       setUserMenuOpen(false);
       addToast("Logged out successfully", "success");
       navigate("/");
-    } catch (error) {
+    } catch {
       addToast("Failed to logout", "error");
     }
   };
@@ -282,7 +293,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     try {
       await apiService.verifyEmail();
       addToast("Verification email sent! Please check your inbox.", "success");
-    } catch (error) {
+    } catch {
       addToast("Failed to send verification email. Please try again.", "error");
     } finally {
       setUserMenuOpen(false);
@@ -304,16 +315,87 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     }
   };
 
+  const getDrawerMaxAllowedQuantity = (availableStock?: number) =>
+    typeof availableStock === "number"
+      ? Math.max(1, availableStock)
+      : Number.MAX_SAFE_INTEGER;
+
+  const clearDrawerQuantityDraft = (id: string) => {
+    setDrawerQuantityDrafts((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
+  const handleDrawerQuantityDraftChange = (id: string, rawValue: string) => {
+    if (!/^\d*$/.test(rawValue)) return;
+
+    setDrawerQuantityDrafts((prev) => ({
+      ...prev,
+      [id]: rawValue,
+    }));
+  };
+
+  const commitDrawerQuantityDraft = async (
+    id: string,
+    currentQuantity: number,
+    availableStock?: number,
+    isAvailable?: boolean,
+  ) => {
+    if (isAvailable === false) {
+      clearDrawerQuantityDraft(id);
+      return;
+    }
+
+    const draft = drawerQuantityDrafts[id];
+    if (draft === undefined) return;
+
+    if (draft.trim() === "") {
+      clearDrawerQuantityDraft(id);
+      return;
+    }
+
+    const parsed = Number.parseInt(draft, 10);
+    if (Number.isNaN(parsed)) {
+      clearDrawerQuantityDraft(id);
+      return;
+    }
+
+    const clamped = Math.min(
+      Math.max(parsed, 1),
+      getDrawerMaxAllowedQuantity(availableStock),
+    );
+
+    clearDrawerQuantityDraft(id);
+
+    if (clamped !== currentQuantity) {
+      await handleQuickUpdateQuantity(id, clamped);
+    }
+  };
+
   const checkoutEligibleItems = cartItems.filter(
     (item) =>
       item.isAvailable !== false &&
       !(typeof item.availableStock === "number" && item.quantity > item.availableStock),
   );
-  const cartTotal = checkoutEligibleItems.reduce(
-    (sum, item) => sum + item.price * item.quantity,
-    0,
+  const selectedEligibleItems = checkoutEligibleItems.filter((item) =>
+    selectedCartItemIds.has(item.id),
   );
+  const selectedCount = selectedEligibleItems.length;
+  const selectedSubtotal = getSelectedCheckoutTotal();
   const unavailableCount = cartItems.length - checkoutEligibleItems.length;
+
+  const handleDrawerCheckoutClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (selectedCount > 0) {
+      closeCart();
+      return;
+    }
+
+    e.preventDefault();
+    addToast("Select at least one available item to checkout", "info");
+  };
 
   const fallbackCategories: Category[] = [
     {
@@ -797,6 +879,9 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                 <h3 className="text-lg font-semibold text-foreground">
                   {cartItems.length} {cartItems.length === 1 ? "item" : "items"}
                 </h3>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {selectedCount} selected for checkout
+                </p>
               </div>
               <button
                 onClick={closeCart}
@@ -832,15 +917,72 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
               <>
                 <ScrollArea className="flex-1">
                   <div className="px-5 py-4 space-y-3">
+                    <div className="flex items-center justify-between text-xs">
+                      <button
+                        onClick={selectAllForCheckout}
+                        className="font-medium text-primary hover:underline"
+                      >
+                        Select all available
+                      </button>
+                      <button
+                        onClick={clearCheckoutSelection}
+                        className="font-medium text-muted-foreground hover:underline"
+                      >
+                        Clear selection
+                      </button>
+                    </div>
+
                     {cartItems.map((item) => (
                     <div
                       key={item.id}
                       className="flex items-center gap-3 rounded-xl border border-border bg-card/60 px-3 py-3 hover:border-primary/30 transition-colors"
                     >
+                      <button
+                        onClick={() => toggleCartItemSelection(item.id)}
+                        className="self-start mt-1 text-primary disabled:text-muted-foreground"
+                        disabled={
+                          item.isAvailable === false ||
+                          (typeof item.availableStock === "number" &&
+                            item.quantity > item.availableStock)
+                        }
+                        aria-label={`Select ${item.name} for checkout`}
+                      >
+                        {selectedCartItemIds.has(item.id) ? (
+                          <CheckSquare className="w-4 h-4" />
+                        ) : (
+                          <Square className="w-4 h-4" />
+                        )}
+                      </button>
+
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-semibold text-foreground truncate">
                           {item.name}
                         </p>
+
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          {item.variant && (
+                            <span className="inline-flex items-center rounded-full border border-border px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                              {item.variant}
+                            </span>
+                          )}
+
+                          {item.isPersonalized ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/30 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                              ✦ Personalized
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center rounded-full border border-border px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                              Default
+                            </span>
+                          )}
+                        </div>
+
+                        {item.designName && (
+                          <p className="text-[11px] text-muted-foreground mt-1 truncate">
+                            Design: {item.designName}
+                          </p>
+                        )}
+
                         <div className="mt-1 flex items-center gap-2">
                           <button
                             onClick={() =>
@@ -857,13 +999,43 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                             <Minus className="w-3 h-3 mx-auto" />
                           </button>
 
-                          <span className="text-xs font-medium text-foreground min-w-[42px] text-center">
-                            {updatingCartItems.has(item.id) ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin mx-auto" />
-                            ) : (
-                              `Qty ${item.quantity}`
-                            )}
-                          </span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={
+                              typeof item.availableStock === "number"
+                                ? Math.max(1, item.availableStock)
+                                : undefined
+                            }
+                            value={drawerQuantityDrafts[item.id] ?? String(item.quantity)}
+                            disabled={
+                              updatingCartItems.has(item.id) || item.isAvailable === false
+                            }
+                            onChange={(e) =>
+                              handleDrawerQuantityDraftChange(item.id, e.target.value)
+                            }
+                            onBlur={() => {
+                              void commitDrawerQuantityDraft(
+                                item.id,
+                                item.quantity,
+                                item.availableStock,
+                                item.isAvailable,
+                              );
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.currentTarget.blur();
+                              }
+
+                              if (e.key === "Escape") {
+                                clearDrawerQuantityDraft(item.id);
+                                e.currentTarget.blur();
+                              }
+                            }}
+                            aria-label={`Quantity for ${item.name}`}
+                            title="Quantity"
+                            className="h-6 w-14 rounded-full border border-border bg-transparent px-1 text-center text-xs font-medium text-foreground [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/60 disabled:opacity-40 disabled:cursor-not-allowed"
+                          />
 
                           <button
                             onClick={() =>
@@ -891,11 +1063,6 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                               : `Only ${item.availableStock} left`}
                           </p>
                         )}
-                        {item.variant && (
-                          <p className="text-xs text-muted-foreground">
-                            {item.variant}
-                          </p>
-                        )}
                       </div>
                       <p className="text-sm font-semibold text-foreground whitespace-nowrap">
                         ₱{(item.price * item.quantity).toFixed(2)}
@@ -917,14 +1084,19 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
 
                 <div className="px-5 py-4 border-t border-border space-y-3">
                   <div className="flex items-center justify-between text-sm text-foreground">
-                    <span>Checkout Subtotal</span>
+                    <span>Selected Subtotal</span>
                     <span className="font-bold text-base">
-                      ₱{cartTotal.toFixed(2)}
+                      ₱{selectedSubtotal.toFixed(2)}
                     </span>
                   </div>
                   {unavailableCount > 0 && (
                     <p className="text-xs text-amber-600 dark:text-amber-400">
                       {unavailableCount} unavailable item(s) are not included in subtotal.
+                    </p>
+                  )}
+                  {selectedCount === 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      Select at least one available item to proceed to checkout.
                     </p>
                   )}
                   <div className="grid grid-cols-2 gap-2">
@@ -938,8 +1110,12 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                     </Link>
                     <Link
                       to="/checkout"
-                      className="h-10 rounded-full bg-primary text-primary-foreground text-sm font-bold hover:brightness-95 hover:scale-105 transition-all flex items-center justify-center"
-                      onClick={closeCart}
+                      className={`h-10 rounded-full text-sm font-bold transition-all flex items-center justify-center ${
+                        selectedCount > 0
+                          ? "bg-primary text-primary-foreground hover:brightness-95 hover:scale-105"
+                          : "bg-muted text-muted-foreground cursor-not-allowed"
+                      }`}
+                      onClick={handleDrawerCheckoutClick}
                     >
                       Checkout
                     </Link>

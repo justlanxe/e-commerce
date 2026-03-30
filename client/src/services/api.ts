@@ -84,7 +84,7 @@ api.interceptors.response.use(
             console.error("Error signing out:", signOutError);
           }
         }
-      } catch (refreshError) {
+      } catch {
         try {
           await auth.signOut();
         } catch (signOutError) {
@@ -114,6 +114,7 @@ export interface BackendProduct {
   rating: number;
   review_count: number;
   minimum_quantity: number;
+  maximum_quantity: number;
   is_active: boolean;
   is_personalized: boolean;
   is_customizable?: boolean;
@@ -133,6 +134,10 @@ export interface CustomizableProductOption {
   previewImageUrl: string;
   supports3d: boolean;
   model3dUrl: string;
+  inStock?: boolean;
+  minimumQuantity?: number;
+  maximumQuantity?: number;
+  totalStock?: number;
 }
 
 // Backend Product Image
@@ -185,7 +190,12 @@ export interface Product {
   slug?: string;
   variants?: ProductVariant[];
   minimumQuantity: number;
+  maximumQuantity?: number;
   isPersonalized: boolean;
+  isCustomizable?: boolean;
+  customizationProductType?: "chopping-board" | "knife-handle" | "mug-lid" | "";
+  customizationDisplayName?: string;
+  customizationSupports3d?: boolean;
   totalStock?: number;
   totalSold?: number;
 }
@@ -237,7 +247,12 @@ export function transformProduct(
     variants:
       "variants" in backendProduct ? backendProduct.variants : undefined,
     minimumQuantity: backendProduct.minimum_quantity,
+    maximumQuantity: backendProduct.maximum_quantity,
     isPersonalized: backendProduct.is_personalized,
+    isCustomizable: backendProduct.is_customizable,
+    customizationProductType: backendProduct.customization_product_type,
+    customizationDisplayName: backendProduct.customization_display_name,
+    customizationSupports3d: backendProduct.customization_supports_3d,
     totalStock:
       "total_stock" in backendProduct ? backendProduct.total_stock : undefined,
     totalSold:
@@ -522,6 +537,8 @@ export interface WishlistItem {
   product_image?: string;
   product_category?: string;
   product_description?: string;
+  product_in_stock?: boolean;
+  product_total_stock?: number;
   added_at: string;
 }
 
@@ -569,6 +586,41 @@ export interface UserAddressInput {
   notes?: string;
 }
 
+const PRODUCTS_CACHE_TTL_MS = 15_000;
+const CATEGORIES_CACHE_TTL_MS = 60_000;
+
+const productsCache = new Map<
+  string,
+  { expiresAt: number; data: Product[] }
+>();
+const productsInFlight = new Map<string, Promise<Product[]>>();
+
+const paginatedProductsCache = new Map<
+  string,
+  { expiresAt: number; data: PaginatedResponse<Product> }
+>();
+const paginatedProductsInFlight = new Map<
+  string,
+  Promise<PaginatedResponse<Product>>
+>();
+
+let categoriesCache: { expiresAt: number; data: Category[] } | null = null;
+let categoriesInFlight: Promise<Category[]> | null = null;
+
+const serializeQueryParams = (
+  params?: Record<string, string | number | undefined>,
+): string => {
+  if (!params) {
+    return "";
+  }
+
+  return Object.entries(params)
+    .filter(([, value]) => value !== undefined && value !== null && value !== "")
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => `${key}:${String(value)}`)
+    .join("|");
+};
+
 // API functions
 export const apiService = {
   // Health check
@@ -585,20 +637,48 @@ export const apiService = {
     ordering?: string;
     search?: string;
   }): Promise<Product[]> => {
-    const response = await api.get("/products/", { params });
-    const data = response.data;
+    const key = serializeQueryParams(params);
+    const now = Date.now();
 
-    // Handle paginated response
-    if (data.results) {
-      return data.results.map(transformProduct);
+    const cached = productsCache.get(key);
+    if (cached && cached.expiresAt > now) {
+      return cached.data;
     }
 
-    // Handle non-paginated response (array)
-    if (Array.isArray(data)) {
-      return data.map(transformProduct);
+    const inFlight = productsInFlight.get(key);
+    if (inFlight) {
+      return inFlight;
     }
 
-    return [];
+    const request = (async () => {
+      const response = await api.get("/products/", { params });
+      const data = response.data;
+
+      let transformed: Product[] = [];
+
+      // Handle paginated response
+      if (data.results) {
+        transformed = data.results.map(transformProduct);
+      } else if (Array.isArray(data)) {
+        // Handle non-paginated response (array)
+        transformed = data.map(transformProduct);
+      }
+
+      productsCache.set(key, {
+        data: transformed,
+        expiresAt: Date.now() + PRODUCTS_CACHE_TTL_MS,
+      });
+
+      return transformed;
+    })();
+
+    productsInFlight.set(key, request);
+
+    try {
+      return await request;
+    } finally {
+      productsInFlight.delete(key);
+    }
   },
 
   getProductsPaginated: async (params?: {
@@ -608,25 +688,57 @@ export const apiService = {
     ordering?: string;
     search?: string;
   }): Promise<PaginatedResponse<Product>> => {
-    const response = await api.get("/products/", { params });
-    const data = response.data;
+    const key = serializeQueryParams(params);
+    const now = Date.now();
 
-    if (data.results) {
-      return {
-        count: data.count,
-        next: data.next,
-        previous: data.previous,
-        results: data.results.map(transformProduct),
-      };
+    const cached = paginatedProductsCache.get(key);
+    if (cached && cached.expiresAt > now) {
+      return cached.data;
     }
 
-    // Fallback for non-paginated response
-    return {
-      count: data.length,
-      next: null,
-      previous: null,
-      results: data.map(transformProduct),
-    };
+    const inFlight = paginatedProductsInFlight.get(key);
+    if (inFlight) {
+      return inFlight;
+    }
+
+    const request = (async () => {
+      const response = await api.get("/products/", { params });
+      const data = response.data;
+
+      let transformed: PaginatedResponse<Product>;
+
+      if (data.results) {
+        transformed = {
+          count: data.count,
+          next: data.next,
+          previous: data.previous,
+          results: data.results.map(transformProduct),
+        };
+      } else {
+        // Fallback for non-paginated response
+        transformed = {
+          count: data.length,
+          next: null,
+          previous: null,
+          results: data.map(transformProduct),
+        };
+      }
+
+      paginatedProductsCache.set(key, {
+        data: transformed,
+        expiresAt: Date.now() + PRODUCTS_CACHE_TTL_MS,
+      });
+
+      return transformed;
+    })();
+
+    paginatedProductsInFlight.set(key, request);
+
+    try {
+      return await request;
+    } finally {
+      paginatedProductsInFlight.delete(key);
+    }
   },
 
   getProductById: async (id: number | string): Promise<Product> => {
@@ -636,15 +748,40 @@ export const apiService = {
 
   // Categories
   getCategories: async (): Promise<Category[]> => {
-    const response = await api.get("/categories/");
-    // Handle both array response and paginated response
-    const data = response.data;
-    const categories = Array.isArray(data) ? data : (data.results || []);
-    return [...categories].sort((a, b) => {
-      const orderDiff = (a.display_order ?? 9999) - (b.display_order ?? 9999);
-      if (orderDiff !== 0) return orderDiff;
-      return a.name.localeCompare(b.name);
-    });
+    const now = Date.now();
+
+    if (categoriesCache && categoriesCache.expiresAt > now) {
+      return categoriesCache.data;
+    }
+
+    if (categoriesInFlight) {
+      return categoriesInFlight;
+    }
+
+    categoriesInFlight = (async () => {
+      const response = await api.get("/categories/");
+      // Handle both array response and paginated response
+      const data = response.data;
+      const categories = Array.isArray(data) ? data : (data.results || []);
+      const sorted = [...categories].sort((a, b) => {
+        const orderDiff = (a.display_order ?? 9999) - (b.display_order ?? 9999);
+        if (orderDiff !== 0) return orderDiff;
+        return a.name.localeCompare(b.name);
+      });
+
+      categoriesCache = {
+        data: sorted,
+        expiresAt: Date.now() + CATEGORIES_CACHE_TTL_MS,
+      };
+
+      return sorted;
+    })();
+
+    try {
+      return await categoriesInFlight;
+    } finally {
+      categoriesInFlight = null;
+    }
   },
 
   getCategoryProducts: async (
@@ -700,6 +837,13 @@ export const apiService = {
           item.customization_preview_image_url?.trim() || item.image_url || "",
         supports3d: Boolean(item.customization_supports_3d),
         model3dUrl: item.customization_3d_model_url || "",
+        inStock: item.in_stock,
+        minimumQuantity: item.minimum_quantity,
+        maximumQuantity: item.maximum_quantity,
+        totalStock:
+          typeof (item as BackendProductDetail).total_stock === "number"
+            ? (item as BackendProductDetail).total_stock
+            : undefined,
       }));
   },
 
@@ -873,13 +1017,47 @@ export const apiService = {
     const response = await api.get("/wishlist/");
     const items = response.data.items || [];
     // Transform product_price from string to number (Django DecimalField sends as string)
-    return items.map((item: any) => ({
-      ...item,
-      product_price:
-        typeof item.product_price === "string"
-          ? parseFloat(item.product_price)
-          : item.product_price,
-    }));
+    return items.map((item: Record<string, unknown>) => {
+      const rawPrice = item.product_price;
+      const rawTotalStock = item.product_total_stock;
+
+      return {
+        id: Number(item.id) || 0,
+        product_id: Number(item.product_id) || 0,
+        product_name:
+          typeof item.product_name === "string" ? item.product_name : "",
+        product_price:
+          typeof rawPrice === "string"
+            ? parseFloat(rawPrice)
+            : typeof rawPrice === "number"
+              ? rawPrice
+              : 0,
+        product_image:
+          typeof item.product_image === "string" ? item.product_image : undefined,
+        product_category:
+          typeof item.product_category === "string"
+            ? item.product_category
+            : undefined,
+        product_description:
+          typeof item.product_description === "string"
+            ? item.product_description
+            : undefined,
+        product_in_stock:
+          typeof item.product_in_stock === "boolean"
+            ? item.product_in_stock
+            : undefined,
+        product_total_stock:
+          typeof rawTotalStock === "number"
+            ? rawTotalStock
+            : typeof rawTotalStock === "string"
+              ? parseInt(rawTotalStock, 10)
+              : undefined,
+        added_at:
+          typeof item.added_at === "string"
+            ? item.added_at
+            : new Date().toISOString(),
+      };
+    });
   },
 
   addToWishlist: async (productId: number): Promise<WishlistItem> => {
@@ -889,11 +1067,19 @@ export const apiService = {
     const item = response.data;
     // Transform product_price from string to number (Django DecimalField sends as string)
     return {
-      ...item,
+      ...(item as WishlistItem),
       product_price:
         typeof item.product_price === "string"
           ? parseFloat(item.product_price)
-          : item.product_price,
+          : typeof item.product_price === "number"
+            ? item.product_price
+            : 0,
+      product_total_stock:
+        typeof item.product_total_stock === "number"
+          ? item.product_total_stock
+          : typeof item.product_total_stock === "string"
+            ? parseInt(item.product_total_stock, 10)
+            : undefined,
     };
   },
 

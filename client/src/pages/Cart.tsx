@@ -35,6 +35,7 @@ const Cart: React.FC = () => {
   const { addToast } = useToast();
   const [viewMode, setViewMode] = useState<"grid" | "list">("list");
   const [updatingItems, setUpdatingItems] = useState<Set<string>>(new Set());
+  const [quantityDrafts, setQuantityDrafts] = useState<Record<string, string>>({});
 
   // Scroll to top on page load
   useEffect(() => {
@@ -45,18 +46,6 @@ const Cart: React.FC = () => {
     void refreshCart();
   }, [refreshCart]);
 
-  const subtotal = cartItems.reduce((sum, item) => {
-    if (
-      !item ||
-      typeof item.price !== "number" ||
-      typeof item.quantity !== "number"
-    ) {
-      return sum;
-    }
-    return sum + item.price * item.quantity;
-  }, 0);
-  const shipping = subtotal > 50 ? 0 : 5.99;
-  const total = subtotal + shipping;
   const invalidCartItems = cartItems.filter(
     (item) =>
       item &&
@@ -109,6 +98,66 @@ const Cart: React.FC = () => {
         next.delete(id);
         return next;
       });
+    }
+  };
+
+  const getMaxAllowedQuantity = (availableStock?: number) =>
+    typeof availableStock === "number"
+      ? Math.max(1, availableStock)
+      : Number.MAX_SAFE_INTEGER;
+
+  const clearQuantityDraft = (id: string) => {
+    setQuantityDrafts((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
+  const handleQuantityDraftChange = (id: string, rawValue: string) => {
+    if (!/^\d*$/.test(rawValue)) return;
+
+    setQuantityDrafts((prev) => ({
+      ...prev,
+      [id]: rawValue,
+    }));
+  };
+
+  const commitQuantityDraft = async (
+    id: string,
+    currentQuantity: number,
+    availableStock?: number,
+    isAvailable?: boolean,
+  ) => {
+    if (isAvailable === false) {
+      clearQuantityDraft(id);
+      return;
+    }
+
+    const draft = quantityDrafts[id];
+    if (draft === undefined) return;
+
+    if (draft.trim() === "") {
+      clearQuantityDraft(id);
+      return;
+    }
+
+    const parsed = Number.parseInt(draft, 10);
+    if (Number.isNaN(parsed)) {
+      clearQuantityDraft(id);
+      return;
+    }
+
+    const clamped = Math.min(
+      Math.max(parsed, 1),
+      getMaxAllowedQuantity(availableStock),
+    );
+
+    clearQuantityDraft(id);
+
+    if (clamped !== currentQuantity) {
+      await handleUpdateQuantity(id, clamped);
     }
   };
 
@@ -300,7 +349,7 @@ const Cart: React.FC = () => {
                                     </p>
                                   )}
                                   {item.isPersonalized && (
-                                    <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs font-medium">
+                                    <span className="inline-flex w-fit self-start items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs font-medium">
                                       ✦ Personalized
                                     </span>
                                   )}
@@ -338,13 +387,44 @@ const Cart: React.FC = () => {
                                   >
                                     <Minus className="w-4 h-4" />
                                   </button>
-                                  <span className="w-12 text-center font-semibold text-foreground">
-                                    {updatingItems.has(item.id) ? (
-                                      <Loader2 className="w-4 h-4 animate-spin mx-auto" />
-                                    ) : (
-                                      item.quantity
-                                    )}
-                                  </span>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={
+                                      typeof item.availableStock === "number"
+                                        ? Math.max(1, item.availableStock)
+                                        : undefined
+                                    }
+                                    value={quantityDrafts[item.id] ?? String(item.quantity)}
+                                    disabled={
+                                      updatingItems.has(item.id) ||
+                                      item.isAvailable === false
+                                    }
+                                    onChange={(e) =>
+                                      handleQuantityDraftChange(item.id, e.target.value)
+                                    }
+                                    onBlur={() => {
+                                      void commitQuantityDraft(
+                                        item.id,
+                                        item.quantity,
+                                        item.availableStock,
+                                        item.isAvailable,
+                                      );
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") {
+                                        e.currentTarget.blur();
+                                      }
+
+                                      if (e.key === "Escape") {
+                                        clearQuantityDraft(item.id);
+                                        e.currentTarget.blur();
+                                      }
+                                    }}
+                                    aria-label="Quantity"
+                                    title="Quantity"
+                                    className="w-14 h-9 rounded-full border border-border bg-transparent px-1 text-center font-semibold text-foreground [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/60 disabled:opacity-50 disabled:cursor-not-allowed"
+                                  />
                                   <button
                                     onClick={() =>
                                       handleUpdateQuantity(
@@ -391,7 +471,7 @@ const Cart: React.FC = () => {
                       return (
                         <div
                           key={item.id}
-                          className="bg-card border border-border rounded-2xl p-5 hover:border-primary hover:shadow-lg transition-all"
+                          className="bg-card border border-border rounded-2xl p-5 hover:border-primary hover:shadow-lg transition-all h-full flex flex-col"
                           style={{
                             animation: `slideInUp 0.4s ease-out ${
                               idx * 0.1
@@ -437,7 +517,7 @@ const Cart: React.FC = () => {
                           </div>
 
                           {/* Product Details */}
-                          <div>
+                          <div className="flex-1 flex flex-col">
                             <Link
                               to={`/product/${item.productId}`}
                               className="text-base font-semibold text-foreground hover:text-primary transition-colors line-clamp-2 mb-1"
@@ -459,7 +539,7 @@ const Cart: React.FC = () => {
                               </p>
                             )}
                             {item.isPersonalized && (
-                              <span className="inline-flex items-center gap-1 mb-2 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs font-medium">
+                              <span className="inline-flex w-fit self-start items-center gap-1 mb-2 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs font-medium">
                                 ✦ Personalized
                               </span>
                             )}
@@ -469,60 +549,90 @@ const Cart: React.FC = () => {
                               </p>
                             )}
 
-                            {/* Price */}
-                            <div className="mb-3">
+                            {/* Price + Quantity Footer */}
+                            <div className="mt-auto pt-3 border-t border-border/60">
                               <p className="text-xl font-bold text-primary">
                                 ₱{(itemPrice * item.quantity).toFixed(2)}
                               </p>
                               {item.quantity > 1 && (
-                                <p className="text-xs text-muted-foreground">
+                                <p className="text-xs text-muted-foreground mb-3">
                                   ₱{itemPrice.toFixed(2)} each
                                 </p>
                               )}
-                            </div>
 
-                            {/* Quantity Controls */}
-                            <div className="flex items-center gap-2">
-                              <button
-                                onClick={() =>
-                                  handleUpdateQuantity(
-                                    item.id,
-                                    item.quantity - 1,
-                                  )
-                                }
-                                disabled={
-                                  item.quantity <= 1 ||
-                                  updatingItems.has(item.id)
-                                }
-                                className="flex-1 h-9 rounded-lg border border-border hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
-                                aria-label="Decrease quantity"
-                              >
-                                <Minus className="w-4 h-4" />
-                              </button>
-                              <span className="flex-1 text-center font-semibold text-foreground">
-                                {updatingItems.has(item.id) ? (
-                                  <Loader2 className="w-4 h-4 animate-spin mx-auto" />
-                                ) : (
-                                  item.quantity
-                                )}
-                              </span>
-                              <button
-                                onClick={() =>
-                                  handleUpdateQuantity(
-                                    item.id,
-                                    item.quantity + 1,
-                                  )
-                                }
-                                disabled={
-                                  updatingItems.has(item.id) ||
-                                  (typeof item.availableStock === "number" &&
-                                    item.quantity >= item.availableStock)
-                                }
-                                className="w-9 h-9 rounded-full border border-border hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
-                                aria-label="Increase quantity"
-                              >
-                                <Plus className="w-4 h-4" />
-                              </button>
+                              {/* Quantity Controls */}
+                              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                                <button
+                                  onClick={() =>
+                                    handleUpdateQuantity(
+                                      item.id,
+                                      item.quantity - 1,
+                                    )
+                                  }
+                                  disabled={
+                                    item.quantity <= 1 ||
+                                    updatingItems.has(item.id)
+                                  }
+                                  className="h-9 rounded-lg border border-border hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
+                                  aria-label="Decrease quantity"
+                                >
+                                  <Minus className="w-4 h-4" />
+                                </button>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={
+                                    typeof item.availableStock === "number"
+                                      ? Math.max(1, item.availableStock)
+                                      : undefined
+                                  }
+                                  value={quantityDrafts[item.id] ?? String(item.quantity)}
+                                  disabled={
+                                    updatingItems.has(item.id) || item.isAvailable === false
+                                  }
+                                  onChange={(e) =>
+                                    handleQuantityDraftChange(item.id, e.target.value)
+                                  }
+                                  onBlur={() => {
+                                    void commitQuantityDraft(
+                                      item.id,
+                                      item.quantity,
+                                      item.availableStock,
+                                      item.isAvailable,
+                                    );
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      e.currentTarget.blur();
+                                    }
+
+                                    if (e.key === "Escape") {
+                                      clearQuantityDraft(item.id);
+                                      e.currentTarget.blur();
+                                    }
+                                  }}
+                                  aria-label="Quantity"
+                                  title="Quantity"
+                                  className="h-9 w-14 rounded-lg border border-border bg-transparent px-1 text-center font-semibold text-foreground [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary/60 disabled:opacity-50 disabled:cursor-not-allowed"
+                                />
+                                <button
+                                  onClick={() =>
+                                    handleUpdateQuantity(
+                                      item.id,
+                                      item.quantity + 1,
+                                    )
+                                  }
+                                  disabled={
+                                    updatingItems.has(item.id) ||
+                                    (typeof item.availableStock === "number" &&
+                                      item.quantity >= item.availableStock)
+                                  }
+                                  className="h-9 rounded-lg border border-border hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
+                                  aria-label="Increase quantity"
+                                >
+                                  <Plus className="w-4 h-4" />
+                                </button>
+                              </div>
                             </div>
                           </div>
                         </div>
