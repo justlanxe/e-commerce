@@ -36,6 +36,7 @@ export interface Product {
   description: string;
   category: string;
   price: number;
+  discountPrice?: number;
   stock: number;
   minimumQuantity: number;
   maximumQuantity: number;

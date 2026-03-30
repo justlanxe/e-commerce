@@ -77,10 +77,17 @@ export default function Dashboard() {
       } else {
         setDesigns([]);
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Error loading designs:", error);
 
-      const status = error?.response?.status;
+      const status =
+        typeof error === "object" &&
+        error !== null &&
+        "response" in error &&
+        typeof (error as { response?: { status?: number } }).response?.status ===
+          "number"
+          ? (error as { response?: { status?: number } }).response?.status
+          : undefined;
       if (status === 401 || status === 403) {
         setDesignsError("Session expired. Please log in again, then retry.");
       } else {

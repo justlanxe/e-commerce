@@ -9,6 +9,14 @@ import boatLogo from "../assets/KST LOGO.png";
 
 type AuthMethod = "email" | "phone" | "admin";
 
+interface AuthNavigationState {
+  from?: {
+    pathname?: string;
+  };
+  email?: string;
+  verificationRequired?: boolean;
+}
+
 const Login: React.FC = () => {
   const [authMethod, setAuthMethod] = useState<AuthMethod>("email");
   const [email, setEmail] = useState("");
@@ -49,15 +57,15 @@ const Login: React.FC = () => {
       // Redirect to admin dashboard if using admin login, otherwise go to category page
       const defaultPath =
         authMethod === "admin" ? "/dashboard" : "/category/all";
-      const from = (location.state as any)?.from?.pathname || defaultPath;
+      const from =
+        (location.state as AuthNavigationState | undefined)?.from?.pathname ||
+        defaultPath;
       navigate(from, { replace: true });
     }
   }, [user, navigate, location, authMethod]);
 
   useEffect(() => {
-    const state = location.state as
-      | { email?: string; verificationRequired?: boolean }
-      | undefined;
+    const state = location.state as AuthNavigationState | undefined;
 
     if (state?.email) {
       setEmail(state.email);
@@ -131,7 +139,7 @@ const Login: React.FC = () => {
       await setAuthPersistence(rememberMe);
       await signInWithEmail(email, password);
       addToast("Login successful!", "success");
-    } catch (error) {
+    } catch {
       // Error is handled by auth context
     } finally {
       setIsLoading(false);
@@ -150,7 +158,7 @@ const Login: React.FC = () => {
       await setAuthPersistence(rememberMe);
       await sendPhoneVerification(phoneNumber);
       addToast("Verification code sent!", "success");
-    } catch (error) {
+    } catch {
       // Error is handled by auth context
     }
   };
@@ -167,7 +175,7 @@ const Login: React.FC = () => {
     try {
       await verifyPhoneCode(verificationCode);
       addToast("Login successful!", "success");
-    } catch (error) {
+    } catch {
       // Error is handled by auth context
     } finally {
       setIsLoading(false);
@@ -179,7 +187,7 @@ const Login: React.FC = () => {
       await setAuthPersistence(rememberMe);
       await signInWithGoogle();
       addToast("Login successful!", "success");
-    } catch (error) {
+    } catch {
       // Error is handled by auth context
     }
   };
@@ -189,7 +197,7 @@ const Login: React.FC = () => {
       await setAuthPersistence(rememberMe);
       await signInWithFacebook();
       addToast("Login successful!", "success");
-    } catch (error) {
+    } catch {
       // Error is handled by auth context
     }
   };

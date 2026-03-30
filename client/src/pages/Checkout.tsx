@@ -185,7 +185,7 @@ const Checkout: React.FC = () => {
 
     cartRefreshedRef.current = true;
     void refreshCart();
-  }, [userId]);
+  }, [refreshCart]);
 
   useEffect(() => {
     let isMounted = true;

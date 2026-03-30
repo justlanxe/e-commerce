@@ -1,4 +1,4 @@
-# Local Activity Report: Admin Activity Logging Backend
+# Commit Activity Report: Admin Activity Logging Backend
 
 Owner: Guanez  
 Date: 2026-03-27  

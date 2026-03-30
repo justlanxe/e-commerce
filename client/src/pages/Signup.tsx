@@ -16,6 +16,12 @@ interface SignupErrors {
   code?: string;
 }
 
+interface SignupNavigationState {
+  from?: {
+    pathname?: string;
+  };
+}
+
 const Signup: React.FC = () => {
   const [authMethod, setAuthMethod] = useState<AuthMethod>("email");
   const [formData, setFormData] = useState({
@@ -48,7 +54,9 @@ const Signup: React.FC = () => {
   // Redirect if already logged in
   useEffect(() => {
     if (user) {
-      const from = (location.state as any)?.from?.pathname || "/dashboard";
+      const from =
+        (location.state as SignupNavigationState | undefined)?.from
+          ?.pathname || "/dashboard";
       navigate(from, { replace: true });
     }
   }, [user, navigate, location]);
@@ -148,7 +156,7 @@ const Signup: React.FC = () => {
           verificationRequired: true,
         },
       });
-    } catch (error) {
+    } catch {
       // Error is handled by auth context
     } finally {
       setIsLoading(false);
@@ -166,7 +174,7 @@ const Signup: React.FC = () => {
     try {
       await sendPhoneVerification(phoneNumber);
       addToast("Verification code sent!", "success");
-    } catch (error) {
+    } catch {
       // Error is handled by auth context
     }
   };
@@ -183,7 +191,7 @@ const Signup: React.FC = () => {
     try {
       await verifyPhoneCode(verificationCode);
       addToast("Account created successfully!", "success");
-    } catch (error) {
+    } catch {
       // Error is handled by auth context
     } finally {
       setIsLoading(false);
@@ -194,7 +202,7 @@ const Signup: React.FC = () => {
     try {
       await signInWithGoogle();
       addToast("Account created successfully!", "success");
-    } catch (error) {
+    } catch {
       // Error is handled by auth context
     }
   };
@@ -203,7 +211,7 @@ const Signup: React.FC = () => {
     try {
       await signInWithFacebook();
       addToast("Account created successfully!", "success");
-    } catch (error) {
+    } catch {
       // Error is handled by auth context
     }
   };

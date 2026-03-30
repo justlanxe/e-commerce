@@ -38,7 +38,7 @@ export function WarehouseTable({
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, _setItemsPerPage] = useState(10);
+  const itemsPerPage = 10;
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const statuses = ["active", "inactive", "maintenance"];

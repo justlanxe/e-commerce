@@ -22,11 +22,17 @@ export function EnhancedStatCard({
 }: EnhancedStatCardProps) {
   const generateSparklineData = (baseValue: number) => {
     const variation = baseValue * 0.3;
-    const points = [];
+    const points: number[] = [];
+    const seed = Array.from(title).reduce(
+      (acc, char) => acc + char.charCodeAt(0),
+      0,
+    );
+
     for (let i = 0; i < 7; i++) {
-      const randomVariation = (Math.random() - 0.5) * variation;
-      points.push(Math.max(0, baseValue + randomVariation));
+      const deterministicOffset = Math.sin((seed + i + 1) * 1.618) * 0.5;
+      points.push(Math.max(0, baseValue + deterministicOffset * variation));
     }
+
     points[6] = typeof value === "number" ? value : baseValue;
     return points;
   };

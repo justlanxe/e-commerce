@@ -1,4 +1,4 @@
-# Local Activity Report: Main Feature - Customizable Products, Admin Reliability, and Editor Source-of-Truth Alignment
+# Commit Activity Report: Main Feature - Customizable Products, Admin Reliability, and Editor Source-of-Truth Alignment
 
 Owner: Guanez  
 Date: 2026-03-26  

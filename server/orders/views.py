@@ -6,6 +6,7 @@ from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
 from django.conf import settings
+import json
 from products.models import Product, ProductVariant
 from users.models import UserAddress
 from .models import Cart, CartItem, Order, OrderItem, Activity
@@ -42,6 +43,14 @@ class CartViewSet(viewsets.GenericViewSet):
             'requested_quantity': quantity,
         }
 
+    def _maximum_quantity_error(self, product, quantity):
+        max_allowed = max(product.maximum_quantity, 1)
+        return {
+            'error': f'Maximum quantity for {product.name} is {max_allowed}',
+            'maximum_quantity': max_allowed,
+            'requested_quantity': quantity,
+        }
+
     def _get_default_variant(self, product):
         """Pick a default purchasable variant for quick-add flows."""
         return (
@@ -49,6 +58,19 @@ class CartViewSet(viewsets.GenericViewSet):
             .order_by('-stock_quantity', 'id')
             .first()
         )
+
+    def _design_signature(self, design_name, design_preview_url, design_payload):
+        """Create a stable signature so identical personalized designs can be merged."""
+        normalized_name = (design_name or '').strip()
+        normalized_preview = (design_preview_url or '').strip()
+
+        payload = design_payload if isinstance(design_payload, dict) else {}
+        try:
+            payload_signature = json.dumps(payload, sort_keys=True, separators=(',', ':'))
+        except (TypeError, ValueError):
+            payload_signature = '{}'
+
+        return normalized_name, normalized_preview, payload_signature
 
     def _validate_stock(self, product, variant, quantity):
         """Return (is_valid, payload_or_none)."""
@@ -114,6 +136,13 @@ class CartViewSet(viewsets.GenericViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        max_allowed = max(product.maximum_quantity, 1)
+        if quantity > max_allowed:
+            return Response(
+                self._maximum_quantity_error(product, quantity),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         if variant is None:
             variant = self._get_default_variant(product)
             if product.variants.exists() and not variant:
@@ -125,11 +154,44 @@ class CartViewSet(viewsets.GenericViewSet):
                     },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+
+        selection_items = CartItem.objects.filter(
+            cart=cart,
+            product=product,
+            variant=variant,
+        )
+        existing_selection_quantity = sum(item.quantity for item in selection_items)
+        requested_total_quantity = existing_selection_quantity + quantity
+
+        if requested_total_quantity > max_allowed:
+            return Response(
+                self._maximum_quantity_error(product, requested_total_quantity),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        stock_ok, stock_error = self._validate_stock(product, variant, requested_total_quantity)
+        if not stock_ok:
+            return Response(stock_error, status=status.HTTP_400_BAD_REQUEST)
         
-        # For personalized items, always create new entries (don't merge)
-        # For non-personalized items, check if item already exists in cart
         existing_item = None
-        if not is_personalized and not has_custom_design:
+        if is_personalized or has_custom_design:
+            incoming_signature = self._design_signature(
+                design_name,
+                design_preview_url,
+                design_payload,
+            )
+
+            candidates = selection_items.filter(is_personalized=True)
+            for candidate in candidates:
+                candidate_signature = self._design_signature(
+                    candidate.design_name,
+                    candidate.design_preview_url,
+                    candidate.design_payload,
+                )
+                if candidate_signature == incoming_signature:
+                    existing_item = candidate
+                    break
+        elif not is_personalized and not has_custom_design:
             existing_item = CartItem.objects.filter(
                 cart=cart,
                 product=product,
@@ -139,10 +201,6 @@ class CartViewSet(viewsets.GenericViewSet):
         
         if existing_item:
             new_quantity = existing_item.quantity + quantity
-
-            stock_ok, stock_error = self._validate_stock(product, variant, new_quantity)
-            if not stock_ok:
-                return Response(stock_error, status=status.HTTP_400_BAD_REQUEST)
             
             if new_quantity < product.minimum_quantity:
                 return Response(
@@ -156,10 +214,6 @@ class CartViewSet(viewsets.GenericViewSet):
             existing_item.save()
             item_serializer = CartItemSerializer(existing_item)
         else:
-            stock_ok, stock_error = self._validate_stock(product, variant, quantity)
-            if not stock_ok:
-                return Response(stock_error, status=status.HTTP_400_BAD_REQUEST)
-
             cart_item = CartItem.objects.create(
                 cart=cart,
                 product=product,
@@ -204,10 +258,32 @@ class CartViewSet(viewsets.GenericViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        if quantity > max(cart_item.product.maximum_quantity, 1):
+            return Response(
+                self._maximum_quantity_error(cart_item.product, quantity),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        sibling_quantity = sum(
+            item.quantity
+            for item in CartItem.objects.filter(
+                cart=cart,
+                product=cart_item.product,
+                variant=cart_item.variant,
+            ).exclude(id=cart_item.id)
+        )
+        requested_total_quantity = sibling_quantity + quantity
+
+        if requested_total_quantity > max(cart_item.product.maximum_quantity, 1):
+            return Response(
+                self._maximum_quantity_error(cart_item.product, requested_total_quantity),
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         stock_ok, stock_error = self._validate_stock(
             cart_item.product,
             cart_item.variant,
-            quantity,
+            requested_total_quantity,
         )
         if not stock_ok:
             return Response(stock_error, status=status.HTTP_400_BAD_REQUEST)
@@ -278,13 +354,41 @@ class CartViewSet(viewsets.GenericViewSet):
                     if product.variants.exists() and not variant:
                         continue
 
-                stock_ok, _ = self._validate_stock(product, variant, quantity)
+                max_allowed = max(product.maximum_quantity, 1)
+                selection_items = CartItem.objects.filter(
+                    cart=cart,
+                    product=product,
+                    variant=variant,
+                )
+                existing_selection_quantity = sum(item.quantity for item in selection_items)
+                requested_total_quantity = existing_selection_quantity + quantity
+
+                if requested_total_quantity > max_allowed:
+                    continue
+
+                stock_ok, _ = self._validate_stock(product, variant, requested_total_quantity)
                 if not stock_ok:
                     continue
                 
                 existing_item = None
-                # For personalized items, always create new entries (don't merge)
-                if not is_personalized and not has_custom_design:
+                if is_personalized or has_custom_design:
+                    incoming_signature = self._design_signature(
+                        design_name,
+                        design_preview_url,
+                        design_payload,
+                    )
+
+                    candidates = selection_items.filter(is_personalized=True)
+                    for candidate in candidates:
+                        candidate_signature = self._design_signature(
+                            candidate.design_name,
+                            candidate.design_preview_url,
+                            candidate.design_payload,
+                        )
+                        if candidate_signature == incoming_signature:
+                            existing_item = candidate
+                            break
+                elif not is_personalized and not has_custom_design:
                     existing_item = CartItem.objects.filter(
                         cart=cart,
                         product=product,
@@ -294,9 +398,6 @@ class CartViewSet(viewsets.GenericViewSet):
                 
                 if existing_item:
                     new_quantity = existing_item.quantity + quantity
-                    stock_ok, _ = self._validate_stock(product, variant, new_quantity)
-                    if not stock_ok:
-                        continue
                     existing_item.quantity = new_quantity
                     existing_item.save()
                 else:
