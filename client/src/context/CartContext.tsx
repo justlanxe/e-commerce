@@ -114,6 +114,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
   const { user: currentUser, loading: authLoading } = useAuth();
+  const currentUserId = currentUser?.uid || null;
   const hasMerged = useRef(false);
   const previousUserId = useRef<string | null>(null);
 
@@ -147,7 +148,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // Fetch cart from backend
   const fetchBackendCart = useCallback(async () => {
-    if (!currentUser) return;
+    if (!currentUserId) return;
 
     setIsLoading(true);
     setSyncError(null);
@@ -168,7 +169,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [currentUser]);
+  }, [currentUserId, loadLocalCart]);
 
   // Revalidate guest cart stock against live product/variant data
   const refreshGuestCart = useCallback(async () => {
@@ -224,7 +225,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [loadLocalCart, saveLocalCart]);
 
   const refreshCart = useCallback(async () => {
-    if (currentUser) {
+    if (currentUserId) {
       await fetchBackendCart();
       return;
     }
@@ -238,11 +239,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [currentUser, fetchBackendCart, refreshGuestCart]);
+  }, [currentUserId, fetchBackendCart, refreshGuestCart]);
 
   // Merge localStorage cart with backend cart on login
   const mergeCartsOnLogin = useCallback(async () => {
-    if (!currentUser || hasMerged.current) return;
+    if (!currentUserId || hasMerged.current) return;
 
     const localItems = loadLocalCart();
 
@@ -285,13 +286,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [currentUser, loadLocalCart, fetchBackendCart]);
+  }, [currentUserId, loadLocalCart, fetchBackendCart]);
 
   // Handle auth state changes
   useEffect(() => {
     if (authLoading) return;
-
-    const currentUserId = currentUser?.uid || null;
 
     // User just logged in
     if (currentUserId && !previousUserId.current) {
@@ -312,26 +311,20 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       setCartItems(localItems);
       setIsLoading(false);
     }
-    // User remained authenticated
-    else if (currentUserId && previousUserId.current === currentUserId) {
-      fetchBackendCart();
-    }
-
     previousUserId.current = currentUserId;
   }, [
-    currentUser,
+    currentUserId,
     authLoading,
     mergeCartsOnLogin,
     loadLocalCart,
-    fetchBackendCart,
   ]);
 
   // Save to localStorage when cart changes (for guests only)
   useEffect(() => {
-    if (!currentUser && !authLoading && cartItems.length >= 0) {
+    if (!currentUserId && !authLoading && cartItems.length >= 0) {
       saveLocalCart(cartItems);
     }
-  }, [cartItems, currentUser, authLoading, saveLocalCart]);
+  }, [cartItems, currentUserId, authLoading, saveLocalCart]);
 
   useEffect(() => {
     setSelectedCartItemIds((prev) => {
