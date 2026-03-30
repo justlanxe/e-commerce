@@ -86,7 +86,7 @@ const ContactUs: React.FC = () => {
         "success",
       );
       setFormData({ name: "", email: "", subject: "", message: "" });
-    } catch (error) {
+    } catch {
       addToast("Failed to send message. Please try again.", "error");
     } finally {
       setIsLoading(false);

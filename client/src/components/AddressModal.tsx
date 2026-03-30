@@ -91,7 +91,7 @@ export default function AddressModal({
   const [loadingRegions, setLoadingRegions] = useState(false);
   const [loadingProvinces, setLoadingProvinces] = useState(false);
   const [loadingCities, setLoadingCities] = useState(false);
-  const [_loadingBarangays, setLoadingBarangays] = useState(false);
+  const [, setLoadingBarangays] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitAttempted, setSubmitAttempted] = useState(false);
 

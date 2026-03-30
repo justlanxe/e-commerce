@@ -1,4 +1,4 @@
-# Local Activity Report: Main Feature - Editor UX, Typography, Placement, and Knife Orientation
+# Commit Activity Report: Main Feature - Editor UX, Typography, Placement, and Knife Orientation
 
 Owner: Guanez  
 Date: 2026-03-26  

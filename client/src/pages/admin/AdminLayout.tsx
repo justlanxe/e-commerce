@@ -22,6 +22,7 @@ import {
   mockTestimonials,
 } from "../../data/mockAdminData";
 import type {
+  DashboardStats,
   Product,
   ProductFormData,
   User,
@@ -47,7 +48,16 @@ export function AdminLayout() {
   const [orders, setOrders] = useState<AdminOrderResponse[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [designs, setDesigns] = useState<Design[]>([]);
-  const [dashboardStats, setDashboardStats] = useState<any>(null);
+  const [dashboardStats, setDashboardStats] = useState<DashboardStats>({
+    totalProducts: 0,
+    totalSales: 0,
+    revenue: 0,
+    activeUsers: 0,
+    salesGrowth: 0,
+    revenueGrowth: 0,
+    productsGrowth: 0,
+    usersGrowth: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [showNotifications, setShowNotifications] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");

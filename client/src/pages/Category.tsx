@@ -90,7 +90,7 @@ const Category: React.FC = () => {
     };
 
     fetchProducts();
-  }, [categoryName, currentPage, addToast]);
+  }, [categoryName, currentPage, sortValue, addToast]);
 
   const getCategoryTitle = () => {
     if (categoryName === "all") return "All Products";

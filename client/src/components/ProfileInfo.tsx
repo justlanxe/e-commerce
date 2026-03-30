@@ -94,8 +94,8 @@ export default function ProfileInfo() {
         // Fetch orders
         const allOrders = await apiService.getOrders();
         // Filter only completed orders for stats
-        const completedOrders = allOrders.filter((order: any) => 
-          ['delivered', 'completed'].includes(order.status?.toLowerCase())
+        const completedOrders = allOrders.filter((order: OrderResponse) =>
+          ["delivered", "completed"].includes(order.status?.toLowerCase()),
         );
         setOrders(completedOrders);
 
@@ -120,7 +120,7 @@ export default function ProfileInfo() {
       }
     };
 
-    if (user) {
+    if (userId) {
       fetchData();
     }
   }, [userId, addToast]);
@@ -384,7 +384,7 @@ const handleVerifyEmail = async () => {
   try {
     await apiService.verifyEmail();
     addToast("Verification email sent! Please check your inbox.", "success");
-  } catch (error) {
+  } catch {
     addToast("Failed to send verification email. Please try again.", "error");
   }
 };

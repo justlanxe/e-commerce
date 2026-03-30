@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { X, Plus, Edit2, Save, Trash2 } from "lucide-react";
 import type { Product, ProductFormData } from "../../types/admin";
 import { apiService } from "../../services/api";
@@ -103,17 +103,20 @@ export function ProductModal({
   const hasMultipleVariants = variants.length > 1;
   const hasSingleVariant = variants.length === 1;
 
-  const resolveCategoryOption = (rawValue: string) => {
-    const raw = String(rawValue || "").trim();
-    if (!raw) return undefined;
-    const lowered = raw.toLowerCase();
-    return categories.find(
-      (category) =>
-        String(category.id) === raw ||
-        category.value.toLowerCase() === lowered ||
-        category.label.toLowerCase() === lowered,
-    );
-  };
+  const resolveCategoryOption = useCallback(
+    (rawValue: string) => {
+      const raw = String(rawValue || "").trim();
+      if (!raw) return undefined;
+      const lowered = raw.toLowerCase();
+      return categories.find(
+        (category) =>
+          String(category.id) === raw ||
+          category.value.toLowerCase() === lowered ||
+          category.label.toLowerCase() === lowered,
+      );
+    },
+    [categories],
+  );
 
   // Fetch categories from backend
   useEffect(() => {
@@ -195,6 +198,7 @@ export function ProductModal({
     categoriesLoading,
     categories,
     formData.category,
+    resolveCategoryOption,
   ]);
 
   // Fetch variants when modal opens in edit/view mode

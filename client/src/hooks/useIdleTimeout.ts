@@ -35,22 +35,20 @@ export function useIdleTimeout({
   const timeoutIdRef = useRef<number | null>(null);
   const warningTimeoutIdRef = useRef<number | null>(null);
 
-  const resetTimer = useCallback(() => {
-    // Clear existing timers
+  const clearTimers = useCallback(() => {
     if (timeoutIdRef.current) {
       clearTimeout(timeoutIdRef.current);
+      timeoutIdRef.current = null;
     }
     if (warningTimeoutIdRef.current) {
       clearTimeout(warningTimeoutIdRef.current);
+      warningTimeoutIdRef.current = null;
     }
+  }, []);
 
-    // Reset states
-    setIsIdle(false);
-    setShowWarning(false);
-
+  const startTimers = useCallback(() => {
     if (!enabled) return;
 
-    // Set warning timer
     const warningDelay = timeout - warningTime;
     if (warningDelay > 0) {
       warningTimeoutIdRef.current = window.setTimeout(() => {
@@ -59,22 +57,25 @@ export function useIdleTimeout({
       }, warningDelay);
     }
 
-    // Set idle timer
     timeoutIdRef.current = window.setTimeout(() => {
       setIsIdle(true);
       onIdle();
     }, timeout);
-  }, [enabled, timeout, warningTime, onIdle, onWarning]);
+  }, [enabled, timeout, warningTime, onWarning, onIdle]);
+
+  const resetTimer = useCallback(() => {
+    clearTimers();
+
+    // Reset states
+    setIsIdle(false);
+    setShowWarning(false);
+
+    startTimers();
+  }, [clearTimers, startTimers]);
 
   useEffect(() => {
     if (!enabled) {
-      // Clear timers when disabled
-      if (timeoutIdRef.current) {
-        clearTimeout(timeoutIdRef.current);
-      }
-      if (warningTimeoutIdRef.current) {
-        clearTimeout(warningTimeoutIdRef.current);
-      }
+      clearTimers();
       return;
     }
 
@@ -94,21 +95,17 @@ export function useIdleTimeout({
     });
 
     // Start the initial timer
-    resetTimer();
+    clearTimers();
+    startTimers();
 
     // Cleanup
     return () => {
       events.forEach((event) => {
         document.removeEventListener(event, resetTimer, true);
       });
-      if (timeoutIdRef.current) {
-        clearTimeout(timeoutIdRef.current);
-      }
-      if (warningTimeoutIdRef.current) {
-        clearTimeout(warningTimeoutIdRef.current);
-      }
+      clearTimers();
     };
-  }, [enabled, resetTimer]);
+  }, [enabled, resetTimer, clearTimers, startTimers]);
 
   return {
     isIdle,
