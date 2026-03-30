@@ -8,12 +8,15 @@ class ReviewSerializer(serializers.ModelSerializer):
     user_display_name = serializers.SerializerMethodField()
     product_name = serializers.CharField(source='product.name', read_only=True)
     order_number = serializers.SerializerMethodField()
+    likes_count = serializers.SerializerMethodField()
+    liked_by_current_user = serializers.SerializerMethodField()
     
     class Meta:
         model = Review
         fields = [
             'id', 'user', 'user_display_name', 'product', 'product_name',
             'order_item', 'order_number', 'rating', 'title', 'comment', 'image_url',
+            'likes_count', 'liked_by_current_user',
             'is_approved', 'created_at', 'updated_at',
         ]
         read_only_fields = ['id', 'user', 'created_at', 'updated_at']
@@ -29,6 +32,15 @@ class ReviewSerializer(serializers.ModelSerializer):
         if obj.order_item and obj.order_item.order:
             return obj.order_item.order.order_number
         return None
+
+    def get_likes_count(self, obj):
+        return obj.likes.count()
+
+    def get_liked_by_current_user(self, obj):
+        request = self.context.get('request')
+        if not request or not request.user.is_authenticated:
+            return False
+        return obj.likes.filter(user=request.user).exists()
 
 
 class ReviewCreateSerializer(serializers.Serializer):

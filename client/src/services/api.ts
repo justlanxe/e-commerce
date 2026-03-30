@@ -22,6 +22,12 @@ const api = axios.create({
 // Request interceptor to add Firebase auth token
 api.interceptors.request.use(
   async (config) => {
+    // Let browser set multipart boundaries for FormData requests.
+    if (config.data instanceof FormData && config.headers) {
+      delete (config.headers as Record<string, unknown>)["Content-Type"];
+      delete (config.headers as Record<string, unknown>)["content-type"];
+    }
+
     // Skip if Authorization header is already set (e.g., manually passed)
     if (!config.headers.Authorization) {
       const user = auth.currentUser;
@@ -479,9 +485,17 @@ export interface ReviewResponse {
   title: string;
   comment: string;
   image_url: string;
+  likes_count: number;
+  liked_by_current_user: boolean;
   is_approved: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface ReviewLikeResponse {
+  liked: boolean;
+  liked_by_current_user: boolean;
+  likes_count: number;
 }
 
 export interface ReviewCreateInput {
@@ -737,6 +751,20 @@ export const apiService = {
   // Send email verification
   verifyEmail: async (): Promise<void> => {
     await api.post("/auth/verify-email/");
+  },
+
+  checkEmailAvailability: async (
+    email: string,
+  ): Promise<{ available: boolean; exists: boolean; message?: string }> => {
+    const response = await api.post("/auth/check-email-availability/", { email });
+    return response.data;
+  },
+
+  requestEmailChangeVerification: async (
+    email: string,
+  ): Promise<{ message: string; email: string }> => {
+    const response = await api.post("/auth/email-change/request/", { email });
+    return response.data;
   },
 
   // Cart API
@@ -1280,6 +1308,13 @@ export const apiService = {
       return response.data;
     },
 
+    uploadImage: async (file: File): Promise<{ image_url: string }> => {
+      const formData = new FormData();
+      formData.append("image", file);
+      const response = await api.post("/reviews/upload-image/", formData);
+      return response.data;
+    },
+
     update: async (
       id: number,
       data: ReviewUpdateInput,
@@ -1299,6 +1334,11 @@ export const apiService = {
 
     getReviewableItems: async (): Promise<OrderItemResponse[]> => {
       const response = await api.get("/reviews/reviewable/");
+      return response.data;
+    },
+
+    toggleLike: async (id: number): Promise<ReviewLikeResponse> => {
+      const response = await api.post(`/reviews/${id}/like/`);
       return response.data;
     },
   },

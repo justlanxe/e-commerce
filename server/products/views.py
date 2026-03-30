@@ -437,6 +437,10 @@ class UserAddressViewSet(viewsets.GenericViewSet):
         address = serializer.save()
         response_serializer = UserAddressSerializer(address)
         return Response(response_serializer.data)
+
+    def partial_update(self, request, pk=None):
+        """Allow PATCH updates from the frontend address editor."""
+        return self.update(request, pk=pk)
     
     def destroy(self, request, pk=None):
         """Delete an address"""

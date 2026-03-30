@@ -56,7 +56,7 @@ export const ProductSkeleton: React.FC = () => {
 export const LoadingOverlay: React.FC<{ visible: boolean }> = ({ visible }) => {
   if (!visible) return null;
   return (
-    <div className="fixed inset-0 bg-black/50 z-[9998] flex items-center justify-center">
+    <div className="fixed inset-0 !m-0 bg-black/50 z-[9998] flex items-center justify-center">
       <div className="bg-background rounded-lg p-8 flex flex-col items-center gap-4">
         <Spinner size="lg" />
         <p className="text-foreground font-medium">Loading...</p>
