@@ -121,6 +121,7 @@ const isUnverifiedPasswordUser = (user: User): boolean => {
 
 // Track synced users OUTSIDE component to survive React StrictMode double-mounting
 const syncedUsers = new Set<string>();
+const syncedAdminStatus = new Map<string, boolean>();
 let syncInProgress = false;
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
@@ -146,16 +147,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       if (syncedUsers.has(firebaseUser.uid)) {
-        // Already synced, fetch admin status from backend
-        try {
-          const profileData = (await apiService.getUserProfile()) as {
-            is_admin?: boolean;
-          };
-          return profileData.is_admin || false;
-        } catch (err) {
-          console.error("Failed to fetch user profile:", err);
-          return false;
-        }
+        // Already synced, reuse cached admin status to avoid repetitive profile calls.
+        return syncedAdminStatus.get(firebaseUser.uid) || false;
       }
 
       try {
@@ -164,7 +157,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         const response =
           (await apiService.syncUserProfile(idToken)) as SyncUserResponse;
         syncedUsers.add(firebaseUser.uid);
-        return response.is_admin || false;
+        const isAdmin = response.is_admin || false;
+        syncedAdminStatus.set(firebaseUser.uid, isAdmin);
+        return isAdmin;
       } catch (err: any) {
         console.error("Failed to sync user with backend:", err);
         // Don't throw - auth still succeeded even if sync failed
@@ -181,10 +176,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     // Use onIdTokenChanged to capture token refreshes
     const unsubscribe = onIdTokenChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
-        await firebaseUser.reload();
-
         if (isUnverifiedPasswordUser(firebaseUser)) {
           syncedUsers.delete(firebaseUser.uid);
+          syncedAdminStatus.delete(firebaseUser.uid);
           await firebaseSignOut(auth);
           setUser(null);
           setLoading(false);
