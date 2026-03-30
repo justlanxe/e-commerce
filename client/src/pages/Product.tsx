@@ -3,15 +3,56 @@ import { useParams, Link } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { Breadcrumb } from "../components/Breadcrumb";
+import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
 import { useWishlist } from "../context/WishlistContext";
 import { useToast } from "../context/ToastContext";
 import { apiService } from "../services/api";
 import type { Product as ProductType, ReviewResponse } from "../services/api";
-import { Star, MessageSquare, Heart, X } from "lucide-react";
+import { Star, MessageSquare, Heart, PenLine, X } from "lucide-react";
+
+type DesignProductType = "chopping-board" | "knife-handle" | "mug-lid";
+
+interface SavedDesignSummary {
+  id: number;
+  name: string;
+  product_type: DesignProductType;
+  thumbnail_url: string;
+  updated_at: string;
+}
+
+interface SavedDesignDetail extends SavedDesignSummary {
+  preview_url?: string;
+  design_payload?: Record<string, unknown>;
+}
+
+const resolveDesignProductType = (
+  product: ProductType | null,
+): DesignProductType | null => {
+  if (!product) return null;
+
+  if (
+    product.customizationProductType === "chopping-board" ||
+    product.customizationProductType === "knife-handle" ||
+    product.customizationProductType === "mug-lid"
+  ) {
+    return product.customizationProductType;
+  }
+
+    const categoryKey = (product.category || "").toLowerCase();
+  if (categoryKey.includes("knife") || categoryKey.includes("knive")) {
+    return "knife-handle";
+  }
+  if (categoryKey.includes("mug")) {
+    return "mug-lid";
+  }
+  return "chopping-board";
+};
+
 
 const Product: React.FC = () => {
   const { productSlug = "" } = useParams<{ productSlug: string }>();
+  const { user } = useAuth();
   const { addToCart, cartItems } = useCart();
   const { addToWishlist, removeFromWishlist, isInWishlist, wishlistItems } =
     useWishlist();
@@ -27,38 +68,43 @@ const Product: React.FC = () => {
     Record<string, string>
   >({});
   const [selectedDesignType, setSelectedDesignType] =
-    useState<string>("pre-made");
+    useState<"default" | "your-designs">("default");
+  const [savedDesigns, setSavedDesigns] = useState<SavedDesignSummary[]>([]);
+  const [selectedSavedDesignId, setSelectedSavedDesignId] = useState<number | null>(null);
+  const [selectedSavedDesign, setSelectedSavedDesign] =
+    useState<SavedDesignDetail | null>(null);
+  const [loadingSavedDesigns, setLoadingSavedDesigns] = useState(false);
+  const [loadingSavedDesignDetail, setLoadingSavedDesignDetail] = useState(false);
+  const [savedDesignsError, setSavedDesignsError] = useState<string | null>(null);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [selectedReviewImage, setSelectedReviewImage] = useState<string | null>(null);
   const [likingReviewId, setLikingReviewId] = useState<number | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [isAddingToCart, setIsAddingToCart] = useState(false);
 
-  // Helper function to check if current selection is personalized
-  const isCurrentSelectionPersonalized = (): boolean => {
-    if (!product) return false;
-
-    // Design type selection overrides product setting
-    if (selectedDesignType === "pre-made") return false;
-    if (selectedDesignType === "personalized") return true;
-
-    // Fall back to product-level personalization flag
-    return product.isPersonalized || false;
+  const getMinQuantity = (): number => {
+    return Math.max(product?.minimumQuantity ?? 1, 1);
   };
 
-  // Get max quantity based on personalization
+  // Get max quantity based on product/business limit and stock
   const getMaxQuantity = (): number => {
-    if (isCurrentSelectionPersonalized()) return 1;
+    if (!product) return 1;
+
+    const modeLimit = Math.max(product.maximumQuantity ?? 100, 1);
+
+    if (product.variantAttributes && product.variantAttributes.length > 0 && !selectedVariant) {
+      return 1;
+    }
 
     if (selectedVariant) {
-      return Math.max(selectedVariant.stock_quantity, 1);
+      return Math.max(1, Math.min(selectedVariant.stock_quantity, modeLimit));
     }
 
     if (typeof product?.totalStock === "number" && product.totalStock > 0) {
-      return product.totalStock;
+      return Math.max(1, Math.min(product.totalStock, modeLimit));
     }
 
-    return 100;
+    return modeLimit;
   };
 
   // Scroll to top when productSlug changes
@@ -66,10 +112,16 @@ const Product: React.FC = () => {
     window.scrollTo(0, 0);
   }, [productSlug]);
 
-  // Reset quantity to 1 when selection changes and it's personalized
+  // Keep quantity within valid range when product mode/selection changes.
   useEffect(() => {
-    if (product && isCurrentSelectionPersonalized() && quantity > 1) {
-      setQuantity(1);
+    if (!product) return;
+
+    const minQty = getMinQuantity();
+    const maxQty = getMaxQuantity();
+    const nextQty = Math.min(Math.max(quantity, minQty), maxQty);
+
+    if (nextQty !== quantity) {
+      setQuantity(nextQty);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedAttributes, selectedDesignType, product]);
@@ -87,21 +139,32 @@ const Product: React.FC = () => {
         const data = await apiService.getProductById(productSlug);
         setProduct(data);
 
+        const personalizedOnly =
+          Boolean(data.isPersonalized) &&
+          Math.max(data.maximumQuantity ?? 1, 1) <= 1;
+        setSelectedDesignType(personalizedOnly ? "your-designs" : "default");
+
         // Set default selections based on available variant attributes
         const defaultAttrs: Record<string, string> = {};
         if (data.variantAttributes && data.variantAttributes.length > 0) {
+          const preferredVariant =
+            (data.variants || []).find(
+              (variant) => variant.is_available && variant.stock_quantity > 0,
+            ) || (data.variants || [])[0];
+
           data.variantAttributes.forEach((attr) => {
-            if (attr.values && attr.values.length > 0) {
+            const preferredValue = preferredVariant?.attributes?.[attr.name];
+            if (preferredValue && attr.values.includes(preferredValue)) {
+              defaultAttrs[attr.name] = preferredValue;
+            } else if (attr.values && attr.values.length > 0) {
               defaultAttrs[attr.name] = attr.values[0];
             }
           });
         }
         setSelectedAttributes(defaultAttrs);
 
-        // Set initial quantity to minimum quantity
-        if (data.minimumQuantity && data.minimumQuantity > 1) {
-          setQuantity(data.minimumQuantity);
-        }
+        // Initialize quantity from product minimum.
+        setQuantity(Math.max(data.minimumQuantity || 1, 1));
 
         // Fetch related products (same category, exclude current product)
         try {
@@ -147,6 +210,125 @@ const Product: React.FC = () => {
     fetchReviews();
   }, [productSlug]);
 
+  const designProductType = resolveDesignProductType(product);
+
+  useEffect(() => {
+    const loadSavedDesigns = async () => {
+      if (selectedDesignType !== "your-designs") {
+        setSavedDesignsError(null);
+        return;
+      }
+
+      if (!designProductType) {
+        setSavedDesigns([]);
+        setSavedDesignsError("This product does not support saved designs yet.");
+        return;
+      }
+
+      if (!user) {
+        setSavedDesigns([]);
+        setSelectedSavedDesignId(null);
+        setSelectedSavedDesign(null);
+        setSavedDesignsError("Log in to view your saved designs.");
+        return;
+      }
+
+      setLoadingSavedDesigns(true);
+      setSavedDesignsError(null);
+
+      try {
+        const response = await apiService.designs.list({ page_size: 50 });
+        const rawList = Array.isArray(response?.results)
+          ? response.results
+          : Array.isArray(response)
+            ? response
+            : [];
+
+        const filtered: SavedDesignSummary[] = rawList
+          .filter(
+            (item: Record<string, unknown>) =>
+              item.product_type === designProductType,
+          )
+          .map((item: Record<string, unknown>) => ({
+            id: Number(item.id) || 0,
+            name: typeof item.name === "string" ? item.name : "Untitled Design",
+            product_type: designProductType,
+            thumbnail_url:
+              typeof item.thumbnail_url === "string" ? item.thumbnail_url : "",
+            updated_at:
+              typeof item.updated_at === "string"
+                ? item.updated_at
+                : new Date().toISOString(),
+          }))
+          .filter((item: SavedDesignSummary) => item.id > 0);
+
+        setSavedDesigns(filtered);
+
+        setSelectedSavedDesignId((prevId) => {
+          if (prevId && filtered.some((item) => item.id === prevId)) {
+            return prevId;
+          }
+          setSelectedSavedDesign(null);
+          return null;
+        });
+      } catch (error) {
+        console.error("Failed to load saved designs:", error);
+        setSavedDesigns([]);
+        setSelectedSavedDesignId(null);
+        setSelectedSavedDesign(null);
+        setSavedDesignsError("Could not load your saved designs right now.");
+      } finally {
+        setLoadingSavedDesigns(false);
+      }
+    };
+
+    loadSavedDesigns();
+  }, [selectedDesignType, designProductType, user]);
+
+  useEffect(() => {
+    const loadSelectedDesignDetail = async () => {
+      if (!selectedSavedDesignId) {
+        setSelectedSavedDesign(null);
+        return;
+      }
+
+      setLoadingSavedDesignDetail(true);
+      try {
+        const detail = (await apiService.designs.get(
+          selectedSavedDesignId,
+        )) as Record<string, unknown>;
+
+        setSelectedSavedDesign({
+          id: Number(detail.id) || selectedSavedDesignId,
+          name: typeof detail.name === "string" ? detail.name : "Untitled Design",
+          product_type:
+            (detail.product_type as DesignProductType) ||
+            (designProductType || "chopping-board"),
+          thumbnail_url:
+            typeof detail.thumbnail_url === "string" ? detail.thumbnail_url : "",
+          preview_url:
+            typeof detail.preview_url === "string" ? detail.preview_url : "",
+          design_payload:
+            detail.design_payload && typeof detail.design_payload === "object"
+              ? (detail.design_payload as Record<string, unknown>)
+              : {},
+          updated_at:
+            typeof detail.updated_at === "string"
+              ? detail.updated_at
+              : new Date().toISOString(),
+        });
+      } catch (error) {
+        console.error("Failed to load selected design:", error);
+        setSelectedSavedDesign(null);
+        addToast("Could not load selected design details.", "error");
+      } finally {
+        setLoadingSavedDesignDetail(false);
+      }
+    };
+
+    loadSelectedDesignDetail();
+  }, [selectedSavedDesignId, addToast, designProductType]);
+
   // Get all images (from images array or fallback to single image)
   const getProductImages = (): string[] => {
     if (!product) return [];
@@ -160,11 +342,48 @@ const Product: React.FC = () => {
   };
 
   const productImages = getProductImages();
-  const matchingVariants = (product?.variants || []).filter((variant) =>
-    Object.keys(selectedAttributes).every(
-      (key) => variant.attributes[key] === selectedAttributes[key],
-    ),
-  );
+  const attributeDefinitions = product?.variantAttributes || [];
+  const hasVariantAttributes = attributeDefinitions.length > 0;
+  const hasCompleteAttributeSelection = hasVariantAttributes
+    ? attributeDefinitions.every((attr) => Boolean(selectedAttributes[attr.name]))
+    : true;
+
+  const isAttributeValueSelectable = (attributeName: string, value: string) => {
+    if (!product?.variants || product.variants.length === 0) {
+      return true;
+    }
+
+    return product.variants.some((variant) => {
+      if (!variant.is_available || variant.stock_quantity <= 0) {
+        return false;
+      }
+
+      if ((variant.attributes || {})[attributeName] !== value) {
+        return false;
+      }
+
+      return attributeDefinitions.every((attr) => {
+        if (attr.name === attributeName) {
+          return true;
+        }
+
+        const selectedValue = selectedAttributes[attr.name];
+        if (!selectedValue) {
+          return true;
+        }
+
+        return (variant.attributes || {})[attr.name] === selectedValue;
+      });
+    });
+  };
+
+  const matchingVariants = hasCompleteAttributeSelection
+    ? (product?.variants || []).filter((variant) =>
+        attributeDefinitions.every(
+          (attr) => (variant.attributes || {})[attr.name] === selectedAttributes[attr.name],
+        ),
+      )
+    : [];
 
   // Prefer a purchasable variant when multiple variants match the same selection.
   const selectedVariant =
@@ -172,41 +391,119 @@ const Product: React.FC = () => {
       (variant) => variant.is_available && variant.stock_quantity > 0,
     ) || matchingVariants[0];
 
+  const hasValidVariantSelection = !hasVariantAttributes || Boolean(selectedVariant);
+  const requiresOptionSelection = hasVariantAttributes && !hasCompleteAttributeSelection;
+
   const selectedVariantInStock = selectedVariant
     ? selectedVariant.is_available && selectedVariant.stock_quantity > 0
-    : product?.inStock ?? false;
+    : !hasVariantAttributes && (product?.inStock ?? false);
 
-  const currentCartQuantity = cartItems
-    .filter(
-      (item) =>
-        !item.isPersonalized &&
-        item.productId === parseInt(product?.id || "0") &&
-        item.variantId === selectedVariant?.id,
-    )
-    .reduce((sum, item) => sum + item.quantity, 0);
+  const canCustomizeDesign = Boolean(product?.isCustomizable || product?.isPersonalized);
+  const personalizedOnly =
+    Boolean(product?.isPersonalized) &&
+    Math.max(product?.maximumQuantity ?? 1, 1) <= 1;
+  const isYourDesignsMode = canCustomizeDesign && selectedDesignType === "your-designs";
+  const hasAnySavedDesigns = savedDesigns.length > 0;
+  const requiresCustomization = isYourDesignsMode && !hasAnySavedDesigns;
+  const requiresSavedDesignSelection =
+    isYourDesignsMode && hasAnySavedDesigns && !selectedSavedDesign;
+
+  const selectedBusinessLimit = Math.max(product?.maximumQuantity ?? 100, 1);
+
+  const currentCartQuantity = hasValidVariantSelection
+    ? cartItems
+        .filter(
+          (item) =>
+            item.productId === parseInt(product?.id || "0") &&
+            item.variantId === selectedVariant?.id,
+        )
+        .reduce((sum, item) => sum + item.quantity, 0)
+    : 0;
 
   const selectedStockLimit = selectedVariant
     ? selectedVariant.stock_quantity
-    : product?.totalStock;
+    : hasVariantAttributes
+      ? undefined
+      : product?.totalStock;
+
+  const selectedLimit =
+    typeof selectedStockLimit === "number" && selectedStockLimit > 0
+      ? Math.min(selectedStockLimit, selectedBusinessLimit)
+      : selectedBusinessLimit;
+
+  const remainingAddableQuantity = Math.max(selectedLimit - currentCartQuantity, 0);
+  const hasRoomForMinimum = remainingAddableQuantity >= getMinQuantity();
 
   const reachedStockLimit =
-    typeof selectedStockLimit === "number" &&
-    selectedStockLimit > 0 &&
-    currentCartQuantity >= selectedStockLimit;
+    selectedLimit > 0 &&
+    (!hasRoomForMinimum || currentCartQuantity >= selectedLimit);
+
+  const maxAddableQuantityNow = reachedStockLimit
+    ? getMinQuantity()
+    : Math.max(
+        getMinQuantity(),
+        Math.min(getMaxQuantity(), remainingAddableQuantity),
+      );
+
+  useEffect(() => {
+    if (!product) return;
+
+    const minQty = getMinQuantity();
+    const maxQty = Math.max(minQty, maxAddableQuantityNow);
+    const nextQty = Math.min(Math.max(quantity, minQty), maxQty);
+
+    if (nextQty !== quantity) {
+      setQuantity(nextQty);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product, quantity, maxAddableQuantityNow]);
 
   const stockStatusText = isAddingToCart
     ? "Adding item to cart..."
-    : !product?.inStock || !selectedVariantInStock
-      ? "Selected option is currently out of stock"
-      : reachedStockLimit
-        ? `Maximum available stock already in cart (${selectedStockLimit})`
+    : requiresCustomization
+      ? null
+      : loadingSavedDesignDetail
+          ? "Loading selected design..."
+      : requiresOptionSelection
+        ? "Choose your product options to continue"
+        : hasVariantAttributes && !hasValidVariantSelection
+          ? "Selected option combination is unavailable"
+        : !product?.inStock || !selectedVariantInStock
+          ? "Selected option is currently out of stock"
+          : reachedStockLimit
+            ? `Per-order limit reached (${selectedLimit})`
         : typeof selectedStockLimit === "number" && selectedStockLimit <= 3
           ? `Low stock: only ${selectedStockLimit} left`
           : null;
 
   const canAddToCart = Boolean(
-    product?.inStock && selectedVariantInStock && !reachedStockLimit,
+    product?.inStock &&
+      selectedVariantInStock &&
+      !reachedStockLimit &&
+      hasValidVariantSelection &&
+      !requiresOptionSelection &&
+        !requiresCustomization &&
+        !requiresSavedDesignSelection &&
+        !loadingSavedDesignDetail,
   );
+
+  const addToCartButtonLabel = isAddingToCart
+    ? "Adding..."
+    : canAddToCart
+      ? "Add to Cart"
+      : requiresCustomization
+        ? "Customize First"
+        : requiresSavedDesignSelection
+          ? "Select a Design"
+          : loadingSavedDesignDetail
+            ? "Loading Design..."
+        : requiresOptionSelection
+          ? "Select Options"
+          : !hasValidVariantSelection
+            ? "Unavailable Combination"
+            : reachedStockLimit
+              ? "Order Limit Reached"
+              : "Out of Stock";
 
   // Calculate average rating from reviews
   const averageRating =
@@ -374,7 +671,17 @@ const Product: React.FC = () => {
           {/* Product Images */}
           <div className="flex flex-col gap-8 animate-slideInLeft">
             {/* Main Image - Fixed Aspect Ratio */}
-            <div className="w-full aspect-square rounded-2xl bg-gradient-to-br from-primary/10 to-primary/5 dark:from-primary/5 dark:to-transparent border border-border overflow-hidden shadow-md transition-all duration-300 hover:shadow-lg hover:border-primary/50 flex items-center justify-center">
+            <div className="relative w-full aspect-square rounded-2xl bg-gradient-to-br from-primary/10 to-primary/5 dark:from-primary/5 dark:to-transparent border border-border overflow-hidden shadow-md transition-all duration-300 hover:shadow-lg hover:border-primary/50 flex items-center justify-center">
+              {canCustomizeDesign && (
+                <Link
+                  to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`}
+                  className="absolute top-4 left-4 z-20 h-10 px-4 rounded-full bg-white/90 dark:bg-black/70 border border-border text-foreground text-sm font-semibold hover:scale-105 hover:shadow-md transition-all duration-300 flex items-center gap-2"
+                >
+                  <PenLine className="w-4 h-4" aria-hidden="true" />
+                  Customize
+                </Link>
+              )}
+
               {productImages.length > 0 ? (
                 <img
                   src={productImages[selectedImageIndex]}
@@ -494,127 +801,256 @@ const Product: React.FC = () => {
             </div>
 
             {/* Product Options Container */}
-            <div className="space-y-6 border-t border-b border-border/50 py-8">
-              {/* Dynamic Attribute Selectors */}
-              {product.variantAttributes && product.variantAttributes.map((attr) => {
-                // Special rendering for Color attribute — show color swatches
-                if (attr.name.toLowerCase() === "color") {
-                  const colorMap: Record<
-                    string,
-                    { bg: string; border: string }
-                  > = {
-                    black: { bg: "bg-black", border: "border-black" },
-                    white: { bg: "bg-white", border: "border-gray-300" },
-                    blue: { bg: "bg-blue-500", border: "border-blue-500" },
-                    red: { bg: "bg-red-500", border: "border-red-500" },
-                    green: { bg: "bg-green-500", border: "border-green-500" },
-                    yellow: { bg: "bg-yellow-500", border: "border-yellow-500" },
-                    pink: { bg: "bg-pink-500", border: "border-pink-500" },
-                    gray: { bg: "bg-gray-500", border: "border-gray-500" },
-                    navy: { bg: "bg-blue-900", border: "border-blue-900" },
-                    natural: { bg: "bg-amber-100", border: "border-amber-200" },
-                  };
+            {hasVariantAttributes && (
+              <div className="space-y-6 border-t border-b border-border/50 py-8">
+                {/* Dynamic Attribute Selectors */}
+                {product.variantAttributes && product.variantAttributes.map((attr) => {
+                  // Special rendering for Color attribute — show color swatches
+                  if (attr.name.toLowerCase() === "color") {
+                    const colorMap: Record<
+                      string,
+                      { bg: string; border: string }
+                    > = {
+                      black: { bg: "bg-black", border: "border-black" },
+                      white: { bg: "bg-white", border: "border-gray-300" },
+                      blue: { bg: "bg-blue-500", border: "border-blue-500" },
+                      red: { bg: "bg-red-500", border: "border-red-500" },
+                      green: { bg: "bg-green-500", border: "border-green-500" },
+                      yellow: { bg: "bg-yellow-500", border: "border-yellow-500" },
+                      pink: { bg: "bg-pink-500", border: "border-pink-500" },
+                      gray: { bg: "bg-gray-500", border: "border-gray-500" },
+                      navy: { bg: "bg-blue-900", border: "border-blue-900" },
+                      natural: { bg: "bg-amber-100", border: "border-amber-200" },
+                    };
 
+                    return (
+                      <div key={attr.name}>
+                        <label className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">
+                          {attr.name}
+                        </label>
+                        <div className="flex flex-wrap gap-4">
+                          {attr.values.map((value) => {
+                            const isSelectable = isAttributeValueSelectable(attr.name, value);
+                            const colorStyle = colorMap[value.toLowerCase()] || {
+                              bg: "bg-gray-400",
+                              border: "border-gray-400",
+                            };
+                            return (
+                              <button
+                                key={value}
+                                onClick={() => {
+                                  if (!isSelectable) return;
+                                  setSelectedAttributes((prev) => ({
+                                    ...prev,
+                                    [attr.name]: value,
+                                  }));
+                                }}
+                                disabled={!isSelectable}
+                                className={`size-12 rounded-full border-3 transition-all duration-300 ${colorStyle.bg} ${colorStyle.border} ${
+                                  selectedAttributes[attr.name] === value
+                                    ? "ring-2 ring-offset-2 ring-primary scale-110 shadow-md"
+                                    : "hover:scale-110 hover:ring-2 hover:ring-offset-2 hover:ring-primary/50"
+                                } ${
+                                  !isSelectable
+                                    ? "opacity-35 cursor-not-allowed grayscale"
+                                    : "cursor-pointer"
+                                }`}
+                                aria-label={value}
+                                title={value}
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  // Default rendering for other attributes — button pills
                   return (
                     <div key={attr.name}>
                       <label className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">
                         {attr.name}
                       </label>
-                      <div className="flex flex-wrap gap-4">
+                      <div className="flex flex-wrap gap-3">
                         {attr.values.map((value) => {
-                          const colorStyle = colorMap[value.toLowerCase()] || {
-                            bg: "bg-gray-400",
-                            border: "border-gray-400",
-                          };
+                          const isSelectable = isAttributeValueSelectable(attr.name, value);
+
                           return (
                             <button
                               key={value}
-                              onClick={() =>
+                              onClick={() => {
+                                if (!isSelectable) return;
                                 setSelectedAttributes((prev) => ({
                                   ...prev,
                                   [attr.name]: value,
-                                }))
-                              }
-                              className={`size-12 rounded-full border-3 transition-all duration-300 ${colorStyle.bg} ${colorStyle.border} ${
+                                }));
+                              }}
+                              disabled={!isSelectable}
+                              className={`px-6 py-3 rounded-full border-2 font-semibold text-base transition-all duration-300 ${
                                 selectedAttributes[attr.name] === value
-                                  ? "ring-2 ring-offset-2 ring-primary scale-110 shadow-md"
-                                  : "hover:scale-110 hover:ring-2 hover:ring-offset-2 hover:ring-primary/50"
+                                  ? "bg-primary text-primary-foreground border-primary scale-105 shadow-lg"
+                                  : "border-border text-foreground hover:border-primary hover:scale-105 hover:shadow-md"
+                              } ${
+                                !isSelectable ? "opacity-45 cursor-not-allowed line-through" : ""
                               }`}
-                              aria-label={value}
-                              title={value}
-                            />
+                            >
+                              {value}
+                            </button>
                           );
                         })}
                       </div>
                     </div>
                   );
-                }
+                })}
 
-                // Default rendering for other attributes — button pills
-                return (
-                  <div key={attr.name}>
-                    <label className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">
-                      {attr.name}
-                    </label>
-                    <div className="flex flex-wrap gap-3">
-                      {attr.values.map((value) => (
-                        <button
-                          key={value}
-                          onClick={() =>
-                            setSelectedAttributes((prev) => ({
-                              ...prev,
-                              [attr.name]: value,
-                            }))
-                          }
-                          className={`px-6 py-3 rounded-full border-2 font-semibold text-base transition-all duration-300 ${
-                            selectedAttributes[attr.name] === value
-                              ? "bg-primary text-primary-foreground border-primary scale-105 shadow-lg"
-                              : "border-border text-foreground hover:border-primary hover:scale-105 hover:shadow-md"
-                          }`}
-                        >
-                          {value}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                {!hasValidVariantSelection && (
+                  <p className="text-sm font-medium text-amber-600 dark:text-amber-400">
+                    This option combination is not available. Try a different selection.
+                  </p>
+                )}
+              </div>
+            )}
 
-            {/* Design Type Selection - Only show if personalized */}
-            {product.isPersonalized && (
+            {/* Purchase Mode */}
+            {canCustomizeDesign && (
               <div className="space-y-3">
                 <h3 className="font-semibold text-foreground text-sm tracking-wide uppercase opacity-90">
-                  Design Type
+                  Purchase Option
                 </h3>
-                <div className="flex gap-3">
+
+                <div className="border-b border-border/60 flex items-center gap-8">
                   <button
-                    onClick={() => setSelectedDesignType("pre-made")}
-                    className={`flex-1 px-4 py-3 rounded-full border-2 text-xs font-semibold transition-all duration-300 ${
-                      selectedDesignType === "pre-made"
-                        ? "bg-primary text-primary-foreground border-primary shadow-lg"
-                        : "border-border text-foreground hover:border-primary hover:shadow-md"
-                    }`}
+                    onClick={() => setSelectedDesignType("default")}
+                    disabled={personalizedOnly}
+                    className={`pb-3 text-sm font-semibold transition-all duration-300 ${
+                      selectedDesignType === "default"
+                        ? "text-foreground border-b-2 border-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    } ${personalizedOnly ? "opacity-40 cursor-not-allowed" : ""}`}
                   >
-                    Pre-Made Design
+                    Default
                   </button>
 
                   <button
-                    onClick={() => {
-                      setSelectedDesignType("personalized");
-                      if (quantity > 1) {
-                        setQuantity(1);
-                      }
-                    }}
-                    className={`flex-1 px-4 py-3 rounded-full border-2 text-xs font-semibold transition-all duration-300 relative ${
-                      selectedDesignType === "personalized"
-                        ? "bg-primary text-primary-foreground border-primary shadow-lg"
-                        : "border-border text-foreground hover:border-primary hover:shadow-md"
+                    onClick={() => setSelectedDesignType("your-designs")}
+                    className={`pb-3 text-sm font-semibold transition-all duration-300 ${
+                      selectedDesignType === "your-designs"
+                        ? "text-foreground border-b-2 border-foreground"
+                        : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    Personalized Design
+                    Your Designs
                   </button>
                 </div>
+
+                <p className="text-xs text-muted-foreground">
+                  {selectedDesignType === "your-designs"
+                    ? "Select one of your saved designs below."
+                    : `Default mode adds this item directly to cart (up to ${Math.max(product.maximumQuantity ?? 100, 1)} per order).`}
+                </p>
+
+                {selectedDesignType === "default" && (
+                  <div className="grid grid-cols-4 gap-3 auto-rows-max max-w-[360px]">
+                    <button
+                      onClick={() => setSelectedDesignType("default")}
+                      className="relative aspect-square rounded-lg border overflow-hidden transition-all duration-300 group border-primary ring-2 ring-primary ring-inset shadow-sm"
+                      aria-label="Default Product"
+                      title="Default Product"
+                    >
+                      <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent z-0" />
+                      {product.image ? (
+                        <img
+                          src={product.image}
+                          alt={`${product.name} default`}
+                          className="w-full h-full object-cover relative z-1"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-muted-foreground text-xs font-medium relative z-1">
+                          Default
+                        </div>
+                      )}
+                    </button>
+                  </div>
+                )}
+
+                {selectedDesignType === "your-designs" && (
+                  <div className="space-y-3">
+                    {loadingSavedDesigns ? (
+                      <div className="grid grid-cols-4 gap-3 auto-rows-max max-w-[360px]">
+                        {[1, 2, 3, 4].map((index) => (
+                          <div
+                            key={index}
+                            className="aspect-square rounded-lg border border-border animate-pulse"
+                          >
+                            <div className="w-full h-full rounded-lg bg-muted/40" />
+                          </div>
+                        ))}
+                      </div>
+                    ) : savedDesignsError ? (
+                      <div className="rounded-xl border border-amber-300/60 bg-amber-50/60 dark:bg-amber-900/20 px-4 py-3">
+                        <p className="text-sm font-medium text-amber-700 dark:text-amber-300">
+                          {savedDesignsError}
+                        </p>
+                      </div>
+                    ) : savedDesigns.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-border px-4 py-4 text-sm text-muted-foreground">
+                        No saved designs yet.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-4 gap-3 auto-rows-max max-h-[280px] max-w-[360px] overflow-y-auto overflow-x-hidden pr-1">
+                        {savedDesigns.map((design) => {
+                          const isSelected = selectedSavedDesignId === design.id;
+
+                          return (
+                            <button
+                              key={design.id}
+                              onClick={() => {
+                                setSelectedSavedDesignId(design.id);
+                                setSelectedSavedDesign((prev) =>
+                                  prev?.id === design.id
+                                    ? prev
+                                    : {
+                                        ...design,
+                                        preview_url: design.thumbnail_url,
+                                        design_payload: {},
+                                      },
+                                );
+                              }}
+                              className={`relative aspect-square rounded-lg border overflow-hidden transition-all duration-300 group ${
+                                isSelected
+                                  ? "border-primary ring-2 ring-primary ring-inset shadow-sm"
+                                  : "border-border hover:border-primary/60 shadow-sm hover:shadow-md"
+                              }`}
+                              aria-label={design.name}
+                              title={design.name}
+                            >
+                              <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent z-0 group-hover:from-primary/20 transition-all duration-300" />
+                              {design.thumbnail_url ? (
+                                <img
+                                  src={design.thumbnail_url}
+                                  alt={design.name}
+                                  className="w-full h-full object-cover relative z-1"
+                                  loading="lazy"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center text-muted-foreground text-[11px] font-medium relative z-1">
+                                  No Preview
+                                </div>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {selectedSavedDesign && (
+                      <p className="text-xs text-muted-foreground">
+                        {selectedSavedDesign.name}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -625,8 +1061,8 @@ const Product: React.FC = () => {
               </label>
               <div className="flex items-center gap-3">
                 <button
-                  onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                  disabled={quantity <= 1}
+                  onClick={() => setQuantity(Math.max(getMinQuantity(), quantity - 1))}
+                  disabled={quantity <= getMinQuantity()}
                   className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md"
                 >
                   −
@@ -636,29 +1072,35 @@ const Product: React.FC = () => {
                   type="number"
                   value={quantity}
                   onChange={(e) => {
-                    const value = parseInt(e.target.value) || 1;
-                    const max = getMaxQuantity();
-                    setQuantity(Math.min(Math.max(value, 1), max));
+                    const value = parseInt(e.target.value) || getMinQuantity();
+                    const min = getMinQuantity();
+                    const max = maxAddableQuantityNow;
+                    setQuantity(Math.min(Math.max(value, min), max));
                   }}
-                  min={1}
-                  max={getMaxQuantity()}
+                  min={getMinQuantity()}
+                  max={maxAddableQuantityNow}
                   aria-label="Quantity"
                   title="Quantity"
                   className="w-16 text-center text-lg font-bold py-2 rounded-full border-2 border-border bg-transparent text-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary focus:shadow-md transition-all duration-300 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                 />
                 <button
                   onClick={() => {
-                    const maxQty = getMaxQuantity();
+                    const maxQty = maxAddableQuantityNow;
                     if (quantity < maxQty) {
                       setQuantity(quantity + 1);
                     }
                   }}
-                  disabled={quantity >= getMaxQuantity()}
+                  disabled={quantity >= maxAddableQuantityNow}
                   className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md"
                 >
                   +
                 </button>
               </div>
+              <p className="text-xs text-muted-foreground">
+                {reachedStockLimit
+                  ? `Per-order limit reached (${selectedLimit}).`
+                  : `Allowed range: ${getMinQuantity()} to ${maxAddableQuantityNow} for this add (${remainingAddableQuantity} remaining).`}
+              </p>
             </div>
 
             {/* Action Buttons */}
@@ -666,8 +1108,37 @@ const Product: React.FC = () => {
               <div className="flex items-stretch gap-3">
                 <button
                   onClick={async () => {
+                    if (requiresCustomization) {
+                      addToast("Please use Customize first for Your Designs.", "info");
+                      return;
+                    }
+
+                    if (requiresSavedDesignSelection) {
+                      addToast("Select a saved design first.", "info");
+                      return;
+                    }
+
+                    if (requiresOptionSelection) {
+                      addToast("Please choose all required product options.", "info");
+                      return;
+                    }
+
+                    if (!hasValidVariantSelection) {
+                      addToast("Selected option combination is unavailable.", "error");
+                      return;
+                    }
+
                     if (reachedStockLimit) {
-                      addToast(`Maximum available stock reached for ${product.name}`, "info");
+                      addToast(`Per-order limit reached for ${product.name}`, "info");
+                      return;
+                    }
+
+                    if (quantity > remainingAddableQuantity) {
+                      setQuantity(maxAddableQuantityNow);
+                      addToast(
+                        `Only ${remainingAddableQuantity} item(s) can still be added for ${product.name}.`,
+                        "info",
+                      );
                       return;
                     }
 
@@ -680,11 +1151,21 @@ const Product: React.FC = () => {
                         ? variantParts.join(" - ")
                         : undefined;
 
-                    // Find the matching variant by comparing attributes
-                    let variantId: number | undefined;
-                    if (matchingVariants.length > 0) {
-                      variantId = selectedVariant?.id;
-                    }
+                    const variantId = selectedVariant?.id;
+                    const isCustomDesignOrder = isYourDesignsMode && Boolean(selectedSavedDesign);
+                    const selectedDesignImage =
+                      selectedSavedDesign?.thumbnail_url ||
+                      selectedSavedDesign?.preview_url ||
+                      product.image;
+                    const selectedDesignPreview =
+                      selectedSavedDesign?.preview_url ||
+                      selectedSavedDesign?.thumbnail_url ||
+                      "";
+                    const selectedDesignPayload =
+                      selectedSavedDesign?.design_payload &&
+                      typeof selectedSavedDesign.design_payload === "object"
+                        ? selectedSavedDesign.design_payload
+                        : {};
 
                     const itemToAdd = {
                       id: product.id,
@@ -694,19 +1175,43 @@ const Product: React.FC = () => {
                       price: product.price,
                       quantity,
                       variant,
-                      image: product.image,
+                      image: selectedDesignImage,
                       isAvailable: canAddToCart,
                       availableStock: selectedVariant
                         ? selectedVariant.stock_quantity
                         : product.totalStock,
-                      isPersonalized: isCurrentSelectionPersonalized(),
+                      isPersonalized: isCustomDesignOrder,
+                      designName: isCustomDesignOrder
+                        ? selectedSavedDesign?.name || `${product.name} Custom`
+                        : undefined,
+                      designPreviewUrl: isCustomDesignOrder
+                        ? selectedDesignPreview
+                        : undefined,
+                      designPayload: isCustomDesignOrder
+                        ? selectedDesignPayload
+                        : undefined,
                     };
                     try {
                       setIsAddingToCart(true);
                       await addToCart(itemToAdd);
                       addToast("Added to cart!", "success");
-                    } catch {
-                      addToast("Failed to add to cart", "error");
+                    } catch (error: unknown) {
+                      const backendMessage = (() => {
+                        if (!error || typeof error !== "object") return null;
+
+                        const maybeResponse = (
+                          error as { response?: { data?: { error?: unknown } } }
+                        ).response;
+                        const maybeError = maybeResponse?.data?.error;
+
+                        return typeof maybeError === "string" ? maybeError : null;
+                      })();
+
+                      if (backendMessage) {
+                        addToast(backendMessage, "error");
+                      } else {
+                        addToast("Failed to add to cart", "error");
+                      }
                     } finally {
                       setIsAddingToCart(false);
                     }
@@ -714,13 +1219,7 @@ const Product: React.FC = () => {
                   disabled={!canAddToCart || isAddingToCart}
                   className="flex-1 h-14 rounded-full bg-primary text-primary-foreground text-base font-bold shadow-md hover:shadow-lg hover:brightness-95 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {isAddingToCart
-                    ? "Adding..."
-                    : canAddToCart
-                      ? "Add to Cart"
-                      : reachedStockLimit
-                        ? "Max Stock Reached"
-                        : "Out of Stock"}
+                  {addToCartButtonLabel}
                 </button>
 
                 {/* Wishlist Button */}
@@ -781,14 +1280,6 @@ const Product: React.FC = () => {
                     Items in cart do not reserve stock. Final stock is confirmed at checkout.
                   </p>
                 </div>
-              )}
-              {product.isPersonalized && (
-                <Link
-                  to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`}
-                  className="w-full h-14 rounded-full border-2 border-border text-foreground text-base font-bold hover:border-primary/60 hover:bg-primary/5 hover:shadow-md transition-all duration-300 flex items-center justify-center"
-                >
-                  Customize Design
-                </Link>
               )}
             </div>
 
