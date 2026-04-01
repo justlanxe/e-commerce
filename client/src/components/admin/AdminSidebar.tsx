@@ -24,6 +24,7 @@ import { useAuth } from "../../context/AuthContext";
 interface SidebarProps {
   activeSection: string;
   onSectionChange: (section: string) => void;
+  onCollapseChange?: (isCollapsed: boolean) => void;
 }
 
 const menuGroups = [
@@ -62,11 +63,23 @@ const menuGroups = [
   },
 ];
 
-export function AdminSidebar({ activeSection, onSectionChange }: SidebarProps) {
+export function AdminSidebar({
+  activeSection,
+  onSectionChange,
+  onCollapseChange,
+}: SidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const navigate = useNavigate();
   const { signOut } = useAuth();
+
+  const handleToggleCollapse = () => {
+    setIsCollapsed((prev) => {
+      const next = !prev;
+      onCollapseChange?.(next);
+      return next;
+    });
+  };
 
   const handleLogout = async () => {
     try {
@@ -139,7 +152,7 @@ export function AdminSidebar({ activeSection, onSectionChange }: SidebarProps) {
 
               {/* Desktop Collapse Button */}
               <button
-                onClick={() => setIsCollapsed(!isCollapsed)}
+                onClick={handleToggleCollapse}
                 title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
                 className="hidden lg:block p-2 hover:bg-muted/80 rounded-xl transition-all duration-200 hover:scale-105"
               >

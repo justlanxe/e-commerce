@@ -101,8 +101,16 @@ export default function ProfileInfo() {
 
         // Fetch saved designs
         try {
-          const designs = await apiService.designs.list({ page_size: 100 });
-          setSavedDesigns(designs.length || 0);
+          const designsResponse = await apiService.designs.list({ page_size: 100 });
+          const countFromResponse =
+            typeof designsResponse?.count === "number"
+              ? designsResponse.count
+              : Array.isArray(designsResponse?.results)
+                ? designsResponse.results.length
+                : Array.isArray(designsResponse)
+                  ? designsResponse.length
+                  : 0;
+          setSavedDesigns(countFromResponse);
         } catch (designError) {
           console.warn("Could not fetch designs:", designError);
           setSavedDesigns(0);
@@ -274,6 +282,9 @@ export default function ProfileInfo() {
       const firebaseUser = auth.currentUser;
       if (firebaseUser && downloadURL) {
         await updateProfile(firebaseUser, { photoURL: downloadURL });
+        // Force auth listeners (e.g., header avatar) to receive fresh profile data.
+        await firebaseUser.reload();
+        await firebaseUser.getIdToken(true);
       }
 
       // Refresh profile data

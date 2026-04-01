@@ -29,9 +29,18 @@ class Review(models.Model):
     comment = models.TextField()
     image_url = models.URLField(max_length=500, blank=True, default='',
                                 help_text="Optional review photo URL")
+    image_urls = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Optional list of up to 5 review photo URLs",
+    )
     
     # Moderation
     is_approved = models.BooleanField(default=True, help_text="Set to False to hide this review")
+    show_on_landing = models.BooleanField(
+        default=False,
+        help_text="If True, this approved review can appear in landing-page testimonials",
+    )
     
     # Timestamps
     created_at = models.DateTimeField(auto_now_add=True)
@@ -43,6 +52,7 @@ class Review(models.Model):
             models.Index(fields=['product', '-created_at']),
             models.Index(fields=['user']),
             models.Index(fields=['is_approved']),
+            models.Index(fields=['show_on_landing']),
         ]
         constraints = [
             models.UniqueConstraint(

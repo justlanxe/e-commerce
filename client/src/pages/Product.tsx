@@ -458,23 +458,21 @@ const Product: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product, quantity, maxAddableQuantityNow]);
 
-  const stockStatusText = isAddingToCart
-    ? "Adding item to cart..."
-    : requiresCustomization
-      ? null
-      : loadingSavedDesignDetail
-          ? "Loading selected design..."
-      : requiresOptionSelection
-        ? "Choose your product options to continue"
-        : hasVariantAttributes && !hasValidVariantSelection
-          ? "Selected option combination is unavailable"
-        : !product?.inStock || !selectedVariantInStock
-          ? "Selected option is currently out of stock"
-          : reachedStockLimit
-            ? `Per-order limit reached (${selectedLimit})`
-        : typeof selectedStockLimit === "number" && selectedStockLimit <= 3
-          ? `Low stock: only ${selectedStockLimit} left`
-          : null;
+  const stockStatusText = requiresCustomization
+    ? null
+    : loadingSavedDesignDetail
+        ? "Loading selected design..."
+    : requiresOptionSelection
+      ? "Choose your product options to continue"
+      : hasVariantAttributes && !hasValidVariantSelection
+        ? "Selected option combination is unavailable"
+      : !product?.inStock || !selectedVariantInStock
+        ? "Selected option is currently out of stock"
+        : reachedStockLimit
+          ? `Per-order limit reached (${selectedLimit})`
+      : typeof selectedStockLimit === "number" && selectedStockLimit <= 3
+        ? `Low stock: only ${selectedStockLimit} left`
+        : null;
 
   const canAddToCart = Boolean(
     product?.inStock &&
@@ -1396,22 +1394,38 @@ const Product: React.FC = () => {
                   </p>
 
                   <div className="mt-4 flex items-end justify-between gap-3">
-                    {review.image_url ? (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedReviewImage(review.image_url)}
-                        className="group"
-                        aria-label="View review photo"
-                      >
-                        <img
-                          src={review.image_url}
-                          alt="Review photo"
-                          className="h-20 w-20 rounded-lg border border-border object-cover transition-all duration-200 group-hover:scale-105 group-hover:border-primary"
-                        />
-                      </button>
-                    ) : (
-                      <div />
-                    )}
+                    {(() => {
+                      const reviewImages =
+                        Array.isArray(review.image_urls) && review.image_urls.length > 0
+                          ? review.image_urls
+                          : review.image_url
+                            ? [review.image_url]
+                            : [];
+
+                      if (reviewImages.length === 0) {
+                        return <div />;
+                      }
+
+                      return (
+                        <div className="flex flex-wrap gap-2">
+                          {reviewImages.slice(0, 5).map((imageUrl, imageIndex) => (
+                            <button
+                              key={`${review.id}-image-${imageIndex}`}
+                              type="button"
+                              onClick={() => setSelectedReviewImage(imageUrl)}
+                              className="group"
+                              aria-label={`View review photo ${imageIndex + 1}`}
+                            >
+                              <img
+                                src={imageUrl}
+                                alt={`Review photo ${imageIndex + 1}`}
+                                className="h-20 w-20 rounded-lg border border-border object-cover transition-all duration-200 group-hover:scale-105 group-hover:border-primary"
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
 
                     <button
                       type="button"

@@ -126,11 +126,11 @@ export function SalesChart({ data }: SalesChartProps) {
         </div>
       </div>
 
-      <div ref={chartContainerRef} className="w-full min-w-0 flex-1 min-h-[20rem]">
+      <div ref={chartContainerRef} className="w-full min-w-0 flex-1 min-h-[14rem]">
         {hasMeasuredSize ? (
           <AreaChart
             width={Math.max(chartSize.width, 280)}
-            height={Math.max(chartSize.height, 240)}
+            height={Math.max(chartSize.height, 180)}
             data={chartData}
           >
             <defs>
@@ -174,7 +174,7 @@ export function SalesChart({ data }: SalesChartProps) {
             />
           </AreaChart>
         ) : (
-          <div className="w-full h-full min-h-[20rem] rounded-xl bg-muted/30 animate-pulse" />
+          <div className="w-full h-full min-h-[14rem] rounded-xl bg-muted/30 animate-pulse" />
         )}
       </div>
     </div>
