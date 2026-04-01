@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Category, Product, ProductVariant
+from .models import Category, Product, ProductVariant, Warehouse, WarehouseInventory
 
 
 @admin.register(Category)
@@ -127,3 +127,38 @@ class ProductVariantAdmin(admin.ModelAdmin):
             'classes': ('collapse',)
         }),
     )
+
+
+class WarehouseInventoryInline(admin.TabularInline):
+    model = WarehouseInventory
+    extra = 0
+    fields = ['product_name', 'sku', 'quantity', 'reserved_quantity', 'unit_cost', 'status', 'last_restocked']
+    readonly_fields = ['last_restocked']
+
+
+@admin.register(Warehouse)
+class WarehouseAdmin(admin.ModelAdmin):
+    list_display = ['name', 'warehouse_type', 'city', 'state', 'manager', 'capacity', 'status', 'updated_at']
+    list_filter = ['warehouse_type', 'status', 'state', 'country']
+    search_fields = ['name', 'city', 'state', 'manager', 'email']
+    readonly_fields = ['created_at', 'updated_at']
+    inlines = [WarehouseInventoryInline]
+
+
+@admin.register(WarehouseInventory)
+class WarehouseInventoryAdmin(admin.ModelAdmin):
+    list_display = [
+        'product_name',
+        'sku',
+        'warehouse',
+        'quantity',
+        'reserved_quantity',
+        'reorder_point',
+        'unit_cost',
+        'status',
+        'last_restocked',
+    ]
+    list_filter = ['warehouse', 'status', 'category']
+    search_fields = ['product_name', 'sku', 'supplier', 'warehouse__name']
+    readonly_fields = ['created_at', 'updated_at']
+    autocomplete_fields = ['warehouse', 'product']

@@ -5,7 +5,14 @@ from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 from rest_framework.pagination import PageNumberPagination
 from django.shortcuts import get_object_or_404
 from django.db import transaction
-from .models import Category, Product, ProductVariant, Wishlist, WishlistItem
+from django.utils import timezone
+from .models import Category, Product, ProductVariant, Wishlist, WishlistItem, Warehouse, WarehouseInventory
+from .warehouse_serializers import (
+    WarehouseSerializer,
+    WarehouseCreateUpdateSerializer,
+    WarehouseInventorySerializer,
+    WarehouseInventoryCreateUpdateSerializer,
+)
 from users.models import UserAddress
 from ecommerce.serializers import (
     CategorySerializer,
@@ -244,6 +251,189 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
         if product_id:
             queryset = queryset.filter(product_id=product_id)
         return queryset
+
+
+class WarehouseViewSet(viewsets.ModelViewSet):
+    """Admin-only CRUD for warehouses."""
+
+    permission_classes = [IsAdminUser]
+    queryset = Warehouse.objects.all().order_by('name')
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['name', 'manager', 'city', 'state', 'email']
+    ordering_fields = ['name', 'capacity', 'status', 'created_at', 'updated_at']
+    ordering = ['name']
+
+    def get_serializer_class(self):
+        if self.action in ['create', 'update', 'partial_update']:
+            return WarehouseCreateUpdateSerializer
+        return WarehouseSerializer
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        warehouse = serializer.save()
+        return Response(WarehouseSerializer(warehouse).data, status=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        warehouse = serializer.save()
+        return Response(WarehouseSerializer(warehouse).data)
+
+    def partial_update(self, request, *args, **kwargs):
+        kwargs['partial'] = True
+        return self.update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        warehouse = self.get_object()
+        if warehouse.inventory_items.exists():
+            return Response(
+                {
+                    'error': 'Cannot delete warehouse with existing inventory items.',
+                    'inventory_count': warehouse.inventory_items.count(),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return super().destroy(request, *args, **kwargs)
+
+
+class WarehouseInventoryViewSet(viewsets.ModelViewSet):
+    """Admin-only CRUD for warehouse inventory records."""
+
+    permission_classes = [IsAdminUser]
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['product_name', 'sku', 'category', 'supplier', 'warehouse__name']
+    ordering_fields = ['product_name', 'quantity', 'unit_cost', 'last_restocked', 'updated_at']
+    ordering = ['-updated_at']
+
+    def get_queryset(self):
+        queryset = WarehouseInventory.objects.select_related('warehouse', 'product').all()
+
+        warehouse_id = self.request.query_params.get('warehouse')
+        if warehouse_id:
+            queryset = queryset.filter(warehouse_id=warehouse_id)
+
+        status_filter = self.request.query_params.get('status')
+        if status_filter:
+            queryset = queryset.filter(status=status_filter)
+
+        category = self.request.query_params.get('category')
+        if category:
+            queryset = queryset.filter(category__iexact=category)
+
+        return queryset
+
+    def get_serializer_class(self):
+        if self.action in ['create', 'update', 'partial_update']:
+            return WarehouseInventoryCreateUpdateSerializer
+        return WarehouseInventorySerializer
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        inventory_item = serializer.save()
+        return Response(WarehouseInventorySerializer(inventory_item).data, status=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        inventory_item = serializer.save()
+        return Response(WarehouseInventorySerializer(inventory_item).data)
+
+    def partial_update(self, request, *args, **kwargs):
+        kwargs['partial'] = True
+        return self.update(request, *args, **kwargs)
+
+    @action(detail=True, methods=['post'], url_path='transfer')
+    def transfer(self, request, pk=None):
+        """Transfer inventory quantity from one warehouse item to another warehouse."""
+        source_item = self.get_object()
+
+        target_warehouse_id = request.data.get('target_warehouse_id')
+        quantity = request.data.get('quantity')
+
+        try:
+            transfer_quantity = int(quantity)
+        except (TypeError, ValueError):
+            return Response({'error': 'A valid transfer quantity is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if transfer_quantity <= 0:
+            return Response({'error': 'Transfer quantity must be greater than zero.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not target_warehouse_id:
+            return Response({'error': 'target_warehouse_id is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if str(source_item.warehouse_id) == str(target_warehouse_id):
+            return Response({'error': 'Source and target warehouses must be different.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if transfer_quantity > source_item.available_quantity:
+            return Response(
+                {
+                    'error': 'Transfer quantity exceeds available stock.',
+                    'available_quantity': source_item.available_quantity,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            target_warehouse = Warehouse.objects.get(id=target_warehouse_id)
+        except Warehouse.DoesNotExist:
+            return Response({'error': 'Target warehouse not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        with transaction.atomic():
+            locked_source = WarehouseInventory.objects.select_for_update().get(id=source_item.id)
+            if transfer_quantity > locked_source.available_quantity:
+                return Response(
+                    {
+                        'error': 'Transfer quantity exceeds available stock.',
+                        'available_quantity': locked_source.available_quantity,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            locked_source.quantity -= transfer_quantity
+            locked_source.last_restocked = timezone.now()
+            locked_source.save()
+
+            target_item = WarehouseInventory.objects.select_for_update().filter(
+                warehouse=target_warehouse,
+                sku=locked_source.sku,
+            ).first()
+
+            if target_item:
+                target_item.quantity += transfer_quantity
+                target_item.last_restocked = timezone.now()
+                target_item.save()
+            else:
+                target_item = WarehouseInventory.objects.create(
+                    warehouse=target_warehouse,
+                    product=locked_source.product,
+                    external_product_id=locked_source.external_product_id,
+                    product_name=locked_source.product_name,
+                    sku=locked_source.sku,
+                    category=locked_source.category,
+                    supplier=locked_source.supplier,
+                    quantity=transfer_quantity,
+                    reserved_quantity=0,
+                    reorder_point=locked_source.reorder_point,
+                    max_stock=locked_source.max_stock,
+                    unit_cost=locked_source.unit_cost,
+                    status='in-stock',
+                    last_restocked=timezone.now(),
+                )
+
+        return Response(
+            {
+                'source_item': WarehouseInventorySerializer(locked_source).data,
+                'target_item': WarehouseInventorySerializer(target_item).data,
+                'transferred_quantity': transfer_quantity,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class WishlistViewSet(viewsets.GenericViewSet):

@@ -2,6 +2,7 @@ import os
 import uuid
 
 from django.core.files.storage import default_storage
+from django.core.exceptions import ValidationError
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser, FormParser
@@ -81,18 +82,33 @@ class ReviewViewSet(viewsets.GenericViewSet):
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         
         order_item_id = serializer.validated_data['order_item_id']
-        order_item = OrderItem.objects.select_related('order', 'product').get(id=order_item_id)
+        try:
+            order_item = OrderItem.objects.select_related('order', 'product').get(id=order_item_id)
+        except OrderItem.DoesNotExist:
+            return Response(
+                {'error': 'Order item not found.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if order_item.product is None:
+            return Response(
+                {'error': 'This product is no longer available and cannot be reviewed.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         
-        review = Review.objects.create(
-            user=request.user,
-            product=order_item.product,
-            order_item=order_item,
-            rating=serializer.validated_data['rating'],
-            title=serializer.validated_data.get('title', ''),
-            comment=serializer.validated_data['comment'],
-            image_url=serializer.validated_data.get('image_url', ''),
-            image_urls=serializer.validated_data.get('image_urls', []),
-        )
+        try:
+            review = Review.objects.create(
+                user=request.user,
+                product=order_item.product,
+                order_item=order_item,
+                rating=serializer.validated_data['rating'],
+                title=serializer.validated_data.get('title', ''),
+                comment=serializer.validated_data['comment'],
+                image_url=serializer.validated_data.get('image_url', ''),
+                image_urls=serializer.validated_data.get('image_urls', []),
+            )
+        except ValidationError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         
         response_serializer = ReviewSerializer(review, context={'request': request})
         return Response(response_serializer.data, status=status.HTTP_201_CREATED)
@@ -167,7 +183,8 @@ class ReviewViewSet(viewsets.GenericViewSet):
         # Get order items from delivered orders that don't have reviews yet
         reviewable = OrderItem.objects.filter(
             order__in=delivered_orders,
-            review__isnull=True
+            review__isnull=True,
+            product__isnull=False,
         ).select_related('product', 'variant', 'order')
         
         serializer = OrderItemSerializer(reviewable, many=True)

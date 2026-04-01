@@ -1,7 +1,10 @@
 from django.db import models
+from django.db.models import DecimalField, F, Sum
 from django.utils.text import slugify
 from django.core.validators import MinValueValidator
+from django.core.exceptions import ValidationError
 from django.contrib.auth.models import User
+from django.utils import timezone
 from decimal import Decimal
 
 
@@ -340,4 +343,152 @@ class WishlistItem(models.Model):
     
     def __str__(self):
         return f"{self.product.name} in {self.wishlist.user.username}'s wishlist"
+
+
+class Warehouse(models.Model):
+    """Physical warehouse locations used by admin inventory workflows."""
+
+    WAREHOUSE_TYPE_CHOICES = [
+        ('mighty-mart', 'Mighty Mart'),
+        ('kst', 'KST'),
+        ('storage', 'General Storage'),
+    ]
+
+    STATUS_CHOICES = [
+        ('active', 'Active'),
+        ('inactive', 'Inactive'),
+        ('maintenance', 'Maintenance'),
+    ]
+
+    name = models.CharField(max_length=120, unique=True)
+    warehouse_type = models.CharField(max_length=20, choices=WAREHOUSE_TYPE_CHOICES, default='storage')
+
+    address = models.CharField(max_length=255)
+    city = models.CharField(max_length=120)
+    state = models.CharField(max_length=120)
+    zip_code = models.CharField(max_length=20, blank=True, default='')
+    country = models.CharField(max_length=120, default='United States')
+
+    manager = models.CharField(max_length=120, blank=True, default='')
+    phone = models.CharField(max_length=40, blank=True, default='')
+    email = models.EmailField(max_length=255, blank=True, default='')
+
+    capacity = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='active')
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['name']
+        indexes = [
+            models.Index(fields=['name']),
+            models.Index(fields=['status']),
+            models.Index(fields=['warehouse_type']),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def total_products(self):
+        total = self.inventory_items.aggregate(total=Sum('quantity'))['total']
+        return int(total or 0)
+
+    @property
+    def total_value(self):
+        total = self.inventory_items.aggregate(
+            total=Sum(
+                F('quantity') * F('unit_cost'),
+                output_field=DecimalField(max_digits=14, decimal_places=2),
+            )
+        )['total']
+        return total or Decimal('0.00')
+
+    @property
+    def utilization_rate(self):
+        if self.capacity <= 0:
+            return Decimal('0.00')
+        rate = (Decimal(self.total_products) / Decimal(self.capacity)) * Decimal('100')
+        return max(Decimal('0.00'), min(rate, Decimal('100.00')))
+
+
+class WarehouseInventory(models.Model):
+    """Inventory tracking per warehouse, independent of storefront variant stock."""
+
+    STATUS_CHOICES = [
+        ('in-stock', 'In Stock'),
+        ('low-stock', 'Low Stock'),
+        ('out-of-stock', 'Out of Stock'),
+        ('discontinued', 'Discontinued'),
+    ]
+
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.CASCADE, related_name='inventory_items')
+    product = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True, blank=True, related_name='warehouse_inventory')
+    external_product_id = models.CharField(max_length=64, blank=True, default='')
+
+    product_name = models.CharField(max_length=200)
+    sku = models.CharField(max_length=100)
+    category = models.CharField(max_length=120, blank=True, default='')
+    supplier = models.CharField(max_length=150, blank=True, default='')
+
+    quantity = models.PositiveIntegerField(default=0)
+    reserved_quantity = models.PositiveIntegerField(default=0)
+    reorder_point = models.PositiveIntegerField(default=0)
+    max_stock = models.PositiveIntegerField(default=100)
+    unit_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='in-stock')
+    last_restocked = models.DateTimeField(default=timezone.now)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+        constraints = [
+            models.UniqueConstraint(fields=['warehouse', 'sku'], name='unique_sku_per_warehouse'),
+        ]
+        indexes = [
+            models.Index(fields=['warehouse']),
+            models.Index(fields=['sku']),
+            models.Index(fields=['status']),
+            models.Index(fields=['category']),
+        ]
+
+    def __str__(self):
+        return f"{self.sku} @ {self.warehouse.name}"
+
+    @property
+    def available_quantity(self):
+        return max(self.quantity - self.reserved_quantity, 0)
+
+    @property
+    def total_value(self):
+        return (self.unit_cost or Decimal('0.00')) * Decimal(self.quantity)
+
+    def clean(self):
+        if self.reserved_quantity > self.quantity:
+            raise ValidationError("Reserved quantity cannot exceed total quantity.")
+        if self.reorder_point > self.max_stock:
+            raise ValidationError("Reorder point cannot exceed max stock.")
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+
+        if self.status != 'discontinued':
+            if self.quantity <= 0:
+                self.status = 'out-of-stock'
+            elif self.quantity <= self.reorder_point:
+                self.status = 'low-stock'
+            else:
+                self.status = 'in-stock'
+
+        if self.product:
+            if not self.product_name:
+                self.product_name = self.product.name
+            if not self.category and self.product.category:
+                self.category = self.product.category.name
+
+        super().save(*args, **kwargs)
 
