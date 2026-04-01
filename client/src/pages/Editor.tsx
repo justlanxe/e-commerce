@@ -210,6 +210,54 @@ interface FontLibraryItem {
   weights: Array<"400" | "500" | "600" | "700">;
 }
 
+interface UploadedFontItem {
+  name: string;
+  source: string;
+}
+
+interface EditorDraftLayer {
+  text: string;
+  font: string;
+  fontSize: number;
+  fontStyle: "normal" | "italic";
+  fontWeight: "400" | "500" | "600" | "700";
+  textDecoration: "none" | "underline";
+  textAlign: "left" | "center" | "right";
+  textColor: string;
+  textEffect: "none" | "shadow" | "outline" | "engraving";
+  letterSpacing: number;
+  designPosition: DesignPosition;
+  textPosition: { x: number; y: number } | null;
+  hasOwnDesign: boolean;
+  designImagePreview: string | null;
+  designImageTransform: ImageTransform | null;
+  premadeFont: string;
+}
+
+interface EditorDraftTab {
+  label: string;
+  productType: WoodProductType;
+  knifeOrientation: KnifeOrientation;
+  activeLayerIndex: number;
+  layers: EditorDraftLayer[];
+}
+
+interface EditorDraftState {
+  version: 1;
+  tabs: EditorDraftTab[];
+  activeTabIndex: number;
+  selectedEditorProductId: number | null;
+  selectedProductCategory: string;
+  previewMode: "flat" | "3d";
+  activeTool: EditorTool;
+  textSidebarView: TextSidebarView;
+  sidebarWidthStep: number;
+  quantity: number;
+  fontCategoryFilter: FontCategory;
+  fontSearch: string;
+  recentFontValues: string[];
+}
+
 interface DesignTab {
   id: string;
   label: string;
@@ -307,6 +355,28 @@ const fileToDataUrl = (file: File): Promise<string> =>
     reader.onerror = () => reject(new Error("Failed to read design image"));
     reader.readAsDataURL(file);
   });
+
+const dataUrlToFile = (dataUrl: string, fallbackName: string): File | null => {
+  try {
+    const [meta, base64] = dataUrl.split(",", 2);
+    if (!meta || !base64 || !meta.includes(";base64")) {
+      return null;
+    }
+
+    const mimeMatch = /^data:([^;]+);base64$/i.exec(meta);
+    const mimeType = mimeMatch?.[1] || "application/octet-stream";
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+
+    return new File([bytes], fallbackName, { type: mimeType });
+  } catch {
+    return null;
+  }
+};
 
 const getProductPositions = (
   productType: WoodProductType,
@@ -592,6 +662,8 @@ const SIDEBAR_WIDTH_CLASSES = [
   "w-[580px]",
 ] as const;
 
+const EDITOR_LOCAL_DRAFT_STORAGE_PREFIX = "editor-local-draft-v1";
+
 const FONT_LIBRARY: FontLibraryItem[] = [
   // HEADLINES - Bold, commanding fonts
   {
@@ -802,9 +874,14 @@ const FONT_LIBRARY: FontLibraryItem[] = [
   },
 ];
 
-const getFontStack = (fontValue: string): string =>
-  FONT_LIBRARY.find((font) => font.value === fontValue)?.stack ||
-  "Inter, system-ui, sans-serif";
+const getFontStack = (fontValue: string): string => {
+  const preset = FONT_LIBRARY.find((font) => font.value === fontValue);
+  if (preset) return preset.stack;
+
+  if (!fontValue.trim()) return "Inter, system-ui, sans-serif";
+  const escapedFont = fontValue.replace(/"/g, '\\"');
+  return `"${escapedFont}", Inter, system-ui, sans-serif`;
+};
 
 const PRODUCT_SHAPES: Record<WoodProductType, ProductShapeConfig> = {
   "chopping-board": {
@@ -1676,8 +1753,10 @@ const Editor: React.FC = () => {
   const secondaryTextInputRef = useRef<HTMLInputElement | null>(null);
   const sidebarDragStartXRef = useRef(0);
   const sidebarDragStartStepRef = useRef(0);
+  const hasHydratedLocalDraftRef = useRef(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const fontUploadInputRef = useRef<HTMLInputElement | null>(null);
 
   // ---- Quantity rules ----
   const { addToast } = useToast();
@@ -1686,12 +1765,21 @@ const Editor: React.FC = () => {
   const [fontCategoryFilter, setFontCategoryFilter] = useState<FontCategory>("all");
   const [fontSearch, setFontSearch] = useState("");
   const [recentFontValues, setRecentFontValues] = useState<string[]>([]);
+  const [uploadedFonts, setUploadedFonts] = useState<UploadedFontItem[]>([]);
+  const [hasHydratedAccountFonts, setHasHydratedAccountFonts] = useState(false);
   const [fontSizeInput, setFontSizeInput] = useState("16");
+  const [isLoadingDesign, setIsLoadingDesign] = useState(false);
 
   const activeToolLabel = useMemo(
     () => EDITOR_TOOL_ITEMS.find((tool) => tool.id === activeTool)?.label ?? "Text",
     [activeTool],
   );
+
+  const draftStorageKey = useMemo(() => {
+    const owner = user?.uid || "guest";
+    const categorySeed = selectedProductCategory || productCategory || "all";
+    return `${EDITOR_LOCAL_DRAFT_STORAGE_PREFIX}:${owner}:${categorySeed}`;
+  }, [productCategory, selectedProductCategory, user?.uid]);
 
   const availableEditorProducts = useMemo(() => editorProducts, [editorProducts]);
   const hasAvailableEditorProducts = availableEditorProducts.length > 0;
@@ -2008,11 +2096,54 @@ const Editor: React.FC = () => {
   );
 
   const recentlyUsedFonts = useMemo(() => {
-    const lookup = new Map(FONT_LIBRARY.map((font) => [font.value, font]));
+    const uploadedFontItems: FontLibraryItem[] = uploadedFonts.map((font) => ({
+      label: font.name,
+      value: font.name,
+      stack: getFontStack(font.name),
+      category: "body",
+      description: "Uploaded custom font",
+      styles: ["normal"],
+      weights: ["400", "500", "600", "700"],
+    }));
+
+    const lookup = new Map(
+      [...FONT_LIBRARY, ...uploadedFontItems].map((font) => [font.value, font]),
+    );
+
     return recentFontValues
       .map((value) => lookup.get(value))
       .filter((font): font is FontLibraryItem => Boolean(font));
-  }, [recentFontValues]);
+  }, [recentFontValues, uploadedFonts]);
+
+  const filteredUploadedFonts = useMemo(() => {
+    const query = fontSearch.trim().toLowerCase();
+    return uploadedFonts.filter((font) =>
+      !query ? true : font.name.toLowerCase().includes(query),
+    );
+  }, [fontSearch, uploadedFonts]);
+
+  const uploadedFontPreviewPrimaryText = useMemo(() => {
+    const current = activeLayer?.text?.trim() || "";
+    if (current) {
+      return current.slice(0, 32);
+    }
+    return "Your Name";
+  }, [activeLayer?.text]);
+
+  const uploadedFontPreviewSecondaryText = useMemo(() => {
+    const currentLayer = activeTab.layers[activeTab.activeLayerIndex];
+    const secondaryLayer = activeTab.layers.find(
+      (layer, index) =>
+        index !== activeTab.activeLayerIndex &&
+        !layer.hasOwnDesign &&
+        layer.designPosition === currentLayer?.designPosition,
+    );
+    const secondary = secondaryLayer?.text?.trim() || "";
+    if (secondary) {
+      return secondary.slice(0, 32);
+    }
+    return "Custom Upload";
+  }, [activeTab]);
 
   const popularFonts = useMemo(() => {
     const query = fontSearch.trim().toLowerCase();
@@ -2273,6 +2404,385 @@ const Editor: React.FC = () => {
     },
     [activeLayer.fontStyle, activeLayer.fontWeight, updateActiveLayer],
   );
+
+  const registerUploadedFont = useCallback(async (name: string, source: string) => {
+    if (typeof FontFace === "undefined" || !source) {
+      return false;
+    }
+
+    try {
+      const fontFace = new FontFace(name, `url(${source})`);
+      await fontFace.load();
+      document.fonts.add(fontFace);
+      return true;
+    } catch (error) {
+      console.warn(`Failed to register uploaded font ${name}`, error);
+      return false;
+    }
+  }, []);
+
+  const normalizeUploadedFonts = useCallback((raw: unknown): UploadedFontItem[] => {
+    if (!Array.isArray(raw)) return [];
+
+    const normalized: UploadedFontItem[] = [];
+    const seen = new Set<string>();
+
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+
+      const name =
+        typeof (item as { name?: unknown }).name === "string"
+          ? (item as { name: string }).name.trim()
+          : "";
+      const source =
+        typeof (item as { source?: unknown }).source === "string"
+          ? (item as { source: string }).source.trim()
+          : "";
+
+      if (!name || !source) continue;
+
+      const key = `${name.toLowerCase()}::${source}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      normalized.push({ name: name.slice(0, 64), source });
+
+      if (normalized.length >= 20) {
+        break;
+      }
+    }
+
+    return normalized;
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+
+    const restoreUploadedFonts = async () => {
+      if (!user) {
+        setUploadedFonts([]);
+        setHasHydratedAccountFonts(true);
+        return;
+      }
+
+      setHasHydratedAccountFonts(false);
+      setUploadedFonts([]);
+
+      try {
+        const profile = (await apiService.getUserProfile()) as {
+          uploaded_fonts?: unknown;
+        };
+
+        const restored = normalizeUploadedFonts(profile?.uploaded_fonts);
+        for (const item of restored) {
+          await registerUploadedFont(item.name, item.source);
+        }
+
+        if (mounted) {
+          setUploadedFonts(restored);
+          setHasHydratedAccountFonts(true);
+        }
+      } catch (error) {
+        console.warn("Failed to restore account uploaded fonts", error);
+        if (mounted) {
+          setUploadedFonts([]);
+          setHasHydratedAccountFonts(true);
+        }
+      }
+    };
+
+    void restoreUploadedFonts();
+
+    return () => {
+      mounted = false;
+    };
+  }, [normalizeUploadedFonts, registerUploadedFont, user]);
+
+  useEffect(() => {
+    if (!user || !hasHydratedAccountFonts) {
+      return;
+    }
+
+    const timeout = window.setTimeout(() => {
+      void apiService
+        .updateUserProfile({ uploaded_fonts: uploadedFonts })
+        .catch((error) => {
+          console.warn("Failed to sync uploaded fonts to account", error);
+        });
+    }, 350);
+
+    return () => {
+      window.clearTimeout(timeout);
+    };
+  }, [hasHydratedAccountFonts, uploadedFonts, user]);
+
+  const handleUploadFont = useCallback(
+    async (file: File | null) => {
+      if (!file) return;
+
+      if (!user) {
+        addToast("Log in to save uploaded fonts to your account.", "info");
+        return;
+      }
+
+      const lowerName = file.name.toLowerCase();
+      const isAllowed =
+        lowerName.endsWith(".ttf") ||
+        lowerName.endsWith(".otf") ||
+        lowerName.endsWith(".woff") ||
+        lowerName.endsWith(".woff2");
+
+      if (!isAllowed) {
+        addToast("Upload a valid font file (.ttf, .otf, .woff, .woff2).", "error");
+        return;
+      }
+
+      if (file.size > 2 * 1024 * 1024) {
+        addToast("Font file must be 2MB or smaller.", "error");
+        return;
+      }
+
+      try {
+        const source = await fileToDataUrl(file);
+        const rawName = file.name.replace(/\.[^.]+$/, "").trim() || "Custom Font";
+        const sanitized = rawName.replace(/\s+/g, " ").slice(0, 42);
+
+        const existingNames = new Set([
+          ...FONT_LIBRARY.map((font) => font.value.toLowerCase()),
+          ...uploadedFonts.map((font) => font.name.toLowerCase()),
+        ]);
+
+        let nextName = sanitized;
+        let suffix = 2;
+        while (existingNames.has(nextName.toLowerCase())) {
+          nextName = `${sanitized} ${suffix}`;
+          suffix += 1;
+        }
+
+        const loaded = await registerUploadedFont(nextName, source);
+        if (!loaded) {
+          addToast("Could not load this font file.", "error");
+          return;
+        }
+
+        const nextFonts = [...uploadedFonts, { name: nextName, source }];
+        setUploadedFonts(nextFonts);
+        void apiService.updateUserProfile({ uploaded_fonts: nextFonts }).catch((error) => {
+          console.warn("Failed to immediately save uploaded font", error);
+        });
+        applyFontChoice(nextName);
+        addToast(`Uploaded font \"${nextName}\"`, "success");
+      } catch (error) {
+        console.error("Failed to upload custom font", error);
+        addToast("Could not upload this font file.", "error");
+      } finally {
+        if (fontUploadInputRef.current) {
+          fontUploadInputRef.current.value = "";
+        }
+      }
+    },
+    [addToast, applyFontChoice, registerUploadedFont, uploadedFonts, user],
+  );
+
+  const buildEditorDraftState = useCallback(async (): Promise<EditorDraftState> => {
+    const serializedTabs: EditorDraftTab[] = await Promise.all(
+      tabs.map(async (tab) => {
+        const serializedLayers: EditorDraftLayer[] = await Promise.all(
+          tab.layers.map(async (layer) => {
+            let preview = layer.designImagePreview;
+            if (
+              layer.designImageFile &&
+              layer.designImagePreview &&
+              layer.designImagePreview.startsWith("blob:")
+            ) {
+              try {
+                preview = await fileToDataUrl(layer.designImageFile);
+              } catch {
+                preview = layer.designImagePreview;
+              }
+            }
+
+            return {
+              text: layer.text,
+              font: layer.font,
+              fontSize: layer.fontSize,
+              fontStyle: layer.fontStyle,
+              fontWeight: layer.fontWeight,
+              textDecoration: layer.textDecoration,
+              textAlign: layer.textAlign,
+              textColor: layer.textColor,
+              textEffect: layer.textEffect,
+              letterSpacing: layer.letterSpacing,
+              designPosition: layer.designPosition,
+              textPosition: layer.textPosition,
+              hasOwnDesign: layer.hasOwnDesign,
+              designImagePreview: preview,
+              designImageTransform: layer.designImageTransform,
+              premadeFont: layer.premadeFont,
+            };
+          }),
+        );
+
+        return {
+          label: tab.label,
+          productType: tab.productType,
+          knifeOrientation: tab.knifeOrientation,
+          activeLayerIndex: tab.activeLayerIndex,
+          layers: serializedLayers,
+        };
+      }),
+    );
+
+    return {
+      version: 1,
+      tabs: serializedTabs,
+      activeTabIndex,
+      selectedEditorProductId,
+      selectedProductCategory,
+      previewMode,
+      activeTool,
+      textSidebarView,
+      sidebarWidthStep,
+      quantity,
+      fontCategoryFilter,
+      fontSearch,
+      recentFontValues,
+    };
+  }, [
+    activeTabIndex,
+    activeTool,
+    fontCategoryFilter,
+    fontSearch,
+    previewMode,
+    quantity,
+    recentFontValues,
+    selectedEditorProductId,
+    selectedProductCategory,
+    sidebarWidthStep,
+    tabs,
+    textSidebarView,
+  ]);
+
+  useEffect(() => {
+    if (authLoading || designId || hasHydratedLocalDraftRef.current) {
+      return;
+    }
+
+    try {
+      const raw = window.localStorage.getItem(draftStorageKey);
+      if (!raw) {
+        hasHydratedLocalDraftRef.current = true;
+        return;
+      }
+
+      const parsed = JSON.parse(raw) as EditorDraftState;
+      if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.tabs) || parsed.tabs.length === 0) {
+        hasHydratedLocalDraftRef.current = true;
+        return;
+      }
+
+      const hydratedTabs: DesignTab[] = parsed.tabs.map((tab, tabIndex) => ({
+        id: crypto.randomUUID(),
+        label: tab.label || `Design ${tabIndex + 1}`,
+        productType: tab.productType,
+        knifeOrientation:
+          tab.productType === "knife-handle"
+            ? (tab.knifeOrientation || "horizontal")
+            : "vertical",
+        activeLayerIndex:
+          typeof tab.activeLayerIndex === "number" ? Math.max(tab.activeLayerIndex, 0) : 0,
+        layers:
+          tab.layers.length > 0
+            ? tab.layers.map((layer, layerIndex) => {
+                const fallbackName = `draft-layer-${tabIndex + 1}-${layerIndex + 1}.png`;
+                const reconstructedFile =
+                  layer.designImagePreview && layer.designImagePreview.startsWith("data:")
+                    ? dataUrlToFile(layer.designImagePreview, fallbackName)
+                    : null;
+
+                return {
+                  id: crypto.randomUUID(),
+                  text: layer.text,
+                  font: layer.font,
+                  fontSize: layer.fontSize,
+                  fontStyle: layer.fontStyle,
+                  fontWeight: layer.fontWeight,
+                  textDecoration: layer.textDecoration,
+                  textAlign: layer.textAlign,
+                  textColor: layer.textColor,
+                  textEffect: layer.textEffect,
+                  letterSpacing: layer.letterSpacing,
+                  designPosition: layer.designPosition,
+                  textPosition: layer.textPosition,
+                  hasOwnDesign: layer.hasOwnDesign,
+                  designImageFile: reconstructedFile,
+                  designImagePreview: reconstructedFile
+                    ? URL.createObjectURL(reconstructedFile)
+                    : layer.designImagePreview,
+                  designImageTransform: layer.designImageTransform,
+                  premadeFont: layer.premadeFont,
+                } satisfies DesignLayer;
+              })
+            : [createNewLayer()],
+      }));
+
+      setTabs(hydratedTabs);
+      setActiveTabIndex(Math.min(Math.max(parsed.activeTabIndex ?? 0, 0), hydratedTabs.length - 1));
+      setSelectedEditorProductId(parsed.selectedEditorProductId ?? null);
+      setSelectedProductCategory(parsed.selectedProductCategory || selectedProductCategory);
+      setPreviewMode(parsed.previewMode || "flat");
+      setActiveTool(parsed.activeTool || "text");
+      setTextSidebarView(parsed.textSidebarView || "default");
+      setSidebarWidthStep(
+        Math.max(0, Math.min(SIDEBAR_WIDTH_CLASSES.length - 1, parsed.sidebarWidthStep || 0)),
+      );
+      setQuantity(Math.max(1, parsed.quantity || 1));
+      setFontCategoryFilter(parsed.fontCategoryFilter || "all");
+      setFontSearch(parsed.fontSearch || "");
+      setRecentFontValues(Array.isArray(parsed.recentFontValues) ? parsed.recentFontValues : []);
+      hasHydratedLocalDraftRef.current = true;
+    } catch (error) {
+      console.warn("Failed to restore local editor draft", error);
+      hasHydratedLocalDraftRef.current = true;
+    }
+  }, [authLoading, designId, draftStorageKey, selectedProductCategory]);
+
+  useEffect(() => {
+    if (authLoading || isLoadingDesign || !hasHydratedLocalDraftRef.current) {
+      return;
+    }
+
+    const timeout = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const draft = await buildEditorDraftState();
+          window.localStorage.setItem(draftStorageKey, JSON.stringify(draft));
+        } catch (error) {
+          console.warn("Failed to save local editor draft", error);
+        }
+      })();
+    }, 1200);
+
+    return () => {
+      window.clearTimeout(timeout);
+    };
+  }, [
+    authLoading,
+    buildEditorDraftState,
+    draftStorageKey,
+    isLoadingDesign,
+    tabs,
+    activeTabIndex,
+    selectedEditorProductId,
+    selectedProductCategory,
+    previewMode,
+    activeTool,
+    textSidebarView,
+    sidebarWidthStep,
+    quantity,
+    fontCategoryFilter,
+    fontSearch,
+    recentFontValues,
+  ]);
 
   const applyFontCombination = useCallback(
     (combo: FontCombination) => {
@@ -2666,7 +3176,6 @@ const Editor: React.FC = () => {
   const [showSaveDialog, setShowSaveDialog] = useState(false);
   const [designName, setDesignName] = useState("");
   const [isSavingDesign, setIsSavingDesign] = useState(false);
-  const [isLoadingDesign, setIsLoadingDesign] = useState(false);
 
   useEffect(() => {
     const loadDesign = async () => {
@@ -3343,6 +3852,19 @@ const Editor: React.FC = () => {
                 title="Engraving Text"
               >
                 <div className="space-y-2.5">
+                  <input
+                    ref={fontUploadInputRef}
+                    type="file"
+                    accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
+                    className="hidden"
+                    onClick={(e) => {
+                      (e.currentTarget as HTMLInputElement).value = "";
+                    }}
+                    onChange={(e) => {
+                      void handleUploadFont(e.target.files?.[0] ?? null);
+                    }}
+                  />
+
                   <div className="space-y-1">
                     <p className="text-[10px] font-medium text-muted-foreground">Primary line</p>
                     <Input
@@ -3391,14 +3913,63 @@ const Editor: React.FC = () => {
 
                   {textSidebarView === "default" && (
                     <div className="space-y-3">
-                      <Input
-                        type="text"
-                        value={fontSearch}
-                        onChange={(e) => setFontSearch(e.target.value)}
-                        placeholder="Search combinations or fonts..."
-                        className="h-9 text-xs"
-                        aria-label="Search combinations"
-                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <Input
+                          type="text"
+                          value={fontSearch}
+                          onChange={(e) => setFontSearch(e.target.value)}
+                          placeholder="Search fonts"
+                          className="h-9 text-xs"
+                          aria-label="Search fonts"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => fontUploadInputRef.current?.click()}
+                          disabled={!user}
+                          className="h-9 rounded-lg border border-dashed border-border text-[11px] font-medium text-muted-foreground hover:text-foreground hover:border-zinc-400 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                          title={user ? "Upload font" : "Log in to upload fonts"}
+                        >
+                          Upload Font
+                        </button>
+                      </div>
+
+                      {filteredUploadedFonts.length > 0 && (
+                        <div className="rounded-lg border border-border p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-[11px] font-semibold text-foreground">Uploaded font previews</p>
+                          </div>
+                          <div className={["mt-2 grid gap-2", comboCardsGridClass].join(" ")}>
+                            {filteredUploadedFonts.map((font) => (
+                              <button
+                                key={`uploaded-preview-${font.name}`}
+                                type="button"
+                                onClick={() => applyFontChoice(font.name)}
+                                className="rounded-lg border border-border px-3 py-2.5 text-left hover:border-zinc-400 hover:bg-zinc-50/70 dark:hover:bg-zinc-900/35 transition-colors"
+                                title={`Apply ${font.name}`}
+                              >
+                                <div className="rounded-md border border-border/70 bg-white dark:bg-zinc-900/50 px-2.5 py-2">
+                                  <p
+                                    className="leading-tight text-foreground text-base font-semibold"
+                                    style={{ fontFamily: getFontStack(font.name) }}
+                                  >
+                                    {uploadedFontPreviewPrimaryText}
+                                  </p>
+                                  <p
+                                    className="mt-1 leading-tight text-muted-foreground text-xs"
+                                    style={{ fontFamily: getFontStack(font.name) }}
+                                  >
+                                    {uploadedFontPreviewSecondaryText}
+                                  </p>
+                                </div>
+                                <div className="mt-2 flex items-center justify-between gap-2">
+                                  <p className="text-xs font-semibold text-foreground truncate">{font.name}</p>
+                                  <span className="text-[10px] text-muted-foreground">Custom</span>
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
 
                       <div className="rounded-lg border border-border p-3">
                         <div className="flex items-center justify-between gap-2">
@@ -3475,6 +4046,16 @@ const Editor: React.FC = () => {
                         className="h-9 text-xs"
                         aria-label="Search fonts"
                       />
+                      <button
+                        type="button"
+                        onClick={() => fontUploadInputRef.current?.click()}
+                        disabled={!user}
+                        className="w-full rounded-lg border border-dashed border-border py-2 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:border-zinc-400 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        title={user ? "Upload custom font" : "Log in to upload fonts"}
+                      >
+                        Upload custom font (.ttf/.otf/.woff/.woff2)
+                      </button>
+
                       <div className="grid grid-cols-3 gap-1.5">
                         {FONT_QUICK_CATEGORIES.map((category) => (
                           <button
@@ -3500,6 +4081,31 @@ const Editor: React.FC = () => {
                       </div>
 
                       <div className="max-h-72 overflow-y-auto scrollbar-modern rounded-lg border border-border bg-zinc-50/60 dark:bg-zinc-900/20">
+                        {filteredUploadedFonts.length > 0 && (
+                          <div className="border-b border-border">
+                            <p className="px-3 pt-3 pb-2 text-[11px] font-semibold text-foreground">Uploaded fonts</p>
+                            <div className="divide-y divide-border">
+                              {filteredUploadedFonts.map((font) => (
+                                <button
+                                  key={`uploaded-${font.name}`}
+                                  type="button"
+                                  onClick={() => applyFontChoice(font.name)}
+                                  className="w-full text-left px-3 py-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-800/50"
+                                  title={`Select ${font.name}`}
+                                >
+                                  <p
+                                    className="text-sm font-medium text-foreground"
+                                    style={{ fontFamily: getFontStack(font.name) }}
+                                  >
+                                    {font.name}
+                                  </p>
+                                  <p className="text-[10px] text-muted-foreground">Custom upload</p>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         {recentlyUsedFonts.length > 0 && (
                           <div className="border-b border-border">
                             <p className="px-3 pt-3 pb-2 text-[11px] font-semibold text-foreground">Recently used</p>

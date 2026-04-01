@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 
 interface AvatarProps {
   src?: string | null;
@@ -13,8 +13,12 @@ const Avatar: React.FC<AvatarProps> = ({
   size = 'size-12', 
   className = '' 
 }) => {
-  const [hasImage, setHasImage] = useState(true);
   const [imageError, setImageError] = useState(false);
+
+  useEffect(() => {
+    // Reset error state whenever avatar source changes.
+    setImageError(false);
+  }, [src]);
 
   const getInitial = useCallback(() => {
     if (!name) return 'U';
@@ -26,16 +30,16 @@ const Avatar: React.FC<AvatarProps> = ({
   }, [name]);
 
   const handleImageError = useCallback(() => {
-    setHasImage(false);
     setImageError(true);
   }, []);
 
   const avatarClasses = `relative ${size} rounded-full overflow-hidden ring-1 ring-border/50 shadow-md ${className}`;
 
-  if (src && !imageError && hasImage) {
+  if (src && !imageError) {
     return (
       <div className={avatarClasses}>
         <img
+          key={src || "avatar"}
           src={src}
           alt="Avatar"
           className="w-full h-full object-cover"

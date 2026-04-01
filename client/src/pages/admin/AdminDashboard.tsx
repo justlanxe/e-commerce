@@ -46,6 +46,8 @@ interface DetailedStats {
   };
 }
 
+const DASHBOARD_RECENT_ACTIVITY_LIMIT = 4;
+
 export function AdminDashboard({ stats }: AdminDashboardProps) {
   const navigate = useNavigate();
   const [activeModal, setActiveModal] = useState<ModalType>(null);
@@ -118,13 +120,13 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
           apiService.admin.getAllProducts(),
           apiService.admin.orders.getAll(),
           apiService.admin.users.getAll(),
-          apiService.admin.activities.getRecent(),
+          apiService.admin.activities.getRecent(DASHBOARD_RECENT_ACTIVITY_LIMIT),
         ]);
 
         setModalProducts(products);
         setModalOrders(orders);
         setModalUsers(users);
-        setRecentActivity(activities);
+        setRecentActivity(activities.slice(0, DASHBOARD_RECENT_ACTIVITY_LIMIT));
       } catch (error) {
         console.error("Error fetching dashboard modal data:", error);
         setModalDataError("Failed to load complete dashboard analytics.");

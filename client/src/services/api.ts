@@ -492,6 +492,7 @@ export interface ReviewResponse {
   id: number;
   user: number;
   user_display_name: string;
+  user_avatar_url?: string;
   product: number;
   product_name: string;
   order_item: number | null;
@@ -500,9 +501,11 @@ export interface ReviewResponse {
   title: string;
   comment: string;
   image_url: string;
+  image_urls?: string[];
   likes_count: number;
   liked_by_current_user: boolean;
   is_approved: boolean;
+  show_on_landing?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -519,6 +522,7 @@ export interface ReviewCreateInput {
   title?: string;
   comment: string;
   image_url?: string;
+  image_urls?: string[];
 }
 
 export interface ReviewUpdateInput {
@@ -526,6 +530,7 @@ export interface ReviewUpdateInput {
   title?: string;
   comment?: string;
   image_url?: string;
+  image_urls?: string[];
 }
 
 // Wishlist types
@@ -871,6 +876,10 @@ export const apiService = {
     last_name?: string;
     photo_url?: string;
     avatar_url?: string;
+    uploaded_fonts?: Array<{
+      name: string;
+      source: string;
+    }>;
   }): Promise<unknown> => {
     const response = await api.patch("/auth/profile/", data);
     return response.data;
@@ -1394,6 +1403,11 @@ export const apiService = {
         return response.data;
       },
 
+      toggleLanding: async (id: number): Promise<ReviewResponse> => {
+        const response = await api.post(`/reviews/${id}/admin/toggle-landing/`);
+        return response.data;
+      },
+
       approve: async (id: number): Promise<ReviewResponse> => {
         const response = await api.post(`/reviews/${id}/admin/approve/`);
         return response.data;
@@ -1525,6 +1539,11 @@ export const apiService = {
 
     toggleLike: async (id: number): Promise<ReviewLikeResponse> => {
       const response = await api.post(`/reviews/${id}/like/`);
+      return response.data;
+    },
+
+    getTestimonials: async (): Promise<ReviewResponse[]> => {
+      const response = await api.get("/reviews/testimonials/");
       return response.data;
     },
   },

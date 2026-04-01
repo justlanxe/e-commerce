@@ -195,7 +195,9 @@ export interface Review {
   title: string;
   comment: string;
   imageUrl: string;
+  imageUrls?: string[];
   isApproved: boolean;
+  showOnLanding?: boolean;
   createdAt: string;
   updatedAt: string;
 }

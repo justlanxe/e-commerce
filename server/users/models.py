@@ -81,6 +81,11 @@ class UserProfile(models.Model):
     # Additional Firebase user info (optional, can be updated from Firebase)
     phone_number = models.CharField(max_length=20, blank=True, default='')
     photo_url = models.URLField(max_length=500, blank=True, default='')
+    uploaded_fonts = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Account-scoped custom fonts uploaded in the design editor",
+    )
     
     # Timestamps
     created_at = models.DateTimeField(auto_now_add=True)

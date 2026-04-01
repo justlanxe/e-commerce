@@ -1,23 +1,52 @@
 from rest_framework import serializers
 from .models import Review
 from orders.models import OrderItem
+from users.models import UserProfile
+
+
+def normalize_image_urls(image_urls, fallback_image_url=""):
+    urls = []
+
+    if isinstance(image_urls, list):
+        for value in image_urls:
+            if isinstance(value, str):
+                candidate = value.strip()
+                if candidate:
+                    urls.append(candidate)
+
+    if fallback_image_url:
+        fallback = str(fallback_image_url).strip()
+        if fallback and fallback not in urls:
+            urls.insert(0, fallback)
+
+    deduped_urls = []
+    seen = set()
+    for url in urls:
+        if url in seen:
+            continue
+        deduped_urls.append(url)
+        seen.add(url)
+
+    return deduped_urls[:5]
 
 
 class ReviewSerializer(serializers.ModelSerializer):
     """Serializer for reading reviews"""
     user_display_name = serializers.SerializerMethodField()
+    user_avatar_url = serializers.SerializerMethodField()
     product_name = serializers.CharField(source='product.name', read_only=True)
     order_number = serializers.SerializerMethodField()
     likes_count = serializers.SerializerMethodField()
     liked_by_current_user = serializers.SerializerMethodField()
+    image_urls = serializers.SerializerMethodField()
     
     class Meta:
         model = Review
         fields = [
-            'id', 'user', 'user_display_name', 'product', 'product_name',
-            'order_item', 'order_number', 'rating', 'title', 'comment', 'image_url',
+            'id', 'user', 'user_display_name', 'user_avatar_url', 'product', 'product_name',
+            'order_item', 'order_number', 'rating', 'title', 'comment', 'image_url', 'image_urls',
             'likes_count', 'liked_by_current_user',
-            'is_approved', 'created_at', 'updated_at',
+            'is_approved', 'show_on_landing', 'created_at', 'updated_at',
         ]
         read_only_fields = ['id', 'user', 'created_at', 'updated_at']
     
@@ -26,6 +55,14 @@ class ReviewSerializer(serializers.ModelSerializer):
         if obj.user.first_name or obj.user.last_name:
             return f"{obj.user.first_name} {obj.user.last_name}".strip()
         return obj.user.username
+
+    def get_user_avatar_url(self, obj):
+        """Return profile photo URL when available for testimonial/review avatars."""
+        try:
+            profile = obj.user.profile
+        except UserProfile.DoesNotExist:
+            return ''
+        return getattr(profile, 'photo_url', '') or ''
     
     def get_order_number(self, obj):
         """Get the order number for the order item this review belongs to"""
@@ -42,6 +79,9 @@ class ReviewSerializer(serializers.ModelSerializer):
             return False
         return obj.likes.filter(user=request.user).exists()
 
+    def get_image_urls(self, obj):
+        return normalize_image_urls(obj.image_urls, obj.image_url)
+
 
 class ReviewCreateSerializer(serializers.Serializer):
     """Serializer for creating a review (verified purchase)"""
@@ -50,6 +90,12 @@ class ReviewCreateSerializer(serializers.Serializer):
     title = serializers.CharField(max_length=200, required=False, allow_blank=True, default='')
     comment = serializers.CharField()
     image_url = serializers.URLField(max_length=500, required=False, allow_blank=True, default='')
+    image_urls = serializers.ListField(
+        child=serializers.URLField(max_length=500),
+        required=False,
+        allow_empty=True,
+        default=list,
+    )
     
     def validate_order_item_id(self, value):
         """Validate the order item exists and belongs to the user"""
@@ -78,6 +124,20 @@ class ReviewCreateSerializer(serializers.Serializer):
         
         return value
 
+    def validate(self, attrs):
+        image_url = attrs.get('image_url', '')
+        image_urls = attrs.get('image_urls', [])
+
+        merged_urls = normalize_image_urls(image_urls, image_url)
+        if len(merged_urls) > 5:
+            raise serializers.ValidationError({
+                'image_urls': 'You can upload up to 5 review images only.',
+            })
+
+        attrs['image_urls'] = merged_urls
+        attrs['image_url'] = merged_urls[0] if merged_urls else ''
+        return attrs
+
 
 class ReviewUpdateSerializer(serializers.Serializer):
     """Serializer for updating a review"""
@@ -85,3 +145,29 @@ class ReviewUpdateSerializer(serializers.Serializer):
     title = serializers.CharField(max_length=200, required=False, allow_blank=True)
     comment = serializers.CharField(required=False)
     image_url = serializers.URLField(max_length=500, required=False, allow_blank=True)
+    image_urls = serializers.ListField(
+        child=serializers.URLField(max_length=500),
+        required=False,
+        allow_empty=True,
+    )
+
+    def validate(self, attrs):
+        has_image_url = 'image_url' in attrs
+        has_image_urls = 'image_urls' in attrs
+
+        if not has_image_url and not has_image_urls:
+            return attrs
+
+        merged_urls = normalize_image_urls(
+            attrs.get('image_urls', []),
+            attrs.get('image_url', ''),
+        )
+
+        if len(merged_urls) > 5:
+            raise serializers.ValidationError({
+                'image_urls': 'You can upload up to 5 review images only.',
+            })
+
+        attrs['image_urls'] = merged_urls
+        attrs['image_url'] = merged_urls[0] if merged_urls else ''
+        return attrs

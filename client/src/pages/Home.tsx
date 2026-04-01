@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import { apiService } from "../services/api";
-import type { Category, Product } from "../services/api";
+import type { Category, Product, ReviewResponse } from "../services/api";
 import TestimonialLoop from "../components/TestimonialLoop";
 import { mockTestimonials } from "../data/mockTestimonials";
 import { mockBrands } from "../data/mockBrands";
@@ -32,6 +32,7 @@ const Home: React.FC = () => {
     document.documentElement.classList.contains("dark"),
   );
   const [addingProductIds, setAddingProductIds] = useState<Set<string>>(new Set());
+  const [testimonialReviews, setTestimonialReviews] = useState<ReviewResponse[]>([]);
   const [activeCategoryGroup, setActiveCategoryGroup] = useState<
     "wearables" | "tools" | "others" | "all"
   >("wearables");
@@ -96,6 +97,39 @@ const Home: React.FC = () => {
     }));
   }, [displayedCategories, groupedCategories.all]);
 
+  const testimonialItems = useMemo(() => {
+    if (testimonialReviews.length === 0) {
+      return mockTestimonials;
+    }
+
+    const fallbackAvatars = [
+      AVATAR_IMAGES.avatar1,
+      AVATAR_IMAGES.avatar2,
+      AVATAR_IMAGES.avatar3,
+      AVATAR_IMAGES.avatar4,
+    ];
+
+    return testimonialReviews.map((review, index) => ({
+      name: review.user_display_name || "Verified Customer",
+      role: review.product_name ? `${review.product_name} buyer` : "Verified buyer",
+      text: review.comment,
+      rating: Math.max(1, Math.min(5, review.rating || 5)),
+      avatar:
+        review.user_avatar_url ||
+        fallbackAvatars[index % fallbackAvatars.length],
+    }));
+  }, [testimonialReviews]);
+
+  const trendingProducts = useMemo(() => {
+    return [...products]
+      .sort((a, b) => {
+        const soldDiff = (b.totalSold ?? 0) - (a.totalSold ?? 0);
+        if (soldDiff !== 0) return soldDiff;
+        return (b.reviews ?? 0) - (a.reviews ?? 0);
+      })
+      .slice(0, 4);
+  }, [products]);
+
   const carouselCategories = displayedCategories.slice(
     carouselStartIndex,
     carouselStartIndex + HOME_CATEGORY_CAROUSEL_SIZE,
@@ -142,12 +176,14 @@ const Home: React.FC = () => {
     const fetchProducts = async () => {
       try {
         setLoading(true);
-        const [productsData, categoriesData] = await Promise.all([
-          apiService.getProducts({ page_size: 4 }),
+        const [productsData, categoriesData, testimonialsData] = await Promise.all([
+          apiService.getProducts({ page_size: 24 }),
           apiService.getCategories(),
+          apiService.reviews.getTestimonials().catch(() => []),
         ]);
         setProducts(productsData);
         setCategories(categoriesData);
+        setTestimonialReviews(Array.isArray(testimonialsData) ? testimonialsData : []);
       } catch (error) {
         console.error("Error fetching products:", error);
         addToast("Failed to load products", "error");
@@ -733,7 +769,7 @@ const Home: React.FC = () => {
           >
             <div style={{ height: "280px" }} className="flex items-center">
               <TestimonialLoop
-                testimonials={mockTestimonials.map((testimonial) => ({
+                testimonials={testimonialItems.map((testimonial) => ({
                   node: (
                     <div className="group relative bg-card backdrop-blur-sm rounded-2xl border border-border/60 hover:border-primary/40 p-6 transition-all duration-500 w-[360px] h-[260px] flex flex-col shadow-sm hover:shadow-xl hover:-translate-y-1">
                       {/* Gradient overlay on hover */}
@@ -961,8 +997,8 @@ const Home: React.FC = () => {
                 </div>
               </div>
             ))
-          ) : products.length > 0 ? (
-            products.slice(0, 4).map((product, idx) => {
+          ) : trendingProducts.length > 0 ? (
+            trendingProducts.map((product, idx) => {
               const productIdNum = parseInt(product.id);
               const cartQty = cartItems
                 .filter(
@@ -991,7 +1027,7 @@ const Home: React.FC = () => {
                       : null;
 
               return (
-                <Link
+                  <Link
                   key={product.id}
                   to={`/product/${product.slug}`}
                   className="group bg-card rounded-2xl overflow-hidden border border-border hover:border-primary/50 hover:shadow-xl hover:-translate-y-1 transform transition-all duration-300"

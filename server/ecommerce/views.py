@@ -98,6 +98,43 @@ def _split_full_name(full_name: str) -> tuple[str, str]:
     return first_name, last_name
 
 
+def _normalize_uploaded_fonts(raw_fonts) -> list[dict]:
+    if not isinstance(raw_fonts, list):
+        return []
+
+    normalized = []
+    seen = set()
+
+    for item in raw_fonts:
+        if not isinstance(item, dict):
+            continue
+
+        name = item.get('name')
+        source = item.get('source')
+        if not isinstance(name, str) or not isinstance(source, str):
+            continue
+
+        name = name.strip()[:64]
+        source = source.strip()
+        if not name or not source:
+            continue
+
+        if len(source) > 3_000_000:
+            continue
+
+        key = (name.lower(), source)
+        if key in seen:
+            continue
+
+        normalized.append({'name': name, 'source': source})
+        seen.add(key)
+
+        if len(normalized) >= 20:
+            break
+
+    return normalized
+
+
 def _serialize_admin_user(user: User) -> dict:
     profile = getattr(user, 'profile', None)
     phone_number = getattr(profile, 'phone_number', '') or ''
@@ -464,7 +501,13 @@ def get_user_profile(request):
             },
         )
 
-        serializer = UserSerializer(user, data=request.data, partial=True)
+        user_updates = {
+            field: request.data.get(field)
+            for field in ['first_name', 'last_name']
+            if field in request.data
+        }
+
+        serializer = UserSerializer(user, data=user_updates, partial=True)
         if serializer.is_valid():
             serializer.save()
 
@@ -473,6 +516,11 @@ def get_user_profile(request):
                 profile.photo_url = str(photo_url)
                 profile.save(update_fields=['photo_url', 'updated_at'])
 
+            if 'uploaded_fonts' in request.data:
+                normalized_fonts = _normalize_uploaded_fonts(request.data.get('uploaded_fonts'))
+                profile.uploaded_fonts = normalized_fonts
+                profile.save(update_fields=['uploaded_fonts', 'updated_at'])
+
             # Check admin status after potential changes
             check_and_update_admin_status(user, user.email)
             return Response({
@@ -480,6 +528,7 @@ def get_user_profile(request):
                 'user': serializer.data,
                 'photo_url': profile.photo_url,
                 'avatar_url': profile.photo_url,
+                'uploaded_fonts': profile.uploaded_fonts,
             })
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
     
@@ -489,9 +538,11 @@ def get_user_profile(request):
         profile = user.profile
         phone_number = profile.phone_number
         photo_url = profile.photo_url
+        uploaded_fonts = profile.uploaded_fonts
     except UserProfile.DoesNotExist:
         phone_number = ''
         photo_url = ''
+        uploaded_fonts = []
     
     # Get user addresses
     addresses = user.addresses.all()
@@ -509,6 +560,7 @@ def get_user_profile(request):
         'phone_number': phone_number,
         'photo_url': photo_url,
         'avatar_url': photo_url,
+        'uploaded_fonts': uploaded_fonts,
         'addresses': addresses_data,
         'is_admin': user.is_staff,
     })
