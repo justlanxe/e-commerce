@@ -103,6 +103,7 @@ export type UserFormData = Omit<
 export interface Warehouse {
   id: string;
   name: string;
+  warehouseType?: "mighty-mart" | "kst" | "storage";
   location: {
     address: string;
     city: string;

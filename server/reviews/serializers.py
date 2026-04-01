@@ -104,9 +104,14 @@ class ReviewCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError("Authentication required.")
         
         try:
-            order_item = OrderItem.objects.select_related('order').get(id=value)
+            order_item = OrderItem.objects.select_related('order', 'product').get(id=value)
         except OrderItem.DoesNotExist:
             raise serializers.ValidationError("Order item not found.")
+
+        if order_item.product is None:
+            raise serializers.ValidationError(
+                "This product is no longer available and cannot be reviewed."
+            )
         
         # Check ownership
         if order_item.order.user != request.user:

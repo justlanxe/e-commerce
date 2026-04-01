@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Building2, Package, X, Info } from "lucide-react";
 import { CombinedWarehouseTable } from "../../components/admin/CombinedWarehouseTable";
-import { mockWarehouses, mockInventoryItems } from "../../data/mockAdminData";
 import type { Warehouse, InventoryItem } from "../../types/admin";
+import { apiService } from "../../services/api";
 
 type ModalType = "warehouse" | "inventory" | null;
 
@@ -28,114 +28,274 @@ interface AdminWarehouseFormData {
 }
 
 export default function AdminWarehouses() {
-  const [warehouses, setWarehouses] = useState<Warehouse[]>(mockWarehouses);
-  const [inventoryItems, setInventoryItems] =
-    useState<InventoryItem[]>(mockInventoryItems);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [activeModal, setActiveModal] = useState<ModalType>(null);
   const [formData, setFormData] = useState<AdminWarehouseFormData>({});
+  const [editingWarehouseId, setEditingWarehouseId] = useState<string | null>(null);
+  const [editingInventoryId, setEditingInventoryId] = useState<string | null>(null);
 
-  // Placeholder handlers (can be expanded later with modals)
+  const closeModal = () => {
+    setActiveModal(null);
+    setFormData({});
+    setEditingWarehouseId(null);
+    setEditingInventoryId(null);
+  };
+
+  const loadWarehouseData = async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const [warehouseData, inventoryData] = await Promise.all([
+        apiService.admin.warehouses.getAll(),
+        apiService.admin.inventory.getAll(),
+      ]);
+      setWarehouses(warehouseData);
+      setInventoryItems(inventoryData);
+    } catch (loadError) {
+      console.error("Failed to load warehouse data:", loadError);
+      setError("Failed to load warehouse data. Please refresh and try again.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadWarehouseData();
+  }, []);
+
   const handleWarehouseView = (warehouse: Warehouse) => {
-    console.log("View warehouse:", warehouse);
+    window.alert(
+      [
+        `Warehouse: ${warehouse.name}`,
+        `Type: ${warehouse.warehouseType || "storage"}`,
+        `Location: ${warehouse.location.address}`,
+        `Manager: ${warehouse.manager || "N/A"}`,
+        `Capacity: ${warehouse.capacity.toLocaleString()} units`,
+        `Utilization: ${warehouse.utilizationRate}%`,
+      ].join("\n"),
+    );
   };
 
   const handleWarehouseEdit = (warehouse: Warehouse) => {
-    console.log("Edit warehouse:", warehouse);
+    setEditingWarehouseId(warehouse.id);
+    setEditingInventoryId(null);
+    setFormData({
+      name: warehouse.name,
+      type: warehouse.warehouseType || "storage",
+      location:
+        warehouse.location.address ||
+        [warehouse.location.city, warehouse.location.state, warehouse.location.country]
+          .filter(Boolean)
+          .join(", "),
+      manager: warehouse.manager,
+      phone: warehouse.phone,
+      email: warehouse.email,
+      capacity: String(warehouse.capacity || ""),
+    });
+    setActiveModal("warehouse");
   };
 
-  const handleWarehouseDelete = (id: string) => {
+  const handleWarehouseDelete = async (id: string) => {
     if (window.confirm("Are you sure you want to delete this warehouse?")) {
-      setWarehouses(warehouses.filter((w) => w.id !== id));
-      setInventoryItems(
-        inventoryItems.filter((item) => item.warehouseId !== id),
-      );
+      try {
+        await apiService.admin.warehouses.delete(id);
+        setWarehouses((prev) => prev.filter((w) => w.id !== id));
+        setInventoryItems((prev) => prev.filter((item) => item.warehouseId !== id));
+      } catch (deleteError: any) {
+        const message =
+          deleteError?.response?.data?.error ||
+          "Failed to delete warehouse. Remove its inventory first.";
+        window.alert(message);
+      }
     }
   };
 
   const handleInventoryView = (item: InventoryItem) => {
-    console.log("View inventory:", item);
+    window.alert(
+      [
+        `Product: ${item.productName}`,
+        `SKU: ${item.sku}`,
+        `Warehouse: ${item.warehouseName}`,
+        `Quantity: ${item.quantity}`,
+        `Available: ${item.availableQuantity}`,
+        `Reorder Point: ${item.reorderPoint}`,
+        `Unit Cost: $${item.unitCost}`,
+      ].join("\n"),
+    );
   };
 
   const handleInventoryEdit = (item: InventoryItem) => {
-    console.log("Edit inventory:", item);
+    setEditingInventoryId(item.id);
+    setEditingWarehouseId(null);
+    setFormData({
+      productId: item.productId,
+      productName: item.productName,
+      sku: item.sku,
+      warehouseId: item.warehouseId,
+      quantity: String(item.quantity),
+      reorderPoint: String(item.reorderPoint || ""),
+      maxStock: String(item.maxStock || ""),
+      unitPrice: String(item.unitCost || ""),
+      supplier: item.supplier,
+      category: item.category,
+    });
+    setActiveModal("inventory");
   };
 
-  const handleInventoryDelete = (id: string) => {
+  const handleInventoryDelete = async (id: string) => {
     if (
       window.confirm("Are you sure you want to delete this inventory item?")
     ) {
-      setInventoryItems(inventoryItems.filter((item) => item.id !== id));
+      try {
+        await apiService.admin.inventory.delete(id);
+        setInventoryItems((prev) => prev.filter((item) => item.id !== id));
+      } catch (deleteError) {
+        console.error("Failed to delete inventory item:", deleteError);
+        window.alert("Failed to delete inventory item. Please try again.");
+      }
     }
   };
 
-  const handleAddWarehouse = (e: React.FormEvent) => {
-    e.preventDefault();
-    const locationText = formData.location || "";
-    const newWarehouse: Warehouse = {
-      id: Math.random().toString(36).substr(2, 9),
-      name: formData.name || "",
-      location: {
-        address: locationText,
-        city: locationText,
-        state: "",
-        zipCode: "",
-        country: "",
-      },
-      manager: formData.manager || "",
-      phone: formData.phone || "",
-      email: formData.email || "",
-      capacity: parseInt(formData.capacity || "0", 10),
-      totalProducts: 0,
-      totalValue: 0,
-      utilizationRate: 0,
-      status: "active",
-      createdAt: new Date().toISOString(),
-      lastUpdated: new Date().toISOString(),
+  const parseLocation = (value: string | undefined) => {
+    const normalized = (value || "").trim();
+    if (!normalized) {
+      return { address: "", city: "", state: "", zip_code: "", country: "United States" };
+    }
+
+    const parts = normalized
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+
+    const city = parts[0] || normalized;
+    const state = parts[1] || "N/A";
+    const country = parts[2] || "United States";
+
+    return {
+      address: normalized,
+      city,
+      state,
+      zip_code: "",
+      country,
     };
-    setWarehouses([...warehouses, newWarehouse]);
-    setActiveModal(null);
-    setFormData({});
   };
 
-  const handleAddInventory = (e: React.FormEvent) => {
+  const handleWarehouseSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const newInventory: InventoryItem = {
-      id: Math.random().toString(36).substr(2, 9),
-      productId: formData.productId || "",
-      productName: formData.productName || "",
-      sku: formData.sku || `SKU-${Date.now()}`,
-      warehouseId: formData.warehouseId || "",
-      warehouseName:
-        warehouses.find((w) => w.id === formData.warehouseId)?.name || "",
-      quantity: parseInt(formData.quantity || "0", 10),
-      reservedQuantity: 0,
-      availableQuantity: parseInt(formData.quantity || "0", 10),
-      reorderPoint: parseInt(formData.reorderPoint || "", 10) || 10,
-      maxStock: parseInt(formData.maxStock || "", 10) || 100,
-      unitCost: parseFloat(formData.unitPrice || "0"),
-      totalValue:
-        parseInt(formData.quantity || "0", 10) *
-        parseFloat(formData.unitPrice || "0"),
-      lastRestocked: new Date().toISOString(),
-      supplier: formData.supplier || "",
-      category: formData.category || "",
-      status: "in-stock",
-    };
-    setInventoryItems([...inventoryItems, newInventory]);
-    setActiveModal(null);
-    setFormData({});
+    setIsSubmitting(true);
+
+    try {
+      const location = parseLocation(formData.location);
+      const warehouseType: "mighty-mart" | "kst" | "storage" =
+        formData.type === "mighty-mart" || formData.type === "kst"
+          ? formData.type
+          : "storage";
+      const payload = {
+        name: (formData.name || "").trim(),
+        warehouse_type: warehouseType,
+        address: location.address,
+        city: location.city,
+        state: location.state,
+        zip_code: location.zip_code,
+        country: location.country,
+        manager: (formData.manager || "").trim(),
+        phone: (formData.phone || "").trim(),
+        email: (formData.email || "").trim(),
+        capacity: parseInt(formData.capacity || "0", 10),
+      };
+
+      if (editingWarehouseId) {
+        const updated = await apiService.admin.warehouses.update(
+          editingWarehouseId,
+          payload,
+        );
+        setWarehouses((prev) =>
+          prev.map((warehouse) =>
+            warehouse.id === updated.id ? updated : warehouse,
+          ),
+        );
+      } else {
+        const created = await apiService.admin.warehouses.create({
+          ...payload,
+          status: "active",
+        });
+        setWarehouses((prev) => [...prev, created]);
+      }
+
+      closeModal();
+    } catch (createError: any) {
+      console.error("Failed to create warehouse:", createError);
+      const maybeErrors = createError?.response?.data;
+      window.alert(
+        maybeErrors?.error ||
+          "Failed to create warehouse. Please check the form and try again.",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleInventorySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+
+    try {
+      const payload = {
+        warehouse: formData.warehouseId || "",
+        external_product_id: (formData.productId || "").trim(),
+        product_name: (formData.productName || "").trim(),
+        sku: (formData.sku || "").trim() || `SKU-${Date.now()}`,
+        quantity: parseInt(formData.quantity || "0", 10),
+        reserved_quantity: 0,
+        reorder_point: parseInt(formData.reorderPoint || "0", 10) || 10,
+        max_stock: parseInt(formData.maxStock || "0", 10) || 100,
+        unit_cost: parseFloat(formData.unitPrice || "0"),
+        supplier: (formData.supplier || "").trim(),
+        category: (formData.category || "").trim(),
+      };
+
+      if (editingInventoryId) {
+        const updated = await apiService.admin.inventory.update(
+          editingInventoryId,
+          payload,
+        );
+        setInventoryItems((prev) =>
+          prev.map((item) => (item.id === updated.id ? updated : item)),
+        );
+      } else {
+        const created = await apiService.admin.inventory.create(payload);
+        setInventoryItems((prev) => [...prev, created]);
+      }
+
+      closeModal();
+    } catch (createError: any) {
+      console.error("Failed to create inventory item:", createError);
+      window.alert(
+        createError?.response?.data?.error ||
+          "Failed to create inventory item. Please check the form and try again.",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const renderModal = () => {
     if (!activeModal) return null;
+    const isWarehouseModal = activeModal === "warehouse";
+    const isEditMode = isWarehouseModal
+      ? Boolean(editingWarehouseId)
+      : Boolean(editingInventoryId);
 
     return (
       <div
         className="fixed inset-0 !m-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
         onClick={(e) => {
           if (e.target === e.currentTarget) {
-            setActiveModal(null);
-            setFormData({});
+            closeModal();
           }
         }}
       >
@@ -146,23 +306,26 @@ export default function AdminWarehouses() {
           <div className="flex items-center justify-between p-6 border-b border-border">
             <div className="flex items-center gap-3">
               <div className="size-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
-                {activeModal === "warehouse" ? (
+                {isWarehouseModal ? (
                   <Building2 className="w-5 h-5" />
                 ) : (
                   <Package className="w-5 h-5" />
                 )}
               </div>
               <h2 className="text-xl font-semibold text-foreground">
-                {activeModal === "warehouse"
-                  ? "Add New Warehouse"
-                  : "Add Inventory Item"}
+                {isWarehouseModal
+                  ? isEditMode
+                    ? "Edit Warehouse"
+                    : "Add New Warehouse"
+                  : isEditMode
+                    ? "Edit Inventory Item"
+                    : "Add Inventory Item"}
               </h2>
             </div>
             <button
-              onClick={() => {
-                setActiveModal(null);
-                setFormData({});
-              }}
+              onClick={closeModal}
+              title="Close modal"
+              aria-label="Close modal"
               className="size-8 rounded-lg hover:bg-muted transition-colors flex items-center justify-center text-muted-foreground hover:text-foreground"
             >
               <X className="w-4 h-4" />
@@ -170,8 +333,8 @@ export default function AdminWarehouses() {
           </div>
 
           <div className="p-6 overflow-y-auto max-h-[calc(90vh-140px)]">
-            {activeModal === "warehouse" ? (
-              <form onSubmit={handleAddWarehouse} className="space-y-4">
+            {isWarehouseModal ? (
+              <form onSubmit={handleWarehouseSubmit} className="space-y-4">
                 <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4 mb-4">
                   <div className="flex items-start gap-3">
                     <Info className="w-5 h-5 text-blue-600 dark:text-blue-400 mt-0.5 flex-shrink-0" />
@@ -215,6 +378,7 @@ export default function AdminWarehouses() {
                   </label>
                   <select
                     required
+                    aria-label="Warehouse type"
                     className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
                     value={formData.type || ""}
                     onChange={(e) =>
@@ -268,20 +432,22 @@ export default function AdminWarehouses() {
                     type="button"
                     variant="outline"
                     className="flex-1"
-                    onClick={() => {
-                      setActiveModal(null);
-                      setFormData({});
-                    }}
+                    onClick={closeModal}
+                    disabled={isSubmitting}
                   >
                     Cancel
                   </Button>
-                  <Button type="submit" className="flex-1">
-                    Add Warehouse
+                  <Button type="submit" className="flex-1" disabled={isSubmitting}>
+                    {isSubmitting
+                      ? "Saving..."
+                      : isEditMode
+                        ? "Save Warehouse"
+                        : "Add Warehouse"}
                   </Button>
                 </div>
               </form>
             ) : (
-              <form onSubmit={handleAddInventory} className="space-y-4">
+              <form onSubmit={handleInventorySubmit} className="space-y-4">
                 <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-4 mb-4">
                   <div className="flex items-start gap-3">
                     <Info className="w-5 h-5 text-amber-600 dark:text-amber-400 mt-0.5 flex-shrink-0" />
@@ -334,6 +500,7 @@ export default function AdminWarehouses() {
                   </label>
                   <select
                     required
+                    aria-label="Inventory warehouse"
                     className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
                     value={formData.warehouseId || ""}
                     onChange={(e) =>
@@ -414,15 +581,17 @@ export default function AdminWarehouses() {
                     type="button"
                     variant="outline"
                     className="flex-1"
-                    onClick={() => {
-                      setActiveModal(null);
-                      setFormData({});
-                    }}
+                    onClick={closeModal}
+                    disabled={isSubmitting}
                   >
                     Cancel
                   </Button>
-                  <Button type="submit" className="flex-1">
-                    Add Inventory
+                  <Button type="submit" className="flex-1" disabled={isSubmitting}>
+                    {isSubmitting
+                      ? "Saving..."
+                      : isEditMode
+                        ? "Save Inventory"
+                        : "Add Inventory"}
                   </Button>
                 </div>
               </form>
@@ -448,6 +617,18 @@ export default function AdminWarehouses() {
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      {isLoading && (
+        <div className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+          Loading warehouse data...
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center space-y-4 sm:space-y-0">
         <div>
@@ -457,11 +638,26 @@ export default function AdminWarehouses() {
           </p>
         </div>
         <div className="flex space-x-2">
-          <Button variant="outline" onClick={() => setActiveModal("inventory")}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setEditingInventoryId(null);
+              setEditingWarehouseId(null);
+              setFormData({});
+              setActiveModal("inventory");
+            }}
+          >
             <Package className="h-4 w-4 mr-2" />
             Add Inventory
           </Button>
-          <Button onClick={() => setActiveModal("warehouse")}>
+          <Button
+            onClick={() => {
+              setEditingWarehouseId(null);
+              setEditingInventoryId(null);
+              setFormData({});
+              setActiveModal("warehouse");
+            }}
+          >
             <Building2 className="h-4 w-4 mr-2" />
             Add Warehouse
           </Button>

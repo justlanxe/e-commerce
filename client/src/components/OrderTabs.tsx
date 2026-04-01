@@ -363,7 +363,9 @@ export default function OrderTabs() {
             const customDesignCount = order.items.filter(
               (i) => i.design_name || i.design_preview_url,
             ).length;
-            const hasUnreviewedItems = order.items.some((i) => !i.has_review);
+            const hasUnreviewedItems = order.items.some(
+              (i) => !i.has_review && i.product_id !== null,
+            );
             const isUpdatingThisOrder = updatingStatusOrderId === order.id;
             const showStatusMenuForThis = showStatusMenuOrderId === order.id;
             const isProcessingOrderAction = processingOrderActionId === order.id;
@@ -560,10 +562,15 @@ export default function OrderTabs() {
                               <button
                                 onClick={() => {
                                   const unreviewedItem = order.items.find(
-                                    (i) => !i.has_review,
+                                    (i) => !i.has_review && i.product_id !== null,
                                   );
                                   if (unreviewedItem) {
                                     setReviewingItem(unreviewedItem);
+                                  } else {
+                                    addToast(
+                                      "This product is no longer available and cannot be reviewed.",
+                                      "error",
+                                    );
                                   }
                                 }}
                                 className="flex items-center gap-2 px-4 py-2 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-sm font-medium hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-all"

@@ -223,8 +223,45 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
 
   if (!isOpen) return null;
 
+  const getApiErrorMessage = (error: unknown) => {
+    const fallback = "Failed to submit review";
+
+    if (typeof error !== "object" || error === null) {
+      return fallback;
+    }
+
+    const maybeError = error as {
+      response?: {
+        data?: {
+          error?: string;
+          detail?: string;
+          order_item_id?: string[];
+          non_field_errors?: string[];
+        };
+      };
+      message?: string;
+    };
+
+    const responseData = maybeError.response?.data;
+    if (responseData?.error) return responseData.error;
+    if (responseData?.detail) return responseData.detail;
+    if (responseData?.order_item_id?.[0]) return responseData.order_item_id[0];
+    if (responseData?.non_field_errors?.[0]) return responseData.non_field_errors[0];
+    if (maybeError.message) return maybeError.message;
+
+    return fallback;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (orderItem.product_id === null) {
+      addToast(
+        "This product is no longer available and cannot be reviewed.",
+        "error",
+      );
+      return;
+    }
 
     if (rating === 0) {
       addToast("Please select a rating", "error");
@@ -263,8 +300,7 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
       onClose();
     } catch (error: unknown) {
       console.error("Failed to submit review:", error);
-      const errorMessage =
-        error instanceof Error ? error.message : "Failed to submit review";
+      const errorMessage = getApiErrorMessage(error);
       addToast(errorMessage, "error");
     } finally {
       setIsSubmitting(false);

@@ -104,3 +104,135 @@ class CustomizableProductsApiTests(APITestCase):
 		response = self.client.post("/api/products/", payload, format="json")
 		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 		self.assertIn("customization_3d_model_url", response.data)
+
+
+class WarehouseInventoryApiTests(APITestCase):
+	def setUp(self):
+		self.admin_user = User.objects.create_user(
+			username="warehouse_admin",
+			email="warehouse_admin@example.com",
+			password="pass1234",
+			is_staff=True,
+		)
+		self.client.force_authenticate(user=self.admin_user)
+
+		unique = uuid4().hex[:8]
+		self.category = Category.objects.create(
+			name=f"Warehouse Category {unique}",
+			slug=f"warehouse-category-{unique}",
+			is_active=True,
+		)
+		self.product = Product.objects.create(
+			name=f"Warehouse Product {unique}",
+			description="Warehouse test product",
+			base_price=100,
+			category=self.category,
+			is_active=True,
+		)
+
+	def test_create_and_list_warehouses_and_inventory(self):
+		warehouse_response = self.client.post(
+			"/api/warehouses/",
+			{
+				"name": "KST Main",
+				"warehouse_type": "kst",
+				"address": "123 Warehouse Lane",
+				"city": "Los Angeles",
+				"state": "CA",
+				"zip_code": "90001",
+				"country": "United States",
+				"manager": "Alex Manager",
+				"phone": "+1 (555) 111-2222",
+				"email": "manager@example.com",
+				"capacity": 1000,
+				"status": "active",
+			},
+			format="json",
+		)
+
+		self.assertEqual(warehouse_response.status_code, status.HTTP_201_CREATED)
+		warehouse_id = warehouse_response.data["id"]
+
+		inventory_response = self.client.post(
+			"/api/warehouse-inventory/",
+			{
+				"warehouse": warehouse_id,
+				"product": self.product.id,
+				"external_product_id": "EXT-001",
+				"product_name": self.product.name,
+				"sku": "KST-001",
+				"quantity": 120,
+				"reserved_quantity": 10,
+				"reorder_point": 20,
+				"max_stock": 500,
+				"unit_cost": "12.50",
+				"supplier": "Supplier A",
+				"category": "Kitchen",
+			},
+			format="json",
+		)
+
+		self.assertEqual(inventory_response.status_code, status.HTTP_201_CREATED)
+		self.assertEqual(inventory_response.data["available_quantity"], 110)
+
+		warehouses_response = self.client.get("/api/warehouses/")
+		self.assertEqual(warehouses_response.status_code, status.HTTP_200_OK)
+		warehouse_list = (
+			warehouses_response.data.get("results", [])
+			if isinstance(warehouses_response.data, dict)
+			else warehouses_response.data
+		)
+		created_warehouse = next(
+			(item for item in warehouse_list if str(item["id"]) == str(warehouse_id)),
+			None,
+		)
+		self.assertIsNotNone(created_warehouse)
+		self.assertEqual(created_warehouse["total_products"], 120)
+
+		items_response = self.client.get("/api/warehouse-inventory/")
+		self.assertEqual(items_response.status_code, status.HTTP_200_OK)
+		item_list = (
+			items_response.data.get("results", [])
+			if isinstance(items_response.data, dict)
+			else items_response.data
+		)
+		self.assertTrue(any(item.get("sku") == "KST-001" for item in item_list))
+
+	def test_cannot_delete_warehouse_with_inventory(self):
+		warehouse_response = self.client.post(
+			"/api/warehouses/",
+			{
+				"name": "Mighty Mart Main",
+				"warehouse_type": "mighty-mart",
+				"address": "456 Supplier Road",
+				"city": "Chicago",
+				"state": "IL",
+				"zip_code": "60601",
+				"country": "United States",
+				"capacity": 800,
+				"status": "active",
+			},
+			format="json",
+		)
+		warehouse_id = warehouse_response.data["id"]
+
+		self.client.post(
+			"/api/warehouse-inventory/",
+			{
+				"warehouse": warehouse_id,
+				"product_name": "Loose Product",
+				"sku": "MM-001",
+				"quantity": 25,
+				"reserved_quantity": 0,
+				"reorder_point": 5,
+				"max_stock": 100,
+				"unit_cost": "7.50",
+				"supplier": "Supplier B",
+				"category": "General",
+			},
+			format="json",
+		)
+
+		delete_response = self.client.delete(f"/api/warehouses/{warehouse_id}/")
+		self.assertEqual(delete_response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.assertIn("Cannot delete warehouse", delete_response.data["error"])

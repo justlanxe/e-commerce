@@ -6,6 +6,8 @@ import type {
   User as AdminPanelUser,
   UserFormData,
   RecentActivity,
+  Warehouse,
+  InventoryItem,
 } from "../types/admin";
 
 const API_BASE_URL =
@@ -368,6 +370,75 @@ function transformRecentActivity(activity: any): RecentActivity {
           ? activity.user_name
           : undefined,
     status: normalizedStatus,
+  };
+}
+
+function transformAdminWarehouse(raw: any): Warehouse {
+  const location = raw?.location || {};
+  const warehouseType =
+    raw?.warehouse_type === "mighty-mart" ||
+    raw?.warehouse_type === "kst" ||
+    raw?.warehouse_type === "storage"
+      ? raw.warehouse_type
+      : "storage";
+
+  return {
+    id: String(raw?.id ?? ""),
+    name: String(raw?.name ?? ""),
+    warehouseType,
+    location: {
+      address: String(location?.address ?? raw?.address ?? ""),
+      city: String(location?.city ?? raw?.city ?? ""),
+      state: String(location?.state ?? raw?.state ?? ""),
+      zipCode: String(location?.zipCode ?? raw?.zip_code ?? ""),
+      country: String(location?.country ?? raw?.country ?? ""),
+    },
+    manager: String(raw?.manager ?? ""),
+    phone: String(raw?.phone ?? ""),
+    email: String(raw?.email ?? ""),
+    totalProducts: Number(raw?.total_products ?? 0),
+    totalValue: parseDecimal(raw?.total_value),
+    capacity: Number(raw?.capacity ?? 0),
+    utilizationRate: Number(raw?.utilization_rate ?? 0),
+    status:
+      raw?.status === "active" ||
+      raw?.status === "inactive" ||
+      raw?.status === "maintenance"
+        ? raw.status
+        : "inactive",
+    createdAt: String(raw?.created_at ?? new Date().toISOString()),
+    lastUpdated: String(raw?.updated_at ?? new Date().toISOString()),
+  };
+}
+
+function transformAdminInventoryItem(raw: any): InventoryItem {
+  const quantity = Number(raw?.quantity ?? 0);
+  const reservedQuantity = Number(raw?.reserved_quantity ?? 0);
+
+  return {
+    id: String(raw?.id ?? ""),
+    productId: String(raw?.product ?? raw?.external_product_id ?? ""),
+    productName: String(raw?.product_name ?? ""),
+    sku: String(raw?.sku ?? ""),
+    warehouseId: String(raw?.warehouse ?? ""),
+    warehouseName: String(raw?.warehouse_name ?? ""),
+    quantity,
+    reservedQuantity,
+    availableQuantity: Number(raw?.available_quantity ?? Math.max(quantity - reservedQuantity, 0)),
+    reorderPoint: Number(raw?.reorder_point ?? 0),
+    maxStock: Number(raw?.max_stock ?? 0),
+    unitCost: parseDecimal(raw?.unit_cost),
+    totalValue: parseDecimal(raw?.total_value),
+    lastRestocked: String(raw?.last_restocked ?? new Date().toISOString()),
+    supplier: String(raw?.supplier ?? ""),
+    category: String(raw?.category ?? ""),
+    status:
+      raw?.status === "in-stock" ||
+      raw?.status === "low-stock" ||
+      raw?.status === "out-of-stock" ||
+      raw?.status === "discontinued"
+        ? raw.status
+        : "out-of-stock",
   };
 }
 
@@ -1323,6 +1394,125 @@ export const apiService = {
           usersGrowth: 0,
         };
       }
+    },
+
+    warehouses: {
+      getAll: async (): Promise<Warehouse[]> => {
+        const response = await api.get("/warehouses/");
+        const data = response.data;
+        const list = Array.isArray(data?.results)
+          ? data.results
+          : Array.isArray(data)
+            ? data
+            : [];
+        return list.map(transformAdminWarehouse);
+      },
+
+      create: async (payload: {
+        name: string;
+        warehouse_type?: "mighty-mart" | "kst" | "storage";
+        address: string;
+        city: string;
+        state: string;
+        zip_code?: string;
+        country?: string;
+        manager?: string;
+        phone?: string;
+        email?: string;
+        capacity: number;
+        status?: "active" | "inactive" | "maintenance";
+      }): Promise<Warehouse> => {
+        const response = await api.post("/warehouses/", payload);
+        return transformAdminWarehouse(response.data);
+      },
+
+      update: async (
+        id: string,
+        payload: Partial<{
+          name: string;
+          warehouse_type: "mighty-mart" | "kst" | "storage";
+          address: string;
+          city: string;
+          state: string;
+          zip_code: string;
+          country: string;
+          manager: string;
+          phone: string;
+          email: string;
+          capacity: number;
+          status: "active" | "inactive" | "maintenance";
+        }>,
+      ): Promise<Warehouse> => {
+        const response = await api.patch(`/warehouses/${id}/`, payload);
+        return transformAdminWarehouse(response.data);
+      },
+
+      delete: async (id: string): Promise<void> => {
+        await api.delete(`/warehouses/${id}/`);
+      },
+    },
+
+    inventory: {
+      getAll: async (params?: {
+        warehouse?: string;
+        status?: string;
+        category?: string;
+        search?: string;
+      }): Promise<InventoryItem[]> => {
+        const response = await api.get("/warehouse-inventory/", { params });
+        const data = response.data;
+        const list = Array.isArray(data?.results)
+          ? data.results
+          : Array.isArray(data)
+            ? data
+            : [];
+        return list.map(transformAdminInventoryItem);
+      },
+
+      create: async (payload: {
+        warehouse: string | number;
+        product?: string | number | null;
+        external_product_id?: string;
+        product_name: string;
+        sku: string;
+        quantity: number;
+        reserved_quantity?: number;
+        reorder_point: number;
+        max_stock: number;
+        unit_cost: number;
+        supplier?: string;
+        category?: string;
+        status?: "in-stock" | "low-stock" | "out-of-stock" | "discontinued";
+      }): Promise<InventoryItem> => {
+        const response = await api.post("/warehouse-inventory/", payload);
+        return transformAdminInventoryItem(response.data);
+      },
+
+      update: async (
+        id: string,
+        payload: Partial<{
+          warehouse: string | number;
+          product: string | number | null;
+          external_product_id: string;
+          product_name: string;
+          sku: string;
+          quantity: number;
+          reserved_quantity: number;
+          reorder_point: number;
+          max_stock: number;
+          unit_cost: number;
+          supplier: string;
+          category: string;
+          status: "in-stock" | "low-stock" | "out-of-stock" | "discontinued";
+        }>,
+      ): Promise<InventoryItem> => {
+        const response = await api.patch(`/warehouse-inventory/${id}/`, payload);
+        return transformAdminInventoryItem(response.data);
+      },
+
+      delete: async (id: string): Promise<void> => {
+        await api.delete(`/warehouse-inventory/${id}/`);
+      },
     },
 
     users: {

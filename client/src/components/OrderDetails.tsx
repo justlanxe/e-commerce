@@ -618,6 +618,11 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
                                 <CheckCircle className="w-4 h-4" />
                                 <span>Reviewed</span>
                               </div>
+                            ) : item.product_id === null ? (
+                              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                                <XCircle className="w-4 h-4" />
+                                <span>Product no longer available for review</span>
+                              </div>
                             ) : (
                               <button
                                 onClick={() => setReviewingItem(item)}
