@@ -34,8 +34,9 @@ interface ProductVariant {
   product: number;
   sku: string;
   attributes: Record<string, string>;
+  image_url?: string;
+  image_urls?: string[];
   price: number;
-  price_adjustment: number;
   stock_quantity: number;
   is_available: boolean;
 }
@@ -70,6 +71,23 @@ const getStockIndicatorLabel = (stock: number) => {
   if (stock < 6) return "Low";
   return "In Stock";
 };
+
+const formatVariantAttributeLabel = (name: string) =>
+  name
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+
+const isColorOrSizeAttribute = (name: string) => {
+  const normalized = name.trim().toLowerCase();
+  return normalized === "color" || normalized === "size";
+};
+
+const hasSelectedVariantAttribute = (
+  attributes: Record<string, string> | undefined,
+  name: string,
+) => Boolean(String(attributes?.[name] || "").trim());
 
 const AllProductsPage = () => {
   const navigate = useNavigate();
@@ -116,7 +134,8 @@ const AllProductsPage = () => {
   >(null);
   const [newVariantData, setNewVariantData] = useState<Partial<ProductVariant>>(
     {
-      price_adjustment: 0,
+      image_url: "",
+      price: 0,
       stock_quantity: 10,
       is_available: true,
     },
@@ -177,7 +196,13 @@ const AllProductsPage = () => {
         const response = await api.get("/variants/", {
           params: { product: productId },
         });
-        setVariantsData((prev) => ({ ...prev, [productId]: response.data }));
+        const responseData = response.data;
+        const variantList = Array.isArray(responseData)
+          ? responseData
+          : Array.isArray(responseData?.results)
+            ? responseData.results
+            : [];
+        setVariantsData((prev) => ({ ...prev, [productId]: variantList }));
       } catch (err: unknown) {
         console.error("Failed to fetch variants", err);
         setError("Unable to load variants for this product");
@@ -356,9 +381,10 @@ const AllProductsPage = () => {
     setEditingVariantId(variant.id);
     setEditVariantData({
       attributes: { ...variant.attributes },
-      price_adjustment: variant.price_adjustment,
+      price: variant.price,
       stock_quantity: variant.stock_quantity,
       is_available: variant.is_available,
+      image_url: variant.image_url || "",
     });
   };
 
@@ -372,9 +398,13 @@ const AllProductsPage = () => {
     productId: number,
   ) => {
     try {
+      const parentProduct = products.find((p) => p.id === productId);
+      const basePrice = Number(parentProduct?.base_price ?? parentProduct?.price ?? 0) || 0;
+      const variantPrice = Number(editVariantData.price ?? basePrice) || basePrice;
       const payload = {
         attributes: editVariantData.attributes || {},
-        price_adjustment: editVariantData.price_adjustment,
+        image_url: editVariantData.image_url || "",
+        price_adjustment: variantPrice - basePrice,
         stock_quantity: editVariantData.stock_quantity,
         is_available: editVariantData.is_available,
       };
@@ -399,9 +429,16 @@ const AllProductsPage = () => {
     setAddingVariantForProduct(productId);
     setNewVariantData({
       attributes: {},
-      price_adjustment: 0,
+      image_url: "",
+      price: 0,
       stock_quantity: 10,
       is_available: true,
+    });
+
+    requestAnimationFrame(() => {
+      document
+        .getElementById(`add-variant-row-${productId}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
     });
   };
 
@@ -411,11 +448,65 @@ const AllProductsPage = () => {
   };
 
   const handleSaveNewVariant = async (productId: number) => {
+    const parentProduct = products.find((p) => p.id === productId);
+    const existingVariants = variantsData[productId] || [];
+    const configuredNames = (parentProduct?.variant_attributes || [])
+      .map((attr) => String(attr.name || "").trim())
+      .filter(Boolean);
+    const attributeNames =
+      configuredNames.length > 0
+        ? configuredNames
+        : Array.from(
+            new Set(
+              existingVariants.flatMap((variant) =>
+                Object.keys(variant.attributes || {}),
+              ),
+            ),
+          );
+
+    const colorName = attributeNames.find(
+      (name) => name.toLowerCase() === "color",
+    );
+    const sizeName = attributeNames.find((name) => name.toLowerCase() === "size");
+    const selectedAttributes =
+      (newVariantData.attributes as Record<string, string> | undefined) || {};
+
+    const requiredChoiceNames = [colorName, sizeName].filter(
+      (name): name is string => Boolean(name),
+    );
+    const missingRequiredChoice = requiredChoiceNames.find(
+      (name) => !String(selectedAttributes[name] || "").trim(),
+    );
+    if (missingRequiredChoice) {
+      setError(`${missingRequiredChoice} is required for this variant.`);
+      return;
+    }
+
+    const makeCombinationKey = (attributes: Record<string, string>) =>
+      attributeNames
+        .map((name) => `${name.toLowerCase()}:${String(attributes?.[name] || "").trim().toLowerCase()}`)
+        .join("|");
+
+    const incomingCombinationKey = makeCombinationKey(selectedAttributes);
+    const duplicateExists = existingVariants.some(
+      (variant) =>
+        makeCombinationKey((variant.attributes || {}) as Record<string, string>) ===
+        incomingCombinationKey,
+    );
+
+    if (duplicateExists) {
+      setError("This Color/Size combination already exists.");
+      return;
+    }
+
     try {
+      const basePrice = Number(parentProduct?.base_price ?? parentProduct?.price ?? 0) || 0;
+      const variantPrice = Number(newVariantData.price ?? basePrice) || basePrice;
       const payload = {
         product: productId,
-        attributes: newVariantData.attributes || {},
-        price_adjustment: newVariantData.price_adjustment ?? 0,
+        attributes: selectedAttributes,
+        image_url: newVariantData.image_url || "",
+        price_adjustment: variantPrice - basePrice,
         stock_quantity: newVariantData.stock_quantity ?? 0,
         is_available: newVariantData.is_available ?? true,
       };
@@ -439,6 +530,23 @@ const AllProductsPage = () => {
     } finally {
       handleCancelAddVariant();
     }
+  };
+
+  const getVariantAttributeNames = (product: Product): string[] => {
+    const configured = (product.variant_attributes || [])
+      .map((attr) => attr.name)
+      .filter(Boolean);
+
+    if (configured.length > 0) return configured;
+
+    const inferred = new Set<string>();
+    (variantsData[product.id] || []).forEach((variant) => {
+      Object.keys(variant.attributes || {}).forEach((key) => {
+        if (key) inferred.add(key);
+      });
+    });
+
+    return Array.from(inferred);
   };
 
   return (
@@ -598,6 +706,8 @@ const AllProductsPage = () => {
                 {filteredProducts.map((product) => {
                   const isEditing = editingProductId === product.id;
                   const isExpanded = expandedProductId === product.id;
+                  const variantAttributeNames =
+                    getVariantAttributeNames(product);
                   return (
                     <Fragment key={product.id}>
                       <tr className={isEditing ? "bg-amber-50" : "bg-card"}>
@@ -700,16 +810,25 @@ const AllProductsPage = () => {
                           )}
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <Button
-                            size="sm"
-                            variant={isExpanded ? "default" : "outline"}
-                            onClick={() => handleToggleExpand(product.id)}
-                          >
-                            {product.variant_count ??
-                              variantsData[product.id]?.length ??
-                              0}{" "}
-                            variants {isExpanded ? "- hide" : "- show"}
-                          </Button>
+                          <div className="space-y-1">
+                            <Button
+                              size="sm"
+                              variant={isExpanded ? "default" : "outline"}
+                              onClick={() => handleToggleExpand(product.id)}
+                            >
+                              {product.variant_count ??
+                                variantsData[product.id]?.length ??
+                                0}{" "}
+                              variants {isExpanded ? "- hide" : "- show"}
+                            </Button>
+                            <p className="text-[11px] text-muted-foreground">
+                              {variantAttributeNames.length > 0
+                                ? variantAttributeNames
+                                    .map(formatVariantAttributeLabel)
+                                    .join(", ")
+                                : "No attributes"}
+                            </p>
+                          </div>
                         </td>
                         <td className="px-4 py-3 text-center">
                           {isEditing ? (
@@ -819,18 +938,14 @@ const AllProductsPage = () => {
                                     <thead className="bg-muted/50 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
                                       <tr>
                                         <th className="px-4 py-2">SKU</th>
-                                        {(product.variant_attributes || []).map(
-                                          (attr) => (
-                                            <th
-                                              key={attr.name}
-                                              className="px-4 py-2"
-                                            >
-                                              {attr.name}
-                                            </th>
-                                          ),
-                                        )}
+                                        {variantAttributeNames.map((name) => (
+                                          <th key={name} className="px-4 py-2">
+                                            {formatVariantAttributeLabel(name)}
+                                          </th>
+                                        ))}
+                                        <th className="px-4 py-2">Variant Image</th>
                                         <th className="px-4 py-2 text-right">
-                                          Price Adj.
+                                          Price
                                         </th>
                                         <th className="px-4 py-2 text-right">
                                           Stock
@@ -863,11 +978,10 @@ const AllProductsPage = () => {
                                               <td className="px-4 py-2 font-medium text-foreground">
                                                 {variant.sku}
                                               </td>
-                                              {(
-                                                product.variant_attributes || []
-                                              ).map((attr) => (
+                                              {variantAttributeNames.map(
+                                                (attributeName) => (
                                                 <td
-                                                  key={attr.name}
+                                                  key={attributeName}
                                                   className="px-4 py-2"
                                                 >
                                                   {variantEditing ? (
@@ -875,7 +989,7 @@ const AllProductsPage = () => {
                                                       value={
                                                         editVariantData
                                                           .attributes?.[
-                                                          attr.name
+                                                          attributeName
                                                         ] || ""
                                                       }
                                                       onChange={(e) =>
@@ -883,28 +997,41 @@ const AllProductsPage = () => {
                                                           ...editVariantData,
                                                           attributes: {
                                                             ...editVariantData.attributes,
-                                                            [attr.name]:
+                                                            [attributeName]:
                                                               e.target.value,
                                                           },
                                                         })
                                                       }
-                                                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                                                      className={`h-9 w-full rounded-md border bg-background px-2 text-sm ${
+                                                        isColorOrSizeAttribute(attributeName) &&
+                                                        !hasSelectedVariantAttribute(
+                                                          editVariantData.attributes as
+                                                            | Record<string, string>
+                                                            | undefined,
+                                                          attributeName,
+                                                        )
+                                                          ? "border-red-500"
+                                                          : "border-input"
+                                                      }`}
                                                     >
                                                       <option value="">
                                                         --
                                                       </option>
-                                                      {attr.values.map((v) => (
-                                                        <option
-                                                          key={v}
-                                                          value={v}
-                                                        >
+                                                      {(
+                                                        product.variant_attributes?.find(
+                                                          (configuredAttr) =>
+                                                            configuredAttr.name ===
+                                                            attributeName,
+                                                        )?.values || []
+                                                      ).map((v) => (
+                                                        <option key={v} value={v}>
                                                           {v}
                                                         </option>
                                                       ))}
                                                     </select>
                                                   ) : (
                                                     variant.attributes[
-                                                      attr.name
+                                                      attributeName
                                                     ] || (
                                                       <span className="text-muted-foreground">
                                                         --
@@ -913,18 +1040,68 @@ const AllProductsPage = () => {
                                                   )}
                                                 </td>
                                               ))}
+                                              <td className="px-4 py-2">
+                                                {variantEditing ? (
+                                                  <Input
+                                                    type="url"
+                                                    value={
+                                                      editVariantData.image_url ??
+                                                      variant.image_url ??
+                                                      ""
+                                                    }
+                                                    onChange={(e) =>
+                                                      setEditVariantData({
+                                                        ...editVariantData,
+                                                        image_url:
+                                                          e.target.value,
+                                                      })
+                                                    }
+                                                    placeholder="https://example.com/color.jpg"
+                                                    className="min-w-[220px]"
+                                                  />
+                                                ) : (() => {
+                                                  const galleryImages =
+                                                    Array.isArray(variant.image_urls) && variant.image_urls.length > 0
+                                                      ? variant.image_urls
+                                                      : variant.image_url
+                                                        ? [variant.image_url]
+                                                        : [];
+
+                                                  if (galleryImages.length === 0) {
+                                                    return (
+                                                      <span className="text-muted-foreground">
+                                                        --
+                                                      </span>
+                                                    );
+                                                  }
+
+                                                  return (
+                                                    <div className="flex flex-wrap gap-1 max-w-[230px]">
+                                                      {galleryImages.map((imgUrl, idx) => (
+                                                        <img
+                                                          key={`${variant.id}-${idx}`}
+                                                          src={imgUrl}
+                                                          alt={`${variant.sku} image ${idx + 1}`}
+                                                          className="h-10 w-10 rounded border border-border object-cover"
+                                                          loading="lazy"
+                                                        />
+                                                      ))}
+                                                    </div>
+                                                  );
+                                                })()}
+                                              </td>
                                               <td className="px-4 py-2 text-right">
                                                 {variantEditing ? (
                                                   <Input
                                                     type="number"
                                                     value={
-                                                      editVariantData.price_adjustment ??
-                                                      variant.price_adjustment
+                                                      editVariantData.price ??
+                                                      variant.price
                                                     }
                                                     onChange={(e) =>
                                                       setEditVariantData({
                                                         ...editVariantData,
-                                                        price_adjustment:
+                                                        price:
                                                           parseFloat(
                                                             e.target.value,
                                                           ),
@@ -936,22 +1113,10 @@ const AllProductsPage = () => {
                                                 ) : (
                                                   <span
                                                     className={
-                                                      variant.price_adjustment >
-                                                      0
-                                                        ? "text-emerald-600"
-                                                        : variant.price_adjustment <
-                                                            0
-                                                          ? "text-rose-600"
-                                                          : "text-muted-foreground"
+                                                      "text-muted-foreground"
                                                     }
                                                   >
-                                                    {variant.price_adjustment >
-                                                    0
-                                                      ? "+"
-                                                      : ""}
-                                                    {formatCurrency(
-                                                      variant.price_adjustment,
-                                                    )}
+                                                    {formatCurrency(variant.price)}
                                                   </span>
                                                 )}
                                               </td>
@@ -1073,22 +1238,26 @@ const AllProductsPage = () => {
 
                                       {addingVariantForProduct ===
                                       product.id ? (
-                                        <tr className="bg-emerald-50">
+                                        <tr
+                                          id={`add-variant-row-${product.id}`}
+                                          className="bg-emerald-50"
+                                        >
                                           <td className="px-4 py-2 text-muted-foreground">
                                             Auto-generated
                                           </td>
-                                          {(
-                                            product.variant_attributes || []
-                                          ).map((attr) => (
+                                          {variantAttributeNames.map(
+                                            (attributeName) => (
                                             <td
-                                              key={attr.name}
+                                              key={attributeName}
                                               className="px-4 py-2"
                                             >
                                               <select
                                                 value={
                                                   (
                                                     newVariantData as ProductVariant
-                                                  ).attributes?.[attr.name] ||
+                                                  ).attributes?.[
+                                                    attributeName
+                                                  ] ||
                                                   ""
                                                 }
                                                 onChange={(e) =>
@@ -1098,15 +1267,29 @@ const AllProductsPage = () => {
                                                       ...(
                                                         newVariantData as ProductVariant
                                                       ).attributes,
-                                                      [attr.name]:
+                                                      [attributeName]:
                                                         e.target.value,
                                                     },
                                                   })
                                                 }
-                                                className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                                                className={`h-9 w-full rounded-md border bg-background px-2 text-sm ${
+                                                  isColorOrSizeAttribute(attributeName) &&
+                                                  !hasSelectedVariantAttribute(
+                                                    (newVariantData as ProductVariant).attributes,
+                                                    attributeName,
+                                                  )
+                                                    ? "border-red-500"
+                                                    : "border-input"
+                                                }`}
                                               >
                                                 <option value="">--</option>
-                                                {attr.values.map((v) => (
+                                                {(
+                                                  product.variant_attributes?.find(
+                                                    (configuredAttr) =>
+                                                      configuredAttr.name ===
+                                                      attributeName,
+                                                  )?.values || []
+                                                ).map((v) => (
                                                   <option key={v} value={v}>
                                                     {v}
                                                   </option>
@@ -1114,17 +1297,30 @@ const AllProductsPage = () => {
                                               </select>
                                             </td>
                                           ))}
+                                          <td className="px-4 py-2">
+                                            <Input
+                                              type="url"
+                                              value={newVariantData.image_url ?? ""}
+                                              onChange={(e) =>
+                                                setNewVariantData({
+                                                  ...newVariantData,
+                                                  image_url: e.target.value,
+                                                })
+                                              }
+                                              placeholder="https://example.com/color.jpg"
+                                              className="min-w-[220px]"
+                                            />
+                                          </td>
                                           <td className="px-4 py-2 text-right">
                                             <Input
                                               type="number"
                                               value={
-                                                newVariantData.price_adjustment ??
-                                                0
+                                                newVariantData.price ?? 0
                                               }
                                               onChange={(e) =>
                                                 setNewVariantData({
                                                   ...newVariantData,
-                                                  price_adjustment: parseFloat(
+                                                  price: parseFloat(
                                                     e.target.value,
                                                   ),
                                                 })

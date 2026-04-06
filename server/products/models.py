@@ -199,6 +199,59 @@ class Product(models.Model):
             )
         return ordered
 
+    def sync_variant_attributes_from_variants(self):
+        """Keep variant_attributes aligned with all variant attribute keys/values."""
+        existing_defs = self.variant_attributes or []
+        existing_map = {
+            str(item.get('name')): list(item.get('values') or [])
+            for item in existing_defs
+            if item.get('name')
+        }
+
+        inferred_map = {}
+        for variant in self.variants.all():
+            for key, value in (variant.attributes or {}).items():
+                if not key:
+                    continue
+                inferred_map.setdefault(key, set())
+                if value:
+                    inferred_map[key].add(str(value))
+
+        synced_defs = []
+
+        for attr in existing_defs:
+            name = attr.get('name')
+            if not name:
+                continue
+
+            defined_values = [str(v) for v in (attr.get('values') or []) if v]
+            merged_values = []
+            seen = set()
+
+            for value in defined_values:
+                if value not in seen:
+                    merged_values.append(value)
+                    seen.add(value)
+
+            for value in sorted(inferred_map.get(name, set())):
+                if value not in seen:
+                    merged_values.append(value)
+                    seen.add(value)
+
+            synced_defs.append({'name': name, 'values': merged_values})
+
+        known_names = {item['name'] for item in synced_defs}
+        for name in sorted(inferred_map.keys()):
+            if name in known_names:
+                continue
+            synced_defs.append({'name': name, 'values': sorted(inferred_map[name])})
+
+        Product.objects.filter(pk=self.pk).update(
+            variant_attributes=synced_defs,
+            updated_at=timezone.now(),
+        )
+        self.variant_attributes = synced_defs
+
 
 class ProductImage(models.Model):
     """Multiple images for a product"""
@@ -242,6 +295,19 @@ class ProductVariant(models.Model):
         help_text='Attribute values for this variant. E.g. {"Color": "Red", "Size": "M"}'
     )
 
+    image_url = models.URLField(
+        max_length=500,
+        blank=True,
+        default='',
+        help_text='Optional image URL specific to this variant (e.g., color-specific photo).'
+    )
+
+    image_urls = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Optional gallery URLs specific to this variant. First image is used as primary.'
+    )
+
     # Pricing (optional adjustment from base price)
     price_adjustment = models.DecimalField(
         max_digits=10, 
@@ -279,11 +345,40 @@ class ProductVariant(models.Model):
     
     @property
     def price(self):
-        """Calculate final price including adjustment"""
+        """Calculate final price including adjustment."""
         return self.product.base_price + self.price_adjustment
+
+    @staticmethod
+    def normalize_attributes(attributes):
+        """Normalize attribute keys/values by trimming whitespace."""
+        normalized = {}
+        for key, value in (attributes or {}).items():
+            clean_key = str(key).strip() if key is not None else ''
+            if not clean_key:
+                continue
+
+            clean_value = '' if value is None else str(value).strip()
+            normalized[clean_key] = clean_value
+
+        return normalized
     
     def save(self, *args, **kwargs):
         """Auto-generate SKU if not provided"""
+        self.attributes = self.normalize_attributes(self.attributes)
+
+        # Keep single-image and gallery fields synchronized.
+        urls = [str(url).strip() for url in (self.image_urls or []) if str(url).strip()]
+        if urls:
+            self.image_urls = urls
+            if not self.image_url:
+                self.image_url = urls[0]
+        elif self.image_url:
+            self.image_urls = [self.image_url]
+
+        # Keep availability consistent with inventory when saving.
+        if self.stock_quantity <= 0:
+            self.is_available = False
+
         if not self.sku:
             product_code = self.product.slug[:10].upper().replace('-', '')
             # Build SKU suffix from attribute values
@@ -301,6 +396,12 @@ class ProductVariant(models.Model):
                 self.sku = f'{original_sku}-{counter}'
                 counter += 1
         super().save(*args, **kwargs)
+        self.product.sync_variant_attributes_from_variants()
+
+    def delete(self, *args, **kwargs):
+        product = self.product
+        super().delete(*args, **kwargs)
+        product.sync_variant_attributes_from_variants()
 
 
 class Wishlist(models.Model):

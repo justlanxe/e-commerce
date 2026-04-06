@@ -34,7 +34,7 @@ class ProductVariantInline(admin.TabularInline):
     """Inline admin for product variants"""
     model = ProductVariant
     extra = 1
-    fields = ['sku', 'attributes', 'price_adjustment', 'stock_quantity', 'is_available']
+    fields = ['sku', 'attributes', 'image_url', 'price_adjustment', 'stock_quantity', 'is_available']
     readonly_fields = ['sku']
 
 
@@ -114,7 +114,7 @@ class ProductVariantAdmin(admin.ModelAdmin):
             'fields': ('product',)
         }),
         ('Variant Details', {
-            'fields': ('sku', 'attributes')
+            'fields': ('sku', 'attributes', 'image_url')
         }),
         ('Pricing', {
             'fields': ('price_adjustment', 'price')
