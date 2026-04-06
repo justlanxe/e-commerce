@@ -50,6 +50,35 @@ class Category(models.Model):
         return self.products.filter(is_active=True).count()
 
 
+class StorefrontSettings(models.Model):
+    """Singleton storefront settings managed from admin experiences."""
+
+    HERO_CATEGORY_LIMIT = 4
+
+    hero_category_slugs = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Ordered category slugs shown in the home hero panel.",
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Storefront Settings"
+        verbose_name_plural = "Storefront Settings"
+
+    def __str__(self):
+        return "Storefront Settings"
+
+    @classmethod
+    def get_solo(cls):
+        settings_obj = cls.objects.order_by('id').first()
+        if settings_obj:
+            return settings_obj
+        return cls.objects.create()
+
+
 class Product(models.Model):
     """Main product model representing a customizable product"""
 

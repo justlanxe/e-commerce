@@ -25,7 +25,7 @@ const Category: React.FC = () => {
   const { addToWishlist, removeFromWishlist, isInWishlist, wishlistItems, isLoading: wishlistLoading } = useWishlist();
   const [togglingProductId, setTogglingProductId] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const [sortValue, setSortValue] = useState("");  
+  const [sortValue, setSortValue] = useState("popular");
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryType[]>([]);
   const [loading, setLoading] = useState(true);
@@ -49,7 +49,7 @@ const Category: React.FC = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-    setSortValue("");
+    setSortValue("popular");
   }, [categoryName]);
 
   // Scroll to top when category changes or page changes
@@ -64,9 +64,9 @@ const Category: React.FC = () => {
         setLoading(true);
         const category = categoryName === "all" ? undefined : categoryName;
         const ordering = sortValue === "newest" ? "-created_at" :
-                        sortValue === "price_asc" ? "price" :
-                        sortValue === "price_desc" ? "-price" :
-                        sortValue === "popular" ? "-total_sold" : undefined;
+                        sortValue === "price_asc" ? "base_price" :
+                        sortValue === "price_desc" ? "-base_price" :
+                        sortValue === "popular" ? "-rating" : undefined;
         const data = await apiService.getProductsPaginated({
           category,
           page: currentPage,
@@ -302,7 +302,7 @@ const Category: React.FC = () => {
                   setCurrentPage(1);
                 }}
               >
-                <option value="">Most Popular</option>
+                <option value="popular">Most Popular</option>
                 <option value="price_asc">Low to High</option>
                 <option value="price_desc">High to Low</option>
                 <option value="newest">Newest</option>

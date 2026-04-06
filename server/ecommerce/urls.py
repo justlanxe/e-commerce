@@ -14,6 +14,7 @@ from products.views import (
     CategoryViewSet,
     ProductViewSet,
     ProductVariantViewSet,
+    StorefrontSettingsView,
     WishlistViewSet,
     UserAddressViewSet,
     WarehouseViewSet,
@@ -46,6 +47,7 @@ urlpatterns = [
     
     # Additional API endpoints
     path('api/health/', views.api_health, name='api_health'),
+    path('api/storefront-settings/', StorefrontSettingsView.as_view(), name='storefront_settings'),
     path('api/categories/', views.api_categories, name='api_categories'),
     path('api/categories/<slug:category_slug>/products/', views.api_category_products, name='api_category_products'),
     

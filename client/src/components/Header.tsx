@@ -25,7 +25,7 @@ import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import { apiService } from "../services/api";
 import type { Category } from "../services/api";
-import { getCategoryEmoji, sortStorefrontCategories } from "../lib/categoryDisplay";
+import { getCategoryEmoji, getCategoryIcon, sortStorefrontCategories } from "../lib/categoryDisplay";
 import boatLogo from "../assets/KST LOGO.png";
 import { ScrollArea } from "./ui/scroll-area";
 import Avatar from "./Avatar";
@@ -493,7 +493,12 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                             : "text-foreground hover:bg-muted"
                         }`}
                       >
-                        <span className="text-base">{getCategoryEmoji(cat.slug)}</span>
+                        <img
+                          src={getCategoryIcon(cat)}
+                          alt={`${cat.name} icon`}
+                          className="size-5 rounded-md object-contain dark:invert"
+                          loading="lazy"
+                        />
                         {cat.name}
                       </Link>
                     ))}
@@ -502,7 +507,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                       to="/category/all"
                       className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-foreground hover:bg-muted transition-colors"
                     >
-                      <span className="text-base">🏷️</span>
+                      <span className="text-base" aria-hidden="true">{getCategoryEmoji("all")}</span>
                       All Products
                     </Link>
                   </div>
