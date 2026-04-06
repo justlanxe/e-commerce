@@ -166,8 +166,9 @@ export interface ProductVariant {
   product: number;
   sku: string;
   attributes: Record<string, string>;
+  image_url: string;
+  image_urls?: string[];
   price: number;
-  price_adjustment: number;
   stock_quantity: number;
   is_available: boolean;
   is_personalized: boolean;
@@ -290,6 +291,12 @@ function transformAdminProduct(
     minimumQuantity: backendProduct.minimum_quantity || 1,
     maximumQuantity: backendProduct.maximum_quantity || 100,
     isPersonalized: backendProduct.is_personalized || false,
+    variantAttributes: Array.isArray(backendProduct.variant_attributes)
+      ? backendProduct.variant_attributes
+      : undefined,
+    variants: Array.isArray(backendProduct.variants)
+      ? backendProduct.variants
+      : undefined,
   };
 }
 
@@ -960,6 +967,17 @@ export const apiService = {
     const formData = new FormData();
     formData.append("avatar", file);
     const response = await api.post("/auth/profile/avatar/", formData, {
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
+    });
+    return response.data;
+  },
+
+  uploadVariantImage: async (file: File): Promise<{ image_url: string }> => {
+    const formData = new FormData();
+    formData.append("image", file);
+    const response = await api.post("/variants/upload-image/", formData, {
       headers: {
         "Content-Type": "multipart/form-data",
       },

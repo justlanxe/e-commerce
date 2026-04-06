@@ -39,7 +39,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
   const [imageUrls, setImageUrls] = useState<string[]>([""]);
   const [variantAttributes, setVariantAttributes] = useState<VariantAttribute[]>([]);
   const [defaultStock, setDefaultStock] = useState(10);
-  const [defaultPriceAdjustment, setDefaultPriceAdjustment] = useState(0);
+  const [defaultVariantPrice, setDefaultVariantPrice] = useState(0);
 
   // Fetch categories from backend
   useEffect(() => {
@@ -158,7 +158,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
     const validAttrs = variantAttributes.filter(
       (a) => a.name.trim() && a.values.length > 0,
     );
-    if (validAttrs.length === 0) return [{}];
+    if (validAttrs.length === 0) return [];
 
     let combinations: Record<string, string>[] = [{}];
     for (const attr of validAttrs) {
@@ -235,7 +235,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
           product: productId,
           attributes: combo,
           stock_quantity: defaultStock,
-          price_adjustment: defaultPriceAdjustment,
+          price_adjustment: defaultVariantPrice,
           is_available: true,
         });
       }
@@ -265,7 +265,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
       setImageUrls([""]);
       setVariantAttributes([]);
       setDefaultStock(10);
-      setDefaultPriceAdjustment(0);
+      setDefaultVariantPrice(0);
     } catch (err: unknown) {
       console.error("Error creating product:", err);
       let errorMessage = "Failed to create product";
@@ -642,13 +642,13 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
               </div>
               <div className="space-y-2">
                 <label className="text-sm font-medium text-foreground">
-                  Price adjustment
+                  Price
                 </label>
                 <Input
                   type="number"
-                  value={defaultPriceAdjustment}
+                  value={defaultVariantPrice}
                   onChange={(e) =>
-                    setDefaultPriceAdjustment(parseFloat(e.target.value) || 0)
+                    setDefaultVariantPrice(parseFloat(e.target.value) || 0)
                   }
                   step="0.01"
                   className="md:w-60"

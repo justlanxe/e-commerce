@@ -6,6 +6,9 @@ from rest_framework.pagination import PageNumberPagination
 from django.shortcuts import get_object_or_404
 from django.db import transaction
 from django.utils import timezone
+from django.core.files.storage import default_storage
+from django.utils.text import slugify
+import uuid
 from .models import Category, Product, ProductVariant, Wishlist, WishlistItem, Warehouse, WarehouseInventory
 from .warehouse_serializers import (
     WarehouseSerializer,
@@ -251,6 +254,33 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
         if product_id:
             queryset = queryset.filter(product_id=product_id)
         return queryset
+
+    @action(detail=False, methods=['post'], url_path='upload-image')
+    def upload_image(self, request):
+        """Upload a variant image and return a public URL."""
+        image = request.FILES.get('image')
+        if not image:
+            return Response(
+                {'error': 'No image file uploaded.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        content_type = getattr(image, 'content_type', '') or ''
+        if not content_type.startswith('image/'):
+            return Response(
+                {'error': 'Only image uploads are allowed.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        original_name = getattr(image, 'name', 'variant-image')
+        safe_name = slugify(original_name.rsplit('.', 1)[0]) or 'variant-image'
+        extension = original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else 'jpg'
+        filename = f"variants/{uuid.uuid4().hex}-{safe_name}.{extension}"
+
+        saved_path = default_storage.save(filename, image)
+        image_url = request.build_absolute_uri(default_storage.url(saved_path))
+
+        return Response({'image_url': image_url}, status=status.HTTP_201_CREATED)
 
 
 class WarehouseViewSet(viewsets.ModelViewSet):

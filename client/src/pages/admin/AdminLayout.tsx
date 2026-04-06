@@ -344,26 +344,27 @@ export function AdminLayout() {
 
       const desiredStock = Number(productData.stock);
       if (Number.isFinite(desiredStock) && desiredStock >= 0) {
-        const variantsResponse = await api.get("/variants/", {
-          params: { product: productId },
-        });
-        const variants = Array.isArray(variantsResponse.data)
-          ? variantsResponse.data
-          : [];
+        try {
+          const variantsResponse = await api.get("/variants/", {
+            params: { product: productId },
+          });
 
-        if (variants.length === 0) {
-          await api.post("/variants/", {
-            product: Number(productId),
-            attributes: {},
-            stock_quantity: desiredStock,
-            price_adjustment: 0,
-            is_available: desiredStock > 0,
-          });
-        } else if (variants.length === 1) {
-          await api.patch(`/variants/${variants[0].id}/`, {
-            stock_quantity: desiredStock,
-            is_available: desiredStock > 0,
-          });
+          const rawVariantData = variantsResponse.data;
+          const variants = Array.isArray(rawVariantData)
+            ? rawVariantData
+            : Array.isArray(rawVariantData?.results)
+              ? rawVariantData.results
+              : [];
+
+          if (variants.length === 1) {
+            await api.patch(`/variants/${variants[0].id}/`, {
+              stock_quantity: desiredStock,
+              is_available: desiredStock > 0,
+            });
+          }
+        } catch (stockSyncError) {
+          // Keep product update successful even if stock sync fails.
+          console.warn("Stock sync failed after product update:", stockSyncError);
         }
       }
 

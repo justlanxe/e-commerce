@@ -106,6 +106,32 @@ export function ProductTable({
     return <span className="text-foreground">{stock}</span>;
   };
 
+  const formatAttributeLabel = (name: string) =>
+    name
+      .replace(/[_-]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/\b\w/g, (char) => char.toUpperCase());
+
+  const getVariantAttributeSummary = (product: Product) => {
+    const names = (product.variantAttributes || [])
+      .map((attr) => attr.name)
+      .filter(Boolean);
+
+    if (names.length > 0) {
+      return names.map(formatAttributeLabel).join(", ");
+    }
+
+    const keys = new Set<string>();
+    (product.variants || []).forEach((variant) => {
+      Object.keys(variant.attributes || {}).forEach((key) => {
+        if (key) keys.add(key);
+      });
+    });
+
+    return Array.from(keys).map(formatAttributeLabel).join(", ");
+  };
+
   return (
     <div className="bg-card/95 backdrop-blur-md rounded-2xl border border-border/50 shadow-xl overflow-hidden">
       {/* Header */}
@@ -255,7 +281,16 @@ export function ProductTable({
                     )}
                   </div>
                 </td>
-                <td className="p-4">{getStockStatus(product.stock)}</td>
+                <td className="p-4">
+                  <div className="space-y-1">
+                    <div>{getStockStatus(product.stock)}</div>
+                    {getVariantAttributeSummary(product) ? (
+                      <p className="text-[11px] text-muted-foreground">
+                        {getVariantAttributeSummary(product)}
+                      </p>
+                    ) : null}
+                  </div>
+                </td>
                 <td className="p-4">{getStatusBadge(product.status)}</td>
                 <td className="p-4">
                   <div className="flex items-center justify-center">
