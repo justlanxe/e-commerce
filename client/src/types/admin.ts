@@ -53,7 +53,7 @@ export interface Product {
     id: number;
     sku: string;
     attributes: Record<string, string>;
-    price_adjustment: number;
+    price: number;
     stock_quantity: number;
     is_available: boolean;
   }>;

@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
-import { X, Plus, Edit2, Save, Trash2 } from "lucide-react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { X, Plus, Edit2, Save, Trash2, Copy } from "lucide-react";
 import type { Product, ProductFormData } from "../../types/admin";
 import { apiService } from "../../services/api";
 import api from "../../services/api";
@@ -10,6 +10,69 @@ interface VariantAttribute {
   values: string[];
   inputValue: string;
 }
+
+type VariantRow = {
+  id: number;
+  sku: string;
+  attributes: Record<string, string>;
+  image_url: string;
+  image_urls: string[];
+  price: number;
+  stock_quantity: number;
+  is_available: boolean;
+};
+
+const normalizeVariant = (raw: any): VariantRow => ({
+  id: Number(raw?.id || 0),
+  sku: String(raw?.sku || ""),
+  attributes:
+    raw && typeof raw.attributes === "object" && !Array.isArray(raw.attributes)
+      ? Object.fromEntries(
+          Object.entries(raw.attributes).map(([key, value]) => [
+            String(key).trim(),
+            value == null ? "" : String(value).trim(),
+          ]),
+        )
+      : {},
+  image_url: String(raw?.image_url || ""),
+  image_urls: Array.isArray(raw?.image_urls)
+    ? raw.image_urls.map((url: unknown) => String(url || "").trim()).filter(Boolean)
+    : raw?.image_url
+      ? [String(raw.image_url).trim()]
+      : [],
+  price: Number(raw?.price ?? 0) || 0,
+  stock_quantity: Number(raw?.stock_quantity ?? 0) || 0,
+  is_available: Boolean(raw?.is_available),
+});
+
+const normalizeAttributeValues = (values: string[] = []) =>
+  Array.from(new Set(values.filter(Boolean)));
+
+const inferVariantAttributesFromVariants = (
+  variants: Array<{
+    attributes: Record<string, string>;
+  }>,
+): VariantAttribute[] => {
+  const map = new Map<string, Set<string>>();
+
+  variants.forEach((variant) => {
+    Object.entries(variant.attributes || {}).forEach(([key, value]) => {
+      if (!key) return;
+      if (!map.has(key)) {
+        map.set(key, new Set<string>());
+      }
+      if (value) {
+        map.get(key)?.add(value);
+      }
+    });
+  });
+
+  return Array.from(map.entries()).map(([name, values]) => ({
+    name,
+    values: Array.from(values),
+    inputValue: "",
+  }));
+};
 
 interface ProductModalProps {
   isOpen: boolean;
@@ -51,14 +114,7 @@ export function ProductModal({
 
   // Variant management state
   const [variants, setVariants] = useState<
-    Array<{
-      id: number;
-      sku: string;
-      attributes: Record<string, string>;
-      price_adjustment: number;
-      stock_quantity: number;
-      is_available: boolean;
-    }>
+    VariantRow[]
   >([]);
   const [variantsLoading, setVariantsLoading] = useState(false);
 
@@ -69,7 +125,9 @@ export function ProductModal({
       id: number;
       sku: string;
       attributes: Record<string, string>;
-      price_adjustment: number;
+      image_url: string;
+      image_urls: string[];
+      price: number;
       stock_quantity: number;
       is_available: boolean;
     }>
@@ -80,28 +138,46 @@ export function ProductModal({
   const [newVariantData, setNewVariantData] = useState<
     Partial<{
       attributes: Record<string, string>;
-      price_adjustment: number;
+      image_url: string;
+      image_urls: string[];
+      price: number;
       stock_quantity: number;
       is_available: boolean;
     }>
   >({
     attributes: {},
-    price_adjustment: 0,
+    image_url: "",
+    image_urls: [""],
+    price: 0,
     stock_quantity: 10,
     is_available: true,
   });
 
   const [savingVariant, setSavingVariant] = useState(false);
+  const [uploadingVariantImage, setUploadingVariantImage] = useState(false);
 
   // Variant attribute editing state
   const [variantAttributes, setVariantAttributes] = useState<VariantAttribute[]>([]);
   const [savingAttributes, setSavingAttributes] = useState(false);
+  const addVariantFormRef = useRef<HTMLDivElement | null>(null);
 
   const { addToast } = useToast();
 
   const isReadOnly = mode === "view";
   const hasMultipleVariants = variants.length > 1;
   const hasSingleVariant = variants.length === 1;
+  const activeVariantAttributes =
+    variantAttributes.filter((a) => a.name && a.values.length > 0);
+
+  const isColorOrSizeAttribute = (name: string) => {
+    const normalized = name.trim().toLowerCase();
+    return normalized === "color" || normalized === "size";
+  };
+
+  const hasSelectedAttributeValue = (
+    attributes: Record<string, string> | undefined,
+    name: string,
+  ) => Boolean(String(attributes?.[name] || "").trim());
 
   const resolveCategoryOption = useCallback(
     (rawValue: string) => {
@@ -111,8 +187,8 @@ export function ProductModal({
       return categories.find(
         (category) =>
           String(category.id) === raw ||
-          category.value.toLowerCase() === lowered ||
-          category.label.toLowerCase() === lowered,
+          String(category.value || "").toLowerCase() === lowered ||
+          String(category.label || "").toLowerCase() === lowered,
       );
     },
     [categories],
@@ -127,9 +203,9 @@ export function ProductModal({
         // Ensure response is an array
         const categoryArray = Array.isArray(response) ? response : [];
         const categoryOptions = categoryArray.map((cat) => ({
-          id: cat.id,
-          value: cat.slug,
-          label: cat.name,
+          id: Number(cat.id || 0),
+          value: String(cat.slug || ""),
+          label: String(cat.name || ""),
         }));
         setCategories(categoryOptions);
       } catch (err) {
@@ -147,32 +223,54 @@ export function ProductModal({
   useEffect(() => {
     if (isOpen) {
       if (product && (mode === "edit" || mode === "view")) {
+        const safeTags = Array.isArray(product.tags)
+          ? product.tags.filter((tag): tag is string => typeof tag === "string")
+          : [];
+        const safeImages = Array.isArray(product.images)
+          ? product.images.filter((img): img is string => typeof img === "string")
+          : [];
+        const safeVariantAttributes = Array.isArray(product.variantAttributes)
+          ? product.variantAttributes
+          : [];
+        const safeStatus =
+          product.status === "active" ||
+          product.status === "inactive" ||
+          product.status === "out-of-stock"
+            ? product.status
+            : "active";
+
         setFormData({
-          name: product.name,
-          description: product.description,
-          category: product.category,
-          price: product.price,
-          stock: product.stock,
-          minimumQuantity: product.minimumQuantity || 1,
-          maximumQuantity: product.maximumQuantity || 100,
-          image: product.image,
-          images: product.images,
-          status: product.status,
-          sku: product.sku,
-          tags: product.tags,
+          name: String(product.name || ""),
+          description: String(product.description || ""),
+          category: String(product.category || ""),
+          price: Number(product.price || 0),
+          stock: Number(product.stock || 0),
+          minimumQuantity: Math.max(1, Number(product.minimumQuantity || 1)),
+          maximumQuantity: Math.max(1, Number(product.maximumQuantity || 100)),
+          image: product.image || "",
+          images: safeImages,
+          status: safeStatus,
+          sku: product.sku || "",
+          tags: safeTags,
         });
         // Set image URLs from existing images or use primary image
-        if (product.images && product.images.length > 0) {
-          setImageUrls(product.images);
+        if (safeImages.length > 0) {
+          setImageUrls(safeImages);
         } else if (product.image) {
           setImageUrls([product.image]);
         } else {
           setImageUrls([""]);
         }
         // Initialize variant attributes
-        const attrs = product.variantAttributes || [];
+        const attrs = safeVariantAttributes;
         setVariantAttributes(
-          attrs.map((a) => ({ name: a.name, values: [...a.values], inputValue: "" }))
+          attrs.map((a) => ({
+            name: String(a?.name || ""),
+            values: Array.isArray(a?.values)
+              ? a.values.filter((value): value is string => typeof value === "string")
+              : [],
+            inputValue: "",
+          }))
         );
       } else if (mode === "add") {
         setFormData(defaultFormData);
@@ -210,8 +308,13 @@ export function ProductModal({
           const response = await api.get("/variants/", {
             params: { product: product.id },
           });
-          // Ensure response.data is an array
-          const variantsArray = Array.isArray(response.data) ? response.data : [];
+          const responseData = response.data;
+          const rawVariants = Array.isArray(responseData)
+            ? responseData
+            : Array.isArray(responseData?.results)
+              ? responseData.results
+              : [];
+          const variantsArray = rawVariants.map(normalizeVariant);
           setVariants(variantsArray);
         } catch (error) {
           console.error("Failed to fetch variants:", error);
@@ -229,6 +332,16 @@ export function ProductModal({
     fetchVariants();
   }, [isOpen, product, mode]);
 
+  useEffect(() => {
+    if (!isOpen || (mode !== "edit" && mode !== "view")) return;
+    if (variantAttributes.length > 0) return;
+
+    const inferred = inferVariantAttributesFromVariants(variants);
+    if (inferred.length > 0) {
+      setVariantAttributes(inferred);
+    }
+  }, [isOpen, mode, variants, variantAttributes.length]);
+
   // Keep top-level stock field aligned with variant inventory totals.
   useEffect(() => {
     if (!isOpen || mode === "add") {
@@ -245,6 +358,17 @@ export function ProductModal({
       stock: totalVariantStock,
     }));
   }, [variants, isOpen, mode]);
+
+  useEffect(() => {
+    if (!addingVariant) return;
+
+    requestAnimationFrame(() => {
+      addVariantFormRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    });
+  }, [addingVariant]);
 
   if (!isOpen) return null;
 
@@ -338,19 +462,6 @@ export function ProductModal({
               stock_quantity: nextStock,
               is_available: nextStock > 0,
             });
-          } else if (variants.length === 0) {
-            await api.post("/variants/", {
-              product: product.id,
-              attributes: {},
-              stock_quantity: nextStock,
-              price_adjustment: 0,
-              is_available: nextStock > 0,
-            });
-          } else {
-            addToast(
-              "This product has multiple variants. Please edit stock per variant below.",
-              "error",
-            );
           }
         } catch (err) {
           console.error("Failed to sync stock quantity:", err);
@@ -376,8 +487,36 @@ export function ProductModal({
       };
       try {
         await onSave(updatedFormData);
-      } catch {
-        addToast("Failed to save product changes", "error");
+        if (mode === "edit") {
+          addToast("Product changes saved successfully", "success");
+        }
+      } catch (err: unknown) {
+        let errorMessage = "Failed to save product changes";
+
+        if (err && typeof err === "object") {
+          const maybeResponse = (err as { response?: { data?: unknown; status?: number } }).response;
+          const responseData = maybeResponse?.data;
+
+          if (typeof responseData === "string" && responseData.trim()) {
+            errorMessage = responseData;
+          } else if (responseData && typeof responseData === "object") {
+            const entries = Object.entries(responseData as Record<string, unknown>)
+              .map(([field, value]) => {
+                if (Array.isArray(value)) return `${field}: ${value.join(", ")}`;
+                if (typeof value === "string") return `${field}: ${value}`;
+                return "";
+              })
+              .filter(Boolean);
+
+            if (entries.length > 0) {
+              errorMessage = entries.join(" | ");
+            }
+          } else if (maybeResponse?.status) {
+            errorMessage = `Failed to save product changes (HTTP ${maybeResponse.status})`;
+          }
+        }
+
+        addToast(errorMessage, "error");
       }
     }
   };
@@ -441,10 +580,44 @@ export function ProductModal({
     setEditingVariantId(variant.id);
     setEditVariantData({
       attributes: { ...variant.attributes },
-      price_adjustment: variant.price_adjustment,
+      image_url: variant.image_url,
+      image_urls:
+        variant.image_urls && variant.image_urls.length > 0
+          ? [...variant.image_urls]
+          : variant.image_url
+            ? [variant.image_url]
+            : [""],
+      price: variant.price,
       stock_quantity: variant.stock_quantity,
       is_available: variant.is_available,
     });
+  };
+
+  const handleDuplicateVariantClick = (variant: typeof variants[number]) => {
+    const copiedAttributes = { ...(variant.attributes || {}) };
+
+    Object.keys(copiedAttributes).forEach((key) => {
+      if (key.trim().toLowerCase().includes("size")) {
+        copiedAttributes[key] = "";
+      }
+    });
+
+    setEditingVariantId(null);
+    setAddingVariant(true);
+    setNewVariantData({
+      attributes: copiedAttributes,
+      image_url: variant.image_url || "",
+      image_urls:
+        variant.image_urls && variant.image_urls.length > 0
+          ? [...variant.image_urls]
+          : variant.image_url
+            ? [variant.image_url]
+            : [""],
+      price: variant.price,
+      stock_quantity: variant.stock_quantity,
+      is_available: variant.is_available,
+    });
+    addToast("Variant duplicated. Select a size before saving.", "info");
   };
 
   const handleCancelVariantEdit = () => {
@@ -457,14 +630,23 @@ export function ProductModal({
 
     setSavingVariant(true);
     try {
+      const basePrice = Number(product.price ?? 0) || 0;
+      const variantPrice = Number(editVariantData.price ?? basePrice) || basePrice;
       const payload = {
         attributes: editVariantData.attributes || {},
-        price_adjustment: editVariantData.price_adjustment ?? 0,
+        image_url:
+          (editVariantData.image_urls || [])
+            .map((url) => String(url || "").trim())
+            .filter(Boolean)[0] || editVariantData.image_url || "",
+        image_urls: (editVariantData.image_urls || [])
+          .map((url) => String(url || "").trim())
+          .filter(Boolean),
+        price_adjustment: variantPrice - basePrice,
         stock_quantity: editVariantData.stock_quantity ?? 0,
         is_available: editVariantData.is_available ?? true,
       };
       const response = await api.patch(`/variants/${variantId}/`, payload);
-      const updated = response.data;
+      const updated = normalizeVariant(response.data);
       
       // Update local variants array
       setVariants((prev) =>
@@ -508,7 +690,9 @@ export function ProductModal({
     setAddingVariant(true);
     setNewVariantData({
       attributes: {},
-      price_adjustment: 0,
+      image_url: "",
+      image_urls: [""],
+      price: 0,
       stock_quantity: 10,
       is_available: true,
     });
@@ -523,7 +707,7 @@ export function ProductModal({
     if (!product) return;
 
     // Validate all attributes are selected
-    const requiredAttributes = variantAttributes.filter(a => a.name && a.values.length > 0);
+    const requiredAttributes = activeVariantAttributes;
     const selectedAttributes = newVariantData.attributes || {};
     
     for (const attr of requiredAttributes) {
@@ -534,8 +718,18 @@ export function ProductModal({
     }
 
     // Check for duplicate combination
+    const makeCombinationKey = (attributes: Record<string, string>) =>
+      requiredAttributes
+        .map((attr) => {
+          const key = attr.name;
+          const value = String(attributes?.[key] || "").trim().toLowerCase();
+          return `${key.toLowerCase()}:${value}`;
+        })
+        .join("|");
+
+    const incomingCombinationKey = makeCombinationKey(selectedAttributes);
     const isDuplicate = variants.some(
-      (v) => JSON.stringify(v.attributes) === JSON.stringify(selectedAttributes)
+      (v) => makeCombinationKey(v.attributes || {}) === incomingCombinationKey,
     );
     
     if (isDuplicate) {
@@ -545,15 +739,24 @@ export function ProductModal({
 
     setSavingVariant(true);
     try {
+      const basePrice = Number(product.price ?? 0) || 0;
+      const variantPrice = Number(newVariantData.price ?? basePrice) || basePrice;
       const payload = {
         product: product.id,
         attributes: newVariantData.attributes || {},
-        price_adjustment: newVariantData.price_adjustment ?? 0,
+        image_url:
+          (newVariantData.image_urls || [])
+            .map((url) => String(url || "").trim())
+            .filter(Boolean)[0] || newVariantData.image_url || "",
+        image_urls: (newVariantData.image_urls || [])
+          .map((url) => String(url || "").trim())
+          .filter(Boolean),
+        price_adjustment: variantPrice - basePrice,
         stock_quantity: newVariantData.stock_quantity ?? 0,
         is_available: newVariantData.is_available ?? true,
       };
       const response = await api.post("/variants/", payload);
-      const created = response.data;
+      const created = normalizeVariant(response.data);
       
       // Add to local variants array
       setVariants((prev) => [...prev, created]);
@@ -562,10 +765,128 @@ export function ProductModal({
       handleCancelAddVariant();
     } catch (err: unknown) {
       console.error("Failed to add variant", err);
-      addToast("Failed to add variant", "error");
+      let errorMessage = "Failed to add variant";
+      if (err && typeof err === "object") {
+        const response = (err as { response?: { data?: unknown; status?: number } }).response;
+        const data = response?.data;
+        if (typeof data === "string" && data.trim()) {
+          errorMessage = data;
+        } else if (data && typeof data === "object") {
+          const details = Object.entries(data as Record<string, unknown>)
+            .map(([key, value]) => {
+              if (Array.isArray(value)) return `${key}: ${value.join(", ")}`;
+              if (typeof value === "string") return `${key}: ${value}`;
+              return "";
+            })
+            .filter(Boolean)
+            .join(" | ");
+          if (details) errorMessage = details;
+        } else if (response?.status) {
+          errorMessage = `Failed to add variant (HTTP ${response.status})`;
+        }
+      }
+      addToast(errorMessage, "error");
     } finally {
       setSavingVariant(false);
     }
+  };
+
+  const handleUploadVariantImage = async (
+    file: File,
+    target: "edit" | "new",
+  ) => {
+    setUploadingVariantImage(true);
+    try {
+      const response = await apiService.uploadVariantImage(file);
+      if (target === "edit") {
+        setEditVariantData((prev) => ({
+          ...prev,
+          image_url: response.image_url,
+          image_urls: [...(prev.image_urls || []).filter(Boolean), response.image_url],
+        }));
+      } else {
+        setNewVariantData((prev) => ({
+          ...prev,
+          image_url: response.image_url,
+          image_urls: [...(prev.image_urls || []).filter(Boolean), response.image_url],
+        }));
+      }
+      addToast("Variant image uploaded", "success");
+    } catch (error) {
+      console.error("Failed to upload variant image:", error);
+      addToast("Failed to upload variant image", "error");
+    } finally {
+      setUploadingVariantImage(false);
+    }
+  };
+
+  const updateVariantImageUrl = (
+    target: "edit" | "new",
+    index: number,
+    value: string,
+  ) => {
+    if (target === "edit") {
+      setEditVariantData((prev) => {
+        const next = [...(prev.image_urls || [""])];
+        next[index] = value;
+        return {
+          ...prev,
+          image_urls: next,
+          image_url: next.map((url) => String(url || "").trim()).find(Boolean) || "",
+        };
+      });
+      return;
+    }
+
+    setNewVariantData((prev) => {
+      const next = [...(prev.image_urls || [""])];
+      next[index] = value;
+      return {
+        ...prev,
+        image_urls: next,
+        image_url: next.map((url) => String(url || "").trim()).find(Boolean) || "",
+      };
+    });
+  };
+
+  const addVariantImageUrl = (target: "edit" | "new") => {
+    if (target === "edit") {
+      setEditVariantData((prev) => ({
+        ...prev,
+        image_urls: [...(prev.image_urls || []), ""],
+      }));
+      return;
+    }
+
+    setNewVariantData((prev) => ({
+      ...prev,
+      image_urls: [...(prev.image_urls || []), ""],
+    }));
+  };
+
+  const removeVariantImageUrl = (target: "edit" | "new", index: number) => {
+    if (target === "edit") {
+      setEditVariantData((prev) => {
+        const filtered = (prev.image_urls || []).filter((_, i) => i !== index);
+        const safe = filtered.length > 0 ? filtered : [""];
+        return {
+          ...prev,
+          image_urls: safe,
+          image_url: safe.map((url) => String(url || "").trim()).find(Boolean) || "",
+        };
+      });
+      return;
+    }
+
+    setNewVariantData((prev) => {
+      const filtered = (prev.image_urls || []).filter((_, i) => i !== index);
+      const safe = filtered.length > 0 ? filtered : [""];
+      return {
+        ...prev,
+        image_urls: safe,
+        image_url: safe.map((url) => String(url || "").trim()).find(Boolean) || "",
+      };
+    });
   };
 
   return (
@@ -915,7 +1236,7 @@ export function ProductModal({
               </div>
             )}
             <div className="flex flex-wrap gap-2">
-              {formData.tags.map((tag) => (
+              {(Array.isArray(formData.tags) ? formData.tags : []).map((tag) => (
                 <span
                   key={tag}
                   className="inline-flex items-center gap-1 px-2 py-1 bg-muted rounded-full text-xs"
@@ -1072,7 +1393,7 @@ export function ProductModal({
                   <button
                     type="button"
                     onClick={handleAddVariantClick}
-                    disabled={savingVariant || variantAttributes.filter(a => a.name && a.values.length > 0).length === 0}
+                    disabled={savingVariant || activeVariantAttributes.length === 0}
                     className="px-3 py-1.5 text-xs bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
                   >
                     <Plus className="w-3 h-3" />
@@ -1089,13 +1410,13 @@ export function ProductModal({
                 <div className="space-y-3">
                   <div className="text-sm text-muted-foreground py-4 bg-muted/20 rounded-lg p-4 border border-border/50">
                     No variants configured for this product.
-                    {mode === "edit" && variantAttributes.filter(a => a.name && a.values.length > 0).length > 0 && (
+                    {mode === "edit" && activeVariantAttributes.length > 0 && (
                       <span className="block mt-2">
                         Click the button below to add your first variant.
                       </span>
                     )}
                   </div>
-                  {mode === "edit" && variantAttributes.filter(a => a.name && a.values.length > 0).length > 0 && (
+                  {mode === "edit" && activeVariantAttributes.length > 0 && (
                     <button
                       type="button"
                       onClick={handleAddVariantClick}
@@ -1106,7 +1427,7 @@ export function ProductModal({
                       Add First Variant
                     </button>
                   )}
-                  {variantAttributes.filter(a => a.name && a.values.length > 0).length === 0 && mode === "edit" && (
+                  {activeVariantAttributes.length === 0 && mode === "edit" && (
                     <p className="text-xs text-muted-foreground bg-yellow-50 dark:bg-yellow-950/20 border border-yellow-200 dark:border-yellow-800 rounded-lg p-3">
                       ⚠️ No variant attributes defined. Define attributes above (e.g., Color, Size) before adding variants.
                     </p>
@@ -1133,9 +1454,19 @@ export function ProductModal({
 
                               {/* Attribute Dropdowns */}
                               <div className="grid grid-cols-2 gap-2">
-                                {variantAttributes.filter(a => a.name && a.values.length > 0).map((attr) => (
+                                {activeVariantAttributes.map((attr) => (
                                   <div key={attr.name}>
-                                    <label className="block text-xs font-medium text-muted-foreground mb-1">
+                                    <label
+                                      className={`block text-xs font-medium mb-1 ${
+                                        isColorOrSizeAttribute(attr.name) &&
+                                        !hasSelectedAttributeValue(
+                                          editVariantData.attributes,
+                                          attr.name,
+                                        )
+                                          ? "text-red-600"
+                                          : "text-muted-foreground"
+                                      }`}
+                                    >
                                       {attr.name}
                                     </label>
                                     <select
@@ -1149,10 +1480,19 @@ export function ProductModal({
                                           },
                                         }))
                                       }
-                                      className="w-full px-2 py-1.5 text-xs border border-input rounded bg-background"
+                                      className={`w-full px-2 py-1.5 text-xs border rounded bg-background ${
+                                        isColorOrSizeAttribute(attr.name) &&
+                                        !hasSelectedAttributeValue(
+                                          editVariantData.attributes,
+                                          attr.name,
+                                        )
+                                          ? "border-red-500"
+                                          : "border-input"
+                                      }`}
                                       disabled={savingVariant}
                                     >
-                                      {attr.values.map((value) => (
+                                      <option value="">Select {attr.name}</option>
+                                      {normalizeAttributeValues(attr.values).map((value) => (
                                         <option key={value} value={value}>
                                           {value}
                                         </option>
@@ -1160,6 +1500,58 @@ export function ProductModal({
                                     </select>
                                   </div>
                                 ))}
+                              </div>
+
+                              <div>
+                                <div className="flex items-center justify-between mb-1">
+                                  <label className="block text-xs font-medium text-muted-foreground">
+                                    Variant Images
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => addVariantImageUrl("edit")}
+                                    className="text-[11px] px-2 py-1 border border-input rounded hover:bg-muted"
+                                    disabled={savingVariant}
+                                  >
+                                    + Add image
+                                  </button>
+                                </div>
+                                <div className="space-y-2">
+                                  {(editVariantData.image_urls || [""]).map((url, index) => (
+                                    <div key={index} className="flex items-center gap-2">
+                                      <input
+                                        type="url"
+                                        value={url}
+                                        onChange={(e) =>
+                                          updateVariantImageUrl("edit", index, e.target.value)
+                                        }
+                                        className="w-full px-2 py-1.5 text-xs border border-input rounded bg-background"
+                                        placeholder="https://example.com/color-variant.jpg"
+                                        disabled={savingVariant}
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => removeVariantImageUrl("edit", index)}
+                                        className="px-2 py-1 text-[11px] text-muted-foreground hover:text-red-600"
+                                        disabled={savingVariant}
+                                      >
+                                        Remove
+                                      </button>
+                                    </div>
+                                  ))}
+                                </div>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="mt-2 block w-full text-xs text-muted-foreground"
+                                  disabled={savingVariant || uploadingVariantImage}
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (file) {
+                                      void handleUploadVariantImage(file, "edit");
+                                    }
+                                  }}
+                                />
                               </div>
 
                               {/* Stock and Price */}
@@ -1184,16 +1576,16 @@ export function ProductModal({
                                 </div>
                                 <div>
                                   <label className="block text-xs font-medium text-muted-foreground mb-1">
-                                    Price Adjustment (₱)
+                                    Price (₱)
                                   </label>
                                   <input
                                     type="number"
                                     step="0.01"
-                                    value={editVariantData.price_adjustment ?? 0}
+                                    value={editVariantData.price ?? 0}
                                     onChange={(e) =>
                                       setEditVariantData((prev) => ({
                                         ...prev,
-                                        price_adjustment: parseFloat(e.target.value) || 0,
+                                        price: parseFloat(e.target.value) || 0,
                                       }))
                                     }
                                     className="w-full px-2 py-1.5 text-xs border border-input rounded bg-background"
@@ -1255,7 +1647,7 @@ export function ProductModal({
                                     {variant.sku}
                                   </p>
                                   <div className="flex flex-wrap gap-1 mt-1">
-                                    {Object.entries(variant.attributes).map(
+                                    {Object.entries(variant.attributes || {}).map(
                                       ([key, value]) => (
                                         <span
                                           key={key}
@@ -1281,6 +1673,15 @@ export function ProductModal({
                                     <div className="flex gap-1">
                                       <button
                                         type="button"
+                                        onClick={() => handleDuplicateVariantClick(variant)}
+                                        disabled={savingVariant || editingVariantId !== null || addingVariant}
+                                        className="p-1.5 hover:bg-muted rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                        title="Duplicate variant"
+                                      >
+                                        <Copy className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
                                         onClick={() => handleEditVariantClick(variant)}
                                         disabled={savingVariant || editingVariantId !== null || addingVariant}
                                         className="p-1.5 hover:bg-muted rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
@@ -1301,35 +1702,51 @@ export function ProductModal({
                                   )}
                                 </div>
                               </div>
-                              <div className="grid grid-cols-2 gap-2 text-xs">
-                                <div>
-                                  <span className="text-muted-foreground">Stock:</span>{" "}
-                                  <span className={`font-medium ${
-                                    variant.stock_quantity === 0
-                                      ? "text-red-600"
-                                      : variant.stock_quantity < 5
-                                        ? "text-yellow-600"
-                                        : "text-green-600"
-                                  }`}>
-                                    {variant.stock_quantity}
-                                  </span>
-                                </div>
-                                <div>
-                                  <span className="text-muted-foreground">Price Adj:</span>{" "}
-                                  <span
-                                    className={`font-medium ${
-                                      variant.price_adjustment > 0
-                                        ? "text-green-600"
-                                        : variant.price_adjustment < 0
-                                          ? "text-red-600"
-                                          : ""
-                                    }`}
-                                  >
-                                    {variant.price_adjustment > 0 ? "+" : ""}₱
-                                    {variant.price_adjustment.toFixed(2)}
-                                  </span>
-                                </div>
-                              </div>
+                              {(() => {
+                                const galleryImages =
+                                  variant.image_urls && variant.image_urls.length > 0
+                                    ? variant.image_urls
+                                    : variant.image_url
+                                      ? [variant.image_url]
+                                      : [];
+
+                                return (
+                                  <div className="mt-2 flex items-end justify-between gap-3">
+                                    <div className="flex flex-wrap gap-2">
+                                      {galleryImages.map((imgUrl, imgIndex) => (
+                                        <img
+                                          key={`${variant.id}-${imgIndex}`}
+                                          src={imgUrl}
+                                          alt={`${variant.sku} image ${imgIndex + 1}`}
+                                          className="h-12 w-12 rounded-md border border-border object-cover"
+                                          loading="lazy"
+                                        />
+                                      ))}
+                                    </div>
+
+                                    <div className="ml-auto shrink-0 text-right text-xs space-y-1">
+                                      <div>
+                                        <span className="text-muted-foreground">Stock:</span>{" "}
+                                        <span className={`font-medium ${
+                                          variant.stock_quantity === 0
+                                            ? "text-red-600"
+                                            : variant.stock_quantity < 5
+                                              ? "text-yellow-600"
+                                              : "text-green-600"
+                                        }`}>
+                                          {variant.stock_quantity}
+                                        </span>
+                                      </div>
+                                      <div>
+                                        <span className="text-muted-foreground">Price:</span>{" "}
+                                        <span className="font-medium">
+                                          ₱{Number(variant.price || 0).toFixed(2)}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })()}
                             </>
                           )}
                         </div>
@@ -1337,16 +1754,29 @@ export function ProductModal({
 
                       {/* Add New Variant Form */}
                       {addingVariant && mode === "edit" && (
-                        <div className="bg-blue-50 dark:bg-blue-950/20 rounded-lg p-3 border-2 border-blue-300 dark:border-blue-700 space-y-3">
+                        <div
+                          ref={addVariantFormRef}
+                          className="bg-blue-50 dark:bg-blue-950/20 rounded-lg p-3 border-2 border-blue-300 dark:border-blue-700 space-y-3"
+                        >
                           <p className="text-xs font-semibold text-blue-700 dark:text-blue-300">
                             Adding New Variant
                           </p>
 
                           {/* Attribute Dropdowns */}
                           <div className="grid grid-cols-2 gap-2">
-                            {variantAttributes.filter(a => a.name && a.values.length > 0).map((attr) => (
+                            {activeVariantAttributes.map((attr) => (
                               <div key={attr.name}>
-                                <label className="block text-xs font-medium text-muted-foreground mb-1">
+                                <label
+                                  className={`block text-xs font-medium mb-1 ${
+                                    isColorOrSizeAttribute(attr.name) &&
+                                    !hasSelectedAttributeValue(
+                                      newVariantData.attributes,
+                                      attr.name,
+                                    )
+                                      ? "text-red-600"
+                                      : "text-muted-foreground"
+                                  }`}
+                                >
                                   {attr.name} *
                                 </label>
                                 <select
@@ -1360,11 +1790,19 @@ export function ProductModal({
                                       },
                                     }))
                                   }
-                                  className="w-full px-2 py-1.5 text-xs border border-input rounded bg-background"
+                                  className={`w-full px-2 py-1.5 text-xs border rounded bg-background ${
+                                    isColorOrSizeAttribute(attr.name) &&
+                                    !hasSelectedAttributeValue(
+                                      newVariantData.attributes,
+                                      attr.name,
+                                    )
+                                      ? "border-red-500"
+                                      : "border-input"
+                                  }`}
                                   disabled={savingVariant}
                                 >
                                   <option value="">Select {attr.name}</option>
-                                  {attr.values.map((value) => (
+                                  {normalizeAttributeValues(attr.values).map((value) => (
                                     <option key={value} value={value}>
                                       {value}
                                     </option>
@@ -1372,6 +1810,58 @@ export function ProductModal({
                                 </select>
                               </div>
                             ))}
+                          </div>
+
+                          <div>
+                            <div className="flex items-center justify-between mb-1">
+                              <label className="block text-xs font-medium text-muted-foreground">
+                                Variant Images
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => addVariantImageUrl("new")}
+                                className="text-[11px] px-2 py-1 border border-input rounded hover:bg-muted"
+                                disabled={savingVariant}
+                              >
+                                + Add image
+                              </button>
+                            </div>
+                            <div className="space-y-2">
+                              {(newVariantData.image_urls || [""]).map((url, index) => (
+                                <div key={index} className="flex items-center gap-2">
+                                  <input
+                                    type="url"
+                                    value={url}
+                                    onChange={(e) =>
+                                      updateVariantImageUrl("new", index, e.target.value)
+                                    }
+                                    className="w-full px-2 py-1.5 text-xs border border-input rounded bg-background"
+                                    placeholder="https://example.com/color-variant.jpg"
+                                    disabled={savingVariant}
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => removeVariantImageUrl("new", index)}
+                                    className="px-2 py-1 text-[11px] text-muted-foreground hover:text-red-600"
+                                    disabled={savingVariant}
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="mt-2 block w-full text-xs text-muted-foreground"
+                              disabled={savingVariant || uploadingVariantImage}
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  void handleUploadVariantImage(file, "new");
+                                }
+                              }}
+                            />
                           </div>
 
                           {/* Stock and Price */}
@@ -1396,16 +1886,16 @@ export function ProductModal({
                             </div>
                             <div>
                               <label className="block text-xs font-medium text-muted-foreground mb-1">
-                                Price Adjustment (₱)
+                                Price (₱)
                               </label>
                               <input
                                 type="number"
                                 step="0.01"
-                                value={newVariantData.price_adjustment ?? 0}
+                                value={newVariantData.price ?? 0}
                                 onChange={(e) =>
                                   setNewVariantData((prev) => ({
                                     ...prev,
-                                    price_adjustment: parseFloat(e.target.value) || 0,
+                                    price: parseFloat(e.target.value) || 0,
                                   }))
                                 }
                                 className="w-full px-2 py-1.5 text-xs border border-input rounded bg-background"
@@ -1475,6 +1965,24 @@ export function ProductModal({
           {/* Product Statistics for View Mode */}
           {mode === "view" && product && (
             <div className="space-y-6 pt-6 border-t border-border">
+              {(() => {
+                const viewStatus = String(product.status || "inactive");
+                const viewPrice = Number(product.price || 0);
+                const viewCategory = String(product.category || "");
+                const viewStock = Number(product.stock || 0);
+                const createdDate = product.createdAt ? new Date(product.createdAt) : null;
+                const updatedDate = product.updatedAt ? new Date(product.updatedAt) : null;
+                const createdLabel =
+                  createdDate && !Number.isNaN(createdDate.getTime())
+                    ? createdDate.toLocaleDateString()
+                    : "--";
+                const updatedLabel =
+                  updatedDate && !Number.isNaN(updatedDate.getTime())
+                    ? updatedDate.toLocaleDateString()
+                    : "--";
+
+                return (
+                  <>
               <h3 className="text-lg font-medium text-foreground flex items-center gap-2">
                 📊 Product Statistics
               </h3>
@@ -1486,14 +1994,14 @@ export function ProductModal({
                   </p>
                   <p
                     className={`text-2xl font-bold ${
-                      product.stock === 0
+                      viewStock === 0
                         ? "text-red-600"
-                        : product.stock < 10
+                        : viewStock < 10
                           ? "text-yellow-600"
                           : "text-green-600"
                     }`}
                   >
-                    {product.stock}
+                    {viewStock}
                   </p>
                 </div>
                 <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
@@ -1502,14 +2010,14 @@ export function ProductModal({
                   </p>
                   <p
                     className={`text-xl font-bold capitalize ${
-                      product.status === "active"
+                      viewStatus === "active"
                         ? "text-green-600"
-                        : product.status === "out-of-stock"
+                        : viewStatus === "out-of-stock"
                           ? "text-red-600"
                           : "text-gray-600"
                     }`}
                   >
-                    {product.status.replace("-", " ")}
+                    {viewStatus.replace("-", " ")}
                   </p>
                 </div>
                 <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
@@ -1517,7 +2025,7 @@ export function ProductModal({
                     Price
                   </p>
                   <p className="text-2xl font-bold text-foreground">
-                    ₱{product.price.toFixed(2)}
+                    ₱{Number.isFinite(viewPrice) ? viewPrice.toFixed(2) : "0.00"}
                   </p>
                 </div>
                 <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
@@ -1525,7 +2033,7 @@ export function ProductModal({
                     Category
                   </p>
                   <p className="text-xl font-bold text-blue-600">
-                    {product.category}
+                    {viewCategory || "--"}
                   </p>
                 </div>
               </div>
@@ -1536,7 +2044,7 @@ export function ProductModal({
                     Created
                   </p>
                   <p className="text-lg font-semibold text-foreground">
-                    {new Date(product.createdAt).toLocaleDateString()}
+                    {createdLabel}
                   </p>
                 </div>
                 <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
@@ -1544,10 +2052,13 @@ export function ProductModal({
                     Last Updated
                   </p>
                   <p className="text-lg font-semibold text-foreground">
-                    {new Date(product.updatedAt).toLocaleDateString()}
+                    {updatedLabel}
                   </p>
                 </div>
               </div>
+                  </>
+                );
+              })()}
             </div>
           )}
 

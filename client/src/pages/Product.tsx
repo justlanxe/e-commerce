@@ -49,6 +49,156 @@ const resolveDesignProductType = (
   return "chopping-board";
 };
 
+const inferAttributeDefinitions = (
+  product: ProductType | null,
+): Array<{ name: string; values: string[] }> => {
+  if (!product) return [];
+  if (product.variantAttributes && product.variantAttributes.length > 0) {
+    return product.variantAttributes
+      .map((attr) => ({
+        name: String(attr.name || "").trim(),
+        values: Array.from(
+          new Set((attr.values || []).map((value) => String(value).trim())),
+        ).filter(Boolean),
+      }))
+      .filter((attr) => attr.name);
+  }
+
+  const map = new Map<string, Set<string>>();
+  (product.variants || []).forEach((variant) => {
+    Object.entries(variant.attributes || {}).forEach(([key, value]) => {
+      if (!key) return;
+      if (!map.has(key)) {
+        map.set(key, new Set<string>());
+      }
+      if (value) {
+        map.get(key)?.add(value);
+      }
+    });
+  });
+
+  return Array.from(map.entries()).map(([name, values]) => ({
+    name: String(name).trim(),
+    values: Array.from(values).map((value) => String(value).trim()),
+  }));
+};
+
+const resolveColorSwatchStyle = (rawValue: string) => {
+  const value = String(rawValue || "").trim();
+  const normalized = value.toLowerCase();
+
+  const namedColors: Record<string, string> = {
+    black: "#111111",
+    white: "#ffffff",
+    blue: "#3b82f6",
+    navy: "#1e3a8a",
+    red: "#ef4444",
+    green: "#22c55e",
+    yellow: "#eab308",
+    pink: "#ec4899",
+    gray: "#6b7280",
+    grey: "#6b7280",
+    brown: "#8b5a2b",
+    maroon: "#7f1d1d",
+    beige: "#d6c7a1",
+    tan: "#d2b48c",
+    natural: "#e9d5a1",
+    orange: "#f97316",
+    purple: "#7c3aed",
+    violet: "#7c3aed",
+    teal: "#0d9488",
+    cyan: "#06b6d4",
+  };
+
+  const colorAliases: Record<string, string> = {
+    beigh: "beige",
+    beig: "beige",
+    beigee: "beige",
+    gry: "gray",
+    grrey: "gray",
+    blu: "blue",
+    bleu: "blue",
+    gren: "green",
+    grn: "green",
+    yelow: "yellow",
+    purpel: "purple",
+    violett: "violet",
+  };
+
+  const levenshteinDistance = (a: string, b: string) => {
+    const rows = a.length + 1;
+    const cols = b.length + 1;
+    const dp: number[][] = Array.from({ length: rows }, () => Array(cols).fill(0));
+
+    for (let i = 0; i < rows; i += 1) dp[i][0] = i;
+    for (let j = 0; j < cols; j += 1) dp[0][j] = j;
+
+    for (let i = 1; i < rows; i += 1) {
+      for (let j = 1; j < cols; j += 1) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        dp[i][j] = Math.min(
+          dp[i - 1][j] + 1,
+          dp[i][j - 1] + 1,
+          dp[i - 1][j - 1] + cost,
+        );
+      }
+    }
+
+    return dp[a.length][b.length];
+  };
+
+  const resolveNamedColor = (candidate: string): string | null => {
+    if (!candidate) return null;
+
+    const direct = namedColors[candidate];
+    if (direct) return direct;
+
+    const alias = colorAliases[candidate];
+    if (alias && namedColors[alias]) return namedColors[alias];
+
+    const keys = Object.keys(namedColors);
+    let closestKey = "";
+    let closestDistance = Number.POSITIVE_INFINITY;
+
+    for (const key of keys) {
+      const distance = levenshteinDistance(candidate, key);
+      if (distance < closestDistance) {
+        closestDistance = distance;
+        closestKey = key;
+      }
+    }
+
+    if (closestKey && closestDistance <= 2) {
+      return namedColors[closestKey];
+    }
+
+    return null;
+  };
+
+  const cssColorPattern = /^(#([0-9a-f]{3}|[0-9a-f]{6})|rgb\(|rgba\(|hsl\(|hsla\()/i;
+
+  let backgroundColor = "#9ca3af";
+  if (cssColorPattern.test(value)) {
+    backgroundColor = value;
+  } else {
+    const resolvedPrimary = resolveNamedColor(normalized);
+    if (resolvedPrimary) {
+      backgroundColor = resolvedPrimary;
+    } else {
+    const tokens = normalized.split(/[^a-z]+/).filter(Boolean);
+      const matchedToken = tokens
+        .map((token) => resolveNamedColor(token))
+        .find(Boolean);
+      if (matchedToken) {
+        backgroundColor = matchedToken;
+      }
+    }
+  }
+
+  const borderColor = backgroundColor === "#ffffff" ? "#d1d5db" : backgroundColor;
+  return { backgroundColor, borderColor };
+};
+
 
 const Product: React.FC = () => {
   const { productSlug = "" } = useParams<{ productSlug: string }>();
@@ -91,10 +241,6 @@ const Product: React.FC = () => {
     if (!product) return 1;
 
     const modeLimit = Math.max(product.maximumQuantity ?? 100, 1);
-
-    if (product.variantAttributes && product.variantAttributes.length > 0 && !selectedVariant) {
-      return 1;
-    }
 
     if (selectedVariant) {
       return Math.max(1, Math.min(selectedVariant.stock_quantity, modeLimit));
@@ -144,24 +290,8 @@ const Product: React.FC = () => {
           Math.max(data.maximumQuantity ?? 1, 1) <= 1;
         setSelectedDesignType(personalizedOnly ? "your-designs" : "default");
 
-        // Set default selections based on available variant attributes
-        const defaultAttrs: Record<string, string> = {};
-        if (data.variantAttributes && data.variantAttributes.length > 0) {
-          const preferredVariant =
-            (data.variants || []).find(
-              (variant) => variant.is_available && variant.stock_quantity > 0,
-            ) || (data.variants || [])[0];
-
-          data.variantAttributes.forEach((attr) => {
-            const preferredValue = preferredVariant?.attributes?.[attr.name];
-            if (preferredValue && attr.values.includes(preferredValue)) {
-              defaultAttrs[attr.name] = preferredValue;
-            } else if (attr.values && attr.values.length > 0) {
-              defaultAttrs[attr.name] = attr.values[0];
-            }
-          });
-        }
-        setSelectedAttributes(defaultAttrs);
+        // Start with no preselected variant options; user can choose if needed.
+        setSelectedAttributes({});
 
         // Initialize quantity from product minimum.
         setQuantity(Math.max(data.minimumQuantity || 1, 1));
@@ -342,7 +472,7 @@ const Product: React.FC = () => {
   };
 
   const productImages = getProductImages();
-  const attributeDefinitions = product?.variantAttributes || [];
+  const attributeDefinitions = inferAttributeDefinitions(product);
   const hasVariantAttributes = attributeDefinitions.length > 0;
   const hasCompleteAttributeSelection = hasVariantAttributes
     ? attributeDefinitions.every((attr) => Boolean(selectedAttributes[attr.name]))
@@ -385,18 +515,53 @@ const Product: React.FC = () => {
       )
     : [];
 
+  const previewMatchingVariants = (product?.variants || []).filter((variant) =>
+    attributeDefinitions.every((attr) => {
+      const selectedValue = selectedAttributes[attr.name];
+      if (!selectedValue) return true;
+      return (variant.attributes || {})[attr.name] === selectedValue;
+    }),
+  );
+
   // Prefer a purchasable variant when multiple variants match the same selection.
   const selectedVariant =
     matchingVariants.find(
       (variant) => variant.is_available && variant.stock_quantity > 0,
     ) || matchingVariants[0];
+  const galleryVariant =
+    selectedVariant ||
+    previewMatchingVariants.find(
+      (variant) => variant.is_available && variant.stock_quantity > 0,
+    ) ||
+    previewMatchingVariants[0];
+
+  const selectedVariantImage = galleryVariant?.image_url?.trim() || "";
+  const selectedVariantGallery = (galleryVariant?.image_urls || [])
+    .map((url) => String(url || "").trim())
+    .filter(Boolean);
+  const activeGallery =
+    selectedVariantGallery.length > 0
+      ? selectedVariantGallery
+      : selectedVariantImage
+        ? [selectedVariantImage]
+        : productImages;
+
+  useEffect(() => {
+    setSelectedImageIndex(0);
+  }, [galleryVariant?.id]);
+
+  const displayPrice = selectedVariant?.price ?? product?.price ?? 0;
+  const displayStock =
+    selectedVariant?.stock_quantity ?? (product?.totalStock || 0);
+  const formatPrice = (value: number) => `₱${Number(value || 0).toFixed(2)}`;
 
   const hasValidVariantSelection = !hasVariantAttributes || Boolean(selectedVariant);
   const requiresOptionSelection = hasVariantAttributes && !hasCompleteAttributeSelection;
 
   const selectedVariantInStock = selectedVariant
     ? selectedVariant.is_available && selectedVariant.stock_quantity > 0
-    : !hasVariantAttributes && (product?.inStock ?? false);
+    : product?.inStock ?? false;
+
 
   const canCustomizeDesign = Boolean(product?.isCustomizable || product?.isPersonalized);
   const personalizedOnly =
@@ -463,8 +628,8 @@ const Product: React.FC = () => {
     : loadingSavedDesignDetail
         ? "Loading selected design..."
     : requiresOptionSelection
-      ? "Choose your product options to continue"
-      : hasVariantAttributes && !hasValidVariantSelection
+      ? "Required: select a color/option before adding to cart"
+    : hasVariantAttributes && hasCompleteAttributeSelection && !hasValidVariantSelection
         ? "Selected option combination is unavailable"
       : !product?.inStock || !selectedVariantInStock
         ? "Selected option is currently out of stock"
@@ -680,9 +845,9 @@ const Product: React.FC = () => {
                 </Link>
               )}
 
-              {productImages.length > 0 ? (
+              {activeGallery.length > 0 ? (
                 <img
-                  src={productImages[selectedImageIndex]}
+                  src={activeGallery[selectedImageIndex]}
                   alt={product.name}
                   className="w-full h-full object-cover"
                   loading="lazy"
@@ -702,8 +867,8 @@ const Product: React.FC = () => {
                 Product Gallery
               </p>
               <div className="grid grid-cols-4 gap-3 auto-rows-max">
-                {productImages.length > 0
-                  ? productImages.slice(0, 4).map((img, i) => (
+                {activeGallery.length > 0
+                  ? activeGallery.slice(0, 4).map((img, i) => (
                       <button
                         key={i}
                         onClick={() => setSelectedImageIndex(i)}
@@ -741,7 +906,7 @@ const Product: React.FC = () => {
               </h1>
               <div className="flex items-baseline gap-3">
                 <p className="text-4xl font-bold text-primary">
-                  ₱{product.price}
+                  {formatPrice(displayPrice)}
                 </p>
                 <p className="text-sm text-muted-foreground font-medium opacity-80">
                   Free shipping on orders over ₱1000
@@ -773,7 +938,7 @@ const Product: React.FC = () => {
                   {product.inStock ? (
                     <span className="text-green-600 dark:text-green-400 flex items-center gap-1.5">
                       <span className="w-2 h-2 bg-green-600 dark:bg-green-400 rounded-full"></span>
-                      {product.totalStock || 0} in stock
+                      {displayStock} in stock
                     </span>
                   ) : (
                     <span className="text-red-600 dark:text-red-400 flex items-center gap-1.5">
@@ -802,37 +967,19 @@ const Product: React.FC = () => {
             {hasVariantAttributes && (
               <div className="space-y-6 border-t border-b border-border/50 py-8">
                 {/* Dynamic Attribute Selectors */}
-                {product.variantAttributes && product.variantAttributes.map((attr) => {
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {attributeDefinitions.map((attr) => {
                   // Special rendering for Color attribute — show color swatches
-                  if (attr.name.toLowerCase() === "color") {
-                    const colorMap: Record<
-                      string,
-                      { bg: string; border: string }
-                    > = {
-                      black: { bg: "bg-black", border: "border-black" },
-                      white: { bg: "bg-white", border: "border-gray-300" },
-                      blue: { bg: "bg-blue-500", border: "border-blue-500" },
-                      red: { bg: "bg-red-500", border: "border-red-500" },
-                      green: { bg: "bg-green-500", border: "border-green-500" },
-                      yellow: { bg: "bg-yellow-500", border: "border-yellow-500" },
-                      pink: { bg: "bg-pink-500", border: "border-pink-500" },
-                      gray: { bg: "bg-gray-500", border: "border-gray-500" },
-                      navy: { bg: "bg-blue-900", border: "border-blue-900" },
-                      natural: { bg: "bg-amber-100", border: "border-amber-200" },
-                    };
-
+                  if (attr.name.trim().toLowerCase() === "color") {
                     return (
                       <div key={attr.name}>
                         <label className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">
                           {attr.name}
                         </label>
-                        <div className="flex flex-wrap gap-4">
+                        <div className="grid grid-cols-3 gap-3">
                           {attr.values.map((value) => {
                             const isSelectable = isAttributeValueSelectable(attr.name, value);
-                            const colorStyle = colorMap[value.toLowerCase()] || {
-                              bg: "bg-gray-400",
-                              border: "border-gray-400",
-                            };
+                            const colorStyle = resolveColorSwatchStyle(value);
                             return (
                               <button
                                 key={value}
@@ -840,11 +987,12 @@ const Product: React.FC = () => {
                                   if (!isSelectable) return;
                                   setSelectedAttributes((prev) => ({
                                     ...prev,
-                                    [attr.name]: value,
+                                    [attr.name]:
+                                      prev[attr.name] === value ? "" : value,
                                   }));
                                 }}
                                 disabled={!isSelectable}
-                                className={`size-12 rounded-full border-3 transition-all duration-300 ${colorStyle.bg} ${colorStyle.border} ${
+                                className={`h-12 w-full rounded-full border-2 transition-all duration-300 ${
                                   selectedAttributes[attr.name] === value
                                     ? "ring-2 ring-offset-2 ring-primary scale-110 shadow-md"
                                     : "hover:scale-110 hover:ring-2 hover:ring-offset-2 hover:ring-primary/50"
@@ -853,6 +1001,10 @@ const Product: React.FC = () => {
                                     ? "opacity-35 cursor-not-allowed grayscale"
                                     : "cursor-pointer"
                                 }`}
+                                style={{
+                                  backgroundColor: colorStyle.backgroundColor,
+                                  borderColor: colorStyle.borderColor,
+                                }}
                                 aria-label={value}
                                 title={value}
                               />
@@ -869,7 +1021,7 @@ const Product: React.FC = () => {
                       <label className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">
                         {attr.name}
                       </label>
-                      <div className="flex flex-wrap gap-3">
+                      <div className="grid grid-cols-3 gap-3">
                         {attr.values.map((value) => {
                           const isSelectable = isAttributeValueSelectable(attr.name, value);
 
@@ -880,11 +1032,12 @@ const Product: React.FC = () => {
                                 if (!isSelectable) return;
                                 setSelectedAttributes((prev) => ({
                                   ...prev,
-                                  [attr.name]: value,
+                                  [attr.name]:
+                                    prev[attr.name] === value ? "" : value,
                                 }));
                               }}
                               disabled={!isSelectable}
-                              className={`px-6 py-3 rounded-full border-2 font-semibold text-base transition-all duration-300 ${
+                              className={`px-4 py-3 rounded-full border-2 font-semibold text-sm transition-all duration-300 truncate ${
                                 selectedAttributes[attr.name] === value
                                   ? "bg-primary text-primary-foreground border-primary scale-105 shadow-lg"
                                   : "border-border text-foreground hover:border-primary hover:scale-105 hover:shadow-md"
@@ -900,8 +1053,15 @@ const Product: React.FC = () => {
                     </div>
                   );
                 })}
+                </div>
 
-                {!hasValidVariantSelection && (
+                {requiresOptionSelection && (
+                  <p className="text-sm font-medium text-red-600 dark:text-red-400">
+                    Required: Please select all options (for example Color) before adding to cart.
+                  </p>
+                )}
+
+                {!requiresOptionSelection && !hasValidVariantSelection && (
                   <p className="text-sm font-medium text-amber-600 dark:text-amber-400">
                     This option combination is not available. Try a different selection.
                   </p>
@@ -1149,7 +1309,10 @@ const Product: React.FC = () => {
                         ? variantParts.join(" - ")
                         : undefined;
 
-                    const variantId = selectedVariant?.id;
+                    const variantId =
+                      hasCompleteAttributeSelection && hasValidVariantSelection
+                        ? selectedVariant?.id
+                        : undefined;
                     const isCustomDesignOrder = isYourDesignsMode && Boolean(selectedSavedDesign);
                     const selectedDesignImage =
                       selectedSavedDesign?.thumbnail_url ||
@@ -1170,7 +1333,7 @@ const Product: React.FC = () => {
                       productId: parseInt(product.id),
                       variantId,
                       name: product.name,
-                      price: product.price,
+                      price: selectedVariant?.price ?? product.price,
                       quantity,
                       variant,
                       image: selectedDesignImage,
@@ -1499,7 +1662,7 @@ const Product: React.FC = () => {
                         {relatedProduct.description}
                       </p>
                       <p className="text-lg font-bold text-foreground">
-                        ₱{relatedProduct.price}
+                        {formatPrice(relatedProduct.price)}
                       </p>
                     </div>
                   </Link>

@@ -143,17 +143,17 @@ class CartViewSet(viewsets.GenericViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if variant is None:
-            variant = self._get_default_variant(product)
-            if product.variants.exists() and not variant:
-                return Response(
-                    {
-                        'error': f'{product.name} is out of stock',
-                        'available_stock': 0,
-                        'requested_quantity': quantity,
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+        requires_variant_selection = bool(product.variant_attributes)
+        if requires_variant_selection and variant is None:
+            return Response(
+                {
+                    'error': f'Select required options for {product.name} before adding to cart.',
+                    'variant_required': True,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Keep variant unset when no variant_id is provided so cart uses base product pricing.
 
         selection_items = CartItem.objects.filter(
             cart=cart,
@@ -349,12 +349,12 @@ class CartViewSet(viewsets.GenericViewSet):
                         variant = ProductVariant.objects.get(id=variant_id, product=product)
                     except ProductVariant.DoesNotExist:
                         continue
-                else:
-                    variant = self._get_default_variant(product)
-                    if product.variants.exists() and not variant:
-                        continue
+                # Keep variant unset when local item has no variant_id.
 
                 max_allowed = max(product.maximum_quantity, 1)
+
+                if product.variant_attributes and variant is None:
+                    continue
                 selection_items = CartItem.objects.filter(
                     cart=cart,
                     product=product,
