@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { Link } from "react-router-dom";
@@ -19,17 +19,63 @@ import { mockBrands } from "../data/mockBrands";
 import FlowingMenu from "../components/FlowingMenu";
 import { AVATAR_IMAGES } from "../config/images";
 import {
-  getCategoryDescription,
   getCategoryImage,
   groupStorefrontCategoriesByCollection,
   sortStorefrontCategories,
   STOREFRONT_COLLECTIONS,
-  type StorefrontCollectionId,
 } from "../lib/categoryDisplay";
 import ScrollToTopButton from "./ScrollToTopButton";
 
+const CATEGORY_SLIDE_DURATION_MS = 420;
+
+type CategoryCarouselCard = {
+  id: "far-left" | "left" | "center" | "right" | "far-right";
+  categoryIndex: number;
+  position: -3 | -2 | -1 | 0 | 1 | 2 | 3;
+};
+
+function buildCategoryCarouselCards(
+  activeIndex: number,
+  categoryCount: number,
+): CategoryCarouselCard[] {
+  if (categoryCount <= 0) {
+    return [];
+  }
+
+  if (categoryCount === 1) {
+    return [{ id: "center", categoryIndex: 0, position: 0 }];
+  }
+
+  return [
+    {
+      id: "far-left",
+      categoryIndex: (activeIndex - 2 + categoryCount) % categoryCount,
+      position: -2,
+    },
+    {
+      id: "left",
+      categoryIndex: (activeIndex - 1 + categoryCount) % categoryCount,
+      position: -1,
+    },
+    {
+      id: "center",
+      categoryIndex: activeIndex,
+      position: 0,
+    },
+    {
+      id: "right",
+      categoryIndex: (activeIndex + 1) % categoryCount,
+      position: 1,
+    },
+    {
+      id: "far-right",
+      categoryIndex: (activeIndex + 2) % categoryCount,
+      position: 2,
+    },
+  ];
+}
+
 const Home: React.FC = () => {
-  const HOME_CATEGORY_CAROUSEL_SIZE = 3;
   const CUSTOMIZABLE_MIN_PRODUCTS = 6;
   const CUSTOMIZABLE_MIN_COLLECTIONS = 3;
 
@@ -55,10 +101,13 @@ const Home: React.FC = () => {
     CustomizableProductOption[]
   >([]);
   const [heroCategorySlugs, setHeroCategorySlugs] = useState<string[]>([]);
-  const [activeCollectionId, setActiveCollectionId] = useState<
-    StorefrontCollectionId | "all"
-  >("all");
-  const [carouselStartIndex, setCarouselStartIndex] = useState(0);
+  const [activeCategoryIndex, setActiveCategoryIndex] = useState(0);
+  const [carouselCards, setCarouselCards] = useState<CategoryCarouselCard[]>([]);
+  const [isCategorySliding, setIsCategorySliding] = useState(false);
+  const [isCategoryTeleporting, setIsCategoryTeleporting] = useState(false);
+  const slideTimeoutRef = useRef<number | null>(null);
+  const slideRafRef = useRef<number | null>(null);
+  const settleRafRef = useRef<number | null>(null);
 
   const orderedCategories = useMemo(
     () => sortStorefrontCategories(categories),
@@ -111,38 +160,12 @@ const Home: React.FC = () => {
     customizableProducts.length >= CUSTOMIZABLE_MIN_PRODUCTS &&
     customizableCollectionCount >= CUSTOMIZABLE_MIN_COLLECTIONS;
 
-  const groupedCategories = useMemo(
-    () => groupStorefrontCategoriesByCollection(orderedCategories),
-    [orderedCategories],
-  );
-
-  const visibleCollections = useMemo(
+  const showcaseCategories = useMemo(
     () =>
-      STOREFRONT_COLLECTIONS.filter(
-        (collection) => groupedCategories[collection.id].length > 0,
-      ),
-    [groupedCategories],
-  );
-
-  const displayedCategories =
-    activeCollectionId === "all"
-      ? groupedCategories.all
-      : groupedCategories[activeCollectionId];
-
-  const collectionTabItems = useMemo(
-    () => [
-      {
-        id: "all" as const,
-        label: "All Categories",
-        count: groupedCategories.all.length,
-      },
-      ...visibleCollections.map((collection) => ({
-        id: collection.id,
-        label: collection.label,
-        count: groupedCategories[collection.id].length,
-      })),
-    ],
-    [groupedCategories, visibleCollections],
+      customizableBrowseReady && customizableCategories.length > 0
+        ? customizableCategories
+        : orderedCategories,
+    [customizableBrowseReady, customizableCategories, orderedCategories],
   );
 
   const menuItems = useMemo(() => {
@@ -168,7 +191,7 @@ const Home: React.FC = () => {
     return source.map((category) => ({
       link: `/category/${category.slug}`,
       text: category.name,
-      image: getCategoryImage(category.slug, "hero"),
+      image: getCategoryImage(category.slug, "hero", category.image_url),
     }));
   }, [
     configuredHeroCategories,
@@ -210,30 +233,114 @@ const Home: React.FC = () => {
       .slice(0, 4);
   }, [products]);
 
-  const carouselCategories = displayedCategories.slice(
-    carouselStartIndex,
-    carouselStartIndex + HOME_CATEGORY_CAROUSEL_SIZE,
+  const categoryCount = showcaseCategories.length;
+  const expectedCarouselCardCount =
+    categoryCount <= 1 ? categoryCount : 5;
+  const currentCategoryNumber =
+    categoryCount === 0
+      ? 0
+      : ((activeCategoryIndex % categoryCount) + categoryCount) % categoryCount + 1;
+
+  useEffect(() => {
+    if (categoryCount === 0) {
+      setCarouselCards([]);
+      setActiveCategoryIndex(0);
+      return;
+    }
+
+    if (activeCategoryIndex >= categoryCount) {
+      setActiveCategoryIndex(0);
+    }
+  }, [activeCategoryIndex, categoryCount]);
+
+  useEffect(() => {
+    if (categoryCount === 0 || isCategorySliding) {
+      return;
+    }
+
+    setCarouselCards((prev) => {
+      const hasInvalidCardState =
+        prev.length !== expectedCarouselCardCount ||
+        prev.some(
+          (card) => card.categoryIndex < 0 || card.categoryIndex >= categoryCount,
+        );
+
+      if (!hasInvalidCardState) {
+        return prev;
+      }
+
+      const safeActiveIndex = Math.min(activeCategoryIndex, categoryCount - 1);
+      return buildCategoryCarouselCards(safeActiveIndex, categoryCount);
+    });
+  }, [
+    activeCategoryIndex,
+    categoryCount,
+    expectedCarouselCardCount,
+    isCategorySliding,
+  ]);
+
+  const clearSlideSchedulers = () => {
+    if (slideTimeoutRef.current !== null) {
+      window.clearTimeout(slideTimeoutRef.current);
+      slideTimeoutRef.current = null;
+    }
+
+    if (slideRafRef.current !== null) {
+      window.cancelAnimationFrame(slideRafRef.current);
+      slideRafRef.current = null;
+    }
+
+    if (settleRafRef.current !== null) {
+      window.cancelAnimationFrame(settleRafRef.current);
+      settleRafRef.current = null;
+    }
+  };
+
+  useEffect(
+    () => () => {
+      clearSlideSchedulers();
+    },
+    [],
   );
-  const canSlidePrev = carouselStartIndex > 0;
-  const canSlideNext =
-    carouselStartIndex + HOME_CATEGORY_CAROUSEL_SIZE < displayedCategories.length;
 
-  useEffect(() => {
-    setCarouselStartIndex(0);
-  }, [activeCollectionId, displayedCategories.length]);
+  const categoryCardsWithData = useMemo(
+    () =>
+      carouselCards
+        .map((card) => ({
+          ...card,
+          category: showcaseCategories[card.categoryIndex],
+        }))
+        .filter((card) => Boolean(card.category)),
+    [carouselCards, showcaseCategories],
+  );
 
-  useEffect(() => {
-    if (activeCollectionId === "all") {
-      return;
+  const getCardVisualState = (position: CategoryCarouselCard["position"]) => {
+    if (position === -3) {
+      return { x: -980, scale: 0.52, opacity: 0, blur: 6, zIndex: 3 };
     }
 
-    if (groupedCategories[activeCollectionId].length > 0) {
-      return;
+    if (position === -2) {
+      return { x: -620, scale: 0.58, opacity: 0.16, blur: 3, zIndex: 6 };
     }
 
-    const firstAvailable = visibleCollections[0]?.id;
-    setActiveCollectionId(firstAvailable ?? "all");
-  }, [activeCollectionId, groupedCategories, visibleCollections]);
+    if (position === -1) {
+      return { x: -390, scale: 0.74, opacity: 0.44, blur: 1.6, zIndex: 12 };
+    }
+
+    if (position === 1) {
+      return { x: 390, scale: 0.74, opacity: 0.44, blur: 1.6, zIndex: 12 };
+    }
+
+    if (position === 2) {
+      return { x: 620, scale: 0.58, opacity: 0.16, blur: 3, zIndex: 6 };
+    }
+
+    if (position === 3) {
+      return { x: 980, scale: 0.52, opacity: 0, blur: 6, zIndex: 3 };
+    }
+
+    return { x: 0, scale: 1, opacity: 1, blur: 0, zIndex: 24 };
+  };
 
   useEffect(() => {
     const root = document.documentElement;
@@ -250,13 +357,102 @@ const Home: React.FC = () => {
   }, []);
 
   const handleSlidePrev = () => {
-    if (!canSlidePrev) return;
-    setCarouselStartIndex((prev) => Math.max(0, prev - 1));
+    if (categoryCount <= 1 || isCategorySliding) return;
+
+    clearSlideSchedulers();
+
+    setIsCategorySliding(true);
+    setIsCategoryTeleporting(false);
+    setCarouselCards((prev) =>
+      prev.map((card) => ({
+        ...card,
+        position: (card.position + 1) as CategoryCarouselCard["position"],
+      })),
+    );
+
+    slideTimeoutRef.current = window.setTimeout(() => {
+      setCarouselCards((prev) => {
+        const centerCard = prev.find((card) => card.position === 0);
+        if (!centerCard) {
+          return buildCategoryCarouselCards(
+            (activeCategoryIndex - 1 + categoryCount) % categoryCount,
+            categoryCount,
+          );
+        }
+
+        return prev.map((card) => {
+          if (card.position === 3) {
+            return {
+              ...card,
+              position: -2,
+              categoryIndex:
+                (centerCard.categoryIndex - 2 + categoryCount) % categoryCount,
+            };
+          }
+
+          return card;
+        });
+      });
+      setActiveCategoryIndex((prev) => (prev - 1 + categoryCount) % categoryCount);
+      setIsCategoryTeleporting(true);
+
+      slideRafRef.current = window.requestAnimationFrame(() => {
+        settleRafRef.current = window.requestAnimationFrame(() => {
+          setIsCategoryTeleporting(false);
+          setIsCategorySliding(false);
+          clearSlideSchedulers();
+        });
+      });
+    }, CATEGORY_SLIDE_DURATION_MS);
   };
 
   const handleSlideNext = () => {
-    if (!canSlideNext) return;
-    setCarouselStartIndex((prev) => prev + 1);
+    if (categoryCount <= 1 || isCategorySliding) return;
+
+    clearSlideSchedulers();
+
+    setIsCategorySliding(true);
+    setIsCategoryTeleporting(false);
+    setCarouselCards((prev) =>
+      prev.map((card) => ({
+        ...card,
+        position: (card.position - 1) as CategoryCarouselCard["position"],
+      })),
+    );
+
+    slideTimeoutRef.current = window.setTimeout(() => {
+      setCarouselCards((prev) => {
+        const centerCard = prev.find((card) => card.position === 0);
+        if (!centerCard) {
+          return buildCategoryCarouselCards(
+            (activeCategoryIndex + 1) % categoryCount,
+            categoryCount,
+          );
+        }
+
+        return prev.map((card) => {
+          if (card.position === -3) {
+            return {
+              ...card,
+              position: 2,
+              categoryIndex: (centerCard.categoryIndex + 2) % categoryCount,
+            };
+          }
+
+          return card;
+        });
+      });
+      setActiveCategoryIndex((prev) => (prev + 1) % categoryCount);
+      setIsCategoryTeleporting(true);
+
+      slideRafRef.current = window.requestAnimationFrame(() => {
+        settleRafRef.current = window.requestAnimationFrame(() => {
+          setIsCategoryTeleporting(false);
+          setIsCategorySliding(false);
+          clearSlideSchedulers();
+        });
+      });
+    }, CATEGORY_SLIDE_DURATION_MS);
   };
 
   // Scroll to top on page load
@@ -704,120 +900,129 @@ const Home: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
-            <div className="flex-1 min-w-0">
-              <div className="rounded-2xl border border-border bg-card/80 p-2">
-                <div className="flex flex-wrap items-stretch gap-2 w-full">
-                {collectionTabItems.map((group) => (
-                  <button
-                    key={group.id}
-                    onClick={() => setActiveCollectionId(group.id)}
-                    className={`px-3.5 py-2 rounded-xl text-sm font-semibold transition-all inline-flex items-center justify-between gap-2 flex-1 min-w-[150px] ${
-                      activeCollectionId === group.id
-                        ? "bg-primary text-primary-foreground shadow-sm"
-                        : "text-foreground/90 hover:bg-muted"
-                    }`}
-                  >
-                    <span>{group.label}</span>
-                    <span
-                      className={`text-xs px-2 py-0.5 rounded-full ${
-                        activeCollectionId === group.id
-                          ? "bg-primary-foreground/20 text-primary-foreground"
-                          : "bg-muted text-muted-foreground"
+          {categoryCount > 0 ? (
+            <div className="relative mx-auto max-w-[1400px]">
+              <div className="relative h-[460px] sm:h-[560px] md:h-[640px]">
+                {categoryCardsWithData.map((card) => {
+                  if (!card.category) {
+                    return null;
+                  }
+
+                  const visual = getCardVisualState(card.position);
+                  const isCenter = card.position === 0;
+                  const isSide = Math.abs(card.position) === 1;
+                  const isVisibleDesktop = Math.abs(card.position) <= 2;
+                  const visibilityClass = isCenter
+                    ? "flex"
+                    : isVisibleDesktop
+                      ? "hidden md:flex"
+                      : "hidden";
+                  const titleClass = isCenter
+                    ? "mt-4 text-xl md:text-3xl font-bold text-foreground"
+                    : "mt-3 text-sm font-semibold text-muted-foreground";
+
+                  return (
+                    <Link
+                      key={card.id}
+                      to={`/category/${card.category.slug}`}
+                      onClick={(event) => {
+                        if (isCategorySliding) {
+                          event.preventDefault();
+                          return;
+                        }
+
+                        if (card.position === 0) {
+                          // Allow default Link navigation for the active center card.
+                          return;
+                        }
+
+                        event.preventDefault();
+
+                        if (card.position > 0) {
+                          handleSlideNext();
+                          return;
+                        }
+
+                        if (card.position < 0) {
+                          handleSlidePrev();
+                        }
+                      }}
+                      className={`group absolute left-1/2 top-1/2 -translate-y-1/2 flex flex-col items-center w-[min(96vw,760px)] px-4 sm:px-8 md:px-12 ${
+                        isCategoryTeleporting
+                          ? "transition-none"
+                          : "transition-[transform,opacity,filter] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+                      } will-change-transform ${visibilityClass} ${
+                        isCategorySliding
+                          ? "pointer-events-none"
+                          : "pointer-events-auto"
                       }`}
+                      style={{
+                        transform: `translate3d(calc(-50% + ${visual.x}px), -50%, 0) scale(${visual.scale})`,
+                        opacity: visual.opacity,
+                        filter: `blur(${visual.blur}px)`,
+                        zIndex: visual.zIndex,
+                      }}
+                      aria-label={`Browse ${card.category.name}`}
                     >
-                      {group.count}
-                    </span>
-                  </button>
-                ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 self-end md:self-auto">
-              <button
-                onClick={handleSlidePrev}
-                disabled={!canSlidePrev}
-                className="size-10 rounded-full border border-border bg-card text-foreground hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center"
-                aria-label="Previous categories"
-                title="Previous categories"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-              <button
-                onClick={handleSlideNext}
-                disabled={!canSlideNext}
-                className="size-10 rounded-full border border-border bg-card text-foreground hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center"
-                aria-label="Next categories"
-                title="Next categories"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {carouselCategories.map((category, idx) => (
-              <Link
-                key={category.slug}
-                to={`/category/${category.slug}`}
-                className="group relative overflow-hidden rounded-2xl h-72 flex flex-col justify-end"
-                style={{
-                  animation: `slideInUp 0.6s ease-out ${0.1 + idx * 0.1}s backwards`,
-                }}
-              >
-                {/* Background image */}
-                <img
-                  src={getCategoryImage(category.slug)}
-                  alt={category.name}
-                  className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
-                />
-                {/* Dark gradient overlay */}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/5 group-hover:from-black/85 transition-all duration-300"></div>
-
-                {/* Content */}
-                <div className="relative z-10 p-6 pb-7">
-                  <h3 className="text-2xl font-bold mb-1 text-white">
-                    {category.name}
-                  </h3>
-                  <p className="text-white/70 text-sm mb-4">
-                    {getCategoryDescription(category.name, category.description)}
-                  </p>
-                  <div className="inline-flex items-center gap-2 text-white text-sm font-semibold group-hover:gap-3 transition-all duration-300">
-                    Shop Now
-                    <svg
-                      className="w-4 h-4 group-hover:translate-x-1 transition-transform duration-300"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M17 8l4 4m0 0l-4 4m4-4H3"
+                      <div
+                        className={`pointer-events-none absolute bottom-[26px] left-1/2 -translate-x-1/2 rounded-full bg-black/25 blur-2xl transition-all duration-300 ${
+                          isCenter
+                            ? "h-10 w-72 sm:w-80 md:w-[26rem] opacity-100"
+                            : "h-8 w-52 opacity-55"
+                        }`}
+                      ></div>
+                      <img
+                        src={getCategoryImage(
+                          card.category.slug,
+                          "category",
+                          card.category.image_url,
+                        )}
+                        alt={card.category.name}
+                        className={`relative z-10 w-full object-contain transition-transform duration-500 ${
+                          isCenter
+                            ? "h-[320px] sm:h-[400px] md:h-[500px] group-hover:scale-[1.03] drop-shadow-[0_24px_24px_rgba(15,23,42,0.26)]"
+                            : "h-52 lg:h-60 drop-shadow-[0_18px_20px_rgba(15,23,42,0.18)]"
+                        }`}
                       />
-                    </svg>
-                  </div>
-                </div>
-              </Link>
-            ))}
+                      <h3 className={`${titleClass} text-center`}>{card.category.name}</h3>
+                      {isSide && (
+                        <span className="text-xs text-muted-foreground/80 mt-1 tracking-wide uppercase">
+                          Preview
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
 
-            {displayedCategories.length === 0 && (
-              <div className="md:col-span-3 text-center text-muted-foreground py-8">
-                No categories available in this group yet. Try another group.
+                <button
+                  onClick={handleSlidePrev}
+                  disabled={categoryCount <= 1 || isCategorySliding}
+                  className="absolute left-0 md:left-4 top-1/2 -translate-y-1/2 size-11 rounded-full border border-border bg-background/90 text-foreground hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center z-30"
+                  aria-label="Previous categories"
+                  title="Previous categories"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+
+                <button
+                  onClick={handleSlideNext}
+                  disabled={categoryCount <= 1 || isCategorySliding}
+                  className="absolute right-0 md:right-4 top-1/2 -translate-y-1/2 size-11 rounded-full border border-border bg-background/90 text-foreground hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center z-30"
+                  aria-label="Next categories"
+                  title="Next categories"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
               </div>
-            )}
-          </div>
 
-          {displayedCategories.length > 0 && (
-            <p className="text-sm text-muted-foreground text-center mt-6">
-              Showing {Math.min(carouselStartIndex + 1, displayedCategories.length)}-
-              {Math.min(
-                carouselStartIndex + HOME_CATEGORY_CAROUSEL_SIZE,
-                displayedCategories.length,
-              )} of {displayedCategories.length} categories
-            </p>
+              <p className="text-sm text-muted-foreground text-center mt-2">
+                Showing {currentCategoryNumber} of {categoryCount} categories
+              </p>
+            </div>
+          ) : (
+            <div className="text-center text-muted-foreground py-8">
+              No categories available yet.
+            </div>
           )}
         </div>
       </section>

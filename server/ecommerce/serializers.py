@@ -20,7 +20,7 @@ class CategorySerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Category
-        fields = ['id', 'name', 'slug', 'description', 'is_active', 'display_order', 'product_count', 'created_at', 'updated_at']
+        fields = ['id', 'name', 'slug', 'description', 'image_url', 'is_active', 'display_order', 'product_count', 'created_at', 'updated_at']
         read_only_fields = ['id', 'slug', 'product_count', 'created_at', 'updated_at']
 
 
@@ -29,7 +29,7 @@ class CategoryCreateUpdateSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Category
-        fields = ['id', 'name', 'slug', 'description', 'is_active', 'display_order']
+        fields = ['id', 'name', 'slug', 'description', 'image_url', 'is_active', 'display_order']
         read_only_fields = ['id', 'slug']
     
     def validate_name(self, value):
