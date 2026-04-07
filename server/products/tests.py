@@ -3,7 +3,7 @@ from uuid import uuid4
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from .models import Category, Product, StorefrontSettings
+from .models import Category, Product, ProductVariant, StorefrontSettings
 
 
 class CustomizableProductsApiTests(APITestCase):
@@ -236,6 +236,117 @@ class WarehouseInventoryApiTests(APITestCase):
 		delete_response = self.client.delete(f"/api/warehouses/{warehouse_id}/")
 		self.assertEqual(delete_response.status_code, status.HTTP_400_BAD_REQUEST)
 		self.assertIn("Cannot delete warehouse", delete_response.data["error"])
+
+	def test_inventory_create_auto_creates_and_syncs_default_variant_stock(self):
+		warehouse_response = self.client.post(
+			"/api/warehouses/",
+			{
+				"name": "Sync KST",
+				"warehouse_type": "kst",
+				"address": "123 Sync Lane",
+				"city": "Quezon City",
+				"state": "NCR",
+				"zip_code": "1100",
+				"country": "Philippines",
+				"capacity": 1500,
+				"status": "active",
+			},
+			format="json",
+		)
+		warehouse_id = warehouse_response.data["id"]
+
+		create_response = self.client.post(
+			"/api/warehouse-inventory/",
+			{
+				"warehouse": warehouse_id,
+				"product": self.product.id,
+				"product_name": self.product.name,
+				"sku": "SYNC-001",
+				"quantity": 100,
+				"reserved_quantity": 15,
+				"reorder_point": 20,
+				"max_stock": 200,
+				"unit_cost": "10.00",
+			},
+			format="json",
+		)
+
+		self.assertEqual(create_response.status_code, status.HTTP_201_CREATED)
+
+		self.product.refresh_from_db()
+		self.assertEqual(self.product.variants.count(), 1)
+		variant = self.product.variants.first()
+		self.assertIsNotNone(variant)
+		self.assertEqual(variant.stock_quantity, 85)
+		self.assertTrue(variant.is_available)
+
+	def test_inventory_update_and_delete_sync_existing_variant_stock(self):
+		warehouse_response = self.client.post(
+			"/api/warehouses/",
+			{
+				"name": "Sync Main",
+				"warehouse_type": "kst",
+				"address": "789 Sync Street",
+				"city": "Makati",
+				"state": "NCR",
+				"zip_code": "1200",
+				"country": "Philippines",
+				"capacity": 1200,
+				"status": "active",
+			},
+			format="json",
+		)
+		warehouse_id = warehouse_response.data["id"]
+
+		variant = ProductVariant.objects.create(
+			product=self.product,
+			sku="SYNC-EXISTING-001",
+			stock_quantity=5,
+			is_available=True,
+		)
+
+		create_response = self.client.post(
+			"/api/warehouse-inventory/",
+			{
+				"warehouse": warehouse_id,
+				"product": self.product.id,
+				"product_name": self.product.name,
+				"sku": "SYNC-EXISTING-001",
+				"quantity": 40,
+				"reserved_quantity": 10,
+				"reorder_point": 5,
+				"max_stock": 120,
+				"unit_cost": "8.50",
+			},
+			format="json",
+		)
+
+		self.assertEqual(create_response.status_code, status.HTTP_201_CREATED)
+		inventory_id = create_response.data["id"]
+
+		variant.refresh_from_db()
+		self.assertEqual(variant.stock_quantity, 30)
+
+		update_response = self.client.patch(
+			f"/api/warehouse-inventory/{inventory_id}/",
+			{
+				"quantity": 12,
+				"reserved_quantity": 12,
+			},
+			format="json",
+		)
+		self.assertEqual(update_response.status_code, status.HTTP_200_OK)
+
+		variant.refresh_from_db()
+		self.assertEqual(variant.stock_quantity, 0)
+		self.assertFalse(variant.is_available)
+
+		delete_response = self.client.delete(f"/api/warehouse-inventory/{inventory_id}/")
+		self.assertEqual(delete_response.status_code, status.HTTP_204_NO_CONTENT)
+
+		variant.refresh_from_db()
+		self.assertEqual(variant.stock_quantity, 0)
+		self.assertFalse(variant.is_available)
 
 
 class StorefrontSettingsApiTests(APITestCase):

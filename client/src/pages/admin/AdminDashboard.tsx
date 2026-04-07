@@ -144,6 +144,18 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
     return date.toISOString().slice(0, 10);
   };
 
+  const toLocalDateKey = (value: Date | string) => {
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      return "";
+    }
+
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  };
+
   const monthName = (date: Date) =>
     date.toLocaleDateString("en-US", { month: "long" });
 
@@ -356,7 +368,7 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
     const dayKeys = Array.from({ length: safeDays }, (_, index) => {
       const day = new Date(start);
       day.setDate(start.getDate() + index);
-      return day.toISOString().slice(0, 10);
+      return toLocalDateKey(day);
     });
 
     const dayMap = new Map<string, { sales: number; revenue: number }>();
@@ -370,7 +382,7 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
         return;
       }
 
-      const key = orderDate.toISOString().slice(0, 10);
+      const key = toLocalDateKey(orderDate);
       const existing = dayMap.get(key);
       if (!existing) {
         return;

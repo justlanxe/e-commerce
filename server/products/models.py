@@ -572,6 +572,80 @@ class WarehouseInventory(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['warehouse', 'sku'], name='unique_sku_per_warehouse'),
         ]
+
+    @staticmethod
+    def _inventory_total_for_product(product_id):
+        totals = (
+            WarehouseInventory.objects.filter(product_id=product_id)
+            .exclude(status='discontinued')
+            .aggregate(
+                total=Sum(
+                    F('quantity') - F('reserved_quantity'),
+                    output_field=models.IntegerField(),
+                )
+            )
+        )
+        return max(int(totals.get('total') or 0), 0)
+
+    @classmethod
+    def sync_product_variant_stock(cls, product_id):
+        if not product_id:
+            return
+
+        product = Product.objects.filter(pk=product_id).first()
+        if not product:
+            return
+
+        inventory_rows = cls.objects.filter(product_id=product_id).exclude(status='discontinued')
+        if not inventory_rows.exists():
+            for variant in product.variants.all():
+                if variant.stock_quantity != 0 or variant.is_available:
+                    variant.stock_quantity = 0
+                    variant.is_available = False
+                    variant.save(update_fields=['stock_quantity', 'is_available', 'updated_at'])
+            return
+
+        total_available = cls._inventory_total_for_product(product_id)
+        variants = list(product.variants.all().order_by('id'))
+
+        if not variants:
+            ProductVariant.objects.create(
+                product=product,
+                attributes={},
+                stock_quantity=total_available,
+                is_available=total_available > 0,
+            )
+            return
+
+        sku_totals = {
+            row['sku']: max(int(row['available'] or 0), 0)
+            for row in inventory_rows.values('sku').annotate(
+                available=Sum(
+                    F('quantity') - F('reserved_quantity'),
+                    output_field=models.IntegerField(),
+                )
+            )
+        }
+
+        has_sku_match = any(variant.sku in sku_totals for variant in variants)
+
+        for index, variant in enumerate(variants):
+            if has_sku_match:
+                target_stock = sku_totals.get(variant.sku, 0)
+            elif len(variants) == 1:
+                target_stock = total_available
+            else:
+                target_stock = total_available if index == 0 else 0
+
+            target_available = target_stock > 0
+
+            if (
+                variant.stock_quantity != target_stock
+                or variant.is_available != target_available
+            ):
+                variant.stock_quantity = target_stock
+                variant.is_available = target_available
+                variant.save(update_fields=['stock_quantity', 'is_available', 'updated_at'])
         indexes = [
             models.Index(fields=['warehouse']),
             models.Index(fields=['sku']),
@@ -597,6 +671,14 @@ class WarehouseInventory(models.Model):
             raise ValidationError("Reorder point cannot exceed max stock.")
 
     def save(self, *args, **kwargs):
+        previous_product_id = None
+        if self.pk:
+            previous_product_id = (
+                WarehouseInventory.objects.filter(pk=self.pk)
+                .values_list('product_id', flat=True)
+                .first()
+            )
+
         self.full_clean()
 
         if self.status != 'discontinued':
@@ -614,4 +696,14 @@ class WarehouseInventory(models.Model):
                 self.category = self.product.category.name
 
         super().save(*args, **kwargs)
+
+        current_product_id = self.product_id
+        self.sync_product_variant_stock(current_product_id)
+        if previous_product_id and previous_product_id != current_product_id:
+            self.sync_product_variant_stock(previous_product_id)
+
+    def delete(self, *args, **kwargs):
+        product_id = self.product_id
+        super().delete(*args, **kwargs)
+        self.sync_product_variant_stock(product_id)
 
