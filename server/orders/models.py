@@ -179,6 +179,29 @@ class Order(models.Model):
         parts.extend([self.shipping_region, self.shipping_postal_code, self.shipping_country])
         return ', '.join(filter(None, parts))
 
+    @property
+    def preorder_items_count(self):
+        return sum(item.quantity for item in self.items.filter(is_preorder=True))
+
+    @property
+    def in_stock_items_count(self):
+        return sum(item.quantity for item in self.items.filter(is_preorder=False))
+
+    @property
+    def has_preorder_items(self):
+        return self.preorder_items_count > 0
+
+    @property
+    def fulfillment_split(self):
+        preorder_count = self.preorder_items_count
+        in_stock_count = self.in_stock_items_count
+
+        if preorder_count > 0 and in_stock_count > 0:
+            return 'mixed'
+        if preorder_count > 0:
+            return 'preorder_only'
+        return 'in_stock_only'
+
 
 class OrderItem(models.Model):
     """Individual items in an order (snapshot of product at purchase time)"""
@@ -211,6 +234,21 @@ class OrderItem(models.Model):
         default=dict,
         blank=True,
         help_text="Serialized design configuration captured at checkout"
+    )
+    is_preorder = models.BooleanField(
+        default=False,
+        help_text="True when this line is queued for future stock allocation"
+    )
+    preorder_message = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text="Snapshot of preorder customer message at checkout"
+    )
+    preorder_queue_position = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="FCFS queue position for preorder allocation (1 = next in line)"
     )
     
     # Pricing snapshot

@@ -68,9 +68,18 @@ const Wishlist: React.FC = () => {
   };
 
   const isWishlistItemOutOfStock = (item: Partial<WishlistItem>) => {
+    const rawStockFlag = (item as { product_in_stock?: unknown }).product_in_stock;
+    const totalStock =
+      typeof item.product_total_stock === "number"
+        ? item.product_total_stock
+        : typeof item.product_total_stock === "string"
+          ? Number.parseInt(item.product_total_stock, 10)
+          : undefined;
+
     return (
-      item.product_in_stock === false ||
-      (typeof item.product_total_stock === "number" && item.product_total_stock <= 0)
+      rawStockFlag === false ||
+      rawStockFlag === "false" ||
+      (typeof totalStock === "number" && totalStock <= 0)
     );
   };
 
@@ -206,7 +215,7 @@ const Wishlist: React.FC = () => {
                       }`}
                     >
                       <ShoppingCart className="h-4 w-4" />
-                      {isOutOfStock ? "Out of Stock" : "Add to Cart"}
+                      {isOutOfStock ? "Pre-order" : "Add to Cart"}
                     </button>
                     <button
                       onClick={() => handleGoToProduct(item.product_id)}

@@ -315,10 +315,15 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     }
   };
 
-  const getDrawerMaxAllowedQuantity = (availableStock?: number) =>
-    typeof availableStock === "number"
-      ? Math.max(1, availableStock)
-      : Number.MAX_SAFE_INTEGER;
+  const getDrawerMaxAllowedQuantity = (
+    availableStock?: number,
+    isPreorder?: boolean,
+  ) =>
+    isPreorder
+      ? Number.MAX_SAFE_INTEGER
+      : typeof availableStock === "number"
+        ? Math.max(1, availableStock)
+        : Number.MAX_SAFE_INTEGER;
 
   const clearDrawerQuantityDraft = (id: string) => {
     setDrawerQuantityDrafts((prev) => {
@@ -343,8 +348,9 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     currentQuantity: number,
     availableStock?: number,
     isAvailable?: boolean,
+    isPreorder?: boolean,
   ) => {
-    if (isAvailable === false) {
+    if (isAvailable === false && !isPreorder) {
       clearDrawerQuantityDraft(id);
       return;
     }
@@ -365,7 +371,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
 
     const clamped = Math.min(
       Math.max(parsed, 1),
-      getDrawerMaxAllowedQuantity(availableStock),
+      getDrawerMaxAllowedQuantity(availableStock, isPreorder),
     );
 
     clearDrawerQuantityDraft(id);
@@ -375,11 +381,14 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     }
   };
 
-  const checkoutEligibleItems = cartItems.filter(
-    (item) =>
-      item.isAvailable !== false &&
-      !(typeof item.availableStock === "number" && item.quantity > item.availableStock),
-  );
+  const isDrawerItemCheckoutEligible = (item: (typeof cartItems)[number]) =>
+    item.isPreorder ||
+    !(
+      item.isAvailable === false ||
+      (typeof item.availableStock === "number" && item.quantity > item.availableStock)
+    );
+
+  const checkoutEligibleItems = cartItems.filter(isDrawerItemCheckoutEligible);
   const selectedEligibleItems = checkoutEligibleItems.filter((item) =>
     selectedCartItemIds.has(item.id),
   );
@@ -394,7 +403,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     }
 
     e.preventDefault();
-    addToast("Select at least one available item to checkout", "info");
+    addToast("Select at least one checkout-eligible item", "info");
   };
 
   const fallbackCategories: Category[] = [
@@ -927,7 +936,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                         onClick={selectAllForCheckout}
                         className="font-medium text-primary hover:underline"
                       >
-                        Select all available
+                        Select all eligible
                       </button>
                       <button
                         onClick={clearCheckoutSelection}
@@ -945,11 +954,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                       <button
                         onClick={() => toggleCartItemSelection(item.id)}
                         className="self-start mt-1 text-primary disabled:text-muted-foreground"
-                        disabled={
-                          item.isAvailable === false ||
-                          (typeof item.availableStock === "number" &&
-                            item.quantity > item.availableStock)
-                        }
+                        disabled={!isDrawerItemCheckoutEligible(item)}
                         aria-label={`Select ${item.name} for checkout`}
                       >
                         {selectedCartItemIds.has(item.id) ? (
@@ -980,6 +985,11 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                               Default
                             </span>
                           )}
+                          {item.isPreorder && (
+                            <span className="inline-flex items-center rounded-full bg-amber-100 dark:bg-amber-900/30 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                              Pre-order
+                            </span>
+                          )}
                         </div>
 
                         {item.designName && (
@@ -996,7 +1006,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                             disabled={
                               item.quantity <= 1 ||
                               updatingCartItems.has(item.id) ||
-                              item.isAvailable === false
+                              (item.isAvailable === false && !item.isPreorder)
                             }
                             className="size-6 rounded-full border border-border text-muted-foreground hover:text-foreground hover:border-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                             aria-label={`Decrease ${item.name} quantity`}
@@ -1008,13 +1018,14 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                             type="number"
                             min={1}
                             max={
-                              typeof item.availableStock === "number"
+                              !item.isPreorder && typeof item.availableStock === "number"
                                 ? Math.max(1, item.availableStock)
                                 : undefined
                             }
                             value={drawerQuantityDrafts[item.id] ?? String(item.quantity)}
                             disabled={
-                              updatingCartItems.has(item.id) || item.isAvailable === false
+                              updatingCartItems.has(item.id) ||
+                              (item.isAvailable === false && !item.isPreorder)
                             }
                             onChange={(e) =>
                               handleDrawerQuantityDraftChange(item.id, e.target.value)
@@ -1025,6 +1036,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                                 item.quantity,
                                 item.availableStock,
                                 item.isAvailable,
+                                item.isPreorder,
                               );
                             }}
                             onKeyDown={(e) => {
@@ -1048,8 +1060,9 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                             }
                             disabled={
                               updatingCartItems.has(item.id) ||
-                              item.isAvailable === false ||
-                              (typeof item.availableStock === "number" &&
+                              (item.isAvailable === false && !item.isPreorder) ||
+                              (!item.isPreorder &&
+                                typeof item.availableStock === "number" &&
                                 item.quantity >= item.availableStock)
                             }
                             className="size-6 rounded-full border border-border text-muted-foreground hover:text-foreground hover:border-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
@@ -1059,14 +1072,20 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                           </button>
                         </div>
 
-                        {(item.isAvailable === false ||
-                          (typeof item.availableStock === "number" &&
-                            item.quantity > item.availableStock)) && (
-                          <p className="text-[11px] text-red-600 dark:text-red-400 mt-1">
-                            {item.isAvailable === false
-                              ? "Out of stock"
-                              : `Only ${item.availableStock} left`}
+                        {item.isPreorder ? (
+                          <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-1">
+                            {item.preorderMessage || "Pre-order item"}
                           </p>
+                        ) : (
+                          (item.isAvailable === false ||
+                            (typeof item.availableStock === "number" &&
+                              item.quantity > item.availableStock)) && (
+                            <p className="text-[11px] text-red-600 dark:text-red-400 mt-1">
+                              {item.isAvailable === false
+                                ? "Out of stock"
+                                : `Only ${item.availableStock} left`}
+                            </p>
+                          )
                         )}
                       </div>
                       <p className="text-sm font-semibold text-foreground whitespace-nowrap">
@@ -1096,12 +1115,12 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                   </div>
                   {unavailableCount > 0 && (
                     <p className="text-xs text-amber-600 dark:text-amber-400">
-                      {unavailableCount} unavailable item(s) are not included in subtotal.
+                      {unavailableCount} unavailable item(s) are excluded from checkout subtotal.
                     </p>
                   )}
                   {selectedCount === 0 && (
                     <p className="text-xs text-muted-foreground">
-                      Select at least one available item to proceed to checkout.
+                      Select at least one eligible item to proceed to checkout.
                     </p>
                   )}
                   <div className="grid grid-cols-2 gap-2">

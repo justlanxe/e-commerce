@@ -90,6 +90,8 @@ const defaultFormData: ProductFormData = {
   stock: 0,
   minimumQuantity: 1,
   maximumQuantity: 100,
+  allowPreorder: false,
+  preorderMessage: "",
   image: "",
   status: "active",
   sku: "",
@@ -247,6 +249,8 @@ export function ProductModal({
           stock: Number(product.stock || 0),
           minimumQuantity: Math.max(1, Number(product.minimumQuantity || 1)),
           maximumQuantity: Math.max(1, Number(product.maximumQuantity || 100)),
+          allowPreorder: Boolean(product.allowPreorder),
+          preorderMessage: String(product.preorderMessage || ""),
           image: product.image || "",
           images: safeImages,
           status: safeStatus,
@@ -1139,6 +1143,47 @@ export function ProductModal({
                 <option value="inactive">Inactive</option>
                 <option value="out-of-stock">Out of Stock</option>
               </select>
+            </div>
+          </div>
+
+          <div className="space-y-3 rounded-lg border border-border/60 p-4">
+            <label className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
+              <input
+                type="checkbox"
+                checked={Boolean(formData.allowPreorder)}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    allowPreorder: e.target.checked,
+                    preorderMessage: e.target.checked ? prev.preorderMessage || "" : "",
+                  }))
+                }
+                disabled={isReadOnly}
+                className="h-4 w-4 rounded border-input"
+              />
+              Enable pre-order when stock is out
+            </label>
+
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Pre-order Message
+              </label>
+              <input
+                type="text"
+                value={formData.preorderMessage || ""}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    preorderMessage: e.target.value,
+                  }))
+                }
+                className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                readOnly={isReadOnly || !formData.allowPreorder}
+                placeholder="Example: Ships in 7-10 business days"
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                Shown on product/cart when item is sold out but still orderable.
+              </p>
             </div>
           </div>
 

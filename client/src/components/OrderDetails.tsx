@@ -215,6 +215,8 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
     tabStatus === "to_receive" ||
     tabStatus === "completed" ||
     tabStatus === "cancelled";
+  const preorderItemsCount = Number(order.preorder_items_count || 0);
+  const inStockItemsCount = Number(order.in_stock_items_count || 0);
 
   const renderMap = () => {
     const isCompleted = tabStatus === "completed";
@@ -387,6 +389,13 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-3">
+            {order.has_preorder_items && (
+              <span className="px-3 py-1 rounded-full text-xs font-medium bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300">
+                {order.fulfillment_split === "mixed"
+                  ? "Split Fulfillment"
+                  : "Pre-order"}
+              </span>
+            )}
             <span
               className={`px-3 py-1 rounded-full text-xs font-medium ${
                 tabStatus === "completed"
@@ -478,6 +487,19 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Shipping Information */}
             <div className="space-y-4">
+              {order.has_preorder_items && (
+                <div className="bg-amber-500/10 border border-amber-500/25 rounded-xl p-4">
+                  <p className="text-sm font-semibold text-amber-700 dark:text-amber-300">
+                    Pre-order Fulfillment
+                  </p>
+                  <p className="text-xs text-amber-700/90 dark:text-amber-200/90 mt-1">
+                    {order.fulfillment_split === "mixed"
+                      ? `Split shipment: ${inStockItemsCount} in-stock and ${preorderItemsCount} pre-order item(s).`
+                      : `This order includes ${preorderItemsCount} pre-order item(s).`}
+                  </p>
+                </div>
+              )}
+
               {/* Delivery Address */}
               <div>
                 <h3 className="font-semibold text-foreground mb-3 flex items-center gap-2">
@@ -575,6 +597,11 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
                             ✦ Personalized
                           </span>
                         )}
+                        {item.is_preorder && (
+                          <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-[10px] font-medium">
+                            Pre-order
+                          </span>
+                        )}
                         {item.design_name && (
                           <p className="text-xs text-muted-foreground mt-1 truncate">
                             Design: {item.design_name}
@@ -607,8 +634,18 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
                                 each
                               </p>
                             )}
+                            {item.is_preorder && (
+                              <p className="text-xs text-amber-700 dark:text-amber-300">
+                                Queue #{item.preorder_queue_position || "-"}
+                              </p>
+                            )}
                           </div>
                         </div>
+                        {item.is_preorder && item.preorder_message && (
+                          <p className="text-xs text-amber-700 dark:text-amber-300 mt-1">
+                            {item.preorder_message}
+                          </p>
+                        )}
 
                         {/* Review status and button */}
                         {order.status === "delivered" && (

@@ -15,13 +15,16 @@ class CartItemSerializer(serializers.ModelSerializer):
     variant_info = serializers.SerializerMethodField()
     is_available = serializers.SerializerMethodField()
     available_stock = serializers.SerializerMethodField()
+    is_preorder = serializers.SerializerMethodField()
+    preorder_message = serializers.SerializerMethodField()
     unit_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     line_total = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     
     class Meta:
         model = CartItem
         fields = ['id', 'product_id', 'product_name', 'product_image', 'variant_id',
-              'variant_info', 'is_available', 'available_stock', 'quantity', 'unit_price', 'line_total', 'is_personalized',
+              'variant_info', 'is_available', 'available_stock', 'is_preorder', 'preorder_message',
+              'quantity', 'unit_price', 'line_total', 'is_personalized',
                   'design_name', 'design_preview_url', 'design_payload', 'added_at']
         read_only_fields = ['id', 'unit_price', 'line_total', 'added_at']
     
@@ -49,7 +52,21 @@ class CartItemSerializer(serializers.ModelSerializer):
     def get_is_available(self, obj):
         if not obj.product.is_active:
             return False
-        return self.get_available_stock(obj) > 0
+        if obj.variant and not obj.variant.is_available:
+            return False
+        return self.get_available_stock(obj) > 0 or obj.product.allow_preorder
+
+    def get_is_preorder(self, obj):
+        if not obj.product.allow_preorder:
+            return False
+        if obj.variant and not obj.variant.is_available:
+            return False
+        return self.get_available_stock(obj) <= 0
+
+    def get_preorder_message(self, obj):
+        if not self.get_is_preorder(obj):
+            return ''
+        return obj.product.preorder_message or 'This item will ship once it is back in stock.'
 
 
 class CartItemCreateSerializer(serializers.Serializer):
@@ -139,7 +156,9 @@ class OrderItemSerializer(serializers.ModelSerializer):
         model = OrderItem
         fields = ['id', 'product_id', 'product_name', 'product_image', 'variant_info', 
                   'sku', 'unit_price', 'quantity', 'line_total', 'is_personalized',
-                  'design_name', 'design_preview_url', 'design_payload', 'has_review']
+                  'design_name', 'design_preview_url', 'design_payload',
+                  'is_preorder', 'preorder_message', 'preorder_queue_position',
+                  'has_review']
         read_only_fields = ['id']
     
     def get_has_review(self, obj):
@@ -152,6 +171,10 @@ class OrderSerializer(serializers.ModelSerializer):
     items = OrderItemSerializer(many=True, read_only=True)
     shipping_full_address = serializers.CharField(read_only=True)
     shipping_address_id = serializers.IntegerField(source='shipping_address.id', read_only=True, allow_null=True)
+    has_preorder_items = serializers.BooleanField(read_only=True)
+    preorder_items_count = serializers.IntegerField(read_only=True)
+    in_stock_items_count = serializers.IntegerField(read_only=True)
+    fulfillment_split = serializers.CharField(read_only=True)
     
     class Meta:
         model = Order
@@ -170,6 +193,7 @@ class OrderSerializer(serializers.ModelSerializer):
             'payment_method', 'customer_notes',
             # Items
             'items',
+            'has_preorder_items', 'preorder_items_count', 'in_stock_items_count', 'fulfillment_split',
             # Timestamps
             'created_at', 'paid_at', 'shipped_at', 'delivered_at',
         ]

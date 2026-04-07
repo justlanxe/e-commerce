@@ -360,6 +360,12 @@ export default function OrderTabs() {
               (sum, i) => sum + i.quantity,
               0,
             );
+            const preorderUnits = order.items.reduce(
+              (sum, i) => sum + (i.is_preorder ? i.quantity : 0),
+              0,
+            );
+            const inStockUnits = Math.max(totalItems - preorderUnits, 0);
+            const hasPreorderItems = preorderUnits > 0;
             const customDesignCount = order.items.filter(
               (i) => i.design_name || i.design_preview_url,
             ).length;
@@ -443,6 +449,15 @@ export default function OrderTabs() {
                               </span>
                             </>
                           )}
+                          {hasPreorderItems && (
+                            <>
+                              <span>•</span>
+                              <span className="text-amber-700 dark:text-amber-300 font-medium">
+                                {preorderUnits} pre-order
+                                {preorderUnits > 1 ? " units" : " unit"}
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
 
@@ -458,8 +473,17 @@ export default function OrderTabs() {
                     </div>
 
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div className="text-lg font-bold text-foreground">
-                        ₱{parseFloat(String(order.total)).toFixed(2)}
+                      <div>
+                        <div className="text-lg font-bold text-foreground">
+                          ₱{parseFloat(String(order.total)).toFixed(2)}
+                        </div>
+                        {hasPreorderItems && (
+                          <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
+                            {inStockUnits > 0
+                              ? `Split fulfillment: ${inStockUnits} in-stock, ${preorderUnits} pre-order`
+                              : `Pre-order only: ${preorderUnits} unit${preorderUnits > 1 ? "s" : ""}`}
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex gap-3">

@@ -22,6 +22,8 @@ export interface CartItem {
   variant?: string;
   isAvailable?: boolean;
   availableStock?: number;
+  isPreorder?: boolean;
+  preorderMessage?: string;
   isPersonalized?: boolean;
   designName?: string;
   designPreviewUrl?: string;
@@ -66,7 +68,22 @@ const normalizeCartItem = (item: CartItem): CartItem => {
     price: normalizedPrice,
     quantity: normalizedQuantity,
     availableStock: normalizedStock,
+    isPreorder: Boolean(item.isPreorder),
+    preorderMessage:
+      typeof item.preorderMessage === "string" ? item.preorderMessage : undefined,
   };
+};
+
+const capQuantityForItem = (item: CartItem, quantity: number): number => {
+  if (item.isPreorder) {
+    return quantity;
+  }
+
+  if (typeof item.availableStock === "number") {
+    return Math.min(quantity, item.availableStock);
+  }
+
+  return quantity;
 };
 
 const getDesignSignature = (item: CartItem) => {
@@ -162,6 +179,8 @@ const transformBackendCartItem = (item: CartItemResponse): CartItem => ({
   variant: item.variant_info || undefined,
   isAvailable: item.is_available,
   availableStock: item.available_stock,
+  isPreorder: Boolean(item.is_preorder),
+  preorderMessage: item.preorder_message || undefined,
   isPersonalized: item.is_personalized,
   designName: item.design_name || undefined,
   designPreviewUrl: item.design_preview_url || undefined,
@@ -183,6 +202,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   const previousUserId = useRef<string | null>(null);
 
   const isItemCheckoutEligible = useCallback((item: CartItem) => {
+    if (item.isPreorder) {
+      return true;
+    }
+
     return !(
       item.isAvailable === false ||
       (typeof item.availableStock === "number" && item.quantity > item.availableStock)
@@ -269,13 +292,19 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
             }
           }
 
+          const isPreorder =
+            Boolean(product.allowPreorder) &&
+            (typeof availableStock === "number" ? availableStock <= 0 : !isAvailable);
+
           return normalizeCartItem({
             ...item,
             name: product.name || item.name,
             price: product.price ?? item.price,
             image: product.image || item.image,
-            isAvailable,
+            isAvailable: isAvailable || isPreorder,
             availableStock,
+            isPreorder,
+            preorderMessage: product.preorderMessage || undefined,
             quantity: Math.max(1, item.quantity || 1),
           });
         } catch {
@@ -283,6 +312,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
             ...item,
             isAvailable: false,
             availableStock: 0,
+            isPreorder: false,
+            preorderMessage: undefined,
           });
         }
       }),
@@ -468,10 +499,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
               }
 
               const nextQuantity = existing.quantity + normalizedItem.quantity;
-              const cappedQuantity =
-                typeof normalizedItem.availableStock === "number"
-                  ? Math.min(nextQuantity, normalizedItem.availableStock)
-                  : nextQuantity;
+              const cappedQuantity = capQuantityForItem(normalizedItem, nextQuantity);
 
               return prev.map((entry) =>
                 entry.id === existing.id
@@ -483,10 +511,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
             const existing = cartItems.find((i) => i.id === itemId);
             if (existing) {
               const nextQuantity = existing.quantity + normalizedItem.quantity;
-              const cappedQuantity =
-                typeof normalizedItem.availableStock === "number"
-                  ? Math.min(nextQuantity, normalizedItem.availableStock)
-                  : nextQuantity;
+              const cappedQuantity = capQuantityForItem(normalizedItem, nextQuantity);
               setCartItems((prev) =>
                 prev.map((i) =>
                   i.id === itemId
@@ -495,10 +520,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
                 ),
               );
             } else {
-              const initialQuantity =
-                typeof normalizedItem.availableStock === "number"
-                  ? Math.min(normalizedItem.quantity, normalizedItem.availableStock)
-                  : normalizedItem.quantity;
+              const initialQuantity = capQuantityForItem(
+                normalizedItem,
+                normalizedItem.quantity,
+              );
               setCartItems((prev) => [
                 ...prev,
                 { ...normalizedItem, id: itemId, quantity: Math.max(1, initialQuantity) },
@@ -529,10 +554,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           }
 
           const nextQuantity = existing.quantity + normalizedItem.quantity;
-          const cappedQuantity =
-            typeof normalizedItem.availableStock === "number"
-              ? Math.min(nextQuantity, normalizedItem.availableStock)
-              : nextQuantity;
+          const cappedQuantity = capQuantityForItem(normalizedItem, nextQuantity);
 
           return prev.map((entry) =>
             entry.id === existing.id
@@ -544,20 +566,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         const existing = prev.find((i) => i.id === itemId);
         if (existing) {
           const nextQuantity = existing.quantity + normalizedItem.quantity;
-          const cappedQuantity =
-            typeof normalizedItem.availableStock === "number"
-              ? Math.min(nextQuantity, normalizedItem.availableStock)
-              : nextQuantity;
+          const cappedQuantity = capQuantityForItem(normalizedItem, nextQuantity);
           return prev.map((i) =>
             i.id === itemId
               ? { ...i, quantity: Math.max(1, cappedQuantity) }
               : i,
           );
         }
-        const initialQuantity =
-          typeof normalizedItem.availableStock === "number"
-            ? Math.min(normalizedItem.quantity, normalizedItem.availableStock)
-            : normalizedItem.quantity;
+        const initialQuantity = capQuantityForItem(
+          normalizedItem,
+          normalizedItem.quantity,
+        );
         return [
           ...prev,
           { ...normalizedItem, id: itemId, quantity: Math.max(1, initialQuantity) },
@@ -612,8 +631,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
 
     const localItem = cartItems.find((i) => i.id === id);
     const cappedQuantity =
-      localItem && typeof localItem.availableStock === "number"
-        ? Math.min(quantity, localItem.availableStock)
+      localItem
+        ? capQuantityForItem(localItem, quantity)
         : quantity;
 
     if (currentUser) {

@@ -40,6 +40,8 @@ export interface Product {
   stock: number;
   minimumQuantity: number;
   maximumQuantity: number;
+  allowPreorder?: boolean;
+  preorderMessage?: string;
   image: string;
   images?: string[];
   status: "active" | "inactive" | "out-of-stock";
