@@ -7,6 +7,7 @@ import { useWishlist } from "../context/WishlistContext";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import type { WishlistItem } from "../services/api";
+import { getCategoryImage } from "../lib/categoryDisplay";
 
 const Wishlist: React.FC = () => {
   const { wishlistItems, removeFromWishlist, isLoading } = useWishlist();
@@ -149,6 +150,13 @@ const Wishlist: React.FC = () => {
                       src={item.product_image}
                       alt={item.product_name}
                       className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                      loading="lazy"
+                      onError={(event) => {
+                        event.currentTarget.onerror = null;
+                        event.currentTarget.src = getCategoryImage(
+                          item.product_category || "chopping-boards",
+                        );
+                      }}
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-muted-foreground">

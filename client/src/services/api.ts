@@ -13,6 +13,31 @@ import type {
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api";
 
+const BACKEND_ORIGIN = (() => {
+  try {
+    return new URL(API_BASE_URL).origin;
+  } catch {
+    return "";
+  }
+})();
+
+function resolveBackendAssetUrl(value?: string): string {
+  const raw = (value || "").trim();
+  if (!raw) return "";
+
+  if (
+    raw.startsWith("http://") ||
+    raw.startsWith("https://") ||
+    raw.startsWith("data:") ||
+    raw.startsWith("blob:")
+  ) {
+    return raw;
+  }
+
+  const normalizedPath = raw.startsWith("/") ? raw : `/${raw}`;
+  return BACKEND_ORIGIN ? `${BACKEND_ORIGIN}${normalizedPath}` : normalizedPath;
+}
+
 const api = axios.create({
   baseURL: API_BASE_URL,
   timeout: 10000,
@@ -220,14 +245,16 @@ export function transformProduct(
     "images" in backendProduct && backendProduct.images
       ? backendProduct.images
           .sort((a, b) => a.display_order - b.display_order)
-          .map((img) => img.url)
+          .map((img) => resolveBackendAssetUrl(img.url))
       : [];
 
   return {
     id: String(backendProduct.id),
     name: backendProduct.name,
     price: backendProduct.price,
-    image: backendProduct.image_url || (images.length > 0 ? images[0] : ""),
+    image:
+      resolveBackendAssetUrl(backendProduct.image_url) ||
+      (images.length > 0 ? images[0] : ""),
     images: images.length > 0 ? images : undefined,
     category:
       backendProduct.category_slug ||
@@ -270,7 +297,7 @@ function transformAdminProduct(
   // Transform images array if it exists (array of objects with url property)
   const images = backendProduct.images
     ? backendProduct.images.map((img: any) => 
-        typeof img === 'string' ? img : img.url || img
+        resolveBackendAssetUrl(typeof img === "string" ? img : img.url || img)
       )
     : [];
   
@@ -281,7 +308,9 @@ function transformAdminProduct(
     category: backendProduct.category_name || "other",
     price: parseFloat(backendProduct.base_price || backendProduct.price || 0),
     stock: backendProduct.total_stock || 0,
-    image: backendProduct.image_url || (images.length > 0 ? images[0] : ""),
+    image:
+      resolveBackendAssetUrl(backendProduct.image_url) ||
+      (images.length > 0 ? images[0] : ""),
     images: images,
     status: backendProduct.is_active !== false ? "active" : "inactive",
     sku: backendProduct.sku || `PROD-${backendProduct.id}`,
@@ -312,6 +341,7 @@ function parseDecimal(value: any): number {
 function transformCartItem(item: any): CartItemResponse {
   return {
     ...item,
+    product_image: resolveBackendAssetUrl(item.product_image),
     unit_price: parseDecimal(item.unit_price),
     line_total: parseDecimal(item.line_total),
   };
@@ -330,6 +360,7 @@ function transformCart(cart: any): CartResponse {
 function transformOrderItem(item: any): OrderItemResponse {
   return {
     ...item,
+    product_image: resolveBackendAssetUrl(item.product_image),
     unit_price: parseDecimal(item.unit_price),
     line_total: parseDecimal(item.line_total),
   };
@@ -457,6 +488,14 @@ export interface Category {
   product_count: number;
   display_order?: number;
   is_active?: boolean;
+}
+
+export interface StorefrontSettingsResponse {
+  hero_category_limit: number;
+  hero_category_slugs: string[];
+  hero_categories: Category[];
+  source: "custom" | "fallback";
+  updated_at?: string;
 }
 
 // Cart types
@@ -704,6 +743,26 @@ const serializeQueryParams = (
     .join("|");
 };
 
+function normalizeStorefrontSettings(data: any): StorefrontSettingsResponse {
+  return {
+    hero_category_limit:
+      typeof data?.hero_category_limit === "number" && data.hero_category_limit > 0
+        ? data.hero_category_limit
+        : 4,
+    hero_category_slugs: Array.isArray(data?.hero_category_slugs)
+      ? data.hero_category_slugs.filter(
+          (value: unknown): value is string =>
+            typeof value === "string" && value.trim().length > 0,
+        )
+      : [],
+    hero_categories: Array.isArray(data?.hero_categories)
+      ? data.hero_categories
+      : [],
+    source: data?.source === "custom" ? "custom" : "fallback",
+    updated_at: typeof data?.updated_at === "string" ? data.updated_at : undefined,
+  };
+}
+
 // API functions
 export const apiService = {
   // Health check
@@ -867,6 +926,11 @@ export const apiService = {
     }
   },
 
+  getStorefrontSettings: async (): Promise<StorefrontSettingsResponse> => {
+    const response = await api.get("/storefront-settings/");
+    return normalizeStorefrontSettings(response.data);
+  },
+
   getCategoryProducts: async (
     slug: string,
     params?: {
@@ -917,7 +981,9 @@ export const apiService = {
         displayName:
           item.customization_display_name?.trim() || item.name,
         previewImageUrl:
-          item.customization_preview_image_url?.trim() || item.image_url || "",
+          resolveBackendAssetUrl(item.customization_preview_image_url?.trim()) ||
+          resolveBackendAssetUrl(item.image_url) ||
+          "",
         supports3d: Boolean(item.customization_supports_3d),
         model3dUrl: item.customization_3d_model_url || "",
         inStock: item.in_stock,
@@ -1131,7 +1197,9 @@ export const apiService = {
               ? rawPrice
               : 0,
         product_image:
-          typeof item.product_image === "string" ? item.product_image : undefined,
+          typeof item.product_image === "string"
+            ? resolveBackendAssetUrl(item.product_image)
+            : undefined,
         product_category:
           typeof item.product_category === "string"
             ? item.product_category
@@ -1166,6 +1234,10 @@ export const apiService = {
     // Transform product_price from string to number (Django DecimalField sends as string)
     return {
       ...(item as WishlistItem),
+      product_image:
+        typeof item.product_image === "string"
+          ? resolveBackendAssetUrl(item.product_image)
+          : undefined,
       product_price:
         typeof item.product_price === "string"
           ? parseFloat(item.product_price)
@@ -1187,6 +1259,22 @@ export const apiService = {
 
   // Admin API functions
   admin: {
+    storefrontSettings: {
+      get: async (): Promise<StorefrontSettingsResponse> => {
+        const response = await api.get("/storefront-settings/");
+        return normalizeStorefrontSettings(response.data);
+      },
+
+      updateHeroCategories: async (
+        heroCategorySlugs: string[],
+      ): Promise<StorefrontSettingsResponse> => {
+        const response = await api.patch("/storefront-settings/", {
+          hero_category_slugs: heroCategorySlugs,
+        });
+        return normalizeStorefrontSettings(response.data);
+      },
+    },
+
     // Products management
     getAllProducts: async (): Promise<AdminProduct[]> => {
       const response = await api.get("/products/", {

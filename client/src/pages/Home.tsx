@@ -2,11 +2,17 @@ import React, { useEffect, useMemo, useState } from "react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Heart } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
+import { useWishlist } from "../context/WishlistContext";
 import { apiService } from "../services/api";
-import type { Category, Product, ReviewResponse } from "../services/api";
+import type {
+  Category,
+  CustomizableProductOption,
+  Product,
+  ReviewResponse,
+} from "../services/api";
 import TestimonialLoop from "../components/TestimonialLoop";
 import { mockTestimonials } from "../data/mockTestimonials";
 import { mockBrands } from "../data/mockBrands";
@@ -15,16 +21,27 @@ import { AVATAR_IMAGES } from "../config/images";
 import {
   getCategoryDescription,
   getCategoryImage,
+  groupStorefrontCategoriesByCollection,
   sortStorefrontCategories,
+  STOREFRONT_COLLECTIONS,
+  type StorefrontCollectionId,
 } from "../lib/categoryDisplay";
 import ScrollToTopButton from "./ScrollToTopButton";
 
 const Home: React.FC = () => {
-  const HOME_MENU_CATEGORY_LIMIT = 6;
   const HOME_CATEGORY_CAROUSEL_SIZE = 3;
+  const CUSTOMIZABLE_MIN_PRODUCTS = 6;
+  const CUSTOMIZABLE_MIN_COLLECTIONS = 3;
 
   const { addToCart, cartItems } = useCart();
   const { addToast } = useToast();
+  const {
+    addToWishlist,
+    removeFromWishlist,
+    isInWishlist,
+    wishlistItems,
+    isLoading: wishlistLoading,
+  } = useWishlist();
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -32,10 +49,15 @@ const Home: React.FC = () => {
     document.documentElement.classList.contains("dark"),
   );
   const [addingProductIds, setAddingProductIds] = useState<Set<string>>(new Set());
+  const [togglingProductId, setTogglingProductId] = useState<string | null>(null);
   const [testimonialReviews, setTestimonialReviews] = useState<ReviewResponse[]>([]);
-  const [activeCategoryGroup, setActiveCategoryGroup] = useState<
-    "wearables" | "tools" | "others" | "all"
-  >("wearables");
+  const [customizableProducts, setCustomizableProducts] = useState<
+    CustomizableProductOption[]
+  >([]);
+  const [heroCategorySlugs, setHeroCategorySlugs] = useState<string[]>([]);
+  const [activeCollectionId, setActiveCollectionId] = useState<
+    StorefrontCollectionId | "all"
+  >("all");
   const [carouselStartIndex, setCarouselStartIndex] = useState(0);
 
   const orderedCategories = useMemo(
@@ -43,42 +65,95 @@ const Home: React.FC = () => {
     [categories],
   );
 
-  const groupedCategories = useMemo(() => {
-    const isWearable = (category: Category) => {
-      const source = `${category.slug} ${category.name}`.toLowerCase();
-      return ["shirt", "hoodie", "hat", "cap", "wear", "apparel", "tote"].some(
-        (keyword) => source.includes(keyword),
-      );
-    };
+  const configuredHeroCategories = useMemo(() => {
+    if (heroCategorySlugs.length === 0) {
+      return [] as Category[];
+    }
 
-    const isTool = (category: Category) => {
-      const source = `${category.slug} ${category.name}`.toLowerCase();
-      return ["knife", "board", "opener", "cheese", "kitchen"].some((keyword) =>
-        source.includes(keyword),
-      );
-    };
+    const bySlug = new Map(orderedCategories.map((category) => [category.slug, category]));
+    return heroCategorySlugs
+      .map((slug) => bySlug.get(slug))
+      .filter((value): value is Category => Boolean(value));
+  }, [heroCategorySlugs, orderedCategories]);
 
-    const wearables = orderedCategories.filter(isWearable);
-    const tools = orderedCategories.filter((category) => !isWearable(category) && isTool(category));
-    const others = orderedCategories.filter(
-      (category) => !isWearable(category) && !isTool(category),
-    );
+  const customizableCategorySlugSet = useMemo(
+    () =>
+      new Set(
+        customizableProducts
+          .map((item) => item.categorySlug)
+          .filter((value): value is string => Boolean(value)),
+      ),
+    [customizableProducts],
+  );
 
-    return {
-      wearables,
-      tools,
-      others,
-      all: orderedCategories,
-    };
-  }, [orderedCategories]);
+  const customizableCategories = useMemo(
+    () =>
+      orderedCategories.filter((category) =>
+        customizableCategorySlugSet.has(category.slug),
+      ),
+    [orderedCategories, customizableCategorySlugSet],
+  );
 
-  const displayedCategories = groupedCategories[activeCategoryGroup];
+  const customizableGrouped = useMemo(
+    () => groupStorefrontCategoriesByCollection(customizableCategories),
+    [customizableCategories],
+  );
+
+  const customizableCollectionCount = useMemo(
+    () =>
+      STOREFRONT_COLLECTIONS.filter(
+        (collection) => customizableGrouped[collection.id].length > 0,
+      ).length,
+    [customizableGrouped],
+  );
+
+  const customizableBrowseReady =
+    customizableProducts.length >= CUSTOMIZABLE_MIN_PRODUCTS &&
+    customizableCollectionCount >= CUSTOMIZABLE_MIN_COLLECTIONS;
+
+  const groupedCategories = useMemo(
+    () => groupStorefrontCategoriesByCollection(orderedCategories),
+    [orderedCategories],
+  );
+
+  const visibleCollections = useMemo(
+    () =>
+      STOREFRONT_COLLECTIONS.filter(
+        (collection) => groupedCategories[collection.id].length > 0,
+      ),
+    [groupedCategories],
+  );
+
+  const displayedCategories =
+    activeCollectionId === "all"
+      ? groupedCategories.all
+      : groupedCategories[activeCollectionId];
+
+  const collectionTabItems = useMemo(
+    () => [
+      {
+        id: "all" as const,
+        label: "All Categories",
+        count: groupedCategories.all.length,
+      },
+      ...visibleCollections.map((collection) => ({
+        id: collection.id,
+        label: collection.label,
+        count: groupedCategories[collection.id].length,
+      })),
+    ],
+    [groupedCategories, visibleCollections],
+  );
 
   const menuItems = useMemo(() => {
-    const source = (displayedCategories.length > 0
-      ? displayedCategories
-      : groupedCategories.all
-    ).slice(0, HOME_MENU_CATEGORY_LIMIT);
+    const source =
+      configuredHeroCategories.length > 0
+        ? configuredHeroCategories
+        : (
+            customizableBrowseReady && customizableCategories.length > 0
+              ? customizableCategories
+              : orderedCategories
+          ).slice(0, 4);
 
     if (source.length === 0) {
       return [
@@ -95,7 +170,12 @@ const Home: React.FC = () => {
       text: category.name,
       image: getCategoryImage(category.slug, "hero"),
     }));
-  }, [displayedCategories, groupedCategories.all]);
+  }, [
+    configuredHeroCategories,
+    customizableBrowseReady,
+    customizableCategories,
+    orderedCategories,
+  ]);
 
   const testimonialItems = useMemo(() => {
     if (testimonialReviews.length === 0) {
@@ -140,7 +220,20 @@ const Home: React.FC = () => {
 
   useEffect(() => {
     setCarouselStartIndex(0);
-  }, [activeCategoryGroup, displayedCategories.length]);
+  }, [activeCollectionId, displayedCategories.length]);
+
+  useEffect(() => {
+    if (activeCollectionId === "all") {
+      return;
+    }
+
+    if (groupedCategories[activeCollectionId].length > 0) {
+      return;
+    }
+
+    const firstAvailable = visibleCollections[0]?.id;
+    setActiveCollectionId(firstAvailable ?? "all");
+  }, [activeCollectionId, groupedCategories, visibleCollections]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -176,14 +269,26 @@ const Home: React.FC = () => {
     const fetchProducts = async () => {
       try {
         setLoading(true);
-        const [productsData, categoriesData, testimonialsData] = await Promise.all([
+        const [
+          productsData,
+          categoriesData,
+          testimonialsData,
+          customizableProductsData,
+          storefrontSettings,
+        ] = await Promise.all([
           apiService.getProducts({ page_size: 24 }),
           apiService.getCategories(),
           apiService.reviews.getTestimonials().catch(() => []),
+          apiService.getCustomizableProducts().catch(() => []),
+          apiService.getStorefrontSettings().catch(() => null),
         ]);
         setProducts(productsData);
         setCategories(categoriesData);
         setTestimonialReviews(Array.isArray(testimonialsData) ? testimonialsData : []);
+        setCustomizableProducts(
+          Array.isArray(customizableProductsData) ? customizableProductsData : [],
+        );
+        setHeroCategorySlugs(storefrontSettings?.hero_category_slugs || []);
       } catch (error) {
         console.error("Error fetching products:", error);
         addToast("Failed to load products", "error");
@@ -239,6 +344,46 @@ const Home: React.FC = () => {
     }
   };
 
+  const handleToggleWishlist = async (e: React.MouseEvent, product: Product) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (togglingProductId === product.id || wishlistLoading) {
+      return;
+    }
+
+    const productIdNum = parseInt(product.id);
+    if (isNaN(productIdNum)) {
+      addToast("Invalid product ID", "error");
+      return;
+    }
+
+    try {
+      setTogglingProductId(product.id);
+
+      if (isInWishlist(productIdNum)) {
+        const wishlistItem = wishlistItems.find((item) => item.product_id === productIdNum);
+        if (wishlistItem) {
+          await removeFromWishlist(wishlistItem.id);
+          addToast("Removed from wishlist", "success");
+        }
+      } else {
+        await addToWishlist(productIdNum, {
+          product_name: product.name,
+          product_price: product.price,
+          product_image: product.image,
+          product_category: product.category,
+          product_description: product.description,
+        });
+        addToast("Added to wishlist!", "success");
+      }
+    } catch {
+      addToast("Failed to update wishlist", "error");
+    } finally {
+      setTogglingProductId(null);
+    }
+  };
+
   return (
     <div className="relative flex min-h-screen flex-col bg-background">
       <Header />
@@ -289,44 +434,6 @@ const Home: React.FC = () => {
                 From chopping boards to kitchen knives, create something special
                 today.
               </p>
-
-              <div className="space-y-3">
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                  Browse By Collection
-                </p>
-                <div className="inline-flex flex-wrap items-center gap-2 p-1 rounded-2xl bg-card border border-border">
-                  {[
-                    {
-                      id: "wearables",
-                      label: `Wearables (${groupedCategories.wearables.length})`,
-                    },
-                    {
-                      id: "tools",
-                      label: `Tools (${groupedCategories.tools.length})`,
-                    },
-                    {
-                      id: "others",
-                      label: `Others (${groupedCategories.others.length})`,
-                    },
-                  ].map((group) => (
-                    <button
-                      key={group.id}
-                      onClick={() =>
-                        setActiveCategoryGroup(
-                          group.id as "wearables" | "tools" | "others" | "all",
-                        )
-                      }
-                      className={`px-3.5 py-2 rounded-xl text-xs md:text-sm font-semibold transition-all ${
-                        activeCategoryGroup === group.id
-                          ? "bg-primary text-primary-foreground"
-                          : "text-foreground hover:bg-muted"
-                      }`}
-                    >
-                      {group.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
 
               <div className="flex flex-wrap gap-4 pt-2">
                 <Link
@@ -598,35 +705,33 @@ const Home: React.FC = () => {
           </div>
 
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
-            <div className="inline-flex items-center gap-2 p-1 rounded-full bg-card border border-border">
-              {[
-                {
-                  id: "wearables",
-                  label: `Wearables (${groupedCategories.wearables.length})`,
-                },
-                { id: "tools", label: `Tools (${groupedCategories.tools.length})` },
-                {
-                  id: "others",
-                  label: `Others (${groupedCategories.others.length})`,
-                },
-                { id: "all", label: `All (${groupedCategories.all.length})` },
-              ].map((group) => (
-                <button
-                  key={group.id}
-                  onClick={() =>
-                    setActiveCategoryGroup(
-                      group.id as "wearables" | "tools" | "others" | "all",
-                    )
-                  }
-                  className={`px-4 py-2 rounded-full text-sm font-semibold transition-all ${
-                    activeCategoryGroup === group.id
-                      ? "bg-primary text-primary-foreground"
-                      : "text-foreground hover:bg-muted"
-                  }`}
-                >
-                  {group.label}
-                </button>
-              ))}
+            <div className="flex-1 min-w-0">
+              <div className="rounded-2xl border border-border bg-card/80 p-2">
+                <div className="flex flex-wrap items-stretch gap-2 w-full">
+                {collectionTabItems.map((group) => (
+                  <button
+                    key={group.id}
+                    onClick={() => setActiveCollectionId(group.id)}
+                    className={`px-3.5 py-2 rounded-xl text-sm font-semibold transition-all inline-flex items-center justify-between gap-2 flex-1 min-w-[150px] ${
+                      activeCollectionId === group.id
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "text-foreground/90 hover:bg-muted"
+                    }`}
+                  >
+                    <span>{group.label}</span>
+                    <span
+                      className={`text-xs px-2 py-0.5 rounded-full ${
+                        activeCollectionId === group.id
+                          ? "bg-primary-foreground/20 text-primary-foreground"
+                          : "bg-muted text-muted-foreground"
+                      }`}
+                    >
+                      {group.count}
+                    </span>
+                  </button>
+                ))}
+                </div>
+              </div>
             </div>
 
             <div className="flex items-center gap-2 self-end md:self-auto">
@@ -1010,21 +1115,23 @@ const Home: React.FC = () => {
                 typeof product.totalStock === "number"
                   ? product.totalStock
                   : undefined;
+              const isOutOfStock =
+                (typeof stockLimit === "number" && stockLimit <= 0) ||
+                !product.inStock;
               const isAtLimit =
                 typeof stockLimit === "number" &&
                 stockLimit > 0 &&
                 cartQty >= stockLimit;
               const isAdding = addingProductIds.has(product.id);
-              const addDisabled = !product.inStock || isAdding || isAtLimit;
-              const statusText = !product.inStock
-                ? "Out of stock"
-                : isAdding
+              const addDisabled = isOutOfStock || isAdding || isAtLimit;
+              const statusText = isAdding
                   ? "Adding to cart..."
                   : isAtLimit
                     ? `Max in cart reached (${stockLimit})`
-                    : typeof stockLimit === "number" && stockLimit <= 3
+                    : typeof stockLimit === "number" && stockLimit > 0 && stockLimit <= 3
                       ? `Low stock: only ${stockLimit} left`
                       : null;
+              const buttonTitle = isOutOfStock ? "Out of stock" : (statusText || "Add to cart");
 
               return (
                   <Link
@@ -1056,11 +1163,54 @@ const Home: React.FC = () => {
                   )}
 
                   {/* Out of Stock Indicator */}
-                  {!product.inStock && (
-                    <div className="absolute top-4 right-4 px-3 py-1 rounded-full bg-red-500 text-white text-xs font-bold shadow-lg">
+                  {isOutOfStock && (
+                    <div className="absolute top-4 left-4 px-3 py-1 rounded-full bg-red-500 text-white text-xs font-bold shadow-lg z-20">
                       Out of Stock
                     </div>
                   )}
+
+                  {/* Wishlist Button */}
+                  <button
+                    onClick={(e) => handleToggleWishlist(e, product)}
+                    disabled={togglingProductId === product.id || wishlistLoading}
+                    className="absolute top-3 right-3 z-20 bg-white/90 dark:bg-gray-900/90 backdrop-blur-sm p-2.5 rounded-full shadow-lg hover:bg-red-500/10 dark:hover:bg-red-500/20 hover:border-red-500 hover:scale-110 active:scale-95 transition-all duration-300 border border-border/50 hover:border-red-500/50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                    aria-label={
+                      isInWishlist(productIdNum)
+                        ? `Remove ${product.name} from wishlist`
+                        : `Add ${product.name} to wishlist`
+                    }
+                    title={
+                      isInWishlist(productIdNum)
+                        ? `Remove ${product.name} from wishlist`
+                        : `Add ${product.name} to wishlist`
+                    }
+                  >
+                    {togglingProductId === product.id ? (
+                      <svg
+                        className="size-5 animate-spin text-muted-foreground"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                      >
+                        <circle
+                          className="opacity-25"
+                          cx="12"
+                          cy="12"
+                          r="10"
+                          stroke="currentColor"
+                          strokeWidth="4"
+                        />
+                        <path
+                          className="opacity-75"
+                          fill="currentColor"
+                          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                        />
+                      </svg>
+                    ) : isInWishlist(productIdNum) ? (
+                      <Heart className="size-5 fill-red-500 text-red-500 hover:fill-red-600 hover:text-red-600 transition-all duration-300" />
+                    ) : (
+                      <Heart className="size-5 stroke-current hover:fill-red-500 hover:stroke-red-500 transition-all duration-300" />
+                    )}
+                  </button>
 
                   {/* Quick view badge */}
                   <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
@@ -1090,7 +1240,7 @@ const Home: React.FC = () => {
                       disabled={addDisabled}
                       className="size-10 flex items-center justify-center rounded-full bg-primary text-primary-foreground hover:scale-110 hover:shadow-lg transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 disabled:hover:shadow-none"
                       aria-label="Add to cart"
-                      title={statusText || "Add to cart"}
+                      title={buttonTitle}
                     >
                       <svg
                         className="size-5"

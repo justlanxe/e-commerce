@@ -3,13 +3,14 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.views import APIView
 from django.shortcuts import get_object_or_404
 from django.db import transaction
 from django.utils import timezone
 from django.core.files.storage import default_storage
 from django.utils.text import slugify
 import uuid
-from .models import Category, Product, ProductVariant, Wishlist, WishlistItem, Warehouse, WarehouseInventory
+from .models import Category, Product, ProductVariant, StorefrontSettings, Wishlist, WishlistItem, Warehouse, WarehouseInventory
 from .warehouse_serializers import (
     WarehouseSerializer,
     WarehouseCreateUpdateSerializer,
@@ -37,6 +38,120 @@ class ProductPagination(PageNumberPagination):
     page_size = 12
     page_size_query_param = 'page_size'
     max_page_size = 100
+
+
+class StorefrontSettingsView(APIView):
+    """Public read/admin write endpoint for storefront display settings."""
+
+    HERO_CATEGORY_LIMIT = StorefrontSettings.HERO_CATEGORY_LIMIT
+
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            permission_classes = [AllowAny]
+        else:
+            permission_classes = [IsAdminUser]
+        return [permission() for permission in permission_classes]
+
+    def _resolve_categories(self, slugs):
+        categories = Category.objects.filter(
+            is_active=True,
+            slug__in=slugs,
+        ).order_by('display_order', 'name')
+        by_slug = {category.slug: category for category in categories}
+        return [by_slug[slug] for slug in slugs if slug in by_slug]
+
+    def _serialize(self, settings_obj):
+        configured_slugs = [
+            slug.strip()
+            for slug in (settings_obj.hero_category_slugs or [])
+            if isinstance(slug, str) and slug.strip()
+        ]
+
+        selected_categories = self._resolve_categories(configured_slugs)
+
+        if selected_categories:
+            active_slugs = [category.slug for category in selected_categories]
+            source = 'custom'
+        else:
+            selected_categories = list(
+                Category.objects.filter(is_active=True)
+                .order_by('display_order', 'name')[: self.HERO_CATEGORY_LIMIT]
+            )
+            active_slugs = [category.slug for category in selected_categories]
+            source = 'fallback'
+
+        return {
+            'hero_category_limit': self.HERO_CATEGORY_LIMIT,
+            'hero_category_slugs': active_slugs,
+            'hero_categories': CategorySerializer(selected_categories, many=True).data,
+            'source': source,
+            'updated_at': settings_obj.updated_at,
+        }
+
+    def get(self, request):
+        settings_obj = StorefrontSettings.get_solo()
+        return Response(self._serialize(settings_obj))
+
+    def patch(self, request):
+        raw_slugs = request.data.get('hero_category_slugs')
+        if not isinstance(raw_slugs, list):
+            return Response(
+                {'hero_category_slugs': 'Expected an array of category slugs.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        cleaned_slugs = []
+        seen = set()
+
+        for raw_slug in raw_slugs:
+            if not isinstance(raw_slug, str):
+                return Response(
+                    {'hero_category_slugs': 'Every slug must be a string.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            slug = raw_slug.strip()
+            if not slug or slug in seen:
+                continue
+
+            seen.add(slug)
+            cleaned_slugs.append(slug)
+
+        if len(cleaned_slugs) > self.HERO_CATEGORY_LIMIT:
+            return Response(
+                {
+                    'hero_category_slugs': (
+                        f'Choose at most {self.HERO_CATEGORY_LIMIT} categories.'
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if cleaned_slugs:
+            valid_slugs = set(
+                Category.objects.filter(
+                    is_active=True,
+                    slug__in=cleaned_slugs,
+                ).values_list('slug', flat=True)
+            )
+            invalid_slugs = [slug for slug in cleaned_slugs if slug not in valid_slugs]
+
+            if invalid_slugs:
+                return Response(
+                    {
+                        'hero_category_slugs': (
+                            'Some categories are missing or inactive: '
+                            + ', '.join(invalid_slugs)
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        settings_obj = StorefrontSettings.get_solo()
+        settings_obj.hero_category_slugs = cleaned_slugs
+        settings_obj.save(update_fields=['hero_category_slugs', 'updated_at'])
+
+        return Response(self._serialize(settings_obj))
 
 
 class CategoryViewSet(viewsets.ModelViewSet):

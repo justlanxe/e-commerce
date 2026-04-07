@@ -1,6 +1,6 @@
 # Commit Activity Report: Review Guardrails + Warehouse DB Flow + Seed Reconciliation
 
-Owner: Mark  
+Owner: Guanez  
 Date: 2026-04-01  
 Category: Backend/API + Admin Frontend + Data Migration/Seed Reliability  
 Branch: master (working tree, not committed yet)

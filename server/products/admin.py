@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Category, Product, ProductVariant, Warehouse, WarehouseInventory
+from .models import Category, Product, ProductVariant, StorefrontSettings, Warehouse, WarehouseInventory
 
 
 @admin.register(Category)
@@ -121,6 +121,23 @@ class ProductVariantAdmin(admin.ModelAdmin):
         }),
         ('Inventory', {
             'fields': ('stock_quantity', 'is_available')
+        }),
+        ('Timestamps', {
+            'fields': ('created_at', 'updated_at'),
+            'classes': ('collapse',)
+        }),
+    )
+
+
+@admin.register(StorefrontSettings)
+class StorefrontSettingsAdmin(admin.ModelAdmin):
+    list_display = ['id', 'updated_at']
+    readonly_fields = ['created_at', 'updated_at']
+
+    fieldsets = (
+        ('Hero', {
+            'fields': ('hero_category_slugs',),
+            'description': 'Ordered list of category slugs shown in the home hero panel.',
         }),
         ('Timestamps', {
             'fields': ('created_at', 'updated_at'),
