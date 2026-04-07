@@ -240,51 +240,33 @@ class Product(models.Model):
         return ordered
 
     def sync_variant_attributes_from_variants(self):
-        """Keep variant_attributes aligned with all variant attribute keys/values."""
+        """Normalize and persist explicit variant attribute definitions.
+
+        Admin-managed `variant_attributes` is the source of truth. We intentionally
+        do not infer values from existing variants here so removed values stay removed.
+        """
         existing_defs = self.variant_attributes or []
-        existing_map = {
-            str(item.get('name')): list(item.get('values') or [])
-            for item in existing_defs
-            if item.get('name')
-        }
-
-        inferred_map = {}
-        for variant in self.variants.all():
-            for key, value in (variant.attributes or {}).items():
-                if not key:
-                    continue
-                inferred_map.setdefault(key, set())
-                if value:
-                    inferred_map[key].add(str(value))
-
         synced_defs = []
+        seen_names = set()
 
         for attr in existing_defs:
-            name = attr.get('name')
-            if not name:
+            name = str(attr.get('name') or '').strip()
+            if not name or name in seen_names:
                 continue
 
-            defined_values = [str(v) for v in (attr.get('values') or []) if v]
-            merged_values = []
-            seen = set()
+            seen_names.add(name)
 
-            for value in defined_values:
-                if value not in seen:
-                    merged_values.append(value)
-                    seen.add(value)
+            normalized_values = []
+            seen_values = set()
+            for value in (attr.get('values') or []):
+                clean_value = str(value).strip() if value is not None else ''
+                if not clean_value or clean_value in seen_values:
+                    continue
+                normalized_values.append(clean_value)
+                seen_values.add(clean_value)
 
-            for value in sorted(inferred_map.get(name, set())):
-                if value not in seen:
-                    merged_values.append(value)
-                    seen.add(value)
-
-            synced_defs.append({'name': name, 'values': merged_values})
-
-        known_names = {item['name'] for item in synced_defs}
-        for name in sorted(inferred_map.keys()):
-            if name in known_names:
-                continue
-            synced_defs.append({'name': name, 'values': sorted(inferred_map[name])})
+            if normalized_values:
+                synced_defs.append({'name': name, 'values': normalized_values})
 
         Product.objects.filter(pk=self.pk).update(
             variant_attributes=synced_defs,
