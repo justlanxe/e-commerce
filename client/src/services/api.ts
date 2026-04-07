@@ -499,6 +499,7 @@ export interface Category {
   name: string;
   slug: string;
   description: string;
+  image_url?: string;
   product_count: number;
   display_order?: number;
   is_active?: boolean;
@@ -753,6 +754,11 @@ const paginatedProductsInFlight = new Map<
 let categoriesCache: { expiresAt: number; data: Category[] } | null = null;
 let categoriesInFlight: Promise<Category[]> | null = null;
 
+export const invalidateCategoriesCache = () => {
+  categoriesCache = null;
+  categoriesInFlight = null;
+};
+
 const serializeQueryParams = (
   params?: Record<string, string | number | undefined>,
 ): string => {
@@ -789,6 +795,8 @@ function normalizeStorefrontSettings(data: any): StorefrontSettingsResponse {
 
 // API functions
 export const apiService = {
+  invalidateCategoriesCache,
+
   // Health check
   checkHealth: async () => {
     const response = await api.get("/health/");
@@ -935,12 +943,17 @@ export const apiService = {
         return a.name.localeCompare(b.name);
       });
 
+      const normalized = sorted.map((category) => ({
+        ...category,
+        image_url: resolveBackendAssetUrl(category.image_url),
+      }));
+
       categoriesCache = {
-        data: sorted,
+        data: normalized,
         expiresAt: Date.now() + CATEGORIES_CACHE_TTL_MS,
       };
 
-      return sorted;
+      return normalized;
     })();
 
     try {

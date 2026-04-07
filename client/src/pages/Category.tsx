@@ -31,7 +31,7 @@ const Category: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [addingProductIds, setAddingProductIds] = useState<Set<string>>(new Set());
   const [totalCount, setTotalCount] = useState(0);
-  const itemsPerPage = 3;
+  const itemsPerPage = 6;
   const selectedCategory = categories.find((cat) => cat.slug === categoryName);
 
   useEffect(() => {

@@ -14,6 +14,7 @@ class Category(models.Model):
     name = models.CharField(max_length=100, unique=True)
     slug = models.SlugField(max_length=100, unique=True, blank=True)
     description = models.TextField(blank=True, default='')
+    image_url = models.URLField(max_length=500, blank=True, default='')
     is_active = models.BooleanField(default=True)
     display_order = models.IntegerField(default=0, help_text="Order in which categories are displayed")
     

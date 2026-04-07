@@ -190,6 +190,40 @@ class CategoryViewSet(viewsets.ModelViewSet):
         if self.action in ['create', 'update', 'partial_update']:
             return CategoryCreateUpdateSerializer
         return CategorySerializer
+
+    @action(detail=False, methods=['post'], url_path='upload-image')
+    def upload_image(self, request):
+        """Upload a category image and return a public URL."""
+        image = request.FILES.get('image')
+        if not image:
+            return Response(
+                {'error': 'No image file uploaded.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        content_type = getattr(image, 'content_type', '') or ''
+        if not content_type.startswith('image/'):
+            return Response(
+                {'error': 'Only image uploads are allowed.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        max_size = 10 * 1024 * 1024
+        if image.size > max_size:
+            return Response(
+                {'error': 'Image must be 10MB or smaller.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        original_name = getattr(image, 'name', 'category-image')
+        safe_name = slugify(original_name.rsplit('.', 1)[0]) or 'category-image'
+        extension = original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else 'jpg'
+        filename = f"categories/{uuid.uuid4().hex}-{safe_name}.{extension}"
+
+        saved_path = default_storage.save(filename, image)
+        image_url = request.build_absolute_uri(default_storage.url(saved_path))
+
+        return Response({'image_url': image_url}, status=status.HTTP_201_CREATED)
     
     def destroy(self, request, *args, **kwargs):
         """

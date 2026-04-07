@@ -90,7 +90,16 @@ const categoryIconByCollection: Record<StorefrontCollectionId, string> = {
   "crafts-decor": woodSlateIcon,
 };
 
-export function getCategoryImage(slug: string, kind: ImageKind = "category"): string {
+export function getCategoryImage(
+  slug: string,
+  kind: ImageKind = "category",
+  imageUrl?: string,
+): string {
+  const customImage = (imageUrl || "").trim();
+  if (customImage) {
+    return customImage;
+  }
+
   const imageMap = kind === "hero" ? heroImageBySlug : categoryImageBySlug;
   return imageMap[slug] || imageMap["chopping-boards"];
 }
