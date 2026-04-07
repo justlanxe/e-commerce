@@ -189,6 +189,7 @@ class ProductListSerializer(serializers.ModelSerializer):
                   'category_slug', 'image_url', 'images', 'in_stock', 'variant_attributes',
                   'available_attribute_values', 'variants', 'rating', 'review_count', 
                   'is_active', 'is_personalized', 'minimum_quantity', 'maximum_quantity', 'variant_count',
+                  'allow_preorder', 'preorder_message',
                   'total_stock', 'total_sold', 'is_customizable', 'customization_product_type',
                   'customization_display_name', 'customization_preview_image_url',
                   'customization_supports_3d', 'customization_3d_model_url',
@@ -231,7 +232,8 @@ class ProductCreateSerializer(serializers.ModelSerializer):
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'base_price', 'category_id', 
                   'category_slug', 'image_url', 'image_urls', 'rating', 'review_count', 'is_personalized',
-                  'minimum_quantity', 'maximum_quantity', 'is_active', 'variant_attributes',
+                  'minimum_quantity', 'maximum_quantity', 'allow_preorder', 'preorder_message',
+                  'is_active', 'variant_attributes',
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
                   'customization_3d_model_url']
@@ -315,6 +317,15 @@ class ProductCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 'customization_3d_model_url': 'Provide a model URL when 3D support is enabled.'
             })
+
+        allow_preorder = attrs.get('allow_preorder')
+        if allow_preorder is None and instance is not None:
+            allow_preorder = instance.allow_preorder
+        if allow_preorder is None:
+            allow_preorder = False
+
+        if not allow_preorder:
+            attrs['preorder_message'] = ''
 
         return attrs
     
@@ -421,6 +432,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
                   'category_slug', 'image_url', 'images', 'in_stock', 'variant_attributes',
                   'available_attribute_values', 'rating', 
                   'review_count', 'is_personalized', 'minimum_quantity', 'maximum_quantity', 'variants', 
+                  'allow_preorder', 'preorder_message',
                   'total_stock', 'total_sold', 'created_at', 'updated_at',
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',

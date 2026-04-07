@@ -28,6 +28,7 @@ const Cart: React.FC = () => {
     toggleCartItemSelection,
     selectAllForCheckout,
     clearCheckoutSelection,
+    getSelectedCheckoutItems,
     getSelectedCheckoutTotal,
     isLoading,
   } = useCart();
@@ -46,18 +47,19 @@ const Cart: React.FC = () => {
     void refreshCart();
   }, [refreshCart]);
 
-  const invalidCartItems = cartItems.filter(
-    (item) =>
-      item &&
-      (item.isAvailable === false ||
-        (typeof item.availableStock === "number" &&
-          item.quantity > item.availableStock)),
-  );
+  const isCheckoutEligible = (item: (typeof cartItems)[number]) =>
+    item &&
+    (item.isPreorder ||
+      !(
+        item.isAvailable === false ||
+        (typeof item.availableStock === "number" && item.quantity > item.availableStock)
+      ));
+
+  const invalidCartItems = cartItems.filter((item) => item && !isCheckoutEligible(item));
   const hasInvalidItems = invalidCartItems.length > 0;
-  const selectedItems = cartItems.filter((item) =>
-    selectedCartItemIds.has(item.id),
-  );
+  const selectedItems = getSelectedCheckoutItems();
   const selectedCount = selectedItems.length;
+  const selectedPreorderCount = selectedItems.filter((item) => item.isPreorder).length;
   const selectedSubtotal = getSelectedCheckoutTotal();
   const selectedShipping = selectedSubtotal > 50 ? 0 : 5.99;
   const selectedTotal = selectedSubtotal + selectedShipping;
@@ -101,10 +103,37 @@ const Cart: React.FC = () => {
     }
   };
 
-  const getMaxAllowedQuantity = (availableStock?: number) =>
-    typeof availableStock === "number"
-      ? Math.max(1, availableStock)
-      : Number.MAX_SAFE_INTEGER;
+  const getMaxAllowedQuantity = (availableStock?: number, isPreorder?: boolean) =>
+    isPreorder
+      ? Number.MAX_SAFE_INTEGER
+      : typeof availableStock === "number"
+        ? Math.max(1, availableStock)
+        : Number.MAX_SAFE_INTEGER;
+
+  const getItemStatusText = (item: (typeof cartItems)[number]) => {
+    if (item.isPreorder) {
+      return {
+        text: item.preorderMessage || "Pre-order item",
+        className: "text-amber-700 dark:text-amber-300",
+      };
+    }
+
+    if (item.isAvailable === false) {
+      return {
+        text: "Out of stock",
+        className: "text-red-600 dark:text-red-400",
+      };
+    }
+
+    if (typeof item.availableStock === "number" && item.quantity > item.availableStock) {
+      return {
+        text: `Only ${item.availableStock} left in stock`,
+        className: "text-red-600 dark:text-red-400",
+      };
+    }
+
+    return null;
+  };
 
   const clearQuantityDraft = (id: string) => {
     setQuantityDrafts((prev) => {
@@ -129,8 +158,9 @@ const Cart: React.FC = () => {
     currentQuantity: number,
     availableStock?: number,
     isAvailable?: boolean,
+    isPreorder?: boolean,
   ) => {
-    if (isAvailable === false) {
+    if (isAvailable === false && !isPreorder) {
       clearQuantityDraft(id);
       return;
     }
@@ -151,7 +181,7 @@ const Cart: React.FC = () => {
 
     const clamped = Math.min(
       Math.max(parsed, 1),
-      getMaxAllowedQuantity(availableStock),
+      getMaxAllowedQuantity(availableStock, isPreorder),
     );
 
     clearQuantityDraft(id);
@@ -265,7 +295,7 @@ const Cart: React.FC = () => {
                       onClick={selectAllForCheckout}
                       className="text-xs font-medium text-primary hover:underline"
                     >
-                      Select all available
+                      Select all eligible
                     </button>
                     <span className="text-muted-foreground">|</span>
                     <button
@@ -296,11 +326,7 @@ const Cart: React.FC = () => {
                             <button
                               onClick={() => toggleCartItemSelection(item.id)}
                               className="self-start mt-1 text-primary disabled:text-muted-foreground"
-                              disabled={
-                                item.isAvailable === false ||
-                                (typeof item.availableStock === "number" &&
-                                  item.quantity > item.availableStock)
-                              }
+                              disabled={!isCheckoutEligible(item)}
                               aria-label={`Select ${item.name} for checkout`}
                             >
                               {selectedCartItemIds.has(item.id) ? (
@@ -339,15 +365,21 @@ const Cart: React.FC = () => {
                                       {item.variant}
                                     </p>
                                   )}
-                                  {(item.isAvailable === false ||
-                                    (typeof item.availableStock === "number" &&
-                                      item.quantity > item.availableStock)) && (
-                                    <p className="text-xs text-red-600 dark:text-red-400 mt-1 font-medium">
-                                      {item.isAvailable === false
-                                        ? "Out of stock"
-                                        : `Only ${item.availableStock} left in stock`}
-                                    </p>
+                                  {item.isPreorder && (
+                                    <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 text-xs font-medium">
+                                      Pre-order
+                                    </span>
                                   )}
+                                  {(() => {
+                                    const status = getItemStatusText(item);
+                                    if (!status) return null;
+
+                                    return (
+                                      <p className={`text-xs mt-1 font-medium ${status.className}`}>
+                                        {status.text}
+                                      </p>
+                                    );
+                                  })()}
                                   {item.isPersonalized && (
                                     <span className="inline-flex w-fit self-start items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs font-medium">
                                       ✦ Personalized
@@ -391,14 +423,14 @@ const Cart: React.FC = () => {
                                     type="number"
                                     min={1}
                                     max={
-                                      typeof item.availableStock === "number"
+                                      !item.isPreorder && typeof item.availableStock === "number"
                                         ? Math.max(1, item.availableStock)
                                         : undefined
                                     }
                                     value={quantityDrafts[item.id] ?? String(item.quantity)}
                                     disabled={
                                       updatingItems.has(item.id) ||
-                                      item.isAvailable === false
+                                      (item.isAvailable === false && !item.isPreorder)
                                     }
                                     onChange={(e) =>
                                       handleQuantityDraftChange(item.id, e.target.value)
@@ -409,6 +441,7 @@ const Cart: React.FC = () => {
                                         item.quantity,
                                         item.availableStock,
                                         item.isAvailable,
+                                        item.isPreorder,
                                       );
                                     }}
                                     onKeyDown={(e) => {
@@ -434,7 +467,8 @@ const Cart: React.FC = () => {
                                     }
                                     disabled={
                                       updatingItems.has(item.id) ||
-                                      (typeof item.availableStock === "number" &&
+                                      (!item.isPreorder &&
+                                        typeof item.availableStock === "number" &&
                                         item.quantity >= item.availableStock)
                                     }
                                     className="w-9 h-9 rounded-full border border-border hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
@@ -481,11 +515,7 @@ const Cart: React.FC = () => {
                           <button
                             onClick={() => toggleCartItemSelection(item.id)}
                             className="text-primary disabled:text-muted-foreground"
-                            disabled={
-                              item.isAvailable === false ||
-                              (typeof item.availableStock === "number" &&
-                                item.quantity > item.availableStock)
-                            }
+                            disabled={!isCheckoutEligible(item)}
                             aria-label={`Select ${item.name} for checkout`}
                           >
                             {selectedCartItemIds.has(item.id) ? (
@@ -529,15 +559,21 @@ const Cart: React.FC = () => {
                                 {item.variant}
                               </p>
                             )}
-                            {(item.isAvailable === false ||
-                              (typeof item.availableStock === "number" &&
-                                item.quantity > item.availableStock)) && (
-                              <p className="text-xs text-red-600 dark:text-red-400 mb-2 font-medium">
-                                {item.isAvailable === false
-                                  ? "Out of stock"
-                                  : `Only ${item.availableStock} left in stock`}
-                              </p>
+                            {item.isPreorder && (
+                              <span className="inline-flex w-fit self-start items-center gap-1 mb-2 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 text-xs font-medium">
+                                Pre-order
+                              </span>
                             )}
+                            {(() => {
+                              const status = getItemStatusText(item);
+                              if (!status) return null;
+
+                              return (
+                                <p className={`text-xs mb-2 font-medium ${status.className}`}>
+                                  {status.text}
+                                </p>
+                              );
+                            })()}
                             {item.isPersonalized && (
                               <span className="inline-flex w-fit self-start items-center gap-1 mb-2 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs font-medium">
                                 ✦ Personalized
@@ -582,13 +618,14 @@ const Cart: React.FC = () => {
                                   type="number"
                                   min={1}
                                   max={
-                                    typeof item.availableStock === "number"
+                                    !item.isPreorder && typeof item.availableStock === "number"
                                       ? Math.max(1, item.availableStock)
                                       : undefined
                                   }
                                   value={quantityDrafts[item.id] ?? String(item.quantity)}
                                   disabled={
-                                    updatingItems.has(item.id) || item.isAvailable === false
+                                    updatingItems.has(item.id) ||
+                                    (item.isAvailable === false && !item.isPreorder)
                                   }
                                   onChange={(e) =>
                                     handleQuantityDraftChange(item.id, e.target.value)
@@ -599,6 +636,7 @@ const Cart: React.FC = () => {
                                       item.quantity,
                                       item.availableStock,
                                       item.isAvailable,
+                                      item.isPreorder,
                                     );
                                   }}
                                   onKeyDown={(e) => {
@@ -624,7 +662,8 @@ const Cart: React.FC = () => {
                                   }
                                   disabled={
                                     updatingItems.has(item.id) ||
-                                    (typeof item.availableStock === "number" &&
+                                    (!item.isPreorder &&
+                                      typeof item.availableStock === "number" &&
                                       item.quantity >= item.availableStock)
                                   }
                                   className="h-9 rounded-lg border border-border hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
@@ -696,7 +735,13 @@ const Cart: React.FC = () => {
 
                   {hasInvalidItems && (
                     <p className="text-sm text-red-600 dark:text-red-400 mb-3 text-center font-medium">
-                      Unavailable items stay in cart and are ignored during checkout.
+                      Some items are unavailable and excluded from checkout.
+                    </p>
+                  )}
+
+                  {selectedPreorderCount > 0 && (
+                    <p className="text-xs text-amber-700 dark:text-amber-300 mb-3 text-center font-medium">
+                      {selectedPreorderCount} selected item(s) are pre-orders and will be fulfilled when stock arrives.
                     </p>
                   )}
 
@@ -706,7 +751,7 @@ const Cart: React.FC = () => {
                       if (selectedCount === 0) {
                         e.preventDefault();
                         addToast(
-                          "Select at least one available item for checkout",
+                          "Select at least one checkout-eligible item",
                           "error",
                         );
                       }

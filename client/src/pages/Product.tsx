@@ -561,6 +561,14 @@ const Product: React.FC = () => {
   const selectedVariantInStock = selectedVariant
     ? selectedVariant.is_available && selectedVariant.stock_quantity > 0
     : product?.inStock ?? false;
+  const selectedVariantSupportsPreorder = selectedVariant
+    ? selectedVariant.is_available && selectedVariant.stock_quantity <= 0
+    : !product?.inStock;
+  const isPreorderMode =
+    Boolean(product?.allowPreorder) &&
+    hasValidVariantSelection &&
+    !requiresOptionSelection &&
+    selectedVariantSupportsPreorder;
 
 
   const canCustomizeDesign = Boolean(product?.isCustomizable || product?.isPersonalized);
@@ -631,6 +639,8 @@ const Product: React.FC = () => {
       ? "Required: select a color/option before adding to cart"
     : hasVariantAttributes && hasCompleteAttributeSelection && !hasValidVariantSelection
         ? "Selected option combination is unavailable"
+      : isPreorderMode
+        ? product?.preorderMessage || "Available for pre-order"
       : !product?.inStock || !selectedVariantInStock
         ? "Selected option is currently out of stock"
         : reachedStockLimit
@@ -640,8 +650,7 @@ const Product: React.FC = () => {
         : null;
 
   const canAddToCart = Boolean(
-    product?.inStock &&
-      selectedVariantInStock &&
+    (selectedVariantInStock || isPreorderMode) &&
       !reachedStockLimit &&
       hasValidVariantSelection &&
       !requiresOptionSelection &&
@@ -653,7 +662,9 @@ const Product: React.FC = () => {
   const addToCartButtonLabel = isAddingToCart
     ? "Adding..."
     : canAddToCart
-      ? "Add to Cart"
+      ? isPreorderMode
+        ? "Pre-order"
+        : "Add to Cart"
       : requiresCustomization
         ? "Customize First"
         : requiresSavedDesignSelection
@@ -666,7 +677,7 @@ const Product: React.FC = () => {
             ? "Unavailable Combination"
             : reachedStockLimit
               ? "Order Limit Reached"
-              : "Out of Stock";
+              : "Pre-order";
 
   // Calculate average rating from reviews
   const averageRating =
@@ -1338,6 +1349,8 @@ const Product: React.FC = () => {
                       variant,
                       image: selectedDesignImage,
                       isAvailable: canAddToCart,
+                      isPreorder: isPreorderMode,
+                      preorderMessage: product.preorderMessage,
                       availableStock: selectedVariant
                         ? selectedVariant.stock_quantity
                         : product.totalStock,

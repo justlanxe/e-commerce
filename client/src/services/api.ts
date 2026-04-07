@@ -142,6 +142,8 @@ export interface BackendProduct {
   review_count: number;
   minimum_quantity: number;
   maximum_quantity: number;
+  allow_preorder?: boolean;
+  preorder_message?: string;
   is_active: boolean;
   is_personalized: boolean;
   is_customizable?: boolean;
@@ -219,6 +221,8 @@ export interface Product {
   variants?: ProductVariant[];
   minimumQuantity: number;
   maximumQuantity?: number;
+  allowPreorder?: boolean;
+  preorderMessage?: string;
   isPersonalized: boolean;
   isCustomizable?: boolean;
   customizationProductType?: "chopping-board" | "knife-handle" | "mug-lid" | "";
@@ -278,6 +282,8 @@ export function transformProduct(
       "variants" in backendProduct ? backendProduct.variants : undefined,
     minimumQuantity: backendProduct.minimum_quantity,
     maximumQuantity: backendProduct.maximum_quantity,
+    allowPreorder: Boolean(backendProduct.allow_preorder),
+    preorderMessage: backendProduct.preorder_message || undefined,
     isPersonalized: backendProduct.is_personalized,
     isCustomizable: backendProduct.is_customizable,
     customizationProductType: backendProduct.customization_product_type,
@@ -319,6 +325,11 @@ function transformAdminProduct(
     tags: backendProduct.tags || [],
     minimumQuantity: backendProduct.minimum_quantity || 1,
     maximumQuantity: backendProduct.maximum_quantity || 100,
+    allowPreorder: Boolean(backendProduct.allow_preorder),
+    preorderMessage:
+      typeof backendProduct.preorder_message === "string"
+        ? backendProduct.preorder_message
+        : "",
     isPersonalized: backendProduct.is_personalized || false,
     variantAttributes: Array.isArray(backendProduct.variant_attributes)
       ? backendProduct.variant_attributes
@@ -342,6 +353,9 @@ function transformCartItem(item: any): CartItemResponse {
   return {
     ...item,
     product_image: resolveBackendAssetUrl(item.product_image),
+    is_preorder: Boolean(item.is_preorder),
+    preorder_message:
+      typeof item.preorder_message === "string" ? item.preorder_message : "",
     unit_price: parseDecimal(item.unit_price),
     line_total: parseDecimal(item.line_total),
   };
@@ -508,6 +522,8 @@ export interface CartItemResponse {
   variant_info: string;
   is_available: boolean;
   available_stock: number;
+  is_preorder?: boolean;
+  preorder_message?: string;
   quantity: number;
   unit_price: number;
   line_total: number;
@@ -549,6 +565,9 @@ export interface OrderItemResponse {
   design_name: string;
   design_preview_url: string;
   design_payload: Record<string, unknown>;
+  is_preorder?: boolean;
+  preorder_message?: string;
+  preorder_queue_position?: number | null;
   has_review: boolean;
 }
 
@@ -573,6 +592,11 @@ export interface OrderResponse {
   shipping_full_address: string;
   payment_method: string;
   customer_notes: string;
+  has_preorder_items?: boolean;
+  preorder_items_count?: number;
+  in_stock_items_count?: number;
+  fulfillment_split?: "in_stock_only" | "preorder_only" | "mixed";
+  preorder_confirmation?: string;
   created_at: string;
   paid_at: string | null;
   shipped_at: string | null;

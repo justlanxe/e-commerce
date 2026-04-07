@@ -120,6 +120,16 @@ class Product(models.Model):
         validators=[MinValueValidator(1)],
         help_text="Maximum quantity allowed when adding this product to cart"
     )
+    allow_preorder = models.BooleanField(
+        default=False,
+        help_text="Allow cart checkout when inventory is depleted"
+    )
+    preorder_message = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text="Optional message shown when item is being pre-ordered"
+    )
 
     # Customization editor settings
     is_customizable = models.BooleanField(

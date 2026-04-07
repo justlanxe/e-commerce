@@ -46,6 +46,7 @@ class ProductAdmin(admin.ModelAdmin):
         'category',
         'base_price',
         'is_personalized',
+        'allow_preorder',
         'is_customizable',
         'customization_product_type',
         'customization_supports_3d',
@@ -57,6 +58,7 @@ class ProductAdmin(admin.ModelAdmin):
         'category',
         'is_active',
         'is_personalized',
+        'allow_preorder',
         'is_customizable',
         'customization_product_type',
         'customization_supports_3d',
@@ -81,7 +83,15 @@ class ProductAdmin(admin.ModelAdmin):
             'fields': ('rating', 'review_count')
         }),
         ('Status', {
-            'fields': ('is_active', 'in_stock', 'is_personalized', 'minimum_quantity', 'maximum_quantity')
+            'fields': (
+                'is_active',
+                'in_stock',
+                'is_personalized',
+                'minimum_quantity',
+                'maximum_quantity',
+                'allow_preorder',
+                'preorder_message',
+            )
         }),
         ('Customization Editor', {
             'fields': (

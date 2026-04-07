@@ -305,6 +305,12 @@ export function AdminLayout() {
         base_price: productData.price,
         image_url: productData.image || "",
         is_active: productData.status === "active",
+        minimum_quantity: productData.minimumQuantity,
+        maximum_quantity: productData.maximumQuantity,
+        allow_preorder: Boolean(productData.allowPreorder),
+        preorder_message: productData.allowPreorder
+          ? (productData.preorderMessage || "")
+          : "",
       });
       setProducts((prev) => [...prev, newProduct]);
       // Navigate back to products after successful creation
@@ -339,6 +345,10 @@ export function AdminLayout() {
         is_active: productData.status === "active",
         minimum_quantity: productData.minimumQuantity,
         maximum_quantity: productData.maximumQuantity,
+        allow_preorder: Boolean(productData.allowPreorder),
+        preorder_message: productData.allowPreorder
+          ? (productData.preorderMessage || "")
+          : "",
         variant_attributes: productData.variantAttributes,
       });
 

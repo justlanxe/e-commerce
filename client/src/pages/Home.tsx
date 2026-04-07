@@ -1131,7 +1131,7 @@ const Home: React.FC = () => {
                     : typeof stockLimit === "number" && stockLimit > 0 && stockLimit <= 3
                       ? `Low stock: only ${stockLimit} left`
                       : null;
-              const buttonTitle = isOutOfStock ? "Out of stock" : (statusText || "Add to cart");
+              const buttonTitle = isOutOfStock ? "Pre-order" : (statusText || "Add to cart");
 
               return (
                   <Link

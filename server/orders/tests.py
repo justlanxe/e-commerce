@@ -176,6 +176,104 @@ class CustomerFlowOrderTests(TestCase):
         self.assertIn(invalid_item.id, remaining_ids)
         self.assertNotIn(valid_item.id, remaining_ids)
 
+    def test_create_order_splits_in_stock_and_preorder_lines(self):
+        self.product.allow_preorder = True
+        self.product.preorder_message = "Ships in 7-10 business days"
+        self.product.save(update_fields=["allow_preorder", "preorder_message"])
+
+        self.variant_red.stock_quantity = 1
+        self.variant_red.is_available = True
+        self.variant_red.save(update_fields=["stock_quantity", "is_available"])
+
+        CartItem.objects.create(
+            cart=self.cart,
+            product=self.product,
+            variant=self.variant_red,
+            quantity=3,
+        )
+
+        response = self.client.post(
+            "/api/orders/",
+            {
+                "address_id": self.address.id,
+                "payment_method": "gcash",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertIn("preorder_confirmation", response.data)
+        self.assertTrue(response.data.get("has_preorder_items"))
+        self.assertEqual(response.data.get("preorder_items_count"), 2)
+        self.assertEqual(response.data.get("in_stock_items_count"), 1)
+
+        order = Order.objects.get(id=response.data["id"])
+        order_items = list(OrderItem.objects.filter(order=order).order_by("id"))
+        self.assertEqual(len(order_items), 2)
+
+        in_stock_item = next(item for item in order_items if not item.is_preorder)
+        preorder_item = next(item for item in order_items if item.is_preorder)
+
+        self.assertEqual(in_stock_item.quantity, 1)
+        self.assertEqual(preorder_item.quantity, 2)
+        self.assertEqual(preorder_item.preorder_queue_position, 1)
+        self.assertIn("Ships", preorder_item.preorder_message)
+
+        self.variant_red.refresh_from_db()
+        self.assertEqual(self.variant_red.stock_quantity, 0)
+
+    def test_preorder_queue_position_is_fcfs_by_created_order(self):
+        self.product.allow_preorder = True
+        self.product.preorder_message = "Backorder accepted"
+        self.product.save(update_fields=["allow_preorder", "preorder_message"])
+
+        self.variant_red.stock_quantity = 0
+        self.variant_red.is_available = False
+        self.variant_red.save(update_fields=["stock_quantity", "is_available"])
+
+        CartItem.objects.create(
+            cart=self.cart,
+            product=self.product,
+            variant=self.variant_red,
+            quantity=2,
+        )
+
+        first_response = self.client.post(
+            "/api/orders/",
+            {
+                "address_id": self.address.id,
+                "payment_method": "gcash",
+            },
+            format="json",
+        )
+        self.assertEqual(first_response.status_code, status.HTTP_201_CREATED)
+
+        CartItem.objects.create(
+            cart=self.cart,
+            product=self.product,
+            variant=self.variant_red,
+            quantity=1,
+        )
+
+        second_response = self.client.post(
+            "/api/orders/",
+            {
+                "address_id": self.address.id,
+                "payment_method": "gcash",
+            },
+            format="json",
+        )
+        self.assertEqual(second_response.status_code, status.HTTP_201_CREATED)
+
+        first_order = Order.objects.get(id=first_response.data["id"])
+        second_order = Order.objects.get(id=second_response.data["id"])
+
+        first_preorder = OrderItem.objects.get(order=first_order, is_preorder=True)
+        second_preorder = OrderItem.objects.get(order=second_order, is_preorder=True)
+
+        self.assertEqual(first_preorder.preorder_queue_position, 1)
+        self.assertEqual(second_preorder.preorder_queue_position, 3)
+
     def test_pay_now_updates_pending_order_to_paid(self):
         order = self._create_order(status="pending")
 
