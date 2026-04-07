@@ -1660,12 +1660,6 @@ const Product: React.FC = () => {
                         </div>
                       )}
 
-                      {/* Out of Stock Indicator */}
-                      {!relatedProduct.inStock && (
-                        <div className="absolute bottom-2 left-0 right-0 text-center text-red-500 text-sm font-bold tracking-wide drop-shadow-[0_0_10px_rgba(239,68,68,0.9)] z-10">
-                          Out of Stock
-                        </div>
-                      )}
                     </div>
                     <div className="p-4">
                       <h3 className="font-semibold mb-1 text-foreground group-hover:text-primary transition-colors duration-300 line-clamp-1">
