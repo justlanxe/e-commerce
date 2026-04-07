@@ -231,6 +231,8 @@ const Product: React.FC = () => {
   const [likingReviewId, setLikingReviewId] = useState<number | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [isAddingToCart, setIsAddingToCart] = useState(false);
+  const [showVariantValidationHint, setShowVariantValidationHint] =
+    useState(false);
 
   const getMinQuantity = (): number => {
     return Math.max(product?.minimumQuantity ?? 1, 1);
@@ -275,6 +277,7 @@ const Product: React.FC = () => {
   // Reset image to first when attributes change
   useEffect(() => {
     setSelectedImageIndex(0);
+    setShowVariantValidationHint(false);
   }, [selectedAttributes]);
 
   // Fetch product data
@@ -292,6 +295,7 @@ const Product: React.FC = () => {
 
         // Start with no preselected variant options; user can choose if needed.
         setSelectedAttributes({});
+        setShowVariantValidationHint(false);
 
         // Initialize quantity from product minimum.
         setQuantity(Math.max(data.minimumQuantity || 1, 1));
@@ -557,6 +561,7 @@ const Product: React.FC = () => {
 
   const hasValidVariantSelection = !hasVariantAttributes || Boolean(selectedVariant);
   const requiresOptionSelection = hasVariantAttributes && !hasCompleteAttributeSelection;
+  const shouldShowVariantWarnings = showVariantValidationHint && hasVariantAttributes;
 
   const selectedVariantInStock = selectedVariant
     ? selectedVariant.is_available && selectedVariant.stock_quantity > 0
@@ -635,9 +640,9 @@ const Product: React.FC = () => {
     ? null
     : loadingSavedDesignDetail
         ? "Loading selected design..."
-    : requiresOptionSelection
+    : shouldShowVariantWarnings && requiresOptionSelection
       ? "Required: select a color/option before adding to cart"
-    : hasVariantAttributes && hasCompleteAttributeSelection && !hasValidVariantSelection
+    : shouldShowVariantWarnings && hasCompleteAttributeSelection && !hasValidVariantSelection
         ? "Selected option combination is unavailable"
       : isPreorderMode
         ? product?.preorderMessage || "Available for pre-order"
@@ -1066,13 +1071,13 @@ const Product: React.FC = () => {
                 })}
                 </div>
 
-                {requiresOptionSelection && (
+                {shouldShowVariantWarnings && requiresOptionSelection && (
                   <p className="text-sm font-medium text-red-600 dark:text-red-400">
                     Required: Please select all options (for example Color) before adding to cart.
                   </p>
                 )}
 
-                {!requiresOptionSelection && !hasValidVariantSelection && (
+                {shouldShowVariantWarnings && !requiresOptionSelection && !hasValidVariantSelection && (
                   <p className="text-sm font-medium text-amber-600 dark:text-amber-400">
                     This option combination is not available. Try a different selection.
                   </p>
@@ -1288,11 +1293,13 @@ const Product: React.FC = () => {
                     }
 
                     if (requiresOptionSelection) {
+                      setShowVariantValidationHint(true);
                       addToast("Please choose all required product options.", "info");
                       return;
                     }
 
                     if (!hasValidVariantSelection) {
+                      setShowVariantValidationHint(true);
                       addToast("Selected option combination is unavailable.", "error");
                       return;
                     }
@@ -1368,6 +1375,7 @@ const Product: React.FC = () => {
                     try {
                       setIsAddingToCart(true);
                       await addToCart(itemToAdd);
+                      setShowVariantValidationHint(false);
                       addToast("Added to cart!", "success");
                     } catch (error: unknown) {
                       const backendMessage = (() => {

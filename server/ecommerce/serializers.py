@@ -88,6 +88,69 @@ class ProductVariantSerializer(serializers.ModelSerializer):
             normalized_attributes = ProductVariant.normalize_attributes(attributes)
             attrs['attributes'] = normalized_attributes
 
+            required_attribute_names = []
+            allowed_values_map = {}
+            for definition in (product.variant_attributes or []):
+                name = str(definition.get('name') or '').strip()
+                if not name or name in required_attribute_names:
+                    continue
+
+                required_attribute_names.append(name)
+                allowed_values_map[name] = {
+                    str(value).strip().lower()
+                    for value in (definition.get('values') or [])
+                    if str(value).strip()
+                }
+
+            missing_required = [
+                name
+                for name in required_attribute_names
+                if not str(normalized_attributes.get(name) or '').strip()
+            ]
+            if missing_required:
+                raise serializers.ValidationError(
+                    {
+                        'attributes': (
+                            'Please select a value for: '
+                            f"{', '.join(missing_required)}."
+                        )
+                    }
+                )
+
+            unexpected_attributes = [
+                name
+                for name in normalized_attributes.keys()
+                if name not in required_attribute_names
+            ]
+            if unexpected_attributes:
+                raise serializers.ValidationError(
+                    {
+                        'attributes': (
+                            'Unexpected attribute(s): '
+                            f"{', '.join(unexpected_attributes)}."
+                        )
+                    }
+                )
+
+            invalid_values = []
+            for name in required_attribute_names:
+                selected = str(normalized_attributes.get(name) or '').strip()
+                allowed_values = allowed_values_map.get(name, set())
+                if not selected or not allowed_values:
+                    continue
+                if selected.lower() not in allowed_values:
+                    invalid_values.append(f"{name} ({selected})")
+
+            if invalid_values:
+                raise serializers.ValidationError(
+                    {
+                        'attributes': (
+                            'Invalid selection for: '
+                            f"{', '.join(invalid_values)}."
+                        )
+                    }
+                )
+
             duplicate_qs = ProductVariant.objects.filter(
                 product=product,
                 attributes=normalized_attributes,
@@ -353,9 +416,43 @@ class ProductCreateSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         validated_data.pop('category_slug', None)
         image_urls = validated_data.pop('image_urls', None)
+        variant_attributes_payload = validated_data.get('variant_attributes')
+        variant_attributes_provided = 'variant_attributes' in validated_data
         
         # Update product fields
         product = super().update(instance, validated_data)
+
+        if variant_attributes_provided:
+            allowed_definitions = []
+            seen_names = set()
+
+            for definition in (variant_attributes_payload or []):
+                name = str(definition.get('name') or '').strip()
+                if not name or name in seen_names:
+                    continue
+
+                seen_names.add(name)
+                allowed_values = {
+                    str(value).strip().lower()
+                    for value in (definition.get('values') or [])
+                    if str(value).strip()
+                }
+                allowed_definitions.append((name, allowed_values))
+
+            for variant in product.variants.all():
+                normalized = ProductVariant.normalize_attributes(variant.attributes)
+                pruned = {}
+
+                for name, allowed_values in allowed_definitions:
+                    selected = str(normalized.get(name) or '').strip()
+                    if not selected:
+                        continue
+                    if allowed_values and selected.lower() not in allowed_values:
+                        continue
+                    pruned[name] = selected
+
+                if pruned != normalized:
+                    ProductVariant.objects.filter(pk=variant.pk).update(attributes=pruned)
         
         # Handle image updates if provided
         if image_urls is not None:

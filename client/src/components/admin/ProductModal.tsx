@@ -48,6 +48,36 @@ const normalizeVariant = (raw: any): VariantRow => ({
 const normalizeAttributeValues = (values: string[] = []) =>
   Array.from(new Set(values.filter(Boolean)));
 
+const pruneAttributesToDefinitions = (
+  attributes: Record<string, string> | undefined,
+  definitions: Array<{ name: string; values: string[] }>,
+): Record<string, string> => {
+  const source = attributes || {};
+  const pruned: Record<string, string> = {};
+
+  definitions.forEach((definition) => {
+    const name = String(definition.name || "").trim();
+    if (!name) return;
+
+    const selected = String(source[name] || "").trim();
+    if (!selected) return;
+
+    const allowedValues = new Set(
+      normalizeAttributeValues(definition.values).map((value) =>
+        value.toLowerCase(),
+      ),
+    );
+
+    if (allowedValues.size > 0 && !allowedValues.has(selected.toLowerCase())) {
+      return;
+    }
+
+    pruned[name] = selected;
+  });
+
+  return pruned;
+};
+
 const inferVariantAttributesFromVariants = (
   variants: Array<{
     attributes: Record<string, string>;
@@ -170,6 +200,9 @@ export function ProductModal({
   const hasSingleVariant = variants.length === 1;
   const activeVariantAttributes =
     variantAttributes.filter((a) => a.name && a.values.length > 0);
+  const visibleAttributeNames = new Set(
+    activeVariantAttributes.map((attribute) => attribute.name),
+  );
 
   const isColorOrSizeAttribute = (name: string) => {
     const normalized = name.trim().toLowerCase();
@@ -180,6 +213,13 @@ export function ProductModal({
     attributes: Record<string, string> | undefined,
     name: string,
   ) => Boolean(String(attributes?.[name] || "").trim());
+
+  const getMissingRequiredAttributes = (
+    attributes: Record<string, string> | undefined,
+  ) =>
+    activeVariantAttributes
+      .map((attr) => attr.name)
+      .filter((name) => !hasSelectedAttributeValue(attributes, name));
 
   const resolveCategoryOption = useCallback(
     (rawValue: string) => {
@@ -441,6 +481,15 @@ export function ProductModal({
       await api.patch(`/products/${product.id}/`, {
         variant_attributes: validAttributes,
       });
+      setVariants((prev) =>
+        prev.map((variant) => ({
+          ...variant,
+          attributes: pruneAttributesToDefinitions(
+            variant.attributes,
+            validAttributes,
+          ),
+        })),
+      );
       addToast("Variant attributes saved successfully", "success");
     } catch (err) {
       console.error("Failed to save attributes:", err);
@@ -632,6 +681,17 @@ export function ProductModal({
   const handleSaveVariantEdit = async (variantId: number) => {
     if (!product) return;
 
+    const missingAttributes = getMissingRequiredAttributes(
+      editVariantData.attributes,
+    );
+    if (missingAttributes.length > 0) {
+      addToast(
+        `Please select values for: ${missingAttributes.join(", ")}`,
+        "error",
+      );
+      return;
+    }
+
     setSavingVariant(true);
     try {
       const basePrice = Number(product.price ?? 0) || 0;
@@ -710,15 +770,16 @@ export function ProductModal({
   const handleSaveNewVariant = async () => {
     if (!product) return;
 
-    // Validate all attributes are selected
+    // Validate all required attributes are selected.
     const requiredAttributes = activeVariantAttributes;
     const selectedAttributes = newVariantData.attributes || {};
-    
-    for (const attr of requiredAttributes) {
-      if (!selectedAttributes[attr.name]) {
-        addToast(`Please select a value for ${attr.name}`, "error");
-        return;
-      }
+    const missingAttributes = getMissingRequiredAttributes(selectedAttributes);
+    if (missingAttributes.length > 0) {
+      addToast(
+        `Please select values for: ${missingAttributes.join(", ")}`,
+        "error",
+      );
+      return;
     }
 
     // Check for duplicate combination
@@ -895,9 +956,9 @@ export function ProductModal({
 
   return (
     <div className="fixed inset-0 !m-0 bg-black/60 backdrop-blur-md flex items-center justify-center z-50 p-4">
-      <div className="bg-card rounded-2xl border border-border shadow-2xl w-full max-w-3xl max-h-[95vh] overflow-y-auto">
+      <div className="bg-card rounded-2xl border border-border shadow-2xl w-full max-w-4xl max-h-[94vh] overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="flex items-start justify-between p-8 border-b border-border bg-gradient-to-r from-primary/5 to-transparent">
+        <div className="flex items-start justify-between p-6 md:p-8 border-b border-border bg-gradient-to-r from-primary/5 to-transparent shrink-0">
           <div className="space-y-1">
             <h2 className="text-2xl font-bold text-foreground">
               {mode === "add" && "Add New Product"}
@@ -921,7 +982,8 @@ export function ProductModal({
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-6">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="flex-1 min-h-0 overflow-y-auto p-5 md:p-6 space-y-6">
           {/* Basic Information */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -1482,7 +1544,7 @@ export function ProductModal({
                 <div className="space-y-3">
                   {/* Variants List */}
                   <div className="space-y-2">
-                    <div className="max-h-96 overflow-y-auto space-y-2">
+                    <div className="max-h-[42vh] md:max-h-[50vh] overflow-y-auto pr-1 space-y-2">
                       {Array.isArray(variants) && variants.map((variant) => (
                         <div
                           key={variant.id}
@@ -1692,16 +1754,20 @@ export function ProductModal({
                                     {variant.sku}
                                   </p>
                                   <div className="flex flex-wrap gap-1 mt-1">
-                                    {Object.entries(variant.attributes || {}).map(
-                                      ([key, value]) => (
+                                    {Object.entries(variant.attributes || {})
+                                      .filter(
+                                        ([key, value]) =>
+                                          visibleAttributeNames.has(String(key || "").trim()) &&
+                                          Boolean(String(value || "").trim()),
+                                      )
+                                      .map(([key, value]) => (
                                         <span
                                           key={key}
                                           className="text-xs bg-background px-2 py-0.5 rounded border border-border"
                                         >
                                           {key}: <span className="font-medium">{value}</span>
                                         </span>
-                                      )
-                                    )}
+                                      ))}
                                   </div>
                                 </div>
                                 <div className="flex items-center gap-2">
@@ -2107,8 +2173,10 @@ export function ProductModal({
             </div>
           )}
 
+          </div>
+
           {/* Action Buttons */}
-          <div className="flex justify-end gap-3 pt-4">
+          <div className="flex justify-end gap-3 p-5 md:p-6 border-t border-border bg-card shrink-0">
             <button
               type="button"
               onClick={onClose}

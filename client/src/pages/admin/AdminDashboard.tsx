@@ -788,14 +788,12 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
             setActiveModal(null);
           }
         }}
-        onWheel={(e) => e.preventDefault()} // Prevent scroll events from propagating
-        onTouchMove={(e) => e.preventDefault()} // Prevent touch scroll on mobile
       >
         <div
-          className="bg-card rounded-2xl border border-border shadow-2xl w-full max-w-2xl max-h-[80vh] overflow-hidden"
+          className="bg-card rounded-2xl border border-border shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col"
           onClick={(e) => e.stopPropagation()} // Prevent modal from closing when clicking inside
         >
-          <div className="flex items-center justify-between p-6 border-b border-border">
+          <div className="flex items-center justify-between p-6 border-b border-border shrink-0">
             <div className="flex items-center gap-3">
               <div className="size-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
                 {modalContent.icon}
@@ -813,7 +811,7 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
               <X className="w-4 h-4" />
             </button>
           </div>
-          <div className="p-6">{modalContent.content}</div>
+          <div className="min-h-0 overflow-y-auto p-6 pb-8">{modalContent.content}</div>
         </div>
       </div>
     );

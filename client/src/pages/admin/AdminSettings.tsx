@@ -6,7 +6,6 @@ import {
   CreditCard,
   Shield,
   Bell,
-  Palette,
   Save,
   X,
   Edit,
@@ -317,14 +316,6 @@ export default function AdminSettings() {
       icon: Bell,
       color: "text-amber-600",
       bgColor: "bg-amber-100 dark:bg-amber-900/20",
-    },
-    {
-      id: "appearance",
-      title: "Appearance",
-      description: "Customize the look and feel of your admin panel",
-      icon: Palette,
-      color: "text-pink-600",
-      bgColor: "bg-pink-100 dark:bg-pink-900/20",
     },
     {
       id: "hero",
