@@ -31,6 +31,12 @@ const defaultFormData: ProductFormData = {
   status: "active",
   sku: "",
   tags: [],
+  isCustomizable: false,
+  customizationProductType: "",
+  customizationDisplayName: "",
+  customizationPreviewImageUrl: "",
+  customizationSupports3d: false,
+  customization3dModelUrl: "",
 };
 
 export function ProductModal({
@@ -92,6 +98,7 @@ export function ProductModal({
   });
 
   const [savingVariant, setSavingVariant] = useState(false);
+  const [uploadingProductModel, setUploadingProductModel] = useState(false);
 
   // Variant attribute editing state
   const [variantAttributes, setVariantAttributes] = useState<VariantAttribute[]>([]);
@@ -148,18 +155,24 @@ export function ProductModal({
     if (isOpen) {
       if (product && (mode === "edit" || mode === "view")) {
         setFormData({
-          name: product.name,
-          description: product.description,
-          category: product.category,
-          price: product.price,
-          stock: product.stock,
-          minimumQuantity: product.minimumQuantity || 1,
-          maximumQuantity: product.maximumQuantity || 100,
-          image: product.image,
-          images: product.images,
+          name: String(product.name || ""),
+          description: String(product.description || ""),
+          category: String(product.category || ""),
+          price: Number(product.price || 0),
+          stock: Number(product.stock || 0),
+          minimumQuantity: Math.max(1, Number(product.minimumQuantity || 1)),
+          maximumQuantity: Math.max(1, Number(product.maximumQuantity || 100)),
+          image: product.image || "",
+          images: Array.isArray(product.images) ? product.images : [],
           status: product.status,
-          sku: product.sku,
-          tags: product.tags,
+          sku: product.sku || "",
+          tags: Array.isArray(product.tags) ? product.tags : [],
+          isCustomizable: Boolean(product.isCustomizable),
+          customizationProductType: product.customizationProductType || "",
+          customizationDisplayName: String(product.customizationDisplayName || ""),
+          customizationPreviewImageUrl: String(product.customizationPreviewImageUrl || ""),
+          customizationSupports3d: Boolean(product.customizationSupports3d),
+          customization3dModelUrl: String(product.customization3dModelUrl || ""),
         });
         // Set image URLs from existing images or use primary image
         if (product.images && product.images.length > 0) {
@@ -325,6 +338,11 @@ export function ProductModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (mode !== "view") {
+      if (formData.customizationSupports3d && !String(formData.customization3dModelUrl || "").trim()) {
+        addToast("Provide a 3D model URL when 3D preview is enabled.", "error");
+        return;
+      }
+
       // Product inventory is variant-based. For edit mode, sync stock field to variant stock.
       if (mode === "edit" && product) {
         const nextStock = Number.isFinite(formData.stock)
@@ -417,6 +435,26 @@ export function ProductModal({
     }
   };
 
+  const handleUploadProductModel = async (file: File) => {
+    setUploadingProductModel(true);
+    try {
+      const response = await apiService.uploadProductAsset(file, "model");
+      const nextUrl = response.model_url || response.asset_url;
+      setFormData((prev) => ({
+        ...prev,
+        isCustomizable: true,
+        customizationSupports3d: true,
+        customization3dModelUrl: nextUrl,
+      }));
+      addToast("3D model uploaded", "success");
+    } catch (error) {
+      console.error("Failed to upload 3D model:", error);
+      addToast("Failed to upload 3D model", "error");
+    } finally {
+      setUploadingProductModel(false);
+    }
+  };
+
   // SKU generation function
   const generateSKU = (categorySlug: string): string => {
     // Find the category to get its name
@@ -465,12 +503,12 @@ export function ProductModal({
       };
       const response = await api.patch(`/variants/${variantId}/`, payload);
       const updated = response.data;
-      
+
       // Update local variants array
       setVariants((prev) =>
         prev.map((v) => (v.id === variantId ? updated : v))
       );
-      
+
       addToast("Variant updated successfully", "success");
       handleCancelVariantEdit();
     } catch (err: unknown) {
@@ -821,6 +859,69 @@ export function ProductModal({
             </div>
           </div>
 
+          <div className="space-y-3 rounded-lg border border-border/60 p-4">
+            <label className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
+              <input
+                type="checkbox"
+                checked={Boolean(formData.customizationSupports3d)}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    isCustomizable: e.target.checked ? true : prev.isCustomizable,
+                    customizationSupports3d: e.target.checked,
+                    customization3dModelUrl: e.target.checked
+                      ? (prev.customization3dModelUrl || "")
+                      : "",
+                  }))
+                }
+                disabled={isReadOnly}
+                className="h-4 w-4 rounded border-input"
+              />
+              Enable 3D preview in editor
+            </label>
+
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                3D Model URL
+              </label>
+              {!isReadOnly && formData.customizationSupports3d && (
+                <div className="mb-2">
+                  <label className="inline-flex cursor-pointer items-center rounded-lg border border-input px-3 py-2 text-xs hover:bg-muted transition-colors">
+                    {uploadingProductModel ? "Uploading model..." : "Upload .glb/.gltf"}
+                    <input
+                      type="file"
+                      accept=".glb,.gltf,model/gltf-binary,model/gltf+json"
+                      className="hidden"
+                      disabled={uploadingProductModel}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          void handleUploadProductModel(file);
+                        }
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                </div>
+              )}
+              <input
+                type="url"
+                value={formData.customization3dModelUrl || ""}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    customization3dModelUrl: e.target.value,
+                  }))
+                }
+                className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                readOnly={isReadOnly || !formData.customizationSupports3d}
+                placeholder="https://.../model.glb"
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                Upload a model file or paste a direct URL used by the custom editor.
+              </p>
+            </div>
+          </div>
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
@@ -1545,6 +1646,22 @@ export function ProductModal({
                   </p>
                   <p className="text-lg font-semibold text-foreground">
                     {new Date(product.updatedAt).toLocaleDateString()}
+                  </p>
+                </div>
+                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
+                  <p className="text-sm font-medium text-muted-foreground mb-1">
+                    3D Preview
+                  </p>
+                  <p className="text-lg font-semibold text-foreground">
+                    {product.customizationSupports3d ? "Enabled" : "Disabled"}
+                  </p>
+                </div>
+                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
+                  <p className="text-sm font-medium text-muted-foreground mb-1">
+                    3D Model URL
+                  </p>
+                  <p className="text-sm font-semibold text-foreground break-all">
+                    {product.customization3dModelUrl || "--"}
                   </p>
                 </div>
               </div>

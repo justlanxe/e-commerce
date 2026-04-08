@@ -319,6 +319,15 @@ export function AdminLayout() {
         minimum_quantity: productData.minimumQuantity,
         maximum_quantity: productData.maximumQuantity,
         variant_attributes: productData.variantAttributes,
+        is_customizable: Boolean(productData.isCustomizable),
+        customization_product_type: productData.customizationProductType || undefined,
+        customization_display_name: productData.customizationDisplayName || "",
+        customization_preview_image_url:
+          productData.customizationPreviewImageUrl || "",
+        customization_supports_3d: Boolean(productData.customizationSupports3d),
+        customization_3d_model_url: productData.customizationSupports3d
+          ? (productData.customization3dModelUrl || "")
+          : "",
       });
 
       const desiredStock = Number(productData.stock);

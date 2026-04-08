@@ -288,6 +288,27 @@ function transformAdminProduct(
     minimumQuantity: backendProduct.minimum_quantity || 1,
     maximumQuantity: backendProduct.maximum_quantity || 100,
     isPersonalized: backendProduct.is_personalized || false,
+    isCustomizable: Boolean(backendProduct.is_customizable),
+    customizationProductType: backendProduct.customization_product_type || "",
+    customizationDisplayName:
+      typeof backendProduct.customization_display_name === "string"
+        ? backendProduct.customization_display_name
+        : "",
+    customizationPreviewImageUrl:
+      typeof backendProduct.customization_preview_image_url === "string"
+        ? backendProduct.customization_preview_image_url
+        : "",
+    customizationSupports3d: Boolean(backendProduct.customization_supports_3d),
+    customization3dModelUrl:
+      typeof backendProduct.customization_3d_model_url === "string"
+        ? backendProduct.customization_3d_model_url
+        : "",
+    variantAttributes: Array.isArray(backendProduct.variant_attributes)
+      ? backendProduct.variant_attributes
+      : undefined,
+    variants: Array.isArray(backendProduct.variants)
+      ? backendProduct.variants
+      : undefined,
   };
 }
 
@@ -871,6 +892,10 @@ export const apiService = {
     last_name?: string;
     photo_url?: string;
     avatar_url?: string;
+    uploaded_fonts?: Array<{
+      name: string;
+      source: string;
+    }>;
   }): Promise<unknown> => {
     const response = await api.patch("/auth/profile/", data);
     return response.data;
@@ -880,6 +905,37 @@ export const apiService = {
     const formData = new FormData();
     formData.append("avatar", file);
     const response = await api.post("/auth/profile/avatar/", formData, {
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
+    });
+    return response.data;
+  },
+
+  uploadVariantImage: async (file: File): Promise<{ image_url: string }> => {
+    const formData = new FormData();
+    formData.append("image", file);
+    const response = await api.post("/variants/upload-image/", formData, {
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
+    });
+    return response.data;
+  },
+
+  uploadProductAsset: async (
+    file: File,
+    assetType: "image" | "model" = "image",
+  ): Promise<{
+    asset_url: string;
+    asset_type: "image" | "model";
+    image_url?: string;
+    model_url?: string;
+  }> => {
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("asset_type", assetType);
+    const response = await api.post("/products/upload-asset/", formData, {
       headers: {
         "Content-Type": "multipart/form-data",
       },

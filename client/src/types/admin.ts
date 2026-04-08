@@ -48,6 +48,12 @@ export interface Product {
   updatedAt: string;
   tags: string[];
   isPersonalized?: boolean;
+  isCustomizable?: boolean;
+  customizationProductType?: "chopping-board" | "knife-handle" | "mug-lid" | "";
+  customizationDisplayName?: string;
+  customizationPreviewImageUrl?: string;
+  customizationSupports3d?: boolean;
+  customization3dModelUrl?: string;
   variantAttributes?: Array<{ name: string; values: string[] }>;
   variants?: Array<{
     id: number;
