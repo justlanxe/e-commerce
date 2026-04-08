@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Spinner } from "../../components/ui/Loading";
@@ -57,8 +56,6 @@ const getNextDisplayOrder = (items: Category[]): number => {
 };
 
 const AllCategoriesPage = () => {
-  const navigate = useNavigate();
-
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -402,9 +399,6 @@ const AllCategoriesPage = () => {
           <Button variant="default" onClick={handleAddClick}>
             <Plus className="mr-2 h-4 w-4" />
             Add Category
-          </Button>
-          <Button variant="ghost" onClick={() => navigate("/")}>
-            View Store
           </Button>
         </div>
       </div>

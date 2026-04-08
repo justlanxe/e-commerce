@@ -338,6 +338,40 @@ class ProductViewSet(viewsets.ModelViewSet):
 
         return queryset
 
+    @action(detail=False, methods=['post'], url_path='upload-image')
+    def upload_image(self, request):
+        """Upload a product image and return a public URL."""
+        image = request.FILES.get('image')
+        if not image:
+            return Response(
+                {'error': 'No image file uploaded.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        content_type = getattr(image, 'content_type', '') or ''
+        if not content_type.startswith('image/'):
+            return Response(
+                {'error': 'Only image uploads are allowed.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        max_size = 10 * 1024 * 1024
+        if image.size > max_size:
+            return Response(
+                {'error': 'Image must be 10MB or smaller.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        original_name = getattr(image, 'name', 'product-image')
+        safe_name = slugify(original_name.rsplit('.', 1)[0]) or 'product-image'
+        extension = original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else 'jpg'
+        filename = f"products/{uuid.uuid4().hex}-{safe_name}.{extension}"
+
+        saved_path = default_storage.save(filename, image)
+        image_url = request.build_absolute_uri(default_storage.url(saved_path))
+
+        return Response({'image_url': image_url}, status=status.HTTP_201_CREATED)
+
     @action(detail=False, methods=['get'], url_path='customizable', permission_classes=[AllowAny])
     def customizable(self, request):
         """Return active products enabled for customization editor."""

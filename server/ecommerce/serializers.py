@@ -235,13 +235,22 @@ class ProductListSerializer(serializers.ModelSerializer):
         return sum(variant.stock_quantity for variant in obj.variants.all())
     
     def get_total_sold(self, obj):
-        """Calculate total units sold from delivered orders"""
+        """Calculate total units from checkout-created orders."""
         from orders.models import OrderItem
         from django.db.models import Sum
         
+        checkout_statuses = [
+            'pending',
+            'confirmed',
+            'paid',
+            'processing',
+            'shipped',
+            'delivered',
+        ]
+
         total = OrderItem.objects.filter(
             product=obj,
-            order__status='delivered'
+            order__status__in=checkout_statuses,
         ).aggregate(total=Sum('quantity'))['total']
         
         return total or 0
@@ -512,13 +521,22 @@ class ProductDetailSerializer(serializers.ModelSerializer):
         ]
     
     def get_total_sold(self, obj):
-        """Calculate total units sold from delivered orders"""
+        """Calculate total units from checkout-created orders."""
         from orders.models import OrderItem
         from django.db.models import Sum
         
+        checkout_statuses = [
+            'pending',
+            'confirmed',
+            'paid',
+            'processing',
+            'shipped',
+            'delivered',
+        ]
+
         total = OrderItem.objects.filter(
             product=obj,
-            order__status='delivered'
+            order__status__in=checkout_statuses,
         ).aggregate(total=Sum('quantity'))['total']
         
         return total or 0

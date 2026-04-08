@@ -310,7 +310,7 @@ const Category: React.FC = () => {
             </div>
 
             {/* Product Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+            <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-3 gap-8">
               {loading ? (
                 // Loading skeletons
                 [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
@@ -527,7 +527,7 @@ const Category: React.FC = () => {
                   );
                 })
               ) : (
-                <div className="col-span-3 flex flex-col items-center justify-center py-20 text-center">
+                <div className="col-span-full flex flex-col items-center justify-center py-20 text-center">
                   <div className="size-20 rounded-full bg-muted/50 flex items-center justify-center mb-5">
                     <svg
                       className="size-9 text-muted-foreground"

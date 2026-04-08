@@ -25,8 +25,17 @@ interface Product {
   is_personalized?: boolean;
   variant_count?: number;
   variants?: ProductVariant[];
+  images?: ProductImage[];
   created_at?: string;
   updated_at?: string;
+}
+
+interface ProductImage {
+  id: number;
+  url: string;
+  alt_text?: string;
+  is_primary: boolean;
+  display_order: number;
 }
 
 interface ProductVariant {
@@ -123,6 +132,10 @@ const AllProductsPage = () => {
 
   const [editingProductId, setEditingProductId] = useState<number | null>(null);
   const [editFormData, setEditFormData] = useState<Partial<Product>>({});
+  const [editImageUrls, setEditImageUrls] = useState<string[]>([""]);
+  const [uploadingProductImageId, setUploadingProductImageId] = useState<
+    number | null
+  >(null);
 
   const [editingVariantId, setEditingVariantId] = useState<number | null>(null);
   const [editVariantData, setEditVariantData] = useState<
@@ -297,7 +310,34 @@ const AllProductsPage = () => {
     }
   };
 
+  const normalizeImageUrls = (urls: string[]) =>
+    Array.from(
+      new Set(
+        urls
+          .map((url) => url.trim())
+          .filter(Boolean),
+      ),
+    );
+
+  const getProductImageUrls = (product: Product): string[] => {
+    if (Array.isArray(product.images) && product.images.length > 0) {
+      return [...product.images]
+        .sort((a, b) => {
+          if (a.is_primary === b.is_primary) {
+            return (a.display_order ?? 9999) - (b.display_order ?? 9999);
+          }
+          return a.is_primary ? -1 : 1;
+        })
+        .map((image) => String(image.url || "").trim())
+        .filter(Boolean);
+    }
+
+    return product.image_url ? [product.image_url] : [];
+  };
+
   const handleEditClick = (product: Product) => {
+    const initialImageUrls = getProductImageUrls(product);
+
     setEditingProductId(product.id);
     setEditFormData({
       name: product.name,
@@ -305,11 +345,81 @@ const AllProductsPage = () => {
       base_price: product.base_price ?? product.price,
       is_active: product.is_active,
     });
+    setEditImageUrls(initialImageUrls.length > 0 ? initialImageUrls : [""]);
   };
 
   const handleCancelEdit = () => {
     setEditingProductId(null);
     setEditFormData({});
+    setEditImageUrls([""]);
+    setUploadingProductImageId(null);
+  };
+
+  const handleEditImageUrlChange = (index: number, value: string) => {
+    setEditImageUrls((prev) => {
+      const next = [...prev];
+      next[index] = value;
+      return next;
+    });
+  };
+
+  const handleAddEditImageField = () => {
+    setEditImageUrls((prev) => [...prev, ""]);
+  };
+
+  const handleRemoveEditImage = (index: number) => {
+    setEditImageUrls((prev) => {
+      const next = prev.filter((_, i) => i !== index);
+      return next.length > 0 ? next : [""];
+    });
+  };
+
+  const handleSetPrimaryEditImage = (index: number) => {
+    if (index <= 0) return;
+
+    setEditImageUrls((prev) => {
+      if (index >= prev.length) return prev;
+      const next = [...prev];
+      const [selected] = next.splice(index, 1);
+      next.unshift(selected);
+      return next;
+    });
+  };
+
+  const handleUploadProductImages = async (
+    productId: number,
+    files: FileList | null,
+  ) => {
+    if (!files || files.length === 0) return;
+
+    setUploadingProductImageId(productId);
+    setError(null);
+
+    try {
+      const uploaded = await Promise.all(
+        Array.from(files).map((file) => apiService.uploadProductImage(file)),
+      );
+
+      const uploadedUrls = uploaded
+        .map((item) => String(item.image_url || "").trim())
+        .filter(Boolean);
+
+      setEditImageUrls((prev) => {
+        const merged = [...prev, ...uploadedUrls];
+        const normalized = normalizeImageUrls(merged);
+        return normalized.length > 0 ? normalized : [""];
+      });
+      setSuccess(
+        `${uploadedUrls.length} image${uploadedUrls.length > 1 ? "s" : ""} uploaded`,
+      );
+    } catch (err: unknown) {
+      console.error("Failed to upload product image", err);
+      setError("Could not upload one or more images.");
+    } finally {
+      setUploadingProductImageId((current) =>
+        current === productId ? null : current,
+      );
+    }
   };
 
   const handleSaveEdit = async (productId: number) => {
@@ -318,11 +428,15 @@ const AllProductsPage = () => {
 
       if (editFormData.name !== undefined) payload.name = editFormData.name;
       if (editFormData.category !== undefined)
-        payload.category = editFormData.category;
+        payload.category_slug = editFormData.category;
       if (editFormData.base_price !== undefined)
         payload.base_price = editFormData.base_price;
       if (editFormData.is_active !== undefined)
         payload.is_active = editFormData.is_active;
+
+      const validImageUrls = normalizeImageUrls(editImageUrls);
+      payload.image_urls = validImageUrls;
+      payload.image_url = validImageUrls[0] || "";
 
       const response = await api.patch(`/products/${productId}/`, payload);
       const updated = response.data as Product;
@@ -720,17 +834,25 @@ const AllProductsPage = () => {
                           />
                         </td>
                         <td className="px-4 py-3">
-                          {product.image_url ? (
-                            <img
-                              src={product.image_url}
-                              alt={product.name}
-                              className="h-12 w-12 rounded-md object-cover"
-                            />
-                          ) : (
-                            <div className="flex h-12 w-12 items-center justify-center rounded-md bg-muted text-[10px] text-muted-foreground">
-                              No image
-                            </div>
-                          )}
+                          {(() => {
+                            const validEditImages = normalizeImageUrls(editImageUrls);
+                            const previewImage =
+                              isEditing && validEditImages.length > 0
+                                ? validEditImages[0]
+                                : product.image_url;
+
+                            return previewImage ? (
+                              <img
+                                src={previewImage}
+                                alt={product.name}
+                                className="h-12 w-12 rounded-md object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-12 w-12 items-center justify-center rounded-md bg-muted text-[10px] text-muted-foreground">
+                                No image
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="px-4 py-3">
                           {isEditing ? (
@@ -908,6 +1030,119 @@ const AllProductsPage = () => {
                           )}
                         </td>
                       </tr>
+
+                      {isEditing ? (
+                        <tr>
+                          <td colSpan={8} className="bg-amber-50 px-4 pb-4">
+                            <div className="rounded-lg border border-amber-200/70 bg-amber-50/70 p-4 space-y-4">
+                              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                <div>
+                                  <p className="text-sm font-semibold text-foreground">
+                                    Product Images
+                                  </p>
+                                  <p className="text-xs text-muted-foreground">
+                                    Upload image files or paste URLs. The first image is the primary image.
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <label className="inline-flex cursor-pointer items-center rounded-md border border-input bg-background px-3 py-2 text-xs font-medium text-foreground hover:bg-muted">
+                                    Upload files
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      multiple
+                                      className="hidden"
+                                      onChange={(event) => {
+                                        void handleUploadProductImages(
+                                          product.id,
+                                          event.target.files,
+                                        );
+                                        event.currentTarget.value = "";
+                                      }}
+                                    />
+                                  </label>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={handleAddEditImageField}
+                                  >
+                                    + Add URL
+                                  </Button>
+                                </div>
+                              </div>
+
+                              {uploadingProductImageId === product.id ? (
+                                <div className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                                  <Spinner size="sm" />
+                                  Uploading image files...
+                                </div>
+                              ) : null}
+
+                              <div className="space-y-2">
+                                {editImageUrls.map((url, index) => {
+                                  const normalizedUrl = url.trim();
+                                  return (
+                                    <div
+                                      key={`edit-image-${index}`}
+                                      className="rounded-md border border-border/70 bg-background p-3"
+                                    >
+                                      <div className="grid gap-3 md:grid-cols-[auto_1fr_auto] md:items-center">
+                                        <div className="h-12 w-12 rounded border border-border/70 bg-muted overflow-hidden">
+                                          {normalizedUrl ? (
+                                            <img
+                                              src={normalizedUrl}
+                                              alt={`Product image ${index + 1}`}
+                                              className="h-full w-full object-cover"
+                                            />
+                                          ) : (
+                                            <div className="h-full w-full flex items-center justify-center text-[10px] text-muted-foreground">
+                                              Preview
+                                            </div>
+                                          )}
+                                        </div>
+
+                                        <Input
+                                          type="url"
+                                          value={url}
+                                          onChange={(e) =>
+                                            handleEditImageUrlChange(index, e.target.value)
+                                          }
+                                          placeholder="https://example.com/image.jpg"
+                                        />
+
+                                        <div className="flex items-center gap-2 justify-end">
+                                          {index === 0 ? (
+                                            <span className="inline-flex rounded-full bg-primary/10 px-2 py-1 text-[10px] font-semibold text-primary">
+                                              Primary
+                                            </span>
+                                          ) : (
+                                            <Button
+                                              size="sm"
+                                              variant="outline"
+                                              onClick={() =>
+                                                handleSetPrimaryEditImage(index)
+                                              }
+                                            >
+                                              Set Primary
+                                            </Button>
+                                          )}
+                                          <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            onClick={() => handleRemoveEditImage(index)}
+                                          >
+                                            Remove
+                                          </Button>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      ) : null}
 
                       {isExpanded ? (
                         <tr>
