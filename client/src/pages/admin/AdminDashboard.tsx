@@ -11,6 +11,7 @@ import {
 import { StatCard } from "../../components/admin/StatCard";
 import { SalesChart } from "../../components/admin/SalesChart";
 import { RecentActivityTable } from "../../components/admin/RecentActivityTable";
+import { Button } from "../../components/ui/button";
 import { apiService } from "../../services/api";
 import type { AdminOrderResponse } from "../../services/api";
 import type {
@@ -831,11 +832,20 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold text-foreground">Dashboard</h1>
-        <p className="text-muted-foreground">
-          Welcome back! Here's what's happening with your store.
-        </p>
+      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+        <div>
+          <h1 className="text-3xl font-bold text-foreground">Dashboard</h1>
+          <p className="text-muted-foreground">
+            Welcome back! Here's what's happening with your store.
+          </p>
+        </div>
+        <Button
+          variant="ghost"
+          className="self-start"
+          onClick={() => navigate("/")}
+        >
+          View Store
+        </Button>
       </div>
 
       {/* Stats Grid */}

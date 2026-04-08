@@ -1088,6 +1088,17 @@ export const apiService = {
     return response.data;
   },
 
+  uploadProductImage: async (file: File): Promise<{ image_url: string }> => {
+    const formData = new FormData();
+    formData.append("image", file);
+    const response = await api.post("/products/upload-image/", formData, {
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
+    });
+    return response.data;
+  },
+
   // Request password reset email
   requestPasswordReset: async (email: string): Promise<void> => {
     await api.post("/auth/password-reset/", { email });

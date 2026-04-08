@@ -137,6 +137,7 @@ export function ProductModal({
 }: ProductModalProps) {
   const [formData, setFormData] = useState<ProductFormData>(defaultFormData);
   const [imageUrls, setImageUrls] = useState<string[]>([""]);
+  const [uploadingProductImage, setUploadingProductImage] = useState(false);
 
   const [newTag, setNewTag] = useState("");
   const [categories, setCategories] = useState<
@@ -597,6 +598,17 @@ export function ProductModal({
     setImageUrls(newUrls);
   };
 
+  const setPrimaryImageUrl = (index: number) => {
+    if (index <= 0 || index >= imageUrls.length) return;
+
+    setImageUrls((prev) => {
+      const next = [...prev];
+      const [selected] = next.splice(index, 1);
+      next.unshift(selected);
+      return next;
+    });
+  };
+
   const addImageUrl = () => {
     setImageUrls([...imageUrls, ""]);
   };
@@ -606,6 +618,44 @@ export function ProductModal({
       setImageUrls(imageUrls.filter((_, i) => i !== index));
     } else {
       setImageUrls([""]);
+    }
+  };
+
+  const handleUploadProductImage = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+
+    setUploadingProductImage(true);
+    try {
+      const uploaded = await Promise.all(
+        Array.from(files).map((file) => apiService.uploadProductImage(file)),
+      );
+
+      const uploadedUrls = uploaded
+        .map((item) => String(item.image_url || "").trim())
+        .filter(Boolean);
+
+      if (uploadedUrls.length === 0) {
+        addToast("No valid image URL returned from upload", "error");
+        return;
+      }
+
+      setImageUrls((prev) => {
+        const merged = [...prev, ...uploadedUrls]
+          .map((url) => String(url || "").trim())
+          .filter(Boolean);
+        const unique = Array.from(new Set(merged));
+        return unique.length > 0 ? unique : [""];
+      });
+
+      addToast(
+        `${uploadedUrls.length} image${uploadedUrls.length > 1 ? "s" : ""} uploaded`,
+        "success",
+      );
+    } catch (error) {
+      console.error("Failed to upload product image:", error);
+      addToast("Failed to upload product image", "error");
+    } finally {
+      setUploadingProductImage(false);
     }
   };
 
@@ -1260,15 +1310,34 @@ export function ProductModal({
                 </p>
               </div>
               {!isReadOnly && (
-                <button
-                  type="button"
-                  onClick={addImageUrl}
-                  className="px-3 py-2 border border-input rounded-lg text-xs hover:bg-muted transition-colors"
-                >
-                  + Add image
-                </button>
+                <div className="flex items-center gap-2">
+                  <label className="px-3 py-2 border border-input rounded-lg text-xs hover:bg-muted transition-colors cursor-pointer">
+                    Choose files
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="hidden"
+                      disabled={uploadingProductImage}
+                      onChange={(e) => {
+                        void handleUploadProductImage(e.target.files);
+                        e.currentTarget.value = "";
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={addImageUrl}
+                    className="px-3 py-2 border border-input rounded-lg text-xs hover:bg-muted transition-colors"
+                  >
+                    + Add image
+                  </button>
+                </div>
               )}
             </div>
+            {!isReadOnly && uploadingProductImage && (
+              <p className="text-xs text-muted-foreground">Uploading images...</p>
+            )}
             <div className="space-y-3">
               {imageUrls.map((url, index) => (
                 <div
@@ -1289,6 +1358,15 @@ export function ProductModal({
                       placeholder="https://example.com/image.jpg"
                       readOnly={isReadOnly}
                     />
+                    {!isReadOnly && index > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setPrimaryImageUrl(index)}
+                        className="px-2 py-2 text-xs border border-input rounded-lg text-muted-foreground hover:text-primary hover:border-primary/40 transition-colors"
+                      >
+                        Set Primary
+                      </button>
+                    )}
                     {!isReadOnly && (
                       <button
                         type="button"
