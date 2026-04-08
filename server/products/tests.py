@@ -4,7 +4,7 @@ from uuid import uuid4
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from .models import Category, Product, ProductVariant
+from .models import Category, Product, ProductVariant, StorefrontSettings
 
 
 class CustomizableProductsApiTests(APITestCase):
@@ -107,31 +107,6 @@ class CustomizableProductsApiTests(APITestCase):
 		response = self.client.post("/api/products/", payload, format="json")
 		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 		self.assertIn("customization_3d_model_url", response.data)
-
-	def test_customizable_product_requires_preview_source(self):
-		admin_user = User.objects.create_user(
-			username="admin3",
-			email="admin3@example.com",
-			password="pass1234",
-			is_staff=True,
-		)
-		self.client.force_authenticate(user=admin_user)
-
-		payload = {
-			"name": "Custom Knife No Preview",
-			"description": "Missing preview fields",
-			"base_price": "179.99",
-			"category_id": self.category.id,
-			"is_customizable": True,
-			"customization_product_type": "knife-handle",
-			"customization_preview_image_url": "",
-			"image_url": "",
-			"is_active": True,
-		}
-
-		response = self.client.post("/api/products/", payload, format="json")
-		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-		self.assertIn("customization_preview_image_url", response.data)
 
 	def test_customizable_product_requires_preview_source(self):
 		admin_user = User.objects.create_user(
@@ -445,3 +420,72 @@ class ProductAssetUploadApiTests(APITestCase):
 		self.assertIn("error", response.data)
 
 
+class StorefrontSettingsApiTests(APITestCase):
+	def setUp(self):
+		self.admin_user = User.objects.create_user(
+			username="storefront_admin",
+			email="storefront_admin@example.com",
+			password="pass1234",
+			is_staff=True,
+		)
+		self.regular_user = User.objects.create_user(
+			username="storefront_viewer",
+			email="storefront_viewer@example.com",
+			password="pass1234",
+		)
+
+		unique = uuid4().hex[:8]
+		self.category_a = Category.objects.create(
+			name=f"Hero A {unique}",
+			slug=f"hero-a-{unique}",
+			is_active=True,
+			display_order=1,
+		)
+		self.category_b = Category.objects.create(
+			name=f"Hero B {unique}",
+			slug=f"hero-b-{unique}",
+			is_active=True,
+			display_order=2,
+		)
+
+	def test_get_storefront_settings_returns_fallback_categories(self):
+		response = self.client.get("/api/storefront-settings/")
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		self.assertEqual(response.data["source"], "fallback")
+		self.assertIn(self.category_a.slug, response.data["hero_category_slugs"])
+
+	def test_admin_can_update_hero_category_slugs(self):
+		self.client.force_authenticate(user=self.admin_user)
+
+		response = self.client.patch(
+			"/api/storefront-settings/",
+			{
+				"hero_category_slugs": [
+					self.category_b.slug,
+					self.category_a.slug,
+				],
+			},
+			format="json",
+		)
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		self.assertEqual(response.data["source"], "custom")
+		self.assertEqual(
+			response.data["hero_category_slugs"],
+			[self.category_b.slug, self.category_a.slug],
+		)
+
+		stored = StorefrontSettings.get_solo()
+		self.assertEqual(stored.hero_category_slugs, [self.category_b.slug, self.category_a.slug])
+
+	def test_non_admin_cannot_update_storefront_settings(self):
+		self.client.force_authenticate(user=self.regular_user)
+
+		response = self.client.patch(
+			"/api/storefront-settings/",
+			{"hero_category_slugs": [self.category_a.slug]},
+			format="json",
+		)
+
+		self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)

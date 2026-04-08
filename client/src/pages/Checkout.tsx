@@ -164,8 +164,12 @@ const Checkout: React.FC = () => {
     const selectedItems = cartItems.filter(
       (item) =>
         selectedCartItemIds.has(item.id) &&
-        item.isAvailable !== false &&
-        !(typeof item.availableStock === "number" && item.quantity > item.availableStock),
+        (item.isPreorder || item.isAvailable !== false) &&
+        !(
+          !item.isPreorder &&
+          typeof item.availableStock === "number" &&
+          item.quantity > item.availableStock
+        ),
     );
 
     if (!cartLoading && selectedItems.length === 0 && !orderPlacedRef.current) {
@@ -443,14 +447,25 @@ const Checkout: React.FC = () => {
   const checkoutItems = cartItems.filter(
     (item) =>
       selectedCartItemIds.has(item.id) &&
-      item.isAvailable !== false &&
-      !(typeof item.availableStock === "number" && item.quantity > item.availableStock),
+      (item.isPreorder || item.isAvailable !== false) &&
+      !(
+        !item.isPreorder &&
+        typeof item.availableStock === "number" &&
+        item.quantity > item.availableStock
+      ),
   );
 
   const subtotal = checkoutItems.reduce(
     (sum, item) => sum + item.price * item.quantity,
     0,
   );
+  const preorderLines = checkoutItems.filter((item) => item.isPreorder);
+  const preorderUnits = preorderLines.reduce((sum, item) => sum + item.quantity, 0);
+  const inStockUnits = checkoutItems.reduce(
+    (sum, item) => sum + (item.isPreorder ? 0 : item.quantity),
+    0,
+  );
+  const hasPreorderItems = preorderUnits > 0;
   const shipping = subtotal > 50 ? 0 : 5.99;
   const total = subtotal + shipping;
 
@@ -706,6 +721,9 @@ const Checkout: React.FC = () => {
         `Order ${order.order_number} placed successfully!`,
         "success",
       );
+      if (order.preorder_confirmation) {
+        addToast(order.preorder_confirmation, "info");
+      }
       if (order.skipped_items && order.skipped_items.length > 0) {
         addToast(
           `${order.skipped_items.length} item(s) were skipped because they are unavailable.`,
@@ -1365,9 +1383,19 @@ const Checkout: React.FC = () => {
                             ✦ Personalized
                           </span>
                         )}
+                        {item.isPreorder && (
+                          <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 text-[10px] font-medium">
+                            Pre-order
+                          </span>
+                        )}
                         {item.designName && (
                           <p className="text-[11px] text-muted-foreground mt-1 truncate">
                             Design: {item.designName}
+                          </p>
+                        )}
+                        {item.isPreorder && (
+                          <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-1">
+                            {item.preorderMessage || "This item will ship once stock becomes available."}
                           </p>
                         )}
                         <div className="flex items-center justify-between mt-1">
@@ -1385,13 +1413,35 @@ const Checkout: React.FC = () => {
 
                 {/* Order Totals */}
                 <div className="space-y-3 mb-6">
+                  {hasPreorderItems && (
+                    <div className="rounded-lg border border-amber-300/60 bg-amber-50/60 dark:bg-amber-900/10 p-3">
+                      <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                        Split fulfillment: {inStockUnits} in-stock unit(s), {preorderUnits} pre-order unit(s)
+                      </p>
+                    </div>
+                  )}
+
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Subtotal</span>
                     <span className="font-medium">₱{subtotal.toFixed(2)}</span>
                   </div>
+                  {hasPreorderItems && (
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">Pre-order Items</span>
+                      <span className="font-medium text-amber-700 dark:text-amber-300">
+                        {preorderUnits}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Shipping</span>
-                    <span className="font-medium">₱{shipping.toFixed(2)}</span>
+                    <span className="font-medium">
+                      {shipping === 0 ? (
+                        <span className="text-green-600">FREE</span>
+                      ) : (
+                        `₱${shipping.toFixed(2)}`
+                      )}
+                    </span>
                   </div>
                   <div className="border-t border-border pt-3">
                     <div className="flex justify-between">

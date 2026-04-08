@@ -3,7 +3,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import F, Q, Sum
 from django.utils import timezone
 from django.conf import settings
 import json
@@ -75,18 +75,28 @@ class CartViewSet(viewsets.GenericViewSet):
     def _validate_stock(self, product, variant, quantity):
         """Return (is_valid, payload_or_none)."""
         if variant:
-            if not variant.is_available or variant.stock_quantity <= 0:
+            if not variant.is_available:
                 return False, {
                     'error': f'{product.name} is out of stock',
                     'available_stock': 0,
                     'requested_quantity': quantity,
                 }
-            if quantity > variant.stock_quantity:
+
+            if variant.stock_quantity <= 0:
+                if product.allow_preorder:
+                    return True, None
+                return False, {
+                    'error': f'{product.name} is out of stock',
+                    'available_stock': 0,
+                    'requested_quantity': quantity,
+                }
+
+            if quantity > variant.stock_quantity and not product.allow_preorder:
                 return False, self._variant_stock_error(product, quantity, variant.stock_quantity)
             return True, None
 
         # Fallback for products without selected variant.
-        if not product.in_stock:
+        if not product.in_stock and not product.allow_preorder:
             return False, {
                 'error': f'{product.name} is out of stock',
                 'available_stock': 0,
@@ -97,7 +107,7 @@ class CartViewSet(viewsets.GenericViewSet):
             v.stock_quantity
             for v in product.variants.filter(is_available=True, stock_quantity__gt=0)
         )
-        if total_available and quantity > total_available:
+        if total_available and quantity > total_available and not product.allow_preorder:
             return False, self._variant_stock_error(product, quantity, total_available)
 
         return True, None
@@ -143,17 +153,17 @@ class CartViewSet(viewsets.GenericViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if variant is None:
-            variant = self._get_default_variant(product)
-            if product.variants.exists() and not variant:
-                return Response(
-                    {
-                        'error': f'{product.name} is out of stock',
-                        'available_stock': 0,
-                        'requested_quantity': quantity,
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+        requires_variant_selection = bool(product.variant_attributes)
+        if requires_variant_selection and variant is None:
+            return Response(
+                {
+                    'error': f'Select required options for {product.name} before adding to cart.',
+                    'variant_required': True,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Keep variant unset when no variant_id is provided so cart uses base product pricing.
 
         selection_items = CartItem.objects.filter(
             cart=cart,
@@ -349,12 +359,12 @@ class CartViewSet(viewsets.GenericViewSet):
                         variant = ProductVariant.objects.get(id=variant_id, product=product)
                     except ProductVariant.DoesNotExist:
                         continue
-                else:
-                    variant = self._get_default_variant(product)
-                    if product.variants.exists() and not variant:
-                        continue
+                # Keep variant unset when local item has no variant_id.
 
                 max_allowed = max(product.maximum_quantity, 1)
+
+                if product.variant_attributes and variant is None:
+                    continue
                 selection_items = CartItem.objects.filter(
                     cart=cart,
                     product=product,
@@ -423,6 +433,43 @@ class OrderViewSet(viewsets.GenericViewSet):
     """
     permission_classes = [IsAuthenticated]
     serializer_class = OrderSerializer
+
+    def _is_active_preorder_order(self, order):
+        return order.status not in {'cancelled', 'refunded'}
+
+    def _calculate_fcfs_queue_position(self, order_item):
+        if not order_item.is_preorder or not order_item.variant_id:
+            return None
+
+        units_ahead = (
+            OrderItem.objects.filter(
+                variant_id=order_item.variant_id,
+                is_preorder=True,
+            )
+            .exclude(order__status__in=['cancelled', 'refunded'])
+            .filter(
+                Q(order__created_at__lt=order_item.order.created_at)
+                | Q(
+                    order__created_at=order_item.order.created_at,
+                    order_id__lt=order_item.order_id,
+                )
+            )
+            .aggregate(total=Sum('quantity'))
+            .get('total')
+            or 0
+        )
+        return int(units_ahead) + 1
+
+    def _build_preorder_confirmation(self, preorder_items):
+        if not preorder_items:
+            return ''
+
+        total_units = sum(item.quantity for item in preorder_items)
+        return (
+            f'Pre-order confirmed for {total_units} item(s). '
+            'Allocation is first-come, first-served based on order creation time. '
+            'You will be notified once stock is available for fulfillment.'
+        )
     
     def get_queryset(self):
         """Get orders for the current user"""
@@ -560,6 +607,7 @@ class OrderViewSet(viewsets.GenericViewSet):
             }
 
             invalid_variant_ids = set()
+            variant_fulfillment_plan = {}
             for variant_id, requested_quantity in variant_demands.items():
                 variant = locked_variants.get(variant_id)
                 if not variant:
@@ -575,7 +623,8 @@ class OrderViewSet(viewsets.GenericViewSet):
                     invalid_variant_ids.add(variant_id)
                     continue
 
-                if not variant.is_available or variant.stock_quantity <= 0:
+                is_out_of_stock = variant.stock_quantity <= 0
+                if (not variant.is_available) and (not is_out_of_stock):
                     invalid_items.append(
                         {
                             'variant_id': variant_id,
@@ -590,7 +639,29 @@ class OrderViewSet(viewsets.GenericViewSet):
                     invalid_variant_ids.add(variant_id)
                     continue
 
-                if requested_quantity > variant.stock_quantity:
+                if is_out_of_stock:
+                    if variant.product.allow_preorder:
+                        variant_fulfillment_plan[variant_id] = {
+                            'immediate_quantity': 0,
+                            'preorder_quantity': requested_quantity,
+                        }
+                        continue
+
+                    invalid_items.append(
+                        {
+                            'variant_id': variant_id,
+                            'product_id': variant.product_id,
+                            'product_name': variant.product.name,
+                            'reason': 'out_of_stock',
+                            'message': f'{variant.product.name} is out of stock',
+                            'available_stock': 0,
+                            'requested_quantity': requested_quantity,
+                        }
+                    )
+                    invalid_variant_ids.add(variant_id)
+                    continue
+
+                if requested_quantity > variant.stock_quantity and not variant.product.allow_preorder:
                     invalid_items.append(
                         {
                             'variant_id': variant_id,
@@ -603,6 +674,14 @@ class OrderViewSet(viewsets.GenericViewSet):
                         }
                     )
                     invalid_variant_ids.add(variant_id)
+                    continue
+
+                immediate_quantity = min(requested_quantity, variant.stock_quantity)
+                preorder_quantity = max(requested_quantity - immediate_quantity, 0)
+                variant_fulfillment_plan[variant_id] = {
+                    'immediate_quantity': immediate_quantity,
+                    'preorder_quantity': preorder_quantity,
+                }
 
             valid_cart_items = [
                 item
@@ -648,6 +727,12 @@ class OrderViewSet(viewsets.GenericViewSet):
             )
             
             # Create order items from valid cart items
+            preorder_order_items = []
+            variant_remaining_immediate = {
+                variant_id: plan['immediate_quantity']
+                for variant_id, plan in variant_fulfillment_plan.items()
+            }
+
             for cart_item in valid_cart_items:
                 resolved_variant = (
                     locked_variants.get(cart_item.variant_id)
@@ -660,29 +745,86 @@ class OrderViewSet(viewsets.GenericViewSet):
                     attrs = resolved_variant.attributes or {}
                     parts = [f"{k}: {v}" for k, v in attrs.items() if v]
                     variant_info = ', '.join(parts)
+
+                immediate_quantity = cart_item.quantity
+                preorder_quantity = 0
+                preorder_message = ''
+
+                if resolved_variant:
+                    remaining_immediate = variant_remaining_immediate.get(
+                        resolved_variant.id,
+                        0,
+                    )
+                    immediate_quantity = min(cart_item.quantity, remaining_immediate)
+                    preorder_quantity = max(cart_item.quantity - immediate_quantity, 0)
+                    variant_remaining_immediate[resolved_variant.id] = max(
+                        remaining_immediate - immediate_quantity,
+                        0,
+                    )
+                    if preorder_quantity > 0:
+                        preorder_message = (
+                            cart_item.product.preorder_message
+                            or 'This item will ship once it is back in stock.'
+                        )
                 
-                OrderItem.objects.create(
-                    order=order,
-                    product=cart_item.product,
-                    variant=resolved_variant,
-                    product_name=cart_item.product.name,
-                    product_image=cart_item.product.image_url or '',
-                    variant_info=variant_info,
-                    sku=resolved_variant.sku if resolved_variant else '',
-                    quantity=cart_item.quantity,
-                    unit_price=cart_item.unit_price,
-                    is_personalized=cart_item.is_personalized,
-                    design_name=cart_item.design_name,
-                    design_preview_url=cart_item.design_preview_url,
-                    design_payload=cart_item.design_payload,
+                if immediate_quantity > 0:
+                    OrderItem.objects.create(
+                        order=order,
+                        product=cart_item.product,
+                        variant=resolved_variant,
+                        product_name=cart_item.product.name,
+                        product_image=cart_item.product.image_url or '',
+                        variant_info=variant_info,
+                        sku=resolved_variant.sku if resolved_variant else '',
+                        quantity=immediate_quantity,
+                        unit_price=cart_item.unit_price,
+                        is_personalized=cart_item.is_personalized,
+                        design_name=cart_item.design_name,
+                        design_preview_url=cart_item.design_preview_url,
+                        design_payload=cart_item.design_payload,
+                        is_preorder=False,
+                        preorder_message='',
+                    )
+
+                if preorder_quantity > 0:
+                    preorder_item = OrderItem.objects.create(
+                        order=order,
+                        product=cart_item.product,
+                        variant=resolved_variant,
+                        product_name=cart_item.product.name,
+                        product_image=cart_item.product.image_url or '',
+                        variant_info=variant_info,
+                        sku=resolved_variant.sku if resolved_variant else '',
+                        quantity=preorder_quantity,
+                        unit_price=cart_item.unit_price,
+                        is_personalized=cart_item.is_personalized,
+                        design_name=cart_item.design_name,
+                        design_preview_url=cart_item.design_preview_url,
+                        design_payload=cart_item.design_payload,
+                        is_preorder=True,
+                        preorder_message=preorder_message,
+                    )
+                    preorder_order_items.append(preorder_item)
+
+            # Assign FCFS queue positions for preorder lines.
+            for preorder_item in preorder_order_items:
+                preorder_item.preorder_queue_position = self._calculate_fcfs_queue_position(
+                    preorder_item,
                 )
+                preorder_item.save(update_fields=['preorder_queue_position'])
 
             # Deduct inventory after order item creation while locks are held.
             for variant_id, requested_quantity in variant_demands.items():
                 if variant_id in invalid_variant_ids:
                     continue
+                immediate_quantity = variant_fulfillment_plan.get(variant_id, {}).get(
+                    'immediate_quantity',
+                    requested_quantity,
+                )
+                if immediate_quantity <= 0:
+                    continue
                 ProductVariant.objects.filter(id=variant_id).update(
-                    stock_quantity=F('stock_quantity') - requested_quantity
+                    stock_quantity=F('stock_quantity') - immediate_quantity
                 )
                 ProductVariant.objects.filter(id=variant_id, stock_quantity__lte=0).update(
                     stock_quantity=0,
@@ -697,6 +839,10 @@ class OrderViewSet(viewsets.GenericViewSet):
         payload = order_serializer.data
         if invalid_items:
             payload['skipped_items'] = invalid_items
+        if preorder_order_items:
+            payload['preorder_confirmation'] = self._build_preorder_confirmation(
+                preorder_order_items,
+            )
         return Response(payload, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['post'], url_path='pay-now')

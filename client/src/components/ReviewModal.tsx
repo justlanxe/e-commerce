@@ -19,6 +19,13 @@ interface ReviewModalProps {
   onSuccess: () => void;
 }
 
+interface SelectedReviewImage {
+  file: File;
+  preview: string;
+}
+
+const MAX_REVIEW_IMAGES = 5;
+
 const ReviewModal: React.FC<ReviewModalProps> = ({
   isOpen,
   onClose,
@@ -29,8 +36,7 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
   const [hoveredRating, setHoveredRating] = useState(0);
   const [title, setTitle] = useState("");
   const [comment, setComment] = useState("");
-  const [reviewImageFile, setReviewImageFile] = useState<File | null>(null);
-  const [reviewImagePreview, setReviewImagePreview] = useState("");
+  const [reviewImages, setReviewImages] = useState<SelectedReviewImage[]>([]);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [isStartingCamera, setIsStartingCamera] = useState(false);
   const [cameraError, setCameraError] = useState("");
@@ -43,6 +49,7 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const reviewImagesRef = useRef<SelectedReviewImage[]>([]);
 
   const stopCameraStream = () => {
     if (mediaStreamRef.current) {
@@ -148,12 +155,13 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
           return;
         }
 
-        if (reviewImagePreview.startsWith("blob:")) {
-          URL.revokeObjectURL(reviewImagePreview);
-        }
-
-        setReviewImageFile(file);
-        setReviewImagePreview(URL.createObjectURL(file));
+        setReviewImages((prev) => {
+          if (prev.length >= MAX_REVIEW_IMAGES) {
+            addToast(`You can add up to ${MAX_REVIEW_IMAGES} photos only.`, "error");
+            return prev;
+          }
+          return [...prev, { file, preview: URL.createObjectURL(file) }];
+        });
         closeCamera();
       },
       "image/jpeg",
@@ -161,15 +169,26 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
     );
   };
 
-  const clearSelectedImage = () => {
-    if (reviewImagePreview.startsWith("blob:")) {
-      URL.revokeObjectURL(reviewImagePreview);
-    }
-    setReviewImagePreview("");
-    setReviewImageFile(null);
+  const clearSelectedImages = () => {
+    reviewImages.forEach((image) => {
+      if (image.preview.startsWith("blob:")) {
+        URL.revokeObjectURL(image.preview);
+      }
+    });
+    setReviewImages([]);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
+  };
+
+  const removeSelectedImage = (index: number) => {
+    setReviewImages((prev) => {
+      const image = prev[index];
+      if (image?.preview.startsWith("blob:")) {
+        URL.revokeObjectURL(image.preview);
+      }
+      return prev.filter((_, i) => i !== index);
+    });
   };
 
   const resetForm = () => {
@@ -178,17 +197,23 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
     setTitle("");
     setComment("");
     closeCamera();
-    clearSelectedImage();
+    clearSelectedImages();
   };
+
+  useEffect(() => {
+    reviewImagesRef.current = reviewImages;
+  }, [reviewImages]);
 
   useEffect(() => {
     return () => {
       stopCameraStream();
-      if (reviewImagePreview.startsWith("blob:")) {
-        URL.revokeObjectURL(reviewImagePreview);
-      }
+      reviewImagesRef.current.forEach((image) => {
+        if (image.preview.startsWith("blob:")) {
+          URL.revokeObjectURL(image.preview);
+        }
+      });
     };
-  }, [reviewImagePreview]);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) {
@@ -198,8 +223,45 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
 
   if (!isOpen) return null;
 
+  const getApiErrorMessage = (error: unknown) => {
+    const fallback = "Failed to submit review";
+
+    if (typeof error !== "object" || error === null) {
+      return fallback;
+    }
+
+    const maybeError = error as {
+      response?: {
+        data?: {
+          error?: string;
+          detail?: string;
+          order_item_id?: string[];
+          non_field_errors?: string[];
+        };
+      };
+      message?: string;
+    };
+
+    const responseData = maybeError.response?.data;
+    if (responseData?.error) return responseData.error;
+    if (responseData?.detail) return responseData.detail;
+    if (responseData?.order_item_id?.[0]) return responseData.order_item_id[0];
+    if (responseData?.non_field_errors?.[0]) return responseData.non_field_errors[0];
+    if (maybeError.message) return maybeError.message;
+
+    return fallback;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (orderItem.product_id === null) {
+      addToast(
+        "This product is no longer available and cannot be reviewed.",
+        "error",
+      );
+      return;
+    }
 
     if (rating === 0) {
       addToast("Please select a rating", "error");
@@ -214,19 +276,20 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
     setIsSubmitting(true);
 
     try {
-      let uploadedImageUrl: string | undefined;
-
-      if (reviewImageFile) {
-        const uploadResponse = await apiService.reviews.uploadImage(reviewImageFile);
-        uploadedImageUrl = uploadResponse.image_url;
-      }
+      const uploadedImageUrls = await Promise.all(
+        reviewImages.map(async (image) => {
+          const uploadResponse = await apiService.reviews.uploadImage(image.file);
+          return uploadResponse.image_url;
+        }),
+      );
 
       await apiService.reviews.create({
         order_item_id: orderItem.id,
         rating,
         comment: comment.trim(),
         title: title.trim() || undefined,
-        image_url: uploadedImageUrl,
+        image_url: uploadedImageUrls[0],
+        image_urls: uploadedImageUrls,
       });
 
       addToast("Review submitted successfully!", "success");
@@ -237,8 +300,7 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
       onClose();
     } catch (error: unknown) {
       console.error("Failed to submit review:", error);
-      const errorMessage =
-        error instanceof Error ? error.message : "Failed to submit review";
+      const errorMessage = getApiErrorMessage(error);
       addToast(errorMessage, "error");
     } finally {
       setIsSubmitting(false);
@@ -253,32 +315,43 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
   };
 
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
 
-    if (!file.type.startsWith("image/")) {
-      addToast("Please select an image file.", "error");
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
+    setReviewImages((prev) => {
+      const remainingSlots = MAX_REVIEW_IMAGES - prev.length;
+      if (remainingSlots <= 0) {
+        addToast(`You can add up to ${MAX_REVIEW_IMAGES} photos only.`, "error");
+        return prev;
       }
-      return;
-    }
 
-    if (file.size > 5 * 1024 * 1024) {
-      addToast("Image must be 5MB or smaller.", "error");
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
+      const validSelections: SelectedReviewImage[] = [];
+
+      files.slice(0, remainingSlots).forEach((file) => {
+        if (!file.type.startsWith("image/")) {
+          return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+          return;
+        }
+        validSelections.push({ file, preview: URL.createObjectURL(file) });
+      });
+
+      if (validSelections.length === 0) {
+        addToast("Please select image files up to 5MB each.", "error");
+        return prev;
       }
-      return;
-    }
 
-    if (reviewImagePreview.startsWith("blob:")) {
-      URL.revokeObjectURL(reviewImagePreview);
-    }
+      if (files.length > remainingSlots) {
+        addToast(`Only ${remainingSlots} more photo(s) can be added.`, "info");
+      }
 
-    const previewUrl = URL.createObjectURL(file);
-    setReviewImageFile(file);
-    setReviewImagePreview(previewUrl);
+      return [...prev, ...validSelections];
+    });
+
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
   };
 
   return (
@@ -418,85 +491,83 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
               id="review-image-upload"
               type="file"
               accept="image/*"
+              multiple
               onChange={handleImageSelect}
               disabled={isSubmitting}
               className="hidden"
             />
-            {!reviewImagePreview ? (
-              <div className="rounded-lg border border-dashed border-border p-4">
-                <div className="flex flex-wrap gap-2">
+            <div className="rounded-lg border border-dashed border-border p-4">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isSubmitting || reviewImages.length >= MAX_REVIEW_IMAGES}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-muted transition-colors disabled:opacity-50"
+                >
+                  <ImagePlus className="w-4 h-4" />
+                  Upload Product Photo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startCamera(cameraFacingMode)}
+                  disabled={
+                    isSubmitting ||
+                    isStartingCamera ||
+                    reviewImages.length >= MAX_REVIEW_IMAGES
+                  }
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-muted transition-colors disabled:opacity-50"
+                >
+                  {isStartingCamera ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Camera className="w-4 h-4" />
+                  )}
+                  Open Camera
+                </button>
+                {reviewImages.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={clearSelectedImages}
                     disabled={isSubmitting}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-muted transition-colors disabled:opacity-50"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-red-200 text-red-600 text-sm font-medium hover:bg-red-50 transition-colors disabled:opacity-50"
                   >
-                    <ImagePlus className="w-4 h-4" />
-                    Upload Product Photo
+                    <Trash2 className="w-4 h-4" />
+                    Remove All
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => startCamera("environment")}
-                    disabled={isSubmitting || isStartingCamera}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-muted transition-colors disabled:opacity-50"
-                  >
-                    {isStartingCamera ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Camera className="w-4 h-4" />
-                    )}
-                    Open Camera
-                  </button>
-                </div>
-                {cameraError && (
-                  <p className="text-xs text-red-500 mt-2">{cameraError}</p>
                 )}
-                <p className="text-xs text-muted-foreground mt-2">
-                  JPG, PNG, WEBP up to 5MB.
-                </p>
               </div>
-            ) : (
-              <div className="rounded-lg border border-border p-3">
-                <img
-                  src={reviewImagePreview}
-                  alt="Selected review"
-                  className="w-full max-h-56 object-cover rounded-md"
-                />
-                <div className="mt-3 flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={isSubmitting}
-                    className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-border text-xs font-medium hover:bg-muted transition-colors disabled:opacity-50"
-                  >
-                    <ImagePlus className="w-3.5 h-3.5" />
-                    Change Photo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => startCamera(cameraFacingMode)}
-                    disabled={isSubmitting || isStartingCamera}
-                    className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-border text-xs font-medium hover:bg-muted transition-colors disabled:opacity-50"
-                  >
-                    {isStartingCamera ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Camera className="w-3.5 h-3.5" />
-                    )}
-                    Retake with Camera
-                  </button>
-                  <button
-                    type="button"
-                    onClick={clearSelectedImage}
-                    disabled={isSubmitting}
-                    className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-red-200 text-red-600 text-xs font-medium hover:bg-red-50 transition-colors disabled:opacity-50"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Remove
-                  </button>
+
+              {cameraError && (
+                <p className="text-xs text-red-500 mt-2">{cameraError}</p>
+              )}
+
+              <p className="text-xs text-muted-foreground mt-2">
+                JPG, PNG, WEBP up to 5MB each. Up to {MAX_REVIEW_IMAGES} photos.
+              </p>
+
+              {reviewImages.length > 0 && (
+                <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {reviewImages.map((image, index) => (
+                    <div key={`${image.preview}-${index}`} className="relative rounded-lg overflow-hidden border border-border">
+                      <img
+                        src={image.preview}
+                        alt={`Review ${index + 1}`}
+                        className="h-24 w-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeSelectedImage(index)}
+                        disabled={isSubmitting}
+                        className="absolute top-1 right-1 inline-flex items-center justify-center rounded-full bg-black/60 p-1 text-white hover:bg-black/80 transition-colors disabled:opacity-50"
+                        aria-label={`Remove photo ${index + 1}`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
           {/* Action Buttons */}

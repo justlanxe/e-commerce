@@ -80,10 +80,10 @@ export function CombinedWarehouseTable({
     setExpandedWarehouses(newExpanded);
   };
 
-  const getStockStatus = (quantity: number, reorderPoint: number) => {
-    if (quantity === 0)
+  const getStockStatus = (availableQuantity: number, reorderPoint: number) => {
+    if (availableQuantity === 0)
       return { label: "Out of Stock", className: "bg-red-100 text-red-800" };
-    if (quantity <= reorderPoint)
+    if (availableQuantity <= reorderPoint)
       return { label: "Low Stock", className: "bg-yellow-100 text-yellow-800" };
     return { label: "In Stock", className: "bg-green-100 text-green-800" };
   };
@@ -125,7 +125,7 @@ export function CombinedWarehouseTable({
                   Manager / Category
                 </th>
                 <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
-                  Capacity / Stock
+                  Stock / Capacity
                 </th>
                 <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground">
                   Utilization / Status
@@ -142,6 +142,10 @@ export function CombinedWarehouseTable({
               {paginatedWarehouses.map((warehouse) => {
                 const warehouseInventory = getWarehouseInventory(warehouse.id);
                 const isExpanded = expandedWarehouses.has(warehouse.id);
+                const totalWarehouseStock = warehouseInventory.reduce(
+                  (sum, item) => sum + item.quantity,
+                  0,
+                );
                 const totalValue = warehouseInventory.reduce(
                   (sum, item) => sum + (item.quantity * item.unitCost || 0),
                   0,
@@ -194,8 +198,11 @@ export function CombinedWarehouseTable({
                         </div>
                       </td>
                       <td className="p-4 align-middle">
-                        <div className="text-sm">
-                          {warehouse.capacity?.toLocaleString() || 0} units
+                        <div className="text-sm font-medium">
+                          {totalWarehouseStock.toLocaleString()} / {warehouse.capacity?.toLocaleString() || 0} units
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          
                         </div>
                       </td>
                       <td className="p-4 align-middle">
@@ -243,8 +250,12 @@ export function CombinedWarehouseTable({
                     {/* Inventory Rows */}
                     {isExpanded &&
                       warehouseInventory.map((item) => {
+                        const availableQuantity =
+                          typeof item.availableQuantity === "number"
+                            ? item.availableQuantity
+                            : Math.max(item.quantity - (item.reservedQuantity || 0), 0);
                         const stockStatus = getStockStatus(
-                          item.quantity,
+                          availableQuantity,
                           item.reorderPoint || 0,
                         );
                         return (
@@ -282,14 +293,14 @@ export function CombinedWarehouseTable({
                             <td className="p-4 align-middle">
                               <div className="flex items-center space-x-1">
                                 <span className="font-medium">
-                                  {item.quantity}
+                                  {availableQuantity}
                                 </span>
-                                {item.quantity <= (item.reorderPoint || 0) && (
+                                {availableQuantity <= (item.reorderPoint || 0) && (
                                   <AlertTriangle className="h-3 w-3 text-yellow-500" />
                                 )}
                               </div>
                               <div className="text-xs text-muted-foreground">
-                                Reorder at: {item.reorderPoint || 0}
+                                Total: {item.quantity} • Reorder at: {item.reorderPoint || 0}
                               </div>
                             </td>
                             <td className="p-4 align-middle">

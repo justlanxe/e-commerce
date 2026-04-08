@@ -1,7 +1,10 @@
 from django.db import models
+from django.db.models import DecimalField, F, Sum
 from django.utils.text import slugify
 from django.core.validators import MinValueValidator
+from django.core.exceptions import ValidationError
 from django.contrib.auth.models import User
+from django.utils import timezone
 from decimal import Decimal
 
 
@@ -11,6 +14,7 @@ class Category(models.Model):
     name = models.CharField(max_length=100, unique=True)
     slug = models.SlugField(max_length=100, unique=True, blank=True)
     description = models.TextField(blank=True, default='')
+    image_url = models.URLField(max_length=500, blank=True, default='')
     is_active = models.BooleanField(default=True)
     display_order = models.IntegerField(default=0, help_text="Order in which categories are displayed")
     
@@ -45,6 +49,35 @@ class Category(models.Model):
     def product_count(self):
         """Get count of active products in this category"""
         return self.products.filter(is_active=True).count()
+
+
+class StorefrontSettings(models.Model):
+    """Singleton storefront settings managed from admin experiences."""
+
+    HERO_CATEGORY_LIMIT = 4
+
+    hero_category_slugs = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Ordered category slugs shown in the home hero panel.",
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Storefront Settings"
+        verbose_name_plural = "Storefront Settings"
+
+    def __str__(self):
+        return "Storefront Settings"
+
+    @classmethod
+    def get_solo(cls):
+        settings_obj = cls.objects.order_by('id').first()
+        if settings_obj:
+            return settings_obj
+        return cls.objects.create()
 
 
 class Product(models.Model):
@@ -87,6 +120,16 @@ class Product(models.Model):
         default=100,
         validators=[MinValueValidator(1)],
         help_text="Maximum quantity allowed when adding this product to cart"
+    )
+    allow_preorder = models.BooleanField(
+        default=False,
+        help_text="Allow cart checkout when inventory is depleted"
+    )
+    preorder_message = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        help_text="Optional message shown when item is being pre-ordered"
     )
 
     # Customization editor settings
@@ -196,6 +239,41 @@ class Product(models.Model):
             )
         return ordered
 
+    def sync_variant_attributes_from_variants(self):
+        """Normalize and persist explicit variant attribute definitions.
+
+        Admin-managed `variant_attributes` is the source of truth. We intentionally
+        do not infer values from existing variants here so removed values stay removed.
+        """
+        existing_defs = self.variant_attributes or []
+        synced_defs = []
+        seen_names = set()
+
+        for attr in existing_defs:
+            name = str(attr.get('name') or '').strip()
+            if not name or name in seen_names:
+                continue
+
+            seen_names.add(name)
+
+            normalized_values = []
+            seen_values = set()
+            for value in (attr.get('values') or []):
+                clean_value = str(value).strip() if value is not None else ''
+                if not clean_value or clean_value in seen_values:
+                    continue
+                normalized_values.append(clean_value)
+                seen_values.add(clean_value)
+
+            if normalized_values:
+                synced_defs.append({'name': name, 'values': normalized_values})
+
+        Product.objects.filter(pk=self.pk).update(
+            variant_attributes=synced_defs,
+            updated_at=timezone.now(),
+        )
+        self.variant_attributes = synced_defs
+
 
 class ProductImage(models.Model):
     """Multiple images for a product"""
@@ -239,6 +317,19 @@ class ProductVariant(models.Model):
         help_text='Attribute values for this variant. E.g. {"Color": "Red", "Size": "M"}'
     )
 
+    image_url = models.URLField(
+        max_length=500,
+        blank=True,
+        default='',
+        help_text='Optional image URL specific to this variant (e.g., color-specific photo).'
+    )
+
+    image_urls = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Optional gallery URLs specific to this variant. First image is used as primary.'
+    )
+
     # Pricing (optional adjustment from base price)
     price_adjustment = models.DecimalField(
         max_digits=10, 
@@ -276,11 +367,40 @@ class ProductVariant(models.Model):
     
     @property
     def price(self):
-        """Calculate final price including adjustment"""
+        """Calculate final price including adjustment."""
         return self.product.base_price + self.price_adjustment
+
+    @staticmethod
+    def normalize_attributes(attributes):
+        """Normalize attribute keys/values by trimming whitespace."""
+        normalized = {}
+        for key, value in (attributes or {}).items():
+            clean_key = str(key).strip() if key is not None else ''
+            if not clean_key:
+                continue
+
+            clean_value = '' if value is None else str(value).strip()
+            normalized[clean_key] = clean_value
+
+        return normalized
     
     def save(self, *args, **kwargs):
         """Auto-generate SKU if not provided"""
+        self.attributes = self.normalize_attributes(self.attributes)
+
+        # Keep single-image and gallery fields synchronized.
+        urls = [str(url).strip() for url in (self.image_urls or []) if str(url).strip()]
+        if urls:
+            self.image_urls = urls
+            if not self.image_url:
+                self.image_url = urls[0]
+        elif self.image_url:
+            self.image_urls = [self.image_url]
+
+        # Keep availability consistent with inventory when saving.
+        if self.stock_quantity <= 0:
+            self.is_available = False
+
         if not self.sku:
             product_code = self.product.slug[:10].upper().replace('-', '')
             # Build SKU suffix from attribute values
@@ -298,6 +418,12 @@ class ProductVariant(models.Model):
                 self.sku = f'{original_sku}-{counter}'
                 counter += 1
         super().save(*args, **kwargs)
+        self.product.sync_variant_attributes_from_variants()
+
+    def delete(self, *args, **kwargs):
+        product = self.product
+        super().delete(*args, **kwargs)
+        product.sync_variant_attributes_from_variants()
 
 
 class Wishlist(models.Model):
@@ -340,4 +466,244 @@ class WishlistItem(models.Model):
     
     def __str__(self):
         return f"{self.product.name} in {self.wishlist.user.username}'s wishlist"
+
+
+class Warehouse(models.Model):
+    """Physical warehouse locations used by admin inventory workflows."""
+
+    WAREHOUSE_TYPE_CHOICES = [
+        ('mighty-mart', 'Mighty Mart'),
+        ('kst', 'KST'),
+        ('storage', 'General Storage'),
+    ]
+
+    STATUS_CHOICES = [
+        ('active', 'Active'),
+        ('inactive', 'Inactive'),
+        ('maintenance', 'Maintenance'),
+    ]
+
+    name = models.CharField(max_length=120, unique=True)
+    warehouse_type = models.CharField(max_length=20, choices=WAREHOUSE_TYPE_CHOICES, default='storage')
+
+    address = models.CharField(max_length=255)
+    city = models.CharField(max_length=120)
+    state = models.CharField(max_length=120)
+    zip_code = models.CharField(max_length=20, blank=True, default='')
+    country = models.CharField(max_length=120, default='United States')
+
+    manager = models.CharField(max_length=120, blank=True, default='')
+    phone = models.CharField(max_length=40, blank=True, default='')
+    email = models.EmailField(max_length=255, blank=True, default='')
+
+    capacity = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='active')
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['name']
+        indexes = [
+            models.Index(fields=['name']),
+            models.Index(fields=['status']),
+            models.Index(fields=['warehouse_type']),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def total_products(self):
+        total = self.inventory_items.aggregate(total=Sum('quantity'))['total']
+        return int(total or 0)
+
+    @property
+    def total_value(self):
+        total = self.inventory_items.aggregate(
+            total=Sum(
+                F('quantity') * F('unit_cost'),
+                output_field=DecimalField(max_digits=14, decimal_places=2),
+            )
+        )['total']
+        return total or Decimal('0.00')
+
+    @property
+    def utilization_rate(self):
+        if self.capacity <= 0:
+            return Decimal('0.00')
+        rate = (Decimal(self.total_products) / Decimal(self.capacity)) * Decimal('100')
+        return max(Decimal('0.00'), min(rate, Decimal('100.00')))
+
+
+class WarehouseInventory(models.Model):
+    """Inventory tracking per warehouse, independent of storefront variant stock."""
+
+    STATUS_CHOICES = [
+        ('in-stock', 'In Stock'),
+        ('low-stock', 'Low Stock'),
+        ('out-of-stock', 'Out of Stock'),
+        ('discontinued', 'Discontinued'),
+    ]
+
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.CASCADE, related_name='inventory_items')
+    product = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True, blank=True, related_name='warehouse_inventory')
+    external_product_id = models.CharField(max_length=64, blank=True, default='')
+
+    product_name = models.CharField(max_length=200)
+    sku = models.CharField(max_length=100)
+    category = models.CharField(max_length=120, blank=True, default='')
+    supplier = models.CharField(max_length=150, blank=True, default='')
+
+    quantity = models.PositiveIntegerField(default=0)
+    reserved_quantity = models.PositiveIntegerField(default=0)
+    reorder_point = models.PositiveIntegerField(default=0)
+    max_stock = models.PositiveIntegerField(default=100)
+    unit_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='in-stock')
+    last_restocked = models.DateTimeField(default=timezone.now)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+        constraints = [
+            models.UniqueConstraint(fields=['warehouse', 'sku'], name='unique_sku_per_warehouse'),
+        ]
+
+    @staticmethod
+    def _inventory_total_for_product(product_id):
+        totals = (
+            WarehouseInventory.objects.filter(product_id=product_id)
+            .exclude(status='discontinued')
+            .aggregate(
+                total=Sum(
+                    F('quantity') - F('reserved_quantity'),
+                    output_field=models.IntegerField(),
+                )
+            )
+        )
+        return max(int(totals.get('total') or 0), 0)
+
+    @classmethod
+    def sync_product_variant_stock(cls, product_id):
+        if not product_id:
+            return
+
+        product = Product.objects.filter(pk=product_id).first()
+        if not product:
+            return
+
+        inventory_rows = cls.objects.filter(product_id=product_id).exclude(status='discontinued')
+        if not inventory_rows.exists():
+            for variant in product.variants.all():
+                if variant.stock_quantity != 0 or variant.is_available:
+                    variant.stock_quantity = 0
+                    variant.is_available = False
+                    variant.save(update_fields=['stock_quantity', 'is_available', 'updated_at'])
+            return
+
+        total_available = cls._inventory_total_for_product(product_id)
+        variants = list(product.variants.all().order_by('id'))
+
+        if not variants:
+            ProductVariant.objects.create(
+                product=product,
+                attributes={},
+                stock_quantity=total_available,
+                is_available=total_available > 0,
+            )
+            return
+
+        sku_totals = {
+            row['sku']: max(int(row['available'] or 0), 0)
+            for row in inventory_rows.values('sku').annotate(
+                available=Sum(
+                    F('quantity') - F('reserved_quantity'),
+                    output_field=models.IntegerField(),
+                )
+            )
+        }
+
+        has_sku_match = any(variant.sku in sku_totals for variant in variants)
+
+        for index, variant in enumerate(variants):
+            if has_sku_match:
+                target_stock = sku_totals.get(variant.sku, 0)
+            elif len(variants) == 1:
+                target_stock = total_available
+            else:
+                target_stock = total_available if index == 0 else 0
+
+            target_available = target_stock > 0
+
+            if (
+                variant.stock_quantity != target_stock
+                or variant.is_available != target_available
+            ):
+                variant.stock_quantity = target_stock
+                variant.is_available = target_available
+                variant.save(update_fields=['stock_quantity', 'is_available', 'updated_at'])
+        indexes = [
+            models.Index(fields=['warehouse']),
+            models.Index(fields=['sku']),
+            models.Index(fields=['status']),
+            models.Index(fields=['category']),
+        ]
+
+    def __str__(self):
+        return f"{self.sku} @ {self.warehouse.name}"
+
+    @property
+    def available_quantity(self):
+        return max(self.quantity - self.reserved_quantity, 0)
+
+    @property
+    def total_value(self):
+        return (self.unit_cost or Decimal('0.00')) * Decimal(self.quantity)
+
+    def clean(self):
+        if self.reserved_quantity > self.quantity:
+            raise ValidationError("Reserved quantity cannot exceed total quantity.")
+        if self.reorder_point > self.max_stock:
+            raise ValidationError("Reorder point cannot exceed max stock.")
+
+    def save(self, *args, **kwargs):
+        previous_product_id = None
+        if self.pk:
+            previous_product_id = (
+                WarehouseInventory.objects.filter(pk=self.pk)
+                .values_list('product_id', flat=True)
+                .first()
+            )
+
+        self.full_clean()
+
+        if self.status != 'discontinued':
+            if self.quantity <= 0:
+                self.status = 'out-of-stock'
+            elif self.quantity <= self.reorder_point:
+                self.status = 'low-stock'
+            else:
+                self.status = 'in-stock'
+
+        if self.product:
+            if not self.product_name:
+                self.product_name = self.product.name
+            if not self.category and self.product.category:
+                self.category = self.product.category.name
+
+        super().save(*args, **kwargs)
+
+        current_product_id = self.product_id
+        self.sync_product_variant_stock(current_product_id)
+        if previous_product_id and previous_product_id != current_product_id:
+            self.sync_product_variant_stock(previous_product_id)
+
+    def delete(self, *args, **kwargs):
+        product_id = self.product_id
+        super().delete(*args, **kwargs)
+        self.sync_product_variant_stock(product_id)
 

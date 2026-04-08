@@ -7,6 +7,7 @@ import { useWishlist } from "../context/WishlistContext";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import type { WishlistItem } from "../services/api";
+import { getCategoryImage } from "../lib/categoryDisplay";
 
 const Wishlist: React.FC = () => {
   const { wishlistItems, removeFromWishlist, isLoading } = useWishlist();
@@ -67,9 +68,18 @@ const Wishlist: React.FC = () => {
   };
 
   const isWishlistItemOutOfStock = (item: Partial<WishlistItem>) => {
+    const rawStockFlag = (item as { product_in_stock?: unknown }).product_in_stock;
+    const totalStock =
+      typeof item.product_total_stock === "number"
+        ? item.product_total_stock
+        : typeof item.product_total_stock === "string"
+          ? Number.parseInt(item.product_total_stock, 10)
+          : undefined;
+
     return (
-      item.product_in_stock === false ||
-      (typeof item.product_total_stock === "number" && item.product_total_stock <= 0)
+      rawStockFlag === false ||
+      rawStockFlag === "false" ||
+      (typeof totalStock === "number" && totalStock <= 0)
     );
   };
 
@@ -130,7 +140,7 @@ const Wishlist: React.FC = () => {
             </Link>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
             {wishlistItems.map((item) => {
               const isOutOfStock = isWishlistItemOutOfStock(item);
 
@@ -149,6 +159,13 @@ const Wishlist: React.FC = () => {
                       src={item.product_image}
                       alt={item.product_name}
                       className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                      loading="lazy"
+                      onError={(event) => {
+                        event.currentTarget.onerror = null;
+                        event.currentTarget.src = getCategoryImage(
+                          item.product_category || "chopping-boards",
+                        );
+                      }}
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-muted-foreground">
@@ -198,7 +215,7 @@ const Wishlist: React.FC = () => {
                       }`}
                     >
                       <ShoppingCart className="h-4 w-4" />
-                      {isOutOfStock ? "Out of Stock" : "Add to Cart"}
+                      {isOutOfStock ? "Pre-order" : "Add to Cart"}
                     </button>
                     <button
                       onClick={() => handleGoToProduct(item.product_id)}

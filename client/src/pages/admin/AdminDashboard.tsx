@@ -11,6 +11,7 @@ import {
 import { StatCard } from "../../components/admin/StatCard";
 import { SalesChart } from "../../components/admin/SalesChart";
 import { RecentActivityTable } from "../../components/admin/RecentActivityTable";
+import { Button } from "../../components/ui/button";
 import { apiService } from "../../services/api";
 import type { AdminOrderResponse } from "../../services/api";
 import type {
@@ -45,6 +46,8 @@ interface DetailedStats {
     recent: { name: string; email: string; joinedAt: string; status: string }[];
   };
 }
+
+const DASHBOARD_RECENT_ACTIVITY_LIMIT = 4;
 
 export function AdminDashboard({ stats }: AdminDashboardProps) {
   const navigate = useNavigate();
@@ -118,13 +121,13 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
           apiService.admin.getAllProducts(),
           apiService.admin.orders.getAll(),
           apiService.admin.users.getAll(),
-          apiService.admin.activities.getRecent(),
+          apiService.admin.activities.getRecent(DASHBOARD_RECENT_ACTIVITY_LIMIT),
         ]);
 
         setModalProducts(products);
         setModalOrders(orders);
         setModalUsers(users);
-        setRecentActivity(activities);
+        setRecentActivity(activities.slice(0, DASHBOARD_RECENT_ACTIVITY_LIMIT));
       } catch (error) {
         console.error("Error fetching dashboard modal data:", error);
         setModalDataError("Failed to load complete dashboard analytics.");
@@ -140,6 +143,18 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
       return "-";
     }
     return date.toISOString().slice(0, 10);
+  };
+
+  const toLocalDateKey = (value: Date | string) => {
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      return "";
+    }
+
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
   };
 
   const monthName = (date: Date) =>
@@ -354,7 +369,7 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
     const dayKeys = Array.from({ length: safeDays }, (_, index) => {
       const day = new Date(start);
       day.setDate(start.getDate() + index);
-      return day.toISOString().slice(0, 10);
+      return toLocalDateKey(day);
     });
 
     const dayMap = new Map<string, { sales: number; revenue: number }>();
@@ -368,7 +383,7 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
         return;
       }
 
-      const key = orderDate.toISOString().slice(0, 10);
+      const key = toLocalDateKey(orderDate);
       const existing = dayMap.get(key);
       if (!existing) {
         return;
@@ -786,14 +801,12 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
             setActiveModal(null);
           }
         }}
-        onWheel={(e) => e.preventDefault()} // Prevent scroll events from propagating
-        onTouchMove={(e) => e.preventDefault()} // Prevent touch scroll on mobile
       >
         <div
-          className="bg-card rounded-2xl border border-border shadow-2xl w-full max-w-2xl max-h-[80vh] overflow-hidden"
+          className="bg-card rounded-2xl border border-border shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col"
           onClick={(e) => e.stopPropagation()} // Prevent modal from closing when clicking inside
         >
-          <div className="flex items-center justify-between p-6 border-b border-border">
+          <div className="flex items-center justify-between p-6 border-b border-border shrink-0">
             <div className="flex items-center gap-3">
               <div className="size-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
                 {modalContent.icon}
@@ -811,7 +824,7 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
               <X className="w-4 h-4" />
             </button>
           </div>
-          <div className="p-6">{modalContent.content}</div>
+          <div className="min-h-0 overflow-y-auto p-6 pb-8">{modalContent.content}</div>
         </div>
       </div>
     );
@@ -819,11 +832,20 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold text-foreground">Dashboard</h1>
-        <p className="text-muted-foreground">
-          Welcome back! Here's what's happening with your store.
-        </p>
+      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+        <div>
+          <h1 className="text-3xl font-bold text-foreground">Dashboard</h1>
+          <p className="text-muted-foreground">
+            Welcome back! Here's what's happening with your store.
+          </p>
+        </div>
+        <Button
+          variant="ghost"
+          className="self-start"
+          onClick={() => navigate("/")}
+        >
+          View Store
+        </Button>
       </div>
 
       {/* Stats Grid */}

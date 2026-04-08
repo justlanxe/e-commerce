@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Spinner } from "../../components/ui/Loading";
@@ -13,13 +12,14 @@ import {
   ArrowUp,
   ArrowDown,
 } from "lucide-react";
-import api from "../../services/api";
+import api, { invalidateCategoriesCache } from "../../services/api";
 
 interface Category {
   id: number;
   name: string;
   slug: string;
   description: string;
+  image_url: string;
   is_active: boolean;
   display_order: number;
   product_count: number;
@@ -30,6 +30,7 @@ interface Category {
 interface CategoryFormData {
   name: string;
   description: string;
+  image_url: string;
   is_active: boolean;
   display_order: number;
 }
@@ -55,8 +56,6 @@ const getNextDisplayOrder = (items: Category[]): number => {
 };
 
 const AllCategoriesPage = () => {
-  const navigate = useNavigate();
-
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,11 +74,13 @@ const AllCategoriesPage = () => {
   const [formData, setFormData] = useState<CategoryFormData>({
     name: "",
     description: "",
+    image_url: "",
     is_active: true,
     display_order: 0,
   });
 
   const [submitting, setSubmitting] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   // Fetch categories
   const fetchCategories = useCallback(async () => {
@@ -131,6 +132,7 @@ const AllCategoriesPage = () => {
     setFormData({
       name: "",
       description: "",
+      image_url: "",
       is_active: true,
       display_order: getNextDisplayOrder(categories),
     });
@@ -145,11 +147,13 @@ const AllCategoriesPage = () => {
     try {
       const response = await api.post("/categories/", formData);
       setCategories((prev) => sortCategories([...prev, response.data]));
+      invalidateCategoriesCache();
       setSuccess("Category added successfully");
       setShowAddModal(false);
       setFormData({
         name: "",
         description: "",
+        image_url: "",
         is_active: true,
         display_order: 0,
       });
@@ -180,6 +184,7 @@ const AllCategoriesPage = () => {
     setFormData({
       name: category.name,
       description: category.description,
+      image_url: category.image_url || "",
       is_active: category.is_active,
       display_order: category.display_order,
     });
@@ -205,6 +210,7 @@ const AllCategoriesPage = () => {
           ),
         ),
       );
+      invalidateCategoriesCache();
       setSuccess("Category updated successfully");
       setShowEditModal(false);
       setSelectedCategory(null);
@@ -246,6 +252,7 @@ const AllCategoriesPage = () => {
       setCategories((prev) =>
         sortCategories(prev.filter((cat) => cat.id !== selectedCategory.id)),
       );
+      invalidateCategoriesCache();
       setSuccess("Category deleted successfully");
       setShowDeleteModal(false);
       setSelectedCategory(null);
@@ -277,9 +284,50 @@ const AllCategoriesPage = () => {
     setFormData({
       name: "",
       description: "",
+      image_url: "",
       is_active: true,
       display_order: 0,
     });
+  };
+
+  const handleCategoryImageUpload = async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      setError("Please select a valid image file.");
+      return;
+    }
+
+    const maxSizeBytes = 10 * 1024 * 1024;
+    if (file.size > maxSizeBytes) {
+      setError("Image must be 10MB or smaller.");
+      return;
+    }
+
+    setUploadingImage(true);
+    setError(null);
+
+    try {
+      const payload = new FormData();
+      payload.append("image", file);
+
+      const response = await api.post("/categories/upload-image/", payload);
+      const uploadedUrl =
+        typeof response.data?.image_url === "string"
+          ? response.data.image_url
+          : "";
+
+      if (!uploadedUrl) {
+        setError("Upload succeeded but no image URL was returned.");
+        return;
+      }
+
+      setFormData((prev) => ({ ...prev, image_url: uploadedUrl }));
+      setSuccess("Category image uploaded.");
+    } catch (err: unknown) {
+      console.error("Failed to upload category image", err);
+      setError("Failed to upload category image.");
+    } finally {
+      setUploadingImage(false);
+    }
   };
 
   const handleMoveCategory = async (
@@ -319,6 +367,7 @@ const AllCategoriesPage = () => {
           }),
         ),
       );
+      invalidateCategoriesCache();
       setSuccess("Category order updated");
     } catch (err: unknown) {
       console.error("Failed to update category order", err);
@@ -350,9 +399,6 @@ const AllCategoriesPage = () => {
           <Button variant="default" onClick={handleAddClick}>
             <Plus className="mr-2 h-4 w-4" />
             Add Category
-          </Button>
-          <Button variant="ghost" onClick={() => navigate("/")}>
-            View Store
           </Button>
         </div>
       </div>
@@ -401,8 +447,18 @@ const AllCategoriesPage = () => {
                   <tr key={category.id} className="bg-card hover:bg-muted/30">
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
-                          <FolderOpen className="h-5 w-5 text-primary" />
+                        <div className="h-10 w-10 overflow-hidden rounded-lg bg-primary/10">
+                          {category.image_url ? (
+                            <img
+                              src={category.image_url}
+                              alt={category.name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center">
+                              <FolderOpen className="h-5 w-5 text-primary" />
+                            </div>
+                          )}
                         </div>
                         <div>
                           <p className="font-medium text-foreground">
@@ -543,6 +599,58 @@ const AllCategoriesPage = () => {
                   />
                 </div>
 
+                <div className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-4">
+                  <p className="text-sm font-medium text-foreground">Category Image</p>
+
+                  <div>
+                    <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      Option 1: Image URL
+                    </label>
+                    <Input
+                      value={formData.image_url}
+                      onChange={(e) =>
+                        setFormData({ ...formData, image_url: e.target.value })
+                      }
+                      placeholder="https://example.com/category-image.jpg"
+                      disabled={submitting || uploadingImage}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      Option 2: Upload File
+                    </label>
+                    <Input
+                      type="file"
+                      accept="image/*"
+                      disabled={submitting || uploadingImage}
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) {
+                          void handleCategoryImageUpload(file);
+                        }
+                        event.currentTarget.value = "";
+                      }}
+                    />
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      JPG, PNG, WEBP up to 10MB.
+                    </p>
+                  </div>
+
+                  {formData.image_url ? (
+                    <div className="rounded-lg border border-border bg-card p-3">
+                      <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        Preview
+                      </p>
+                      <img
+                        src={formData.image_url}
+                        alt="Category preview"
+                        className="h-28 w-full rounded-md object-cover"
+                      />
+                    </div>
+                  ) : null}
+                </div>
+
                 <div className="grid grid-cols-1 gap-4">
                   <div>
                     <label className="mb-2 block text-sm font-medium text-foreground">
@@ -577,11 +685,16 @@ const AllCategoriesPage = () => {
                 >
                   Cancel
                 </Button>
-                <Button type="submit" disabled={submitting}>
+                <Button type="submit" disabled={submitting || uploadingImage}>
                   {submitting ? (
                     <>
                       <Spinner size="sm" />
                       <span className="ml-2">Adding...</span>
+                    </>
+                  ) : uploadingImage ? (
+                    <>
+                      <Spinner size="sm" />
+                      <span className="ml-2">Uploading image...</span>
                     </>
                   ) : (
                     "Add Category"
@@ -600,7 +713,7 @@ const AllCategoriesPage = () => {
           onClick={handleCloseModal}
         >
           <div
-            className="w-full max-w-2xl rounded-2xl border border-border bg-card shadow-2xl"
+            className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border border-border bg-card shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
@@ -656,6 +769,63 @@ const AllCategoriesPage = () => {
                   />
                 </div>
 
+                <div className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-4">
+                  <p className="text-sm font-medium text-foreground">Category Image</p>
+
+                  <div>
+                    <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      Option 1: Image URL
+                    </label>
+                    <Input
+                      value={formData.image_url}
+                      onChange={(e) =>
+                        setFormData({ ...formData, image_url: e.target.value })
+                      }
+                      placeholder="https://example.com/category-image.jpg"
+                      disabled={submitting || uploadingImage}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      Option 2: Upload File
+                    </label>
+                    <Input
+                      type="file"
+                      accept="image/*"
+                      disabled={submitting || uploadingImage}
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) {
+                          void handleCategoryImageUpload(file);
+                        }
+                        event.currentTarget.value = "";
+                      }}
+                    />
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      JPG, PNG, WEBP up to 10MB.
+                    </p>
+                  </div>
+
+                  {formData.image_url ? (
+                    <div className="rounded-lg border border-border bg-card p-3">
+                      <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        Preview
+                      </p>
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={formData.image_url}
+                          alt="Category preview"
+                          className="h-16 w-16 rounded-md border border-border object-cover"
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          Small thumbnail preview
+                        </p>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+
                 <div className="grid grid-cols-1 gap-4">
                   <div>
                     <label className="mb-2 block text-sm font-medium text-foreground">
@@ -700,11 +870,16 @@ const AllCategoriesPage = () => {
                 >
                   Cancel
                 </Button>
-                <Button type="submit" disabled={submitting}>
+                <Button type="submit" disabled={submitting || uploadingImage}>
                   {submitting ? (
                     <>
                       <Spinner size="sm" />
                       <span className="ml-2">Updating...</span>
+                    </>
+                  ) : uploadingImage ? (
+                    <>
+                      <Spinner size="sm" />
+                      <span className="ml-2">Uploading image...</span>
                     </>
                   ) : (
                     "Update Category"

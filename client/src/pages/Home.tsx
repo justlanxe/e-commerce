@@ -1,30 +1,91 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
-import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { ChevronLeft, ChevronRight, Flame, Heart } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
+import { useWishlist } from "../context/WishlistContext";
 import { apiService } from "../services/api";
-import type { Category, Product } from "../services/api";
+import type {
+  Category,
+  CustomizableProductOption,
+  Product,
+  ReviewResponse,
+} from "../services/api";
 import TestimonialLoop from "../components/TestimonialLoop";
 import { mockTestimonials } from "../data/mockTestimonials";
 import { mockBrands } from "../data/mockBrands";
 import FlowingMenu from "../components/FlowingMenu";
 import { AVATAR_IMAGES } from "../config/images";
 import {
-  getCategoryDescription,
   getCategoryImage,
+  groupStorefrontCategoriesByCollection,
   sortStorefrontCategories,
+  STOREFRONT_COLLECTIONS,
 } from "../lib/categoryDisplay";
 import ScrollToTopButton from "./ScrollToTopButton";
 
-const Home: React.FC = () => {
-  const HOME_MENU_CATEGORY_LIMIT = 6;
-  const HOME_CATEGORY_CAROUSEL_SIZE = 3;
+const CATEGORY_SLIDE_DURATION_MS = 420;
+const TRENDING_SWAP_OUT_MS = 240;
+const TRENDING_SWAP_IN_MS = 280;
 
+type CategoryCarouselCard = {
+  id: "far-left" | "left" | "center" | "right" | "far-right";
+  categoryIndex: number;
+  position: -3 | -2 | -1 | 0 | 1 | 2 | 3;
+};
+
+function buildCategoryCarouselCards(
+  activeIndex: number,
+  categoryCount: number,
+): CategoryCarouselCard[] {
+  if (categoryCount <= 0) {
+    return [];
+  }
+
+  if (categoryCount === 1) {
+    return [{ id: "center", categoryIndex: 0, position: 0 }];
+  }
+
+  return [
+    {
+      id: "far-left",
+      categoryIndex: (activeIndex - 2 + categoryCount) % categoryCount,
+      position: -2,
+    },
+    {
+      id: "left",
+      categoryIndex: (activeIndex - 1 + categoryCount) % categoryCount,
+      position: -1,
+    },
+    {
+      id: "center",
+      categoryIndex: activeIndex,
+      position: 0,
+    },
+    {
+      id: "right",
+      categoryIndex: (activeIndex + 1) % categoryCount,
+      position: 1,
+    },
+    {
+      id: "far-right",
+      categoryIndex: (activeIndex + 2) % categoryCount,
+      position: 2,
+    },
+  ];
+}
+
+const Home: React.FC = () => {
+  const CUSTOMIZABLE_MIN_PRODUCTS = 6;
+  const CUSTOMIZABLE_MIN_COLLECTIONS = 3;
+
+  const navigate = useNavigate();
   const { addToCart, cartItems } = useCart();
   const { addToast } = useToast();
+  const { addToWishlist, removeFromWishlist, isInWishlist, wishlistItems } =
+    useWishlist();
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -32,52 +93,96 @@ const Home: React.FC = () => {
     document.documentElement.classList.contains("dark"),
   );
   const [addingProductIds, setAddingProductIds] = useState<Set<string>>(new Set());
-  const [activeCategoryGroup, setActiveCategoryGroup] = useState<
-    "wearables" | "tools" | "others" | "all"
-  >("wearables");
-  const [carouselStartIndex, setCarouselStartIndex] = useState(0);
+  const [testimonialReviews, setTestimonialReviews] = useState<ReviewResponse[]>([]);
+  const [customizableProducts, setCustomizableProducts] = useState<
+    CustomizableProductOption[]
+  >([]);
+  const [heroCategorySlugs, setHeroCategorySlugs] = useState<string[]>([]);
+  const [activeCategoryIndex, setActiveCategoryIndex] = useState(0);
+  const [carouselCards, setCarouselCards] = useState<CategoryCarouselCard[]>([]);
+  const [isCategorySliding, setIsCategorySliding] = useState(false);
+  const [isCategoryTeleporting, setIsCategoryTeleporting] = useState(false);
+  const [displayedTrendingProducts, setDisplayedTrendingProducts] = useState<Product[]>([]);
+  const [isTrendingSwapping, setIsTrendingSwapping] = useState(false);
+  const [isTrendingEntering, setIsTrendingEntering] = useState(false);
+  const [togglingWishlistProductId, setTogglingWishlistProductId] =
+    useState<string | null>(null);
+  const [trendingSwapTargetId, setTrendingSwapTargetId] = useState<string | null>(null);
+  const [trendingSwapDirection, setTrendingSwapDirection] = useState<"left" | "right">("right");
+  const slideTimeoutRef = useRef<number | null>(null);
+  const slideRafRef = useRef<number | null>(null);
+  const settleRafRef = useRef<number | null>(null);
+  const trendingSwapTimeoutRef = useRef<number | null>(null);
+  const trendingEnterTimeoutRef = useRef<number | null>(null);
 
   const orderedCategories = useMemo(
     () => sortStorefrontCategories(categories),
     [categories],
   );
 
-  const groupedCategories = useMemo(() => {
-    const isWearable = (category: Category) => {
-      const source = `${category.slug} ${category.name}`.toLowerCase();
-      return ["shirt", "hoodie", "hat", "cap", "wear", "apparel", "tote"].some(
-        (keyword) => source.includes(keyword),
-      );
-    };
+  const configuredHeroCategories = useMemo(() => {
+    if (heroCategorySlugs.length === 0) {
+      return [] as Category[];
+    }
 
-    const isTool = (category: Category) => {
-      const source = `${category.slug} ${category.name}`.toLowerCase();
-      return ["knife", "board", "opener", "cheese", "kitchen"].some((keyword) =>
-        source.includes(keyword),
-      );
-    };
+    const bySlug = new Map(orderedCategories.map((category) => [category.slug, category]));
+    return heroCategorySlugs
+      .map((slug) => bySlug.get(slug))
+      .filter((value): value is Category => Boolean(value));
+  }, [heroCategorySlugs, orderedCategories]);
 
-    const wearables = orderedCategories.filter(isWearable);
-    const tools = orderedCategories.filter((category) => !isWearable(category) && isTool(category));
-    const others = orderedCategories.filter(
-      (category) => !isWearable(category) && !isTool(category),
-    );
+  const customizableCategorySlugSet = useMemo(
+    () =>
+      new Set(
+        customizableProducts
+          .map((item) => item.categorySlug)
+          .filter((value): value is string => Boolean(value)),
+      ),
+    [customizableProducts],
+  );
 
-    return {
-      wearables,
-      tools,
-      others,
-      all: orderedCategories,
-    };
-  }, [orderedCategories]);
+  const customizableCategories = useMemo(
+    () =>
+      orderedCategories.filter((category) =>
+        customizableCategorySlugSet.has(category.slug),
+      ),
+    [orderedCategories, customizableCategorySlugSet],
+  );
 
-  const displayedCategories = groupedCategories[activeCategoryGroup];
+  const customizableGrouped = useMemo(
+    () => groupStorefrontCategoriesByCollection(customizableCategories),
+    [customizableCategories],
+  );
+
+  const customizableCollectionCount = useMemo(
+    () =>
+      STOREFRONT_COLLECTIONS.filter(
+        (collection) => customizableGrouped[collection.id].length > 0,
+      ).length,
+    [customizableGrouped],
+  );
+
+  const customizableBrowseReady =
+    customizableProducts.length >= CUSTOMIZABLE_MIN_PRODUCTS &&
+    customizableCollectionCount >= CUSTOMIZABLE_MIN_COLLECTIONS;
+
+  const showcaseCategories = useMemo(
+    () =>
+      customizableBrowseReady && customizableCategories.length > 0
+        ? customizableCategories
+        : orderedCategories,
+    [customizableBrowseReady, customizableCategories, orderedCategories],
+  );
 
   const menuItems = useMemo(() => {
-    const source = (displayedCategories.length > 0
-      ? displayedCategories
-      : groupedCategories.all
-    ).slice(0, HOME_MENU_CATEGORY_LIMIT);
+    const source =
+      configuredHeroCategories.length > 0
+        ? configuredHeroCategories
+        : (
+            customizableBrowseReady && customizableCategories.length > 0
+              ? customizableCategories
+              : orderedCategories
+          ).slice(0, 4);
 
     if (source.length === 0) {
       return [
@@ -92,21 +197,173 @@ const Home: React.FC = () => {
     return source.map((category) => ({
       link: `/category/${category.slug}`,
       text: category.name,
-      image: getCategoryImage(category.slug, "hero"),
+      image: getCategoryImage(category.slug, "hero", category.image_url),
     }));
-  }, [displayedCategories, groupedCategories.all]);
+  }, [
+    configuredHeroCategories,
+    customizableBrowseReady,
+    customizableCategories,
+    orderedCategories,
+  ]);
 
-  const carouselCategories = displayedCategories.slice(
-    carouselStartIndex,
-    carouselStartIndex + HOME_CATEGORY_CAROUSEL_SIZE,
-  );
-  const canSlidePrev = carouselStartIndex > 0;
-  const canSlideNext =
-    carouselStartIndex + HOME_CATEGORY_CAROUSEL_SIZE < displayedCategories.length;
+  const testimonialItems = useMemo(() => {
+    if (testimonialReviews.length === 0) {
+      return mockTestimonials;
+    }
+
+    const fallbackAvatars = [
+      AVATAR_IMAGES.avatar1,
+      AVATAR_IMAGES.avatar2,
+      AVATAR_IMAGES.avatar3,
+      AVATAR_IMAGES.avatar4,
+    ];
+
+    return testimonialReviews.map((review, index) => ({
+      name: review.user_display_name || "Verified Customer",
+      role: review.product_name ? `${review.product_name} buyer` : "Verified buyer",
+      text: review.comment,
+      rating: Math.max(1, Math.min(5, review.rating || 5)),
+      avatar:
+        review.user_avatar_url ||
+        fallbackAvatars[index % fallbackAvatars.length],
+    }));
+  }, [testimonialReviews]);
+
+  const trendingProducts = useMemo(() => {
+    return [...products]
+      .sort((a, b) => {
+        const soldDiff = (b.totalSold ?? 0) - (a.totalSold ?? 0);
+        if (soldDiff !== 0) return soldDiff;
+        return (b.reviews ?? 0) - (a.reviews ?? 0);
+      })
+      .slice(0, 5);
+  }, [products]);
 
   useEffect(() => {
-    setCarouselStartIndex(0);
-  }, [activeCategoryGroup, displayedCategories.length]);
+    setDisplayedTrendingProducts(trendingProducts);
+  }, [trendingProducts]);
+
+  const featuredTrendingProduct = displayedTrendingProducts[0];
+  const trendingThumbnails = displayedTrendingProducts.slice(1, 5);
+
+  const categoryCount = showcaseCategories.length;
+  const expectedCarouselCardCount =
+    categoryCount <= 1 ? categoryCount : 5;
+  const currentCategoryNumber =
+    categoryCount === 0
+      ? 0
+      : ((activeCategoryIndex % categoryCount) + categoryCount) % categoryCount + 1;
+
+  useEffect(() => {
+    if (categoryCount === 0) {
+      setCarouselCards([]);
+      setActiveCategoryIndex(0);
+      return;
+    }
+
+    if (activeCategoryIndex >= categoryCount) {
+      setActiveCategoryIndex(0);
+    }
+  }, [activeCategoryIndex, categoryCount]);
+
+  useEffect(() => {
+    if (categoryCount === 0 || isCategorySliding) {
+      return;
+    }
+
+    setCarouselCards((prev) => {
+      const hasInvalidCardState =
+        prev.length !== expectedCarouselCardCount ||
+        prev.some(
+          (card) => card.categoryIndex < 0 || card.categoryIndex >= categoryCount,
+        );
+
+      if (!hasInvalidCardState) {
+        return prev;
+      }
+
+      const safeActiveIndex = Math.min(activeCategoryIndex, categoryCount - 1);
+      return buildCategoryCarouselCards(safeActiveIndex, categoryCount);
+    });
+  }, [
+    activeCategoryIndex,
+    categoryCount,
+    expectedCarouselCardCount,
+    isCategorySliding,
+  ]);
+
+  const clearSlideSchedulers = () => {
+    if (slideTimeoutRef.current !== null) {
+      window.clearTimeout(slideTimeoutRef.current);
+      slideTimeoutRef.current = null;
+    }
+
+    if (slideRafRef.current !== null) {
+      window.cancelAnimationFrame(slideRafRef.current);
+      slideRafRef.current = null;
+    }
+
+    if (settleRafRef.current !== null) {
+      window.cancelAnimationFrame(settleRafRef.current);
+      settleRafRef.current = null;
+    }
+
+    if (trendingSwapTimeoutRef.current !== null) {
+      window.clearTimeout(trendingSwapTimeoutRef.current);
+      trendingSwapTimeoutRef.current = null;
+    }
+
+    if (trendingEnterTimeoutRef.current !== null) {
+      window.clearTimeout(trendingEnterTimeoutRef.current);
+      trendingEnterTimeoutRef.current = null;
+    }
+  };
+
+  useEffect(
+    () => () => {
+      clearSlideSchedulers();
+    },
+    [],
+  );
+
+  const categoryCardsWithData = useMemo(
+    () =>
+      carouselCards
+        .map((card) => ({
+          ...card,
+          category: showcaseCategories[card.categoryIndex],
+        }))
+        .filter((card) => Boolean(card.category)),
+    [carouselCards, showcaseCategories],
+  );
+
+  const getCardVisualState = (position: CategoryCarouselCard["position"]) => {
+    if (position === -3) {
+      return { x: -980, scale: 0.52, opacity: 0, blur: 6, zIndex: 3 };
+    }
+
+    if (position === -2) {
+      return { x: -620, scale: 0.58, opacity: 0.16, blur: 3, zIndex: 6 };
+    }
+
+    if (position === -1) {
+      return { x: -390, scale: 0.74, opacity: 0.44, blur: 1.6, zIndex: 12 };
+    }
+
+    if (position === 1) {
+      return { x: 390, scale: 0.74, opacity: 0.44, blur: 1.6, zIndex: 12 };
+    }
+
+    if (position === 2) {
+      return { x: 620, scale: 0.58, opacity: 0.16, blur: 3, zIndex: 6 };
+    }
+
+    if (position === 3) {
+      return { x: 980, scale: 0.52, opacity: 0, blur: 6, zIndex: 3 };
+    }
+
+    return { x: 0, scale: 1, opacity: 1, blur: 0, zIndex: 24 };
+  };
 
   useEffect(() => {
     const root = document.documentElement;
@@ -123,13 +380,102 @@ const Home: React.FC = () => {
   }, []);
 
   const handleSlidePrev = () => {
-    if (!canSlidePrev) return;
-    setCarouselStartIndex((prev) => Math.max(0, prev - 1));
+    if (categoryCount <= 1 || isCategorySliding) return;
+
+    clearSlideSchedulers();
+
+    setIsCategorySliding(true);
+    setIsCategoryTeleporting(false);
+    setCarouselCards((prev) =>
+      prev.map((card) => ({
+        ...card,
+        position: (card.position + 1) as CategoryCarouselCard["position"],
+      })),
+    );
+
+    slideTimeoutRef.current = window.setTimeout(() => {
+      setCarouselCards((prev) => {
+        const centerCard = prev.find((card) => card.position === 0);
+        if (!centerCard) {
+          return buildCategoryCarouselCards(
+            (activeCategoryIndex - 1 + categoryCount) % categoryCount,
+            categoryCount,
+          );
+        }
+
+        return prev.map((card) => {
+          if (card.position === 3) {
+            return {
+              ...card,
+              position: -2,
+              categoryIndex:
+                (centerCard.categoryIndex - 2 + categoryCount) % categoryCount,
+            };
+          }
+
+          return card;
+        });
+      });
+      setActiveCategoryIndex((prev) => (prev - 1 + categoryCount) % categoryCount);
+      setIsCategoryTeleporting(true);
+
+      slideRafRef.current = window.requestAnimationFrame(() => {
+        settleRafRef.current = window.requestAnimationFrame(() => {
+          setIsCategoryTeleporting(false);
+          setIsCategorySliding(false);
+          clearSlideSchedulers();
+        });
+      });
+    }, CATEGORY_SLIDE_DURATION_MS);
   };
 
   const handleSlideNext = () => {
-    if (!canSlideNext) return;
-    setCarouselStartIndex((prev) => prev + 1);
+    if (categoryCount <= 1 || isCategorySliding) return;
+
+    clearSlideSchedulers();
+
+    setIsCategorySliding(true);
+    setIsCategoryTeleporting(false);
+    setCarouselCards((prev) =>
+      prev.map((card) => ({
+        ...card,
+        position: (card.position - 1) as CategoryCarouselCard["position"],
+      })),
+    );
+
+    slideTimeoutRef.current = window.setTimeout(() => {
+      setCarouselCards((prev) => {
+        const centerCard = prev.find((card) => card.position === 0);
+        if (!centerCard) {
+          return buildCategoryCarouselCards(
+            (activeCategoryIndex + 1) % categoryCount,
+            categoryCount,
+          );
+        }
+
+        return prev.map((card) => {
+          if (card.position === -3) {
+            return {
+              ...card,
+              position: 2,
+              categoryIndex: (centerCard.categoryIndex + 2) % categoryCount,
+            };
+          }
+
+          return card;
+        });
+      });
+      setActiveCategoryIndex((prev) => (prev + 1) % categoryCount);
+      setIsCategoryTeleporting(true);
+
+      slideRafRef.current = window.requestAnimationFrame(() => {
+        settleRafRef.current = window.requestAnimationFrame(() => {
+          setIsCategoryTeleporting(false);
+          setIsCategorySliding(false);
+          clearSlideSchedulers();
+        });
+      });
+    }, CATEGORY_SLIDE_DURATION_MS);
   };
 
   // Scroll to top on page load
@@ -142,12 +488,26 @@ const Home: React.FC = () => {
     const fetchProducts = async () => {
       try {
         setLoading(true);
-        const [productsData, categoriesData] = await Promise.all([
-          apiService.getProducts({ page_size: 4 }),
+        const [
+          productsData,
+          categoriesData,
+          testimonialsData,
+          customizableProductsData,
+          storefrontSettings,
+        ] = await Promise.all([
+          apiService.getProducts({ page_size: 1000 }),
           apiService.getCategories(),
+          apiService.reviews.getTestimonials().catch(() => []),
+          apiService.getCustomizableProducts().catch(() => []),
+          apiService.getStorefrontSettings().catch(() => null),
         ]);
         setProducts(productsData);
         setCategories(categoriesData);
+        setTestimonialReviews(Array.isArray(testimonialsData) ? testimonialsData : []);
+        setCustomizableProducts(
+          Array.isArray(customizableProductsData) ? customizableProductsData : [],
+        );
+        setHeroCategorySlugs(storefrontSettings?.hero_category_slugs || []);
       } catch (error) {
         console.error("Error fetching products:", error);
         addToast("Failed to load products", "error");
@@ -159,10 +519,7 @@ const Home: React.FC = () => {
     fetchProducts();
   }, [addToast]);
 
-  const handleAddToCart = async (e: React.MouseEvent, product: Product) => {
-    e.preventDefault();
-    e.stopPropagation();
-
+  const addProductToCart = async (product: Product): Promise<boolean> => {
       const cartQty = cartItems
         .filter((item) => !item.isPersonalized && item.productId === parseInt(product.id))
         .reduce((sum, item) => sum + item.quantity, 0);
@@ -170,12 +527,12 @@ const Home: React.FC = () => {
 
       if (typeof stockLimit === "number" && stockLimit > 0 && cartQty >= stockLimit) {
         addToast(`Maximum available stock reached for ${product.name}`, "info");
-        return;
+        return false;
       }
 
     if (!product.inStock) {
       addToast(`${product.name} is out of stock`, "error");
-      return;
+      return false;
     }
 
     try {
@@ -192,8 +549,10 @@ const Home: React.FC = () => {
         isPersonalized: false,
       });
       addToast("Added to cart!", "success");
+      return true;
     } catch {
       addToast("Failed to add to cart", "error");
+      return false;
       } finally {
         setAddingProductIds((prev) => {
           const next = new Set(prev);
@@ -202,6 +561,147 @@ const Home: React.FC = () => {
         });
     }
   };
+
+  const handleAddToCart = async (e: React.MouseEvent, product: Product) => {
+    e.preventDefault();
+    e.stopPropagation();
+    await addProductToCart(product);
+  };
+
+  const handleCheckoutNow = async (product: Product) => {
+    if (isTrendingSwapping) {
+      return;
+    }
+
+    const added = await addProductToCart(product);
+    if (added) {
+      navigate("/checkout");
+    }
+  };
+
+  const handleToggleWishlist = async (product: Product) => {
+    if (isTrendingSwapping || togglingWishlistProductId === product.id) {
+      return;
+    }
+
+    const productIdNum = parseInt(product.id, 10);
+    if (Number.isNaN(productIdNum)) {
+      addToast("Invalid product ID", "error");
+      return;
+    }
+
+    try {
+      setTogglingWishlistProductId(product.id);
+
+      if (isInWishlist(productIdNum)) {
+        const wishlistItem = wishlistItems.find(
+          (item) => item.product_id === productIdNum,
+        );
+
+        if (wishlistItem) {
+          await removeFromWishlist(wishlistItem.id);
+          addToast("Removed from wishlist", "success");
+        }
+      } else {
+        await addToWishlist(productIdNum, {
+          product_name: product.name,
+          product_price: product.price,
+          product_image: product.image,
+          product_category: product.category,
+          product_description: product.description,
+        });
+        addToast("Added to wishlist!", "success");
+      }
+    } catch {
+      addToast("Failed to update wishlist", "error");
+    } finally {
+      setTogglingWishlistProductId(null);
+    }
+  };
+
+  const swapTrendingProducts = (targetProductId: string) => {
+    if (isTrendingSwapping || displayedTrendingProducts.length < 2) {
+      return;
+    }
+
+    const targetIndex = displayedTrendingProducts.findIndex(
+      (product) => product.id === targetProductId,
+    );
+
+    if (targetIndex <= 0) {
+      return;
+    }
+
+    setTrendingSwapDirection(targetIndex <= 2 ? "left" : "right");
+    setTrendingSwapTargetId(targetProductId);
+    setIsTrendingEntering(false);
+    setIsTrendingSwapping(true);
+
+    trendingSwapTimeoutRef.current = window.setTimeout(() => {
+      setDisplayedTrendingProducts((prev) => {
+        if (targetIndex >= prev.length) {
+          return prev;
+        }
+
+        const next = [...prev];
+        [next[0], next[targetIndex]] = [next[targetIndex], next[0]];
+        return next;
+      });
+
+      setIsTrendingSwapping(false);
+      setTrendingSwapTargetId(null);
+      setIsTrendingEntering(true);
+
+      trendingEnterTimeoutRef.current = window.setTimeout(() => {
+        setIsTrendingEntering(false);
+        trendingEnterTimeoutRef.current = null;
+      }, TRENDING_SWAP_IN_MS);
+
+      trendingSwapTimeoutRef.current = null;
+    }, TRENDING_SWAP_OUT_MS);
+  };
+
+  const getProductCartStatus = (product: Product) => {
+    const productIdNum = parseInt(product.id);
+    const cartQty = cartItems
+      .filter(
+        (item) =>
+          !item.isPersonalized && item.productId === productIdNum,
+      )
+      .reduce((sum, item) => sum + item.quantity, 0);
+
+    const stockLimit =
+      typeof product.totalStock === "number"
+        ? product.totalStock
+        : undefined;
+    const isOutOfStock =
+      (typeof stockLimit === "number" && stockLimit <= 0) ||
+      !product.inStock;
+    const isAtLimit =
+      typeof stockLimit === "number" &&
+      stockLimit > 0 &&
+      cartQty >= stockLimit;
+    const isAdding = addingProductIds.has(product.id);
+    const addDisabled = isOutOfStock || isAdding || isAtLimit || isTrendingSwapping;
+    const statusText = isAdding
+      ? "Adding to cart..."
+      : isAtLimit
+        ? `Max in cart reached (${stockLimit})`
+        : typeof stockLimit === "number" && stockLimit > 0 && stockLimit <= 3
+          ? `Low stock: only ${stockLimit} left`
+          : null;
+    const buttonTitle = isOutOfStock ? "Pre-order" : (statusText || "Add to cart");
+
+    return {
+      addDisabled,
+      buttonTitle,
+      statusText,
+    };
+  };
+
+  const featuredProductCartStatus = featuredTrendingProduct
+    ? getProductCartStatus(featuredTrendingProduct)
+    : null;
 
   return (
     <div className="relative flex min-h-screen flex-col bg-background">
@@ -254,45 +754,7 @@ const Home: React.FC = () => {
                 today.
               </p>
 
-              <div className="space-y-3">
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-                  Browse By Collection
-                </p>
-                <div className="inline-flex flex-wrap items-center gap-2 p-1 rounded-2xl bg-card border border-border">
-                  {[
-                    {
-                      id: "wearables",
-                      label: `Wearables (${groupedCategories.wearables.length})`,
-                    },
-                    {
-                      id: "tools",
-                      label: `Tools (${groupedCategories.tools.length})`,
-                    },
-                    {
-                      id: "others",
-                      label: `Others (${groupedCategories.others.length})`,
-                    },
-                  ].map((group) => (
-                    <button
-                      key={group.id}
-                      onClick={() =>
-                        setActiveCategoryGroup(
-                          group.id as "wearables" | "tools" | "others" | "all",
-                        )
-                      }
-                      className={`px-3.5 py-2 rounded-xl text-xs md:text-sm font-semibold transition-all ${
-                        activeCategoryGroup === group.id
-                          ? "bg-primary text-primary-foreground"
-                          : "text-foreground hover:bg-muted"
-                      }`}
-                    >
-                      {group.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-4 pt-2">
+              <div className="flex flex-wrap gap-2 pt-4">
                 <Link
                   to="/design"
                   className="group h-14 px-8 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-base font-bold hover:shadow-lg hover:shadow-primary/50 hover:scale-105 transition-all duration-300 relative overflow-hidden"
@@ -561,122 +1023,129 @@ const Home: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
-            <div className="inline-flex items-center gap-2 p-1 rounded-full bg-card border border-border">
-              {[
-                {
-                  id: "wearables",
-                  label: `Wearables (${groupedCategories.wearables.length})`,
-                },
-                { id: "tools", label: `Tools (${groupedCategories.tools.length})` },
-                {
-                  id: "others",
-                  label: `Others (${groupedCategories.others.length})`,
-                },
-                { id: "all", label: `All (${groupedCategories.all.length})` },
-              ].map((group) => (
-                <button
-                  key={group.id}
-                  onClick={() =>
-                    setActiveCategoryGroup(
-                      group.id as "wearables" | "tools" | "others" | "all",
-                    )
+          {categoryCount > 0 ? (
+            <div className="relative mx-auto max-w-[1400px]">
+              <div className="relative h-[460px] sm:h-[560px] md:h-[640px]">
+                {categoryCardsWithData.map((card) => {
+                  if (!card.category) {
+                    return null;
                   }
-                  className={`px-4 py-2 rounded-full text-sm font-semibold transition-all ${
-                    activeCategoryGroup === group.id
-                      ? "bg-primary text-primary-foreground"
-                      : "text-foreground hover:bg-muted"
-                  }`}
-                >
-                  {group.label}
-                </button>
-              ))}
-            </div>
 
-            <div className="flex items-center gap-2 self-end md:self-auto">
-              <button
-                onClick={handleSlidePrev}
-                disabled={!canSlidePrev}
-                className="size-10 rounded-full border border-border bg-card text-foreground hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center"
-                aria-label="Previous categories"
-                title="Previous categories"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-              <button
-                onClick={handleSlideNext}
-                disabled={!canSlideNext}
-                className="size-10 rounded-full border border-border bg-card text-foreground hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center"
-                aria-label="Next categories"
-                title="Next categories"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
-            </div>
-          </div>
+                  const visual = getCardVisualState(card.position);
+                  const isCenter = card.position === 0;
+                  const isSide = Math.abs(card.position) === 1;
+                  const isVisibleDesktop = Math.abs(card.position) <= 2;
+                  const visibilityClass = isCenter
+                    ? "flex"
+                    : isVisibleDesktop
+                      ? "hidden md:flex"
+                      : "hidden";
+                  const titleClass = isCenter
+                    ? "mt-4 text-xl md:text-3xl font-bold text-foreground"
+                    : "mt-3 text-sm font-semibold text-muted-foreground";
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {carouselCategories.map((category, idx) => (
-              <Link
-                key={category.slug}
-                to={`/category/${category.slug}`}
-                className="group relative overflow-hidden rounded-2xl h-72 flex flex-col justify-end"
-                style={{
-                  animation: `slideInUp 0.6s ease-out ${0.1 + idx * 0.1}s backwards`,
-                }}
-              >
-                {/* Background image */}
-                <img
-                  src={getCategoryImage(category.slug)}
-                  alt={category.name}
-                  className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
-                />
-                {/* Dark gradient overlay */}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/5 group-hover:from-black/85 transition-all duration-300"></div>
+                  return (
+                    <Link
+                      key={card.id}
+                      to={`/category/${card.category.slug}`}
+                      onClick={(event) => {
+                        if (isCategorySliding) {
+                          event.preventDefault();
+                          return;
+                        }
 
-                {/* Content */}
-                <div className="relative z-10 p-6 pb-7">
-                  <h3 className="text-2xl font-bold mb-1 text-white">
-                    {category.name}
-                  </h3>
-                  <p className="text-white/70 text-sm mb-4">
-                    {getCategoryDescription(category.name, category.description)}
-                  </p>
-                  <div className="inline-flex items-center gap-2 text-white text-sm font-semibold group-hover:gap-3 transition-all duration-300">
-                    Shop Now
-                    <svg
-                      className="w-4 h-4 group-hover:translate-x-1 transition-transform duration-300"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
+                        if (card.position === 0) {
+                          // Allow default Link navigation for the active center card.
+                          return;
+                        }
+
+                        event.preventDefault();
+
+                        if (card.position > 0) {
+                          handleSlideNext();
+                          return;
+                        }
+
+                        if (card.position < 0) {
+                          handleSlidePrev();
+                        }
+                      }}
+                      className={`group absolute left-1/2 top-1/2 -translate-y-1/2 flex flex-col items-center w-[min(96vw,760px)] px-4 sm:px-8 md:px-12 ${
+                        isCategoryTeleporting
+                          ? "transition-none"
+                          : "transition-[transform,opacity,filter] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+                      } will-change-transform ${visibilityClass} ${
+                        isCategorySliding
+                          ? "pointer-events-none"
+                          : "pointer-events-auto"
+                      }`}
+                      style={{
+                        transform: `translate3d(calc(-50% + ${visual.x}px), -50%, 0) scale(${visual.scale})`,
+                        opacity: visual.opacity,
+                        filter: `blur(${visual.blur}px)`,
+                        zIndex: visual.zIndex,
+                      }}
+                      aria-label={`Browse ${card.category.name}`}
                     >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M17 8l4 4m0 0l-4 4m4-4H3"
+                      <div
+                        className={`pointer-events-none absolute bottom-[26px] left-1/2 -translate-x-1/2 rounded-full bg-black/25 blur-2xl transition-all duration-300 ${
+                          isCenter
+                            ? "h-10 w-72 sm:w-80 md:w-[26rem] opacity-100"
+                            : "h-8 w-52 opacity-55"
+                        }`}
+                      ></div>
+                      <img
+                        src={getCategoryImage(
+                          card.category.slug,
+                          "category",
+                          card.category.image_url,
+                        )}
+                        alt={card.category.name}
+                        className={`relative z-10 w-full object-contain transition-transform duration-500 ${
+                          isCenter
+                            ? "h-[320px] sm:h-[400px] md:h-[500px] group-hover:scale-[1.03] drop-shadow-[0_24px_24px_rgba(15,23,42,0.26)]"
+                            : "h-52 lg:h-60 drop-shadow-[0_18px_20px_rgba(15,23,42,0.18)]"
+                        }`}
                       />
-                    </svg>
-                  </div>
-                </div>
-              </Link>
-            ))}
+                      <h3 className={`${titleClass} text-center`}>{card.category.name}</h3>
+                      {isSide && (
+                        <span className="text-xs text-muted-foreground/80 mt-1 tracking-wide uppercase">
+                          Preview
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
 
-            {displayedCategories.length === 0 && (
-              <div className="md:col-span-3 text-center text-muted-foreground py-8">
-                No categories available in this group yet. Try another group.
+                <button
+                  onClick={handleSlidePrev}
+                  disabled={categoryCount <= 1 || isCategorySliding}
+                  className="absolute left-0 md:left-4 top-1/2 -translate-y-1/2 size-11 rounded-full border border-border bg-background/90 text-foreground hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center z-30"
+                  aria-label="Previous categories"
+                  title="Previous categories"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+
+                <button
+                  onClick={handleSlideNext}
+                  disabled={categoryCount <= 1 || isCategorySliding}
+                  className="absolute right-0 md:right-4 top-1/2 -translate-y-1/2 size-11 rounded-full border border-border bg-background/90 text-foreground hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center z-30"
+                  aria-label="Next categories"
+                  title="Next categories"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </button>
               </div>
-            )}
-          </div>
 
-          {displayedCategories.length > 0 && (
-            <p className="text-sm text-muted-foreground text-center mt-6">
-              Showing {Math.min(carouselStartIndex + 1, displayedCategories.length)}-
-              {Math.min(
-                carouselStartIndex + HOME_CATEGORY_CAROUSEL_SIZE,
-                displayedCategories.length,
-              )} of {displayedCategories.length} categories
-            </p>
+              <p className="text-sm text-muted-foreground text-center mt-2">
+                Showing {currentCategoryNumber} of {categoryCount} categories
+              </p>
+            </div>
+          ) : (
+            <div className="text-center text-muted-foreground py-8">
+              No categories available yet.
+            </div>
           )}
         </div>
       </section>
@@ -733,7 +1202,7 @@ const Home: React.FC = () => {
           >
             <div style={{ height: "280px" }} className="flex items-center">
               <TestimonialLoop
-                testimonials={mockTestimonials.map((testimonial) => ({
+                testimonials={testimonialItems.map((testimonial) => ({
                   node: (
                     <div className="group relative bg-card backdrop-blur-sm rounded-2xl border border-border/60 hover:border-primary/40 p-6 transition-all duration-500 w-[360px] h-[260px] flex flex-col shadow-sm hover:shadow-xl hover:-translate-y-1">
                       {/* Gradient overlay on hover */}
@@ -918,8 +1387,9 @@ const Home: React.FC = () => {
             <span className="inline-block text-xs font-bold tracking-[0.2em] uppercase text-primary mb-3">
               Featured
             </span>
-            <h2 className="text-3xl md:text-5xl font-bold text-foreground mb-2">
+            <h2 className="text-3xl md:text-5xl font-bold text-foreground mb-2 flex items-center gap-3">
               Trending Now
+              <Flame className="w-7 h-7 text-red-500" />
             </h2>
             <p className="text-muted-foreground text-lg">
               Discover our most popular designs
@@ -945,155 +1415,212 @@ const Home: React.FC = () => {
             </svg>
           </Link>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
-          {loading ? (
-            // Loading skeletons
-            [1, 2, 3, 4].map((i) => (
-              <div
-                key={i}
-                className="bg-card rounded-2xl overflow-hidden border border-border animate-pulse"
-              >
-                <div className="aspect-square bg-muted/50"></div>
-                <div className="p-5 space-y-3">
-                  <div className="h-5 bg-muted/50 rounded-lg"></div>
-                  <div className="h-4 bg-muted/50 rounded-lg w-2/3"></div>
-                  <div className="h-7 bg-muted/50 rounded-lg w-1/3"></div>
-                </div>
+        {loading ? (
+          <div className="rounded-[2rem] border border-border bg-card/80 p-6 md:p-10 animate-pulse">
+            <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-10">
+              <div className="h-[320px] md:h-[420px] rounded-[1.75rem] bg-muted/40"></div>
+              <div className="space-y-4">
+                <div className="h-3 w-20 bg-muted/50 rounded"></div>
+                <div className="h-10 w-72 bg-muted/50 rounded"></div>
+                <div className="h-5 w-56 bg-muted/50 rounded"></div>
+                <div className="h-7 w-36 bg-muted/50 rounded"></div>
+                <div className="h-4 w-full bg-muted/50 rounded"></div>
+                <div className="h-4 w-full bg-muted/50 rounded"></div>
+                <div className="h-4 w-11/12 bg-muted/50 rounded"></div>
+                <div className="h-11 w-40 bg-muted/50 rounded"></div>
               </div>
-            ))
-          ) : products.length > 0 ? (
-            products.slice(0, 4).map((product, idx) => {
-              const productIdNum = parseInt(product.id);
-              const cartQty = cartItems
-                .filter(
-                  (item) =>
-                    !item.isPersonalized && item.productId === productIdNum,
-                )
-                .reduce((sum, item) => sum + item.quantity, 0);
-              const stockLimit =
-                typeof product.totalStock === "number"
-                  ? product.totalStock
-                  : undefined;
-              const isAtLimit =
-                typeof stockLimit === "number" &&
-                stockLimit > 0 &&
-                cartQty >= stockLimit;
-              const isAdding = addingProductIds.has(product.id);
-              const addDisabled = !product.inStock || isAdding || isAtLimit;
-              const statusText = !product.inStock
-                ? "Out of stock"
-                : isAdding
-                  ? "Adding to cart..."
-                  : isAtLimit
-                    ? `Max in cart reached (${stockLimit})`
-                    : typeof stockLimit === "number" && stockLimit <= 3
-                      ? `Low stock: only ${stockLimit} left`
-                      : null;
+            </div>
+            <div className="mt-10 pt-7 border-t border-border/70 grid grid-cols-2 sm:grid-cols-4 gap-4">
+              {[1, 2, 3, 4].map((item) => (
+                <div key={item} className="h-24 bg-muted/40 rounded-xl"></div>
+              ))}
+            </div>
+          </div>
+        ) : featuredTrendingProduct ? (
+          <div className="mx-auto w-full max-w-[1220px] rounded-[2rem] border border-border bg-card/80 p-6 md:p-10 backdrop-blur-sm">
+            <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-10 xl:gap-14 items-center">
+              <Link
+                to={`/product/${featuredTrendingProduct.slug}`}
+                className="group relative flex items-end justify-center h-[320px] md:h-[440px]"
+                style={{
+                  animation: isTrendingEntering
+                    ? `fadeIn ${TRENDING_SWAP_IN_MS}ms ease-out`
+                    : "fadeIn 0.45s ease-out",
+                }}
+              >
+                <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-[52%] h-10 bg-black/20 blur-[18px] rounded-full"></div>
+                {featuredTrendingProduct.image ? (
+                  <img
+                    src={featuredTrendingProduct.image}
+                    alt={featuredTrendingProduct.name}
+                    className={`h-[300px] md:h-[420px] w-full max-w-[640px] object-contain drop-shadow-[0_8px_12px_rgba(0,0,0,0.14)] transition-[opacity,transform,filter] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03] ${
+                      isTrendingSwapping
+                        ? `${trendingSwapDirection === "left" ? "-translate-x-5" : "translate-x-5"} opacity-0 blur-[1px]`
+                        : "translate-x-0 opacity-100 blur-0"
+                    }`}
+                    style={{ transitionDuration: `${TRENDING_SWAP_OUT_MS}ms` }}
+                  />
+                ) : (
+                  <div className="h-[300px] md:h-[420px] w-full max-w-[640px] flex items-center justify-center">
+                    <span className="text-7xl font-black text-primary/30">
+                      {featuredTrendingProduct.name.charAt(0)}
+                    </span>
+                  </div>
+                )}
+              </Link>
 
-              return (
-                <Link
-                  key={product.id}
-                  to={`/product/${product.slug}`}
-                  className="group bg-card rounded-2xl overflow-hidden border border-border hover:border-primary/50 hover:shadow-xl hover:-translate-y-1 transform transition-all duration-300"
-                  style={{
-                    animation: `slideInUp 0.6s ease-out ${
-                      0.4 + idx * 0.1
-                    }s backwards`,
-                  }}
-                >
-                <div className="aspect-square bg-gradient-to-br from-primary/5 to-transparent group-hover:from-primary/10 transition-all duration-300 relative overflow-hidden">
-                  {product.image ? (
-                    <>
+              <div
+                key={featuredTrendingProduct.id}
+                className={`space-y-5 transition-[opacity,transform] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  isTrendingSwapping
+                    ? `${trendingSwapDirection === "left" ? "translate-x-5" : "-translate-x-5"} opacity-0`
+                    : "translate-x-0 opacity-100"
+                }`}
+                style={{
+                  animation: isTrendingEntering
+                    ? `fadeIn ${TRENDING_SWAP_IN_MS}ms ease-out`
+                    : "fadeIn 0.3s ease-out",
+                  transitionDuration: `${TRENDING_SWAP_OUT_MS}ms`,
+                }}
+              >
+                <h3 className="text-3xl md:text-[2.35rem] leading-tight font-bold text-foreground">
+                  {featuredTrendingProduct.name}
+                </h3>
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <p className="text-2xl md:text-[1.8rem] font-bold text-foreground">
+                    ₱{Number(featuredTrendingProduct.price || 0).toLocaleString(undefined, {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </p>
+                  <p className="text-sm font-medium text-muted-foreground">
+                    Free shipping on orders over P1000
+                  </p>
+                </div>
+
+                <p className="text-muted-foreground leading-relaxed text-base md:text-lg max-w-xl line-clamp-4 md:line-clamp-5">
+                  {featuredTrendingProduct.description || "No description available for this product yet."}
+                </p>
+
+                <div className="flex items-center gap-3 text-sm">
+                  <span className="inline-flex items-center rounded-md bg-muted px-3 py-1.5 font-semibold text-foreground">
+                    {(featuredTrendingProduct.totalSold ?? 0).toLocaleString()} Sold
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-foreground font-medium">
+                    <svg className="w-4 h-4 fill-yellow-400" viewBox="0 0 20 20">
+                      <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                    </svg>
+                    {Math.max(0, featuredTrendingProduct.rating || 0).toFixed(1)}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-3 pt-5">
+                  <button
+                    onClick={() => void handleCheckoutNow(featuredTrendingProduct)}
+                    disabled={isTrendingSwapping || addingProductIds.has(featuredTrendingProduct.id)}
+                    className="h-11 min-w-[150px] px-8 rounded-full border border-foreground/20 bg-background text-foreground font-semibold hover:bg-muted transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    Buy Now
+                  </button>
+                  <button
+                    onClick={(event) => void handleAddToCart(event, featuredTrendingProduct)}
+                    disabled={featuredProductCartStatus?.addDisabled}
+                    title={featuredProductCartStatus?.buttonTitle}
+                    className="h-11 min-w-[150px] px-8 rounded-full bg-primary text-primary-foreground font-semibold hover:opacity-90 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    Add to cart
+                  </button>
+                  <button
+                    onClick={() => void handleToggleWishlist(featuredTrendingProduct)}
+                    disabled={
+                      isTrendingSwapping ||
+                      togglingWishlistProductId === featuredTrendingProduct.id
+                    }
+                    className={`h-11 w-11 rounded-full border flex items-center justify-center transition-all duration-300 disabled:opacity-60 disabled:cursor-not-allowed ${
+                      isInWishlist(parseInt(featuredTrendingProduct.id, 10))
+                        ? "bg-red-50 dark:bg-red-900/20 border-red-500 text-red-500"
+                        : "border-border text-foreground hover:border-red-500 hover:text-red-500"
+                    }`}
+                    aria-label={
+                      isInWishlist(parseInt(featuredTrendingProduct.id, 10))
+                        ? "Remove from wishlist"
+                        : "Add to wishlist"
+                    }
+                    title={
+                      isInWishlist(parseInt(featuredTrendingProduct.id, 10))
+                        ? "Remove from wishlist"
+                        : "Add to wishlist"
+                    }
+                  >
+                    <Heart
+                      className={`h-5 w-5 transition-all duration-300 ${
+                        isInWishlist(parseInt(featuredTrendingProduct.id, 10))
+                          ? "fill-red-500 scale-110"
+                          : ""
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {featuredProductCartStatus?.statusText && (
+                  <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                    {featuredProductCartStatus.statusText}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-10 grid grid-cols-2 sm:grid-cols-4 gap-4">
+              {trendingThumbnails.map((product, idx) => {
+                const isBusy = isTrendingSwapping || addingProductIds.has(product.id);
+                const isSwapTarget =
+                  isTrendingSwapping && trendingSwapTargetId === product.id;
+
+                return (
+                  <button
+                    key={`trending-thumb-${idx}`}
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => swapTrendingProducts(product.id)}
+                    className={`group relative h-28 sm:h-36 md:h-40 pb-3 flex items-end justify-center transition-[transform,opacity,filter] ease-[cubic-bezier(0.22,1,0.36,1)] disabled:opacity-70 disabled:cursor-not-allowed ${
+                      isSwapTarget
+                        ? `${trendingSwapDirection === "left" ? "translate-x-5" : "-translate-x-5"} opacity-0 blur-[1px]`
+                        : "translate-x-0 opacity-100 blur-0"
+                    }`}
+                    style={{ transitionDuration: `${TRENDING_SWAP_OUT_MS}ms` }}
+                  >
+                    {product.image ? (
                       <img
                         src={product.image}
                         alt={product.name}
-                        className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                        className="relative z-20 h-full max-h-[150px] w-auto max-w-full object-contain drop-shadow-[0_8px_10px_rgba(0,0,0,0.14)] transition-transform duration-300 group-hover:scale-105"
                       />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-                    </>
-                  ) : (
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <span className="text-5xl font-black text-primary/30">
-                        {product.name.charAt(0)}
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Out of Stock Indicator */}
-                  {!product.inStock && (
-                    <div className="absolute top-4 right-4 px-3 py-1 rounded-full bg-red-500 text-white text-xs font-bold shadow-lg">
-                      Out of Stock
-                    </div>
-                  )}
-
-                  {/* Quick view badge */}
-                  <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                    <span className="px-4 py-2 rounded-full bg-white/95 text-black font-semibold text-sm shadow-lg">
-                      Quick View
-                    </span>
-                  </div>
-                </div>
-                <div className="p-5">
-                  <h3 className="font-bold text-base mb-1.5 text-foreground group-hover:text-primary transition-colors duration-300 line-clamp-1">
-                    {product.name}
-                  </h3>
-                  <p className="text-sm text-muted-foreground mb-4 line-clamp-2 leading-relaxed">
-                    {product.description}
-                  </p>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-[11px] text-muted-foreground mb-0.5">
-                        Starting at
-                      </p>
-                      <p className="text-xl font-bold text-foreground">
-                        ₱{product.price}
-                      </p>
-                    </div>
-                    <button
-                      onClick={(e) => handleAddToCart(e, product)}
-                      disabled={addDisabled}
-                      className="size-10 flex items-center justify-center rounded-full bg-primary text-primary-foreground hover:scale-110 hover:shadow-lg transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 disabled:hover:shadow-none"
-                      aria-label="Add to cart"
-                      title={statusText || "Add to cart"}
-                    >
-                      <svg
-                        className="size-5"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M12 4v16m8-8H4"
-                        />
-                      </svg>
-                    </button>
-                  </div>
-                  {statusText && (
-                    <p className="mt-2 text-xs font-medium text-amber-600 dark:text-amber-400">
-                      {statusText}
-                    </p>
-                  )}
-                </div>
-              </Link>
-              );
-            })
-          ) : (
-            <div className="col-span-4 text-center py-12">
-              <p className="text-muted-foreground">
-                No products available yet.
-              </p>
-              <Link
-                to="/admin/add-product"
-                className="text-primary hover:underline mt-2 inline-block"
-              >
-                Add your first product
-              </Link>
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center relative z-20">
+                        <span className="text-3xl font-black text-primary/30">
+                          {product.name.charAt(0)}
+                        </span>
+                      </div>
+                    )}
+                    <div className="absolute left-1/2 -translate-x-1/2 bottom-0 w-20 sm:w-24 md:w-28 h-5 rounded-full bg-black/25 blur-[10px] opacity-90"></div>
+                  </button>
+                );
+              })}
             </div>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="text-center py-12">
+            <p className="text-muted-foreground">
+              No products available yet.
+            </p>
+            <Link
+              to="/admin/add-product"
+              className="text-primary hover:underline mt-2 inline-block"
+            >
+              Add your first product
+            </Link>
+          </div>
+        )}
       </section>
 
       {/* CTA Section */}

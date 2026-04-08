@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Search, Bell, Moon, Sun } from "lucide-react";
 import { AdminSidebar } from "../../components/admin/AdminSidebar";
@@ -16,11 +16,8 @@ import AddProductForm from "./AddProductForm";
 import AllCategoriesPage from "./AllCategoriesPage";
 import { apiService } from "../../services/api";
 import api from "../../services/api";
-import type { AdminOrderResponse } from "../../services/api";
-import {
-  mockNotifications,
-  mockTestimonials,
-} from "../../data/mockAdminData";
+import type { AdminOrderResponse, ReviewResponse } from "../../services/api";
+import { mockNotifications } from "../../data/mockAdminData";
 import type {
   DashboardStats,
   Product,
@@ -41,8 +38,6 @@ export function AdminLayout() {
   const [users, setUsers] = useState<User[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersError, setUsersError] = useState<string | null>(null);
-  const [testimonials, setTestimonials] =
-    useState<Testimonial[]>(mockTestimonials);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [orders, setOrders] = useState<AdminOrderResponse[]>([]);
@@ -61,6 +56,7 @@ export function AdminLayout() {
   const [loading, setLoading] = useState(true);
   const [showNotifications, setShowNotifications] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(() => {
     const stored = localStorage.getItem("theme");
     if (stored) {
@@ -68,6 +64,46 @@ export function AdminLayout() {
     }
     return window.matchMedia("(prefers-color-scheme: dark)").matches;
   });
+
+  const mapReviewToAdminReview = (review: ReviewResponse): Review => ({
+    id: review.id.toString(),
+    userId: review.user,
+    userName: review.user_display_name,
+    productId: review.product,
+    productName: review.product_name,
+    orderItemId: review.order_item,
+    orderNumber: review.order_number,
+    rating: review.rating as 1 | 2 | 3 | 4 | 5,
+    title: review.title,
+    comment: review.comment,
+    imageUrl: review.image_url,
+    imageUrls: Array.isArray(review.image_urls) ? review.image_urls : [],
+    isApproved: review.is_approved,
+    showOnLanding: Boolean(review.show_on_landing),
+    createdAt: review.created_at,
+    updatedAt: review.updated_at,
+  });
+
+  const testimonials = useMemo<Testimonial[]>(
+    () =>
+      reviews.map((review) => ({
+        id: review.id,
+        customerName: review.userName,
+        customerEmail: `User #${review.userId}`,
+        customerAvatar: undefined,
+        rating: review.rating,
+        title: review.title || "Customer Review",
+        comment: review.comment,
+        productId: review.productId ? String(review.productId) : undefined,
+        productName: review.productName,
+        isApproved: review.isApproved,
+        showOnLandingPage: Boolean(review.showOnLanding),
+        createdAt: review.createdAt,
+        updatedAt: review.updatedAt,
+        status: review.isApproved ? "approved" : "pending",
+      })),
+    [reviews],
+  );
 
   // Sync URL with activeSection
   useEffect(() => {
@@ -136,22 +172,7 @@ export function AdminLayout() {
     try {
       setReviewsLoading(true);
       const reviewsData = await apiService.admin.reviews.getAll();
-      const transformedReviews: Review[] = reviewsData.map((review) => ({
-        id: review.id.toString(),
-        userId: review.user,
-        userName: review.user_display_name,
-        productId: review.product,
-        productName: review.product_name,
-        orderItemId: review.order_item,
-        orderNumber: review.order_number,
-        rating: review.rating as 1 | 2 | 3 | 4 | 5,
-        title: review.title,
-        comment: review.comment,
-        imageUrl: review.image_url,
-        isApproved: review.is_approved,
-        createdAt: review.created_at,
-        updatedAt: review.updated_at,
-      }));
+      const transformedReviews: Review[] = reviewsData.map(mapReviewToAdminReview);
       setReviews(transformedReviews);
     } catch (error) {
       console.error("Error fetching reviews:", error);
@@ -207,10 +228,10 @@ export function AdminLayout() {
     }
   };
 
-  // Fetch reviews when navigating to reviews section
+  // Fetch reviews when navigating to reviews/testimonials section
   useEffect(() => {
-    if (activeSection === "reviews") {
-      fetchReviews();
+    if (activeSection === "reviews" || activeSection === "testimonials") {
+      void fetchReviews();
     }
   }, [activeSection]);
 
@@ -284,6 +305,12 @@ export function AdminLayout() {
         base_price: productData.price,
         image_url: productData.image || "",
         is_active: productData.status === "active",
+        minimum_quantity: productData.minimumQuantity,
+        maximum_quantity: productData.maximumQuantity,
+        allow_preorder: Boolean(productData.allowPreorder),
+        preorder_message: productData.allowPreorder
+          ? (productData.preorderMessage || "")
+          : "",
       });
       setProducts((prev) => [...prev, newProduct]);
       // Navigate back to products after successful creation
@@ -318,6 +345,10 @@ export function AdminLayout() {
         is_active: productData.status === "active",
         minimum_quantity: productData.minimumQuantity,
         maximum_quantity: productData.maximumQuantity,
+        allow_preorder: Boolean(productData.allowPreorder),
+        preorder_message: productData.allowPreorder
+          ? (productData.preorderMessage || "")
+          : "",
         variant_attributes: productData.variantAttributes,
         is_customizable: Boolean(productData.isCustomizable),
         customization_product_type: productData.customizationProductType || undefined,
@@ -332,26 +363,27 @@ export function AdminLayout() {
 
       const desiredStock = Number(productData.stock);
       if (Number.isFinite(desiredStock) && desiredStock >= 0) {
-        const variantsResponse = await api.get("/variants/", {
-          params: { product: productId },
-        });
-        const variants = Array.isArray(variantsResponse.data)
-          ? variantsResponse.data
-          : [];
+        try {
+          const variantsResponse = await api.get("/variants/", {
+            params: { product: productId },
+          });
 
-        if (variants.length === 0) {
-          await api.post("/variants/", {
-            product: Number(productId),
-            attributes: {},
-            stock_quantity: desiredStock,
-            price_adjustment: 0,
-            is_available: desiredStock > 0,
-          });
-        } else if (variants.length === 1) {
-          await api.patch(`/variants/${variants[0].id}/`, {
-            stock_quantity: desiredStock,
-            is_available: desiredStock > 0,
-          });
+          const rawVariantData = variantsResponse.data;
+          const variants = Array.isArray(rawVariantData)
+            ? rawVariantData
+            : Array.isArray(rawVariantData?.results)
+              ? rawVariantData.results
+              : [];
+
+          if (variants.length === 1) {
+            await api.patch(`/variants/${variants[0].id}/`, {
+              stock_quantity: desiredStock,
+              is_available: desiredStock > 0,
+            });
+          }
+        } catch (stockSyncError) {
+          // Keep product update successful even if stock sync fails.
+          console.warn("Stock sync failed after product update:", stockSyncError);
         }
       }
 
@@ -429,71 +461,72 @@ export function AdminLayout() {
   };
 
   // Testimonial management handlers
-  const handleToggleShowOnLanding = (testimonialId: string) => {
-    setTestimonials((prev) =>
-      prev.map((testimonial) =>
-        testimonial.id === testimonialId
-          ? {
-              ...testimonial,
-              showOnLandingPage: !testimonial.showOnLandingPage,
-              updatedAt: new Date().toISOString(),
-            }
-          : testimonial,
-      ),
-    );
+  const handleToggleShowOnLanding = async (testimonialId: string) => {
+    try {
+      const updatedReview = await apiService.admin.reviews.toggleLanding(Number(testimonialId));
+      setReviews((prev) =>
+        prev.map((review) =>
+          review.id === testimonialId
+            ? mapReviewToAdminReview(updatedReview)
+            : review,
+        ),
+      );
+    } catch (error) {
+      console.error("Error toggling landing visibility:", error);
+    }
   };
 
-  const handleApproveTestimonial = (testimonialId: string) => {
-    setTestimonials((prev) =>
-      prev.map((testimonial) =>
-        testimonial.id === testimonialId
-          ? {
-              ...testimonial,
-              status: "approved" as const,
-              isApproved: true,
-              updatedAt: new Date().toISOString(),
-            }
-          : testimonial,
-      ),
-    );
+  const handleApproveTestimonial = async (testimonialId: string) => {
+    try {
+      const updatedReview = await apiService.admin.reviews.approve(Number(testimonialId));
+      setReviews((prev) =>
+        prev.map((review) =>
+          review.id === testimonialId
+            ? mapReviewToAdminReview(updatedReview)
+            : review,
+        ),
+      );
+    } catch (error) {
+      console.error("Error approving testimonial:", error);
+    }
   };
 
-  const handleRejectTestimonial = (testimonialId: string) => {
-    setTestimonials((prev) =>
-      prev.map((testimonial) =>
-        testimonial.id === testimonialId
-          ? {
-              ...testimonial,
-              status: "rejected" as const,
-              isApproved: false,
-              showOnLandingPage: false,
-              updatedAt: new Date().toISOString(),
-            }
-          : testimonial,
-      ),
-    );
+  const handleRejectTestimonial = async (testimonialId: string) => {
+    try {
+      const updatedReview = await apiService.admin.reviews.reject(Number(testimonialId));
+      setReviews((prev) =>
+        prev.map((review) =>
+          review.id === testimonialId
+            ? mapReviewToAdminReview(updatedReview)
+            : review,
+        ),
+      );
+    } catch (error) {
+      console.error("Error rejecting testimonial:", error);
+    }
   };
 
   const handleDeleteTestimonial = (testimonialId: string) => {
     if (window.confirm("Are you sure you want to delete this testimonial?")) {
-      setTestimonials((prev) =>
-        prev.filter((testimonial) => testimonial.id !== testimonialId),
-      );
+      void (async () => {
+        try {
+          await apiService.admin.reviews.delete(Number(testimonialId));
+          setReviews((prev) => prev.filter((review) => review.id !== testimonialId));
+        } catch (error) {
+          console.error("Error deleting testimonial:", error);
+        }
+      })();
     }
   };
 
   // Review management handlers
   const handleApproveReview = async (reviewId: string) => {
     try {
-      await apiService.admin.reviews.approve(Number(reviewId));
+      const updatedReview = await apiService.admin.reviews.approve(Number(reviewId));
       setReviews((prev) =>
         prev.map((review) =>
           review.id === reviewId
-            ? {
-                ...review,
-                isApproved: true,
-                updatedAt: new Date().toISOString(),
-              }
+            ? mapReviewToAdminReview(updatedReview)
             : review,
         ),
       );
@@ -504,15 +537,11 @@ export function AdminLayout() {
 
   const handleRejectReview = async (reviewId: string) => {
     try {
-      await apiService.admin.reviews.reject(Number(reviewId));
+      const updatedReview = await apiService.admin.reviews.reject(Number(reviewId));
       setReviews((prev) =>
         prev.map((review) =>
           review.id === reviewId
-            ? {
-                ...review,
-                isApproved: false,
-                updatedAt: new Date().toISOString(),
-              }
+            ? mapReviewToAdminReview(updatedReview)
             : review,
         ),
       );
@@ -679,10 +708,15 @@ export function AdminLayout() {
       <AdminSidebar
         activeSection={activeSection}
         onSectionChange={handleSectionChange}
+        onCollapseChange={setIsSidebarCollapsed}
       />
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0 h-full lg:ml-64">
+      <div
+        className={`flex-1 flex flex-col min-w-0 h-full ${
+          isSidebarCollapsed ? "lg:ml-20" : "lg:ml-64"
+        }`}
+      >
         {/* Top Bar */}
         <div className="h-16 bg-background border-b border-border/50 flex items-center justify-between px-6">
           {/* Left side - Search */}

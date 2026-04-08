@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Settings,
   Store,
@@ -6,7 +6,6 @@ import {
   CreditCard,
   Shield,
   Bell,
-  Palette,
   Save,
   X,
   Edit,
@@ -19,6 +18,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
+import { apiService } from "../../services/api";
+import type { Category as ApiCategory } from "../../services/api";
 
 type ModalType =
   | "store"
@@ -27,6 +28,7 @@ type ModalType =
   | "security"
   | "notifications"
   | "appearance"
+  | "hero"
   | "coupons"
   | null;
 
@@ -92,6 +94,8 @@ interface SettingsData {
 }
 
 export default function AdminSettings() {
+  const HERO_CATEGORY_LIMIT = 4;
+
   const [activeModal, setActiveModal] = useState<ModalType>(null);
   const [settings, setSettings] = useState<SettingsData>({
     store: {
@@ -168,6 +172,109 @@ export default function AdminSettings() {
   const [formData, setFormData] = useState<Record<string, any>>({});
   const [showPassword, setShowPassword] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [heroCategories, setHeroCategories] = useState<ApiCategory[]>([]);
+  const [heroCategorySlugs, setHeroCategorySlugs] = useState<string[]>([]);
+  const [heroSettingsLoading, setHeroSettingsLoading] = useState(true);
+  const [heroSettingsSaving, setHeroSettingsSaving] = useState(false);
+  const [heroSettingsSaved, setHeroSettingsSaved] = useState(false);
+  const [heroSettingsError, setHeroSettingsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isActive = true;
+
+    const loadHeroSettings = async () => {
+      try {
+        setHeroSettingsLoading(true);
+        setHeroSettingsError(null);
+
+        const [categoriesData, storefrontSettings] = await Promise.all([
+          apiService.getCategories(),
+          apiService.admin.storefrontSettings.get().catch(() => null),
+        ]);
+
+        if (!isActive) {
+          return;
+        }
+
+        const activeCategories = categoriesData.filter(
+          (category) => category.is_active !== false,
+        );
+
+        setHeroCategories(activeCategories);
+        setHeroCategorySlugs(storefrontSettings?.hero_category_slugs || []);
+      } catch (error) {
+        if (!isActive) {
+          return;
+        }
+
+        console.error("Failed to load hero settings", error);
+        setHeroSettingsError("Unable to load hero panel category settings.");
+      } finally {
+        if (isActive) {
+          setHeroSettingsLoading(false);
+        }
+      }
+    };
+
+    void loadHeroSettings();
+
+    return () => {
+      isActive = false;
+    };
+  }, []);
+
+  const handleToggleHeroCategory = (slug: string) => {
+    setHeroSettingsSaved(false);
+    setHeroSettingsError(null);
+
+    setHeroCategorySlugs((prev) => {
+      if (prev.includes(slug)) {
+        return prev.filter((item) => item !== slug);
+      }
+
+      if (prev.length >= HERO_CATEGORY_LIMIT) {
+        return prev;
+      }
+
+      return [...prev, slug];
+    });
+  };
+
+  const handleSaveHeroCategories = async (closeOnSuccess: boolean = false) => {
+    try {
+      setHeroSettingsSaving(true);
+      setHeroSettingsError(null);
+
+      const payload = await apiService.admin.storefrontSettings.updateHeroCategories(
+        heroCategorySlugs,
+      );
+
+      setHeroCategorySlugs(payload.hero_category_slugs);
+      setHeroSettingsSaved(true);
+      setSaved(true);
+      if (closeOnSuccess) {
+        setActiveModal(null);
+      }
+      setTimeout(() => setHeroSettingsSaved(false), 3000);
+      setTimeout(() => setSaved(false), 3000);
+    } catch (error: unknown) {
+      console.error("Failed to save hero settings", error);
+
+      const responseData =
+        error && typeof error === "object" && "response" in error
+          ? (error as { response?: { data?: any } }).response?.data
+          : undefined;
+
+      const apiMessage =
+        typeof responseData?.hero_category_slugs === "string"
+          ? responseData.hero_category_slugs
+          : null;
+
+      setHeroSettingsError(apiMessage || "Failed to save hero panel categories.");
+    } finally {
+      setHeroSettingsSaving(false);
+    }
+  };
 
   const settingsSections = [
     {
@@ -211,12 +318,13 @@ export default function AdminSettings() {
       bgColor: "bg-amber-100 dark:bg-amber-900/20",
     },
     {
-      id: "appearance",
-      title: "Appearance",
-      description: "Customize the look and feel of your admin panel",
-      icon: Palette,
-      color: "text-pink-600",
-      bgColor: "bg-pink-100 dark:bg-pink-900/20",
+      id: "hero",
+      title: "Homepage Category Highlights",
+      description:
+        "Select up to 4 active categories to show in the right hero panel",
+      icon: Globe,
+      color: "text-indigo-600",
+      bgColor: "bg-indigo-100 dark:bg-indigo-900/20",
     },
     {
       id: "coupons",
@@ -229,9 +337,13 @@ export default function AdminSettings() {
   ];
 
   const handleOpenModal = (type: ModalType) => {
-    if (type) {
-      setFormData({ ...settings[type] });
+    if (type && Object.prototype.hasOwnProperty.call(settings, type)) {
+      const settingsKey = type as keyof SettingsData;
+      setFormData({ ...settings[settingsKey] });
+    } else {
+      setFormData({});
     }
+
     setActiveModal(type);
   };
 
@@ -1176,6 +1288,85 @@ export default function AdminSettings() {
           </div>
         );
 
+      case "hero":
+        return (
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Select up to {HERO_CATEGORY_LIMIT} active categories to show in the right hero panel.
+            </p>
+
+            {heroSettingsError && (
+              <div className="rounded-lg border border-red-200 bg-red-50 dark:bg-red-900/20 dark:border-red-800 p-3 text-sm text-red-700 dark:text-red-200">
+                {heroSettingsError}
+              </div>
+            )}
+
+            {heroSettingsSaved && (
+              <div className="rounded-lg border border-green-200 bg-green-50 dark:bg-green-900/20 dark:border-green-800 p-3 text-sm text-green-700 dark:text-green-200">
+                Hero panel categories updated.
+              </div>
+            )}
+
+            {heroSettingsLoading ? (
+              <p className="text-sm text-muted-foreground">Loading categories...</p>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {heroCategories.map((category) => {
+                    const isSelected = heroCategorySlugs.includes(category.slug);
+                    const reachedLimit =
+                      !isSelected && heroCategorySlugs.length >= HERO_CATEGORY_LIMIT;
+
+                    return (
+                      <button
+                        key={category.slug}
+                        type="button"
+                        disabled={reachedLimit || heroSettingsSaving}
+                        onClick={() => handleToggleHeroCategory(category.slug)}
+                        className={`w-full px-4 py-3 rounded-lg border text-left transition-all flex items-center justify-between ${
+                          isSelected
+                            ? "border-primary bg-primary/10 text-foreground"
+                            : "border-border hover:border-primary/60 text-foreground"
+                        } ${reachedLimit ? "opacity-50 cursor-not-allowed" : ""}`}
+                      >
+                        <span className="font-medium text-sm">{category.name}</span>
+                        {isSelected && <Check className="w-4 h-4 text-primary" />}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="text-xs text-muted-foreground">
+                  {heroCategorySlugs.length}/{HERO_CATEGORY_LIMIT} selected
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {heroCategorySlugs.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      No categories selected. The storefront will use fallback categories.
+                    </p>
+                  ) : (
+                    heroCategorySlugs.map((slug, index) => {
+                      const categoryName =
+                        heroCategories.find((category) => category.slug === slug)
+                          ?.name || slug;
+
+                      return (
+                        <span
+                          key={slug}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-muted text-xs text-foreground"
+                        >
+                          {index + 1}. {categoryName}
+                        </span>
+                      );
+                    })
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        );
+
       default:
         return null;
     }
@@ -1185,6 +1376,7 @@ export default function AdminSettings() {
     if (!activeModal) return null;
 
     const section = settingsSections.find((s) => s.id === activeModal);
+    const isHeroModal = activeModal === "hero";
 
     return (
       <div
@@ -1239,10 +1431,24 @@ export default function AdminSettings() {
             </Button>
             <Button
               className="flex-1"
-              onClick={() => handleSave(activeModal as keyof SettingsData)}
+              onClick={() => {
+                if (isHeroModal) {
+                  void handleSaveHeroCategories(true);
+                  return;
+                }
+
+                if (activeModal) {
+                  handleSave(activeModal as keyof SettingsData);
+                }
+              }}
+              disabled={isHeroModal ? heroSettingsLoading || heroSettingsSaving : false}
             >
               <Save className="w-4 h-4 mr-2" />
-              Save Changes
+              {isHeroModal
+                ? heroSettingsSaving
+                  ? "Saving..."
+                  : "Save Hero Panel"
+                : "Save Changes"}
             </Button>
           </div>
         </div>

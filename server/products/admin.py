@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Category, Product, ProductVariant
+from .models import Category, Product, ProductVariant, StorefrontSettings, Warehouse, WarehouseInventory
 
 
 @admin.register(Category)
@@ -34,7 +34,7 @@ class ProductVariantInline(admin.TabularInline):
     """Inline admin for product variants"""
     model = ProductVariant
     extra = 1
-    fields = ['sku', 'attributes', 'price_adjustment', 'stock_quantity', 'is_available']
+    fields = ['sku', 'attributes', 'image_url', 'price_adjustment', 'stock_quantity', 'is_available']
     readonly_fields = ['sku']
 
 
@@ -46,6 +46,7 @@ class ProductAdmin(admin.ModelAdmin):
         'category',
         'base_price',
         'is_personalized',
+        'allow_preorder',
         'is_customizable',
         'customization_product_type',
         'customization_supports_3d',
@@ -57,6 +58,7 @@ class ProductAdmin(admin.ModelAdmin):
         'category',
         'is_active',
         'is_personalized',
+        'allow_preorder',
         'is_customizable',
         'customization_product_type',
         'customization_supports_3d',
@@ -81,7 +83,15 @@ class ProductAdmin(admin.ModelAdmin):
             'fields': ('rating', 'review_count')
         }),
         ('Status', {
-            'fields': ('is_active', 'in_stock', 'is_personalized', 'minimum_quantity', 'maximum_quantity')
+            'fields': (
+                'is_active',
+                'in_stock',
+                'is_personalized',
+                'minimum_quantity',
+                'maximum_quantity',
+                'allow_preorder',
+                'preorder_message',
+            )
         }),
         ('Customization Editor', {
             'fields': (
@@ -114,7 +124,7 @@ class ProductVariantAdmin(admin.ModelAdmin):
             'fields': ('product',)
         }),
         ('Variant Details', {
-            'fields': ('sku', 'attributes')
+            'fields': ('sku', 'attributes', 'image_url')
         }),
         ('Pricing', {
             'fields': ('price_adjustment', 'price')
@@ -127,3 +137,55 @@ class ProductVariantAdmin(admin.ModelAdmin):
             'classes': ('collapse',)
         }),
     )
+
+
+@admin.register(StorefrontSettings)
+class StorefrontSettingsAdmin(admin.ModelAdmin):
+    list_display = ['id', 'updated_at']
+    readonly_fields = ['created_at', 'updated_at']
+
+    fieldsets = (
+        ('Hero', {
+            'fields': ('hero_category_slugs',),
+            'description': 'Ordered list of category slugs shown in the home hero panel.',
+        }),
+        ('Timestamps', {
+            'fields': ('created_at', 'updated_at'),
+            'classes': ('collapse',)
+        }),
+    )
+
+
+class WarehouseInventoryInline(admin.TabularInline):
+    model = WarehouseInventory
+    extra = 0
+    fields = ['product_name', 'sku', 'quantity', 'reserved_quantity', 'unit_cost', 'status', 'last_restocked']
+    readonly_fields = ['last_restocked']
+
+
+@admin.register(Warehouse)
+class WarehouseAdmin(admin.ModelAdmin):
+    list_display = ['name', 'warehouse_type', 'city', 'state', 'manager', 'capacity', 'status', 'updated_at']
+    list_filter = ['warehouse_type', 'status', 'state', 'country']
+    search_fields = ['name', 'city', 'state', 'manager', 'email']
+    readonly_fields = ['created_at', 'updated_at']
+    inlines = [WarehouseInventoryInline]
+
+
+@admin.register(WarehouseInventory)
+class WarehouseInventoryAdmin(admin.ModelAdmin):
+    list_display = [
+        'product_name',
+        'sku',
+        'warehouse',
+        'quantity',
+        'reserved_quantity',
+        'reorder_point',
+        'unit_cost',
+        'status',
+        'last_restocked',
+    ]
+    list_filter = ['warehouse', 'status', 'category']
+    search_fields = ['product_name', 'sku', 'supplier', 'warehouse__name']
+    readonly_fields = ['created_at', 'updated_at']
+    autocomplete_fields = ['warehouse', 'product']

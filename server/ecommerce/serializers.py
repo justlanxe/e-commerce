@@ -20,7 +20,7 @@ class CategorySerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Category
-        fields = ['id', 'name', 'slug', 'description', 'is_active', 'display_order', 'product_count', 'created_at', 'updated_at']
+        fields = ['id', 'name', 'slug', 'description', 'image_url', 'is_active', 'display_order', 'product_count', 'created_at', 'updated_at']
         read_only_fields = ['id', 'slug', 'product_count', 'created_at', 'updated_at']
 
 
@@ -29,7 +29,7 @@ class CategoryCreateUpdateSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Category
-        fields = ['id', 'name', 'slug', 'description', 'is_active', 'display_order']
+        fields = ['id', 'name', 'slug', 'description', 'image_url', 'is_active', 'display_order']
         read_only_fields = ['id', 'slug']
     
     def validate_name(self, value):
@@ -42,14 +42,148 @@ class CategoryCreateUpdateSerializer(serializers.ModelSerializer):
 
 class ProductVariantSerializer(serializers.ModelSerializer):
     """Serializer for product variants"""
-    price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    price = serializers.SerializerMethodField()
     is_personalized = serializers.BooleanField(read_only=True)
+    image_urls = serializers.ListField(
+        child=serializers.URLField(max_length=500),
+        required=False,
+        allow_empty=True,
+    )
     
     class Meta:
         model = ProductVariant
-        fields = ['id', 'product', 'sku', 'attributes', 'price', 
-                  'price_adjustment', 'stock_quantity', 'is_available', 'is_personalized']
-        read_only_fields = ['id', 'price', 'sku', 'is_personalized']
+        fields = ['id', 'product', 'sku', 'attributes', 'image_url', 'price',
+                  'image_urls', 'price_adjustment', 'stock_quantity', 'is_available', 'is_personalized']
+        read_only_fields = ['id', 'sku', 'is_personalized']
+
+    def get_price(self, obj):
+        return obj.price
+
+    def validate_attributes(self, value):
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("Attributes must be an object.")
+        return ProductVariant.normalize_attributes(value)
+
+    def validate_stock_quantity(self, value):
+        if value < 0:
+            raise serializers.ValidationError("Stock quantity cannot be negative.")
+        return value
+
+    def validate_image_urls(self, value):
+        return [url.strip() for url in value if isinstance(url, str) and url.strip()]
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        stock = attrs.get('stock_quantity')
+        if stock is not None and stock <= 0:
+            attrs['is_available'] = False
+
+        product = attrs.get('product') or getattr(self.instance, 'product', None)
+        attributes = attrs.get('attributes')
+
+        if attributes is None and self.instance is not None:
+            attributes = self.instance.attributes
+
+        if product is not None and isinstance(attributes, dict):
+            normalized_attributes = ProductVariant.normalize_attributes(attributes)
+            attrs['attributes'] = normalized_attributes
+
+            required_attribute_names = []
+            allowed_values_map = {}
+            for definition in (product.variant_attributes or []):
+                name = str(definition.get('name') or '').strip()
+                if not name or name in required_attribute_names:
+                    continue
+
+                required_attribute_names.append(name)
+                allowed_values_map[name] = {
+                    str(value).strip().lower()
+                    for value in (definition.get('values') or [])
+                    if str(value).strip()
+                }
+
+            missing_required = [
+                name
+                for name in required_attribute_names
+                if not str(normalized_attributes.get(name) or '').strip()
+            ]
+            if missing_required:
+                raise serializers.ValidationError(
+                    {
+                        'attributes': (
+                            'Please select a value for: '
+                            f"{', '.join(missing_required)}."
+                        )
+                    }
+                )
+
+            unexpected_attributes = [
+                name
+                for name in normalized_attributes.keys()
+                if name not in required_attribute_names
+            ]
+            if unexpected_attributes:
+                raise serializers.ValidationError(
+                    {
+                        'attributes': (
+                            'Unexpected attribute(s): '
+                            f"{', '.join(unexpected_attributes)}."
+                        )
+                    }
+                )
+
+            invalid_values = []
+            for name in required_attribute_names:
+                selected = str(normalized_attributes.get(name) or '').strip()
+                allowed_values = allowed_values_map.get(name, set())
+                if not selected or not allowed_values:
+                    continue
+                if selected.lower() not in allowed_values:
+                    invalid_values.append(f"{name} ({selected})")
+
+            if invalid_values:
+                raise serializers.ValidationError(
+                    {
+                        'attributes': (
+                            'Invalid selection for: '
+                            f"{', '.join(invalid_values)}."
+                        )
+                    }
+                )
+
+            duplicate_qs = ProductVariant.objects.filter(
+                product=product,
+                attributes=normalized_attributes,
+            )
+
+            if self.instance is not None:
+                duplicate_qs = duplicate_qs.exclude(pk=self.instance.pk)
+
+            if duplicate_qs.exists():
+                raise serializers.ValidationError(
+                    {'attributes': 'A variant with this combination already exists.'}
+                )
+
+        if 'price' in attrs and attrs.get('price') is not None and product is not None:
+            attrs['price_adjustment'] = attrs['price'] - product.base_price
+            attrs.pop('price', None)
+
+        if 'price_adjustment' not in attrs and self.instance is not None:
+            attrs['price_adjustment'] = self.instance.price_adjustment
+
+        image_urls = attrs.get('image_urls')
+        if image_urls is not None:
+            attrs['image_url'] = image_urls[0] if image_urls else ''
+
+        return attrs
+
+    def create(self, validated_data):
+        validated_data.pop('price', None)
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        validated_data.pop('price', None)
+        return super().update(instance, validated_data)
 
 
 class ProductImageSerializer(serializers.ModelSerializer):
@@ -64,9 +198,10 @@ class ProductImageSerializer(serializers.ModelSerializer):
 class ProductListSerializer(serializers.ModelSerializer):
     """Serializer for product list view with aggregated variant data"""
     price = serializers.DecimalField(source='base_price', max_digits=10, decimal_places=2)
-    variant_attributes = serializers.JSONField(read_only=True)
+    variant_attributes = serializers.SerializerMethodField()
     available_attribute_values = serializers.DictField(read_only=True)
     images = ProductImageSerializer(many=True, read_only=True)
+    variants = ProductVariantSerializer(many=True, read_only=True)
     variant_count = serializers.SerializerMethodField()
     total_stock = serializers.SerializerMethodField()
     total_sold = serializers.SerializerMethodField()
@@ -76,19 +211,46 @@ class ProductListSerializer(serializers.ModelSerializer):
     
     def get_variant_count(self, obj):
         return obj.variants.count()
+
+    def get_variant_attributes(self, obj):
+        if obj.variant_attributes:
+            return obj.variant_attributes
+
+        inferred = {}
+        for variant in obj.variants.all():
+            for key, value in (variant.attributes or {}).items():
+                if not key:
+                    continue
+                inferred.setdefault(key, set())
+                if value:
+                    inferred[key].add(str(value))
+
+        return [
+            {'name': name, 'values': sorted(values)}
+            for name, values in sorted(inferred.items())
+        ]
     
     def get_total_stock(self, obj):
         """Calculate total stock across all variants"""
         return sum(variant.stock_quantity for variant in obj.variants.all())
     
     def get_total_sold(self, obj):
-        """Calculate total units sold from delivered orders"""
+        """Calculate total units from checkout-created orders."""
         from orders.models import OrderItem
         from django.db.models import Sum
         
+        checkout_statuses = [
+            'pending',
+            'confirmed',
+            'paid',
+            'processing',
+            'shipped',
+            'delivered',
+        ]
+
         total = OrderItem.objects.filter(
             product=obj,
-            order__status='delivered'
+            order__status__in=checkout_statuses,
         ).aggregate(total=Sum('quantity'))['total']
         
         return total or 0
@@ -97,14 +259,15 @@ class ProductListSerializer(serializers.ModelSerializer):
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'price', 'category_id', 'category_name', 
                   'category_slug', 'image_url', 'images', 'in_stock', 'variant_attributes',
-                  'available_attribute_values', 'rating', 'review_count', 
+                  'available_attribute_values', 'variants', 'rating', 'review_count', 
                   'is_active', 'is_personalized', 'minimum_quantity', 'maximum_quantity', 'variant_count',
+                  'allow_preorder', 'preorder_message',
                   'total_stock', 'total_sold', 'is_customizable', 'customization_product_type',
                   'customization_display_name', 'customization_preview_image_url',
                   'customization_supports_3d', 'customization_3d_model_url',
                   'created_at', 'updated_at']
         read_only_fields = ['id', 'slug', 'in_stock', 'variant_attributes',
-                           'available_attribute_values', 'images', 'variant_count',
+                           'available_attribute_values', 'images', 'variants', 'variant_count',
                            'total_stock', 'total_sold', 'category_id', 'category_name',
                            'category_slug', 'created_at', 'updated_at']
 
@@ -141,7 +304,8 @@ class ProductCreateSerializer(serializers.ModelSerializer):
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'base_price', 'category_id', 
                   'category_slug', 'image_url', 'image_urls', 'rating', 'review_count', 'is_personalized',
-                  'minimum_quantity', 'maximum_quantity', 'is_active', 'variant_attributes',
+                  'minimum_quantity', 'maximum_quantity', 'allow_preorder', 'preorder_message',
+                  'is_active', 'variant_attributes',
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
                   'customization_3d_model_url']
@@ -242,6 +406,15 @@ class ProductCreateSerializer(serializers.ModelSerializer):
                 'customization_3d_model_url': 'Provide a model URL when 3D support is enabled.'
             })
 
+        allow_preorder = attrs.get('allow_preorder')
+        if allow_preorder is None and instance is not None:
+            allow_preorder = instance.allow_preorder
+        if allow_preorder is None:
+            allow_preorder = False
+
+        if not allow_preorder:
+            attrs['preorder_message'] = ''
+
         return attrs
     
     def create(self, validated_data):
@@ -268,9 +441,43 @@ class ProductCreateSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         validated_data.pop('category_slug', None)
         image_urls = validated_data.pop('image_urls', None)
+        variant_attributes_payload = validated_data.get('variant_attributes')
+        variant_attributes_provided = 'variant_attributes' in validated_data
         
         # Update product fields
         product = super().update(instance, validated_data)
+
+        if variant_attributes_provided:
+            allowed_definitions = []
+            seen_names = set()
+
+            for definition in (variant_attributes_payload or []):
+                name = str(definition.get('name') or '').strip()
+                if not name or name in seen_names:
+                    continue
+
+                seen_names.add(name)
+                allowed_values = {
+                    str(value).strip().lower()
+                    for value in (definition.get('values') or [])
+                    if str(value).strip()
+                }
+                allowed_definitions.append((name, allowed_values))
+
+            for variant in product.variants.all():
+                normalized = ProductVariant.normalize_attributes(variant.attributes)
+                pruned = {}
+
+                for name, allowed_values in allowed_definitions:
+                    selected = str(normalized.get(name) or '').strip()
+                    if not selected:
+                        continue
+                    if allowed_values and selected.lower() not in allowed_values:
+                        continue
+                    pruned[name] = selected
+
+                if pruned != normalized:
+                    ProductVariant.objects.filter(pk=variant.pk).update(attributes=pruned)
         
         # Handle image updates if provided
         if image_urls is not None:
@@ -297,7 +504,7 @@ class ProductCreateSerializer(serializers.ModelSerializer):
 class ProductDetailSerializer(serializers.ModelSerializer):
     """Detailed serializer with all variants and images"""
     price = serializers.DecimalField(source='base_price', max_digits=10, decimal_places=2)
-    variant_attributes = serializers.JSONField(read_only=True)
+    variant_attributes = serializers.SerializerMethodField()
     available_attribute_values = serializers.DictField(read_only=True)
     variants = ProductVariantSerializer(many=True, read_only=True)
     images = ProductImageSerializer(many=True, read_only=True)
@@ -310,15 +517,42 @@ class ProductDetailSerializer(serializers.ModelSerializer):
     def get_total_stock(self, obj):
         """Calculate total stock across all variants"""
         return sum(variant.stock_quantity for variant in obj.variants.all())
+
+    def get_variant_attributes(self, obj):
+        if obj.variant_attributes:
+            return obj.variant_attributes
+
+        inferred = {}
+        for variant in obj.variants.all():
+            for key, value in (variant.attributes or {}).items():
+                if not key:
+                    continue
+                inferred.setdefault(key, set())
+                if value:
+                    inferred[key].add(str(value))
+
+        return [
+            {'name': name, 'values': sorted(values)}
+            for name, values in sorted(inferred.items())
+        ]
     
     def get_total_sold(self, obj):
-        """Calculate total units sold from delivered orders"""
+        """Calculate total units from checkout-created orders."""
         from orders.models import OrderItem
         from django.db.models import Sum
         
+        checkout_statuses = [
+            'pending',
+            'confirmed',
+            'paid',
+            'processing',
+            'shipped',
+            'delivered',
+        ]
+
         total = OrderItem.objects.filter(
             product=obj,
-            order__status='delivered'
+            order__status__in=checkout_statuses,
         ).aggregate(total=Sum('quantity'))['total']
         
         return total or 0
@@ -329,6 +563,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
                   'category_slug', 'image_url', 'images', 'in_stock', 'variant_attributes',
                   'available_attribute_values', 'rating', 
                   'review_count', 'is_personalized', 'minimum_quantity', 'maximum_quantity', 'variants', 
+                  'allow_preorder', 'preorder_message',
                   'total_stock', 'total_sold', 'created_at', 'updated_at',
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',

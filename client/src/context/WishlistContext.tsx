@@ -179,17 +179,52 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
         setIsLoading(true);
         setError(null);
         try {
+          let hydratedProductInfo = { ...productInfo };
+
+          // Ensure guest wishlist entries carry stock flags immediately so UI state
+          // (Add to Cart vs Pre-order) is correct without requiring a page refresh.
+          if (
+            typeof hydratedProductInfo.product_in_stock !== "boolean" ||
+            typeof hydratedProductInfo.product_total_stock !== "number"
+          ) {
+            try {
+              const product = await apiService.getProductById(productId);
+              hydratedProductInfo = {
+                ...hydratedProductInfo,
+                product_name: hydratedProductInfo.product_name || product.name,
+                product_price:
+                  Number(hydratedProductInfo.product_price) > 0
+                    ? hydratedProductInfo.product_price
+                    : Number(product.price) || 0,
+                product_image: hydratedProductInfo.product_image || product.image || undefined,
+                product_description:
+                  hydratedProductInfo.product_description || product.description || undefined,
+                product_category: hydratedProductInfo.product_category || product.category || undefined,
+                product_in_stock: product.inStock,
+                product_total_stock:
+                  typeof product.totalStock === "number"
+                    ? product.totalStock
+                    : undefined,
+              };
+            } catch (hydrateError) {
+              console.warn(
+                `Unable to hydrate stock fields for wishlist product ${productId}`,
+                hydrateError,
+              );
+            }
+          }
+
           const newItem: WishlistItem = {
             id: Date.now(),
             product_id: productId,
-            product_name: productInfo?.product_name || "Unknown Product",
-            product_price: Number(productInfo?.product_price) || 0,
-            product_image: productInfo?.product_image || undefined,
-            product_category: productInfo?.product_category || undefined,
+            product_name: hydratedProductInfo?.product_name || "Unknown Product",
+            product_price: Number(hydratedProductInfo?.product_price) || 0,
+            product_image: hydratedProductInfo?.product_image || undefined,
+            product_category: hydratedProductInfo?.product_category || undefined,
             // store description if provided
-            product_description: productInfo?.product_description || undefined,
-            product_in_stock: productInfo?.product_in_stock,
-            product_total_stock: productInfo?.product_total_stock,
+            product_description: hydratedProductInfo?.product_description || undefined,
+            product_in_stock: hydratedProductInfo?.product_in_stock,
+            product_total_stock: hydratedProductInfo?.product_total_stock,
             added_at: new Date().toISOString(),
           };
 

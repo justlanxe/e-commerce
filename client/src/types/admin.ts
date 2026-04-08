@@ -40,6 +40,8 @@ export interface Product {
   stock: number;
   minimumQuantity: number;
   maximumQuantity: number;
+  allowPreorder?: boolean;
+  preorderMessage?: string;
   image: string;
   images?: string[];
   status: "active" | "inactive" | "out-of-stock";
@@ -59,7 +61,7 @@ export interface Product {
     id: number;
     sku: string;
     attributes: Record<string, string>;
-    price_adjustment: number;
+    price: number;
     stock_quantity: number;
     is_available: boolean;
   }>;
@@ -109,6 +111,7 @@ export type UserFormData = Omit<
 export interface Warehouse {
   id: string;
   name: string;
+  warehouseType?: "mighty-mart" | "kst" | "storage";
   location: {
     address: string;
     city: string;
@@ -201,7 +204,9 @@ export interface Review {
   title: string;
   comment: string;
   imageUrl: string;
+  imageUrls?: string[];
   isApproved: boolean;
+  showOnLanding?: boolean;
   createdAt: string;
   updatedAt: string;
 }

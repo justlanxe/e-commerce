@@ -160,6 +160,8 @@ export default function AdminOrders({
             <select
               value={filterStatus}
               onChange={(event) => setFilterStatus(event.target.value)}
+              aria-label="Filter orders by status"
+              title="Filter orders by status"
               className="w-full px-3 py-2 text-sm border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
             >
               <option value="all">All Statuses</option>
@@ -200,6 +202,7 @@ export default function AdminOrders({
                   <th className="px-4 py-3 text-left">Order</th>
                   <th className="px-4 py-3 text-left">Customer</th>
                   <th className="px-4 py-3 text-left">Items</th>
+                  <th className="px-4 py-3 text-left">Pre-order</th>
                   <th className="px-4 py-3 text-left">Total</th>
                   <th className="px-4 py-3 text-left">Status</th>
                   <th className="px-4 py-3 text-left">Created</th>
@@ -226,6 +229,15 @@ export default function AdminOrders({
                       </div>
                     </td>
                     <td className="px-4 py-3 text-foreground">{order.items.length}</td>
+                    <td className="px-4 py-3">
+                      {order.has_preorder_items ? (
+                        <span className="inline-flex rounded-full bg-amber-100 dark:bg-amber-900/30 px-2 py-1 text-xs font-medium text-amber-700 dark:text-amber-300">
+                          {order.preorder_items_count || 0}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">0</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 font-medium text-foreground">
                       {formatCurrency(order.total)}
                     </td>
@@ -252,6 +264,8 @@ export default function AdminOrders({
                             order.admin_notes,
                           )
                         }
+                        aria-label={`Update status for order ${order.order_number}`}
+                        title={`Update status for order ${order.order_number}`}
                         disabled={savingOrderId === order.id}
                         className="w-36 px-2 py-1.5 text-xs border border-input rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
                       >

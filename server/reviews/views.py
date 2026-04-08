@@ -2,6 +2,7 @@ import os
 import uuid
 
 from django.core.files.storage import default_storage
+from django.core.exceptions import ValidationError
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser, FormParser
@@ -23,7 +24,7 @@ class ReviewViewSet(viewsets.GenericViewSet):
     serializer_class = ReviewSerializer
     
     def get_permissions(self):
-        if self.action in ['list', 'retrieve']:
+        if self.action in ['list', 'retrieve', 'testimonials']:
             return [AllowAny()]
         return [IsAuthenticated()]
     
@@ -31,6 +32,7 @@ class ReviewViewSet(viewsets.GenericViewSet):
         """Filter reviews, optionally by product (supports slug or ID)"""
         queryset = Review.objects.filter(is_approved=True).select_related(
             'user',
+            'user__profile',
             'product',
             'order_item',
         ).prefetch_related('likes')
@@ -62,6 +64,7 @@ class ReviewViewSet(viewsets.GenericViewSet):
         try:
             review = Review.objects.select_related(
                 'user',
+                'user__profile',
                 'product',
                 'order_item',
             ).prefetch_related('likes').get(pk=pk, is_approved=True)
@@ -79,17 +82,33 @@ class ReviewViewSet(viewsets.GenericViewSet):
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         
         order_item_id = serializer.validated_data['order_item_id']
-        order_item = OrderItem.objects.select_related('order', 'product').get(id=order_item_id)
+        try:
+            order_item = OrderItem.objects.select_related('order', 'product').get(id=order_item_id)
+        except OrderItem.DoesNotExist:
+            return Response(
+                {'error': 'Order item not found.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if order_item.product is None:
+            return Response(
+                {'error': 'This product is no longer available and cannot be reviewed.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         
-        review = Review.objects.create(
-            user=request.user,
-            product=order_item.product,
-            order_item=order_item,
-            rating=serializer.validated_data['rating'],
-            title=serializer.validated_data.get('title', ''),
-            comment=serializer.validated_data['comment'],
-            image_url=serializer.validated_data.get('image_url', ''),
-        )
+        try:
+            review = Review.objects.create(
+                user=request.user,
+                product=order_item.product,
+                order_item=order_item,
+                rating=serializer.validated_data['rating'],
+                title=serializer.validated_data.get('title', ''),
+                comment=serializer.validated_data['comment'],
+                image_url=serializer.validated_data.get('image_url', ''),
+                image_urls=serializer.validated_data.get('image_urls', []),
+            )
+        except ValidationError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         
         response_serializer = ReviewSerializer(review, context={'request': request})
         return Response(response_serializer.data, status=status.HTTP_201_CREATED)
@@ -130,10 +149,26 @@ class ReviewViewSet(viewsets.GenericViewSet):
     def my_reviews(self, request):
         """Get all reviews by the authenticated user"""
         reviews = Review.objects.filter(user=request.user).select_related(
+            'user__profile',
             'product',
             'order_item',
         ).prefetch_related('likes')
         serializer = ReviewSerializer(reviews, many=True, context={'request': request})
+        return Response(serializer.data)
+
+    @action(detail=False, methods=['get'], url_path='testimonials')
+    def testimonials(self, request):
+        """List approved testimonials flagged for the landing page."""
+        queryset = Review.objects.filter(
+            is_approved=True,
+            show_on_landing=True,
+        ).select_related(
+            'user',
+            'user__profile',
+            'product',
+            'order_item',
+        ).prefetch_related('likes').order_by('-updated_at', '-created_at')
+        serializer = ReviewSerializer(queryset, many=True, context={'request': request})
         return Response(serializer.data)
     
     @action(detail=False, methods=['get'], url_path='reviewable')
@@ -148,7 +183,8 @@ class ReviewViewSet(viewsets.GenericViewSet):
         # Get order items from delivered orders that don't have reviews yet
         reviewable = OrderItem.objects.filter(
             order__in=delivered_orders,
-            review__isnull=True
+            review__isnull=True,
+            product__isnull=False,
         ).select_related('product', 'variant', 'order')
         
         serializer = OrderItemSerializer(reviewable, many=True)
@@ -223,6 +259,7 @@ class ReviewViewSet(viewsets.GenericViewSet):
         """Get all reviews (including unapproved) for admin management"""
         queryset = Review.objects.all().select_related(
             'user',
+            'user__profile',
             'product',
             'order_item',
         ).prefetch_related('likes').order_by('-created_at')
@@ -252,7 +289,33 @@ class ReviewViewSet(viewsets.GenericViewSet):
             return Response({'error': 'Review not found'}, status=status.HTTP_404_NOT_FOUND)
         
         review.is_approved = False
+        review.show_on_landing = False
         review.save()
         
+        serializer = ReviewSerializer(review, context={'request': request})
+        return Response(serializer.data)
+
+    @action(
+        detail=True,
+        methods=['post'],
+        url_path='admin/toggle-landing',
+        permission_classes=[IsAdminUser],
+    )
+    def toggle_landing(self, request, pk=None):
+        """Toggle whether an approved review appears in landing testimonials."""
+        try:
+            review = Review.objects.get(pk=pk)
+        except Review.DoesNotExist:
+            return Response({'error': 'Review not found'}, status=status.HTTP_404_NOT_FOUND)
+
+        if not review.is_approved:
+            return Response(
+                {'error': 'Only approved reviews can be shown on the landing page.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        review.show_on_landing = not review.show_on_landing
+        review.save(update_fields=['show_on_landing', 'updated_at'])
+
         serializer = ReviewSerializer(review, context={'request': request})
         return Response(serializer.data)

@@ -3,12 +3,20 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.views import APIView
 from django.shortcuts import get_object_or_404
 from django.db import transaction
+from django.utils import timezone
 from django.core.files.storage import default_storage
 from django.utils.text import slugify
 import uuid
-from .models import Category, Product, ProductVariant, Wishlist, WishlistItem
+from .models import Category, Product, ProductVariant, StorefrontSettings, Wishlist, WishlistItem, Warehouse, WarehouseInventory
+from .warehouse_serializers import (
+    WarehouseSerializer,
+    WarehouseCreateUpdateSerializer,
+    WarehouseInventorySerializer,
+    WarehouseInventoryCreateUpdateSerializer,
+)
 from users.models import UserAddress
 from ecommerce.serializers import (
     CategorySerializer,
@@ -30,6 +38,120 @@ class ProductPagination(PageNumberPagination):
     page_size = 12
     page_size_query_param = 'page_size'
     max_page_size = 100
+
+
+class StorefrontSettingsView(APIView):
+    """Public read/admin write endpoint for storefront display settings."""
+
+    HERO_CATEGORY_LIMIT = StorefrontSettings.HERO_CATEGORY_LIMIT
+
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            permission_classes = [AllowAny]
+        else:
+            permission_classes = [IsAdminUser]
+        return [permission() for permission in permission_classes]
+
+    def _resolve_categories(self, slugs):
+        categories = Category.objects.filter(
+            is_active=True,
+            slug__in=slugs,
+        ).order_by('display_order', 'name')
+        by_slug = {category.slug: category for category in categories}
+        return [by_slug[slug] for slug in slugs if slug in by_slug]
+
+    def _serialize(self, settings_obj):
+        configured_slugs = [
+            slug.strip()
+            for slug in (settings_obj.hero_category_slugs or [])
+            if isinstance(slug, str) and slug.strip()
+        ]
+
+        selected_categories = self._resolve_categories(configured_slugs)
+
+        if selected_categories:
+            active_slugs = [category.slug for category in selected_categories]
+            source = 'custom'
+        else:
+            selected_categories = list(
+                Category.objects.filter(is_active=True)
+                .order_by('display_order', 'name')[: self.HERO_CATEGORY_LIMIT]
+            )
+            active_slugs = [category.slug for category in selected_categories]
+            source = 'fallback'
+
+        return {
+            'hero_category_limit': self.HERO_CATEGORY_LIMIT,
+            'hero_category_slugs': active_slugs,
+            'hero_categories': CategorySerializer(selected_categories, many=True).data,
+            'source': source,
+            'updated_at': settings_obj.updated_at,
+        }
+
+    def get(self, request):
+        settings_obj = StorefrontSettings.get_solo()
+        return Response(self._serialize(settings_obj))
+
+    def patch(self, request):
+        raw_slugs = request.data.get('hero_category_slugs')
+        if not isinstance(raw_slugs, list):
+            return Response(
+                {'hero_category_slugs': 'Expected an array of category slugs.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        cleaned_slugs = []
+        seen = set()
+
+        for raw_slug in raw_slugs:
+            if not isinstance(raw_slug, str):
+                return Response(
+                    {'hero_category_slugs': 'Every slug must be a string.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            slug = raw_slug.strip()
+            if not slug or slug in seen:
+                continue
+
+            seen.add(slug)
+            cleaned_slugs.append(slug)
+
+        if len(cleaned_slugs) > self.HERO_CATEGORY_LIMIT:
+            return Response(
+                {
+                    'hero_category_slugs': (
+                        f'Choose at most {self.HERO_CATEGORY_LIMIT} categories.'
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if cleaned_slugs:
+            valid_slugs = set(
+                Category.objects.filter(
+                    is_active=True,
+                    slug__in=cleaned_slugs,
+                ).values_list('slug', flat=True)
+            )
+            invalid_slugs = [slug for slug in cleaned_slugs if slug not in valid_slugs]
+
+            if invalid_slugs:
+                return Response(
+                    {
+                        'hero_category_slugs': (
+                            'Some categories are missing or inactive: '
+                            + ', '.join(invalid_slugs)
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        settings_obj = StorefrontSettings.get_solo()
+        settings_obj.hero_category_slugs = cleaned_slugs
+        settings_obj.save(update_fields=['hero_category_slugs', 'updated_at'])
+
+        return Response(self._serialize(settings_obj))
 
 
 class CategoryViewSet(viewsets.ModelViewSet):
@@ -68,6 +190,40 @@ class CategoryViewSet(viewsets.ModelViewSet):
         if self.action in ['create', 'update', 'partial_update']:
             return CategoryCreateUpdateSerializer
         return CategorySerializer
+
+    @action(detail=False, methods=['post'], url_path='upload-image')
+    def upload_image(self, request):
+        """Upload a category image and return a public URL."""
+        image = request.FILES.get('image')
+        if not image:
+            return Response(
+                {'error': 'No image file uploaded.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        content_type = getattr(image, 'content_type', '') or ''
+        if not content_type.startswith('image/'):
+            return Response(
+                {'error': 'Only image uploads are allowed.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        max_size = 10 * 1024 * 1024
+        if image.size > max_size:
+            return Response(
+                {'error': 'Image must be 10MB or smaller.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        original_name = getattr(image, 'name', 'category-image')
+        safe_name = slugify(original_name.rsplit('.', 1)[0]) or 'category-image'
+        extension = original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else 'jpg'
+        filename = f"categories/{uuid.uuid4().hex}-{safe_name}.{extension}"
+
+        saved_path = default_storage.save(filename, image)
+        image_url = request.build_absolute_uri(default_storage.url(saved_path))
+
+        return Response({'image_url': image_url}, status=status.HTTP_201_CREATED)
     
     def destroy(self, request, *args, **kwargs):
         """
@@ -181,6 +337,40 @@ class ProductViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(is_customizable=value)
 
         return queryset
+
+    @action(detail=False, methods=['post'], url_path='upload-image')
+    def upload_image(self, request):
+        """Upload a product image and return a public URL."""
+        image = request.FILES.get('image')
+        if not image:
+            return Response(
+                {'error': 'No image file uploaded.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        content_type = getattr(image, 'content_type', '') or ''
+        if not content_type.startswith('image/'):
+            return Response(
+                {'error': 'Only image uploads are allowed.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        max_size = 10 * 1024 * 1024
+        if image.size > max_size:
+            return Response(
+                {'error': 'Image must be 10MB or smaller.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        original_name = getattr(image, 'name', 'product-image')
+        safe_name = slugify(original_name.rsplit('.', 1)[0]) or 'product-image'
+        extension = original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else 'jpg'
+        filename = f"products/{uuid.uuid4().hex}-{safe_name}.{extension}"
+
+        saved_path = default_storage.save(filename, image)
+        image_url = request.build_absolute_uri(default_storage.url(saved_path))
+
+        return Response({'image_url': image_url}, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=['get'], url_path='customizable', permission_classes=[AllowAny])
     def customizable(self, request):
@@ -321,6 +511,216 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
         if product_id:
             queryset = queryset.filter(product_id=product_id)
         return queryset
+
+    @action(detail=False, methods=['post'], url_path='upload-image')
+    def upload_image(self, request):
+        """Upload a variant image and return a public URL."""
+        image = request.FILES.get('image')
+        if not image:
+            return Response(
+                {'error': 'No image file uploaded.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        content_type = getattr(image, 'content_type', '') or ''
+        if not content_type.startswith('image/'):
+            return Response(
+                {'error': 'Only image uploads are allowed.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        original_name = getattr(image, 'name', 'variant-image')
+        safe_name = slugify(original_name.rsplit('.', 1)[0]) or 'variant-image'
+        extension = original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else 'jpg'
+        filename = f"variants/{uuid.uuid4().hex}-{safe_name}.{extension}"
+
+        saved_path = default_storage.save(filename, image)
+        image_url = request.build_absolute_uri(default_storage.url(saved_path))
+
+        return Response({'image_url': image_url}, status=status.HTTP_201_CREATED)
+
+
+class WarehouseViewSet(viewsets.ModelViewSet):
+    """Admin-only CRUD for warehouses."""
+
+    permission_classes = [IsAdminUser]
+    queryset = Warehouse.objects.all().order_by('name')
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['name', 'manager', 'city', 'state', 'email']
+    ordering_fields = ['name', 'capacity', 'status', 'created_at', 'updated_at']
+    ordering = ['name']
+
+    def get_serializer_class(self):
+        if self.action in ['create', 'update', 'partial_update']:
+            return WarehouseCreateUpdateSerializer
+        return WarehouseSerializer
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        warehouse = serializer.save()
+        return Response(WarehouseSerializer(warehouse).data, status=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        warehouse = serializer.save()
+        return Response(WarehouseSerializer(warehouse).data)
+
+    def partial_update(self, request, *args, **kwargs):
+        kwargs['partial'] = True
+        return self.update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        warehouse = self.get_object()
+        if warehouse.inventory_items.exists():
+            return Response(
+                {
+                    'error': 'Cannot delete warehouse with existing inventory items.',
+                    'inventory_count': warehouse.inventory_items.count(),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return super().destroy(request, *args, **kwargs)
+
+
+class WarehouseInventoryViewSet(viewsets.ModelViewSet):
+    """Admin-only CRUD for warehouse inventory records."""
+
+    permission_classes = [IsAdminUser]
+    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
+    search_fields = ['product_name', 'sku', 'category', 'supplier', 'warehouse__name']
+    ordering_fields = ['product_name', 'quantity', 'unit_cost', 'last_restocked', 'updated_at']
+    ordering = ['-updated_at']
+
+    def get_queryset(self):
+        queryset = WarehouseInventory.objects.select_related('warehouse', 'product').all()
+
+        warehouse_id = self.request.query_params.get('warehouse')
+        if warehouse_id:
+            queryset = queryset.filter(warehouse_id=warehouse_id)
+
+        status_filter = self.request.query_params.get('status')
+        if status_filter:
+            queryset = queryset.filter(status=status_filter)
+
+        category = self.request.query_params.get('category')
+        if category:
+            queryset = queryset.filter(category__iexact=category)
+
+        return queryset
+
+    def get_serializer_class(self):
+        if self.action in ['create', 'update', 'partial_update']:
+            return WarehouseInventoryCreateUpdateSerializer
+        return WarehouseInventorySerializer
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        inventory_item = serializer.save()
+        return Response(WarehouseInventorySerializer(inventory_item).data, status=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        inventory_item = serializer.save()
+        return Response(WarehouseInventorySerializer(inventory_item).data)
+
+    def partial_update(self, request, *args, **kwargs):
+        kwargs['partial'] = True
+        return self.update(request, *args, **kwargs)
+
+    @action(detail=True, methods=['post'], url_path='transfer')
+    def transfer(self, request, pk=None):
+        """Transfer inventory quantity from one warehouse item to another warehouse."""
+        source_item = self.get_object()
+
+        target_warehouse_id = request.data.get('target_warehouse_id')
+        quantity = request.data.get('quantity')
+
+        try:
+            transfer_quantity = int(quantity)
+        except (TypeError, ValueError):
+            return Response({'error': 'A valid transfer quantity is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if transfer_quantity <= 0:
+            return Response({'error': 'Transfer quantity must be greater than zero.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not target_warehouse_id:
+            return Response({'error': 'target_warehouse_id is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if str(source_item.warehouse_id) == str(target_warehouse_id):
+            return Response({'error': 'Source and target warehouses must be different.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if transfer_quantity > source_item.available_quantity:
+            return Response(
+                {
+                    'error': 'Transfer quantity exceeds available stock.',
+                    'available_quantity': source_item.available_quantity,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            target_warehouse = Warehouse.objects.get(id=target_warehouse_id)
+        except Warehouse.DoesNotExist:
+            return Response({'error': 'Target warehouse not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        with transaction.atomic():
+            locked_source = WarehouseInventory.objects.select_for_update().get(id=source_item.id)
+            if transfer_quantity > locked_source.available_quantity:
+                return Response(
+                    {
+                        'error': 'Transfer quantity exceeds available stock.',
+                        'available_quantity': locked_source.available_quantity,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            locked_source.quantity -= transfer_quantity
+            locked_source.last_restocked = timezone.now()
+            locked_source.save()
+
+            target_item = WarehouseInventory.objects.select_for_update().filter(
+                warehouse=target_warehouse,
+                sku=locked_source.sku,
+            ).first()
+
+            if target_item:
+                target_item.quantity += transfer_quantity
+                target_item.last_restocked = timezone.now()
+                target_item.save()
+            else:
+                target_item = WarehouseInventory.objects.create(
+                    warehouse=target_warehouse,
+                    product=locked_source.product,
+                    external_product_id=locked_source.external_product_id,
+                    product_name=locked_source.product_name,
+                    sku=locked_source.sku,
+                    category=locked_source.category,
+                    supplier=locked_source.supplier,
+                    quantity=transfer_quantity,
+                    reserved_quantity=0,
+                    reorder_point=locked_source.reorder_point,
+                    max_stock=locked_source.max_stock,
+                    unit_cost=locked_source.unit_cost,
+                    status='in-stock',
+                    last_restocked=timezone.now(),
+                )
+
+        return Response(
+            {
+                'source_item': WarehouseInventorySerializer(locked_source).data,
+                'target_item': WarehouseInventorySerializer(target_item).data,
+                'transferred_quantity': transfer_quantity,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class WishlistViewSet(viewsets.GenericViewSet):

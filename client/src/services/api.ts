@@ -6,10 +6,37 @@ import type {
   User as AdminPanelUser,
   UserFormData,
   RecentActivity,
+  Warehouse,
+  InventoryItem,
 } from "../types/admin";
 
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api";
+
+const BACKEND_ORIGIN = (() => {
+  try {
+    return new URL(API_BASE_URL).origin;
+  } catch {
+    return "";
+  }
+})();
+
+function resolveBackendAssetUrl(value?: string): string {
+  const raw = (value || "").trim();
+  if (!raw) return "";
+
+  if (
+    raw.startsWith("http://") ||
+    raw.startsWith("https://") ||
+    raw.startsWith("data:") ||
+    raw.startsWith("blob:")
+  ) {
+    return raw;
+  }
+
+  const normalizedPath = raw.startsWith("/") ? raw : `/${raw}`;
+  return BACKEND_ORIGIN ? `${BACKEND_ORIGIN}${normalizedPath}` : normalizedPath;
+}
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -115,6 +142,8 @@ export interface BackendProduct {
   review_count: number;
   minimum_quantity: number;
   maximum_quantity: number;
+  allow_preorder?: boolean;
+  preorder_message?: string;
   is_active: boolean;
   is_personalized: boolean;
   is_customizable?: boolean;
@@ -164,8 +193,9 @@ export interface ProductVariant {
   product: number;
   sku: string;
   attributes: Record<string, string>;
+  image_url: string;
+  image_urls?: string[];
   price: number;
-  price_adjustment: number;
   stock_quantity: number;
   is_available: boolean;
   is_personalized: boolean;
@@ -191,6 +221,8 @@ export interface Product {
   variants?: ProductVariant[];
   minimumQuantity: number;
   maximumQuantity?: number;
+  allowPreorder?: boolean;
+  preorderMessage?: string;
   isPersonalized: boolean;
   isCustomizable?: boolean;
   customizationProductType?: "chopping-board" | "knife-handle" | "mug-lid" | "";
@@ -217,14 +249,16 @@ export function transformProduct(
     "images" in backendProduct && backendProduct.images
       ? backendProduct.images
           .sort((a, b) => a.display_order - b.display_order)
-          .map((img) => img.url)
+          .map((img) => resolveBackendAssetUrl(img.url))
       : [];
 
   return {
     id: String(backendProduct.id),
     name: backendProduct.name,
     price: backendProduct.price,
-    image: backendProduct.image_url || (images.length > 0 ? images[0] : ""),
+    image:
+      resolveBackendAssetUrl(backendProduct.image_url) ||
+      (images.length > 0 ? images[0] : ""),
     images: images.length > 0 ? images : undefined,
     category:
       backendProduct.category_slug ||
@@ -248,6 +282,8 @@ export function transformProduct(
       "variants" in backendProduct ? backendProduct.variants : undefined,
     minimumQuantity: backendProduct.minimum_quantity,
     maximumQuantity: backendProduct.maximum_quantity,
+    allowPreorder: Boolean(backendProduct.allow_preorder),
+    preorderMessage: backendProduct.preorder_message || undefined,
     isPersonalized: backendProduct.is_personalized,
     isCustomizable: backendProduct.is_customizable,
     customizationProductType: backendProduct.customization_product_type,
@@ -267,7 +303,7 @@ function transformAdminProduct(
   // Transform images array if it exists (array of objects with url property)
   const images = backendProduct.images
     ? backendProduct.images.map((img: any) => 
-        typeof img === 'string' ? img : img.url || img
+        resolveBackendAssetUrl(typeof img === "string" ? img : img.url || img)
       )
     : [];
   
@@ -278,7 +314,9 @@ function transformAdminProduct(
     category: backendProduct.category_name || "other",
     price: parseFloat(backendProduct.base_price || backendProduct.price || 0),
     stock: backendProduct.total_stock || 0,
-    image: backendProduct.image_url || (images.length > 0 ? images[0] : ""),
+    image:
+      resolveBackendAssetUrl(backendProduct.image_url) ||
+      (images.length > 0 ? images[0] : ""),
     images: images,
     status: backendProduct.is_active !== false ? "active" : "inactive",
     sku: backendProduct.sku || `PROD-${backendProduct.id}`,
@@ -287,6 +325,11 @@ function transformAdminProduct(
     tags: backendProduct.tags || [],
     minimumQuantity: backendProduct.minimum_quantity || 1,
     maximumQuantity: backendProduct.maximum_quantity || 100,
+    allowPreorder: Boolean(backendProduct.allow_preorder),
+    preorderMessage:
+      typeof backendProduct.preorder_message === "string"
+        ? backendProduct.preorder_message
+        : "",
     isPersonalized: backendProduct.is_personalized || false,
     isCustomizable: Boolean(backendProduct.is_customizable),
     customizationProductType: backendProduct.customization_product_type || "",
@@ -324,6 +367,10 @@ function parseDecimal(value: any): number {
 function transformCartItem(item: any): CartItemResponse {
   return {
     ...item,
+    product_image: resolveBackendAssetUrl(item.product_image),
+    is_preorder: Boolean(item.is_preorder),
+    preorder_message:
+      typeof item.preorder_message === "string" ? item.preorder_message : "",
     unit_price: parseDecimal(item.unit_price),
     line_total: parseDecimal(item.line_total),
   };
@@ -342,6 +389,7 @@ function transformCart(cart: any): CartResponse {
 function transformOrderItem(item: any): OrderItemResponse {
   return {
     ...item,
+    product_image: resolveBackendAssetUrl(item.product_image),
     unit_price: parseDecimal(item.unit_price),
     line_total: parseDecimal(item.line_total),
   };
@@ -392,14 +440,92 @@ function transformRecentActivity(activity: any): RecentActivity {
   };
 }
 
+function transformAdminWarehouse(raw: any): Warehouse {
+  const location = raw?.location || {};
+  const warehouseType =
+    raw?.warehouse_type === "mighty-mart" ||
+    raw?.warehouse_type === "kst" ||
+    raw?.warehouse_type === "storage"
+      ? raw.warehouse_type
+      : "storage";
+
+  return {
+    id: String(raw?.id ?? ""),
+    name: String(raw?.name ?? ""),
+    warehouseType,
+    location: {
+      address: String(location?.address ?? raw?.address ?? ""),
+      city: String(location?.city ?? raw?.city ?? ""),
+      state: String(location?.state ?? raw?.state ?? ""),
+      zipCode: String(location?.zipCode ?? raw?.zip_code ?? ""),
+      country: String(location?.country ?? raw?.country ?? ""),
+    },
+    manager: String(raw?.manager ?? ""),
+    phone: String(raw?.phone ?? ""),
+    email: String(raw?.email ?? ""),
+    totalProducts: Number(raw?.total_products ?? 0),
+    totalValue: parseDecimal(raw?.total_value),
+    capacity: Number(raw?.capacity ?? 0),
+    utilizationRate: Number(raw?.utilization_rate ?? 0),
+    status:
+      raw?.status === "active" ||
+      raw?.status === "inactive" ||
+      raw?.status === "maintenance"
+        ? raw.status
+        : "inactive",
+    createdAt: String(raw?.created_at ?? new Date().toISOString()),
+    lastUpdated: String(raw?.updated_at ?? new Date().toISOString()),
+  };
+}
+
+function transformAdminInventoryItem(raw: any): InventoryItem {
+  const quantity = Number(raw?.quantity ?? 0);
+  const reservedQuantity = Number(raw?.reserved_quantity ?? 0);
+
+  return {
+    id: String(raw?.id ?? ""),
+    productId: String(raw?.product ?? raw?.external_product_id ?? ""),
+    productName: String(raw?.product_name ?? ""),
+    sku: String(raw?.sku ?? ""),
+    warehouseId: String(raw?.warehouse ?? ""),
+    warehouseName: String(raw?.warehouse_name ?? ""),
+    quantity,
+    reservedQuantity,
+    availableQuantity: Number(raw?.available_quantity ?? Math.max(quantity - reservedQuantity, 0)),
+    reorderPoint: Number(raw?.reorder_point ?? 0),
+    maxStock: Number(raw?.max_stock ?? 0),
+    unitCost: parseDecimal(raw?.unit_cost),
+    totalValue: parseDecimal(raw?.total_value),
+    lastRestocked: String(raw?.last_restocked ?? new Date().toISOString()),
+    supplier: String(raw?.supplier ?? ""),
+    category: String(raw?.category ?? ""),
+    status:
+      raw?.status === "in-stock" ||
+      raw?.status === "low-stock" ||
+      raw?.status === "out-of-stock" ||
+      raw?.status === "discontinued"
+        ? raw.status
+        : "out-of-stock",
+  };
+}
+
 export interface Category {
   id: number;
   name: string;
   slug: string;
   description: string;
+  image_url?: string;
   product_count: number;
   display_order?: number;
   is_active?: boolean;
+}
+
+export interface StorefrontSettingsResponse {
+  hero_category_limit: number;
+  hero_category_slugs: string[];
+  hero_categories: Category[];
+  source: "custom" | "fallback";
+  updated_at?: string;
 }
 
 // Cart types
@@ -412,6 +538,8 @@ export interface CartItemResponse {
   variant_info: string;
   is_available: boolean;
   available_stock: number;
+  is_preorder?: boolean;
+  preorder_message?: string;
   quantity: number;
   unit_price: number;
   line_total: number;
@@ -453,6 +581,9 @@ export interface OrderItemResponse {
   design_name: string;
   design_preview_url: string;
   design_payload: Record<string, unknown>;
+  is_preorder?: boolean;
+  preorder_message?: string;
+  preorder_queue_position?: number | null;
   has_review: boolean;
 }
 
@@ -477,6 +608,11 @@ export interface OrderResponse {
   shipping_full_address: string;
   payment_method: string;
   customer_notes: string;
+  has_preorder_items?: boolean;
+  preorder_items_count?: number;
+  in_stock_items_count?: number;
+  fulfillment_split?: "in_stock_only" | "preorder_only" | "mixed";
+  preorder_confirmation?: string;
   created_at: string;
   paid_at: string | null;
   shipped_at: string | null;
@@ -513,6 +649,7 @@ export interface ReviewResponse {
   id: number;
   user: number;
   user_display_name: string;
+  user_avatar_url?: string;
   product: number;
   product_name: string;
   order_item: number | null;
@@ -521,9 +658,11 @@ export interface ReviewResponse {
   title: string;
   comment: string;
   image_url: string;
+  image_urls?: string[];
   likes_count: number;
   liked_by_current_user: boolean;
   is_approved: boolean;
+  show_on_landing?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -540,6 +679,7 @@ export interface ReviewCreateInput {
   title?: string;
   comment: string;
   image_url?: string;
+  image_urls?: string[];
 }
 
 export interface ReviewUpdateInput {
@@ -547,6 +687,7 @@ export interface ReviewUpdateInput {
   title?: string;
   comment?: string;
   image_url?: string;
+  image_urls?: string[];
 }
 
 // Wishlist types
@@ -628,6 +769,11 @@ const paginatedProductsInFlight = new Map<
 let categoriesCache: { expiresAt: number; data: Category[] } | null = null;
 let categoriesInFlight: Promise<Category[]> | null = null;
 
+export const invalidateCategoriesCache = () => {
+  categoriesCache = null;
+  categoriesInFlight = null;
+};
+
 const serializeQueryParams = (
   params?: Record<string, string | number | undefined>,
 ): string => {
@@ -642,8 +788,30 @@ const serializeQueryParams = (
     .join("|");
 };
 
+function normalizeStorefrontSettings(data: any): StorefrontSettingsResponse {
+  return {
+    hero_category_limit:
+      typeof data?.hero_category_limit === "number" && data.hero_category_limit > 0
+        ? data.hero_category_limit
+        : 4,
+    hero_category_slugs: Array.isArray(data?.hero_category_slugs)
+      ? data.hero_category_slugs.filter(
+          (value: unknown): value is string =>
+            typeof value === "string" && value.trim().length > 0,
+        )
+      : [],
+    hero_categories: Array.isArray(data?.hero_categories)
+      ? data.hero_categories
+      : [],
+    source: data?.source === "custom" ? "custom" : "fallback",
+    updated_at: typeof data?.updated_at === "string" ? data.updated_at : undefined,
+  };
+}
+
 // API functions
 export const apiService = {
+  invalidateCategoriesCache,
+
   // Health check
   checkHealth: async () => {
     const response = await api.get("/health/");
@@ -790,12 +958,17 @@ export const apiService = {
         return a.name.localeCompare(b.name);
       });
 
+      const normalized = sorted.map((category) => ({
+        ...category,
+        image_url: resolveBackendAssetUrl(category.image_url),
+      }));
+
       categoriesCache = {
-        data: sorted,
+        data: normalized,
         expiresAt: Date.now() + CATEGORIES_CACHE_TTL_MS,
       };
 
-      return sorted;
+      return normalized;
     })();
 
     try {
@@ -803,6 +976,11 @@ export const apiService = {
     } finally {
       categoriesInFlight = null;
     }
+  },
+
+  getStorefrontSettings: async (): Promise<StorefrontSettingsResponse> => {
+    const response = await api.get("/storefront-settings/");
+    return normalizeStorefrontSettings(response.data);
   },
 
   getCategoryProducts: async (
@@ -855,7 +1033,9 @@ export const apiService = {
         displayName:
           item.customization_display_name?.trim() || item.name,
         previewImageUrl:
-          item.customization_preview_image_url?.trim() || item.image_url || "",
+          resolveBackendAssetUrl(item.customization_preview_image_url?.trim()) ||
+          resolveBackendAssetUrl(item.image_url) ||
+          "",
         supports3d: Boolean(item.customization_supports_3d),
         model3dUrl: item.customization_3d_model_url || "",
         inStock: item.in_stock,
@@ -936,6 +1116,17 @@ export const apiService = {
     formData.append("file", file);
     formData.append("asset_type", assetType);
     const response = await api.post("/products/upload-asset/", formData, {
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
+    });
+    return response.data;
+  },
+
+  uploadProductImage: async (file: File): Promise<{ image_url: string }> => {
+    const formData = new FormData();
+    formData.append("image", file);
+    const response = await api.post("/products/upload-image/", formData, {
       headers: {
         "Content-Type": "multipart/form-data",
       },
@@ -1089,7 +1280,9 @@ export const apiService = {
               ? rawPrice
               : 0,
         product_image:
-          typeof item.product_image === "string" ? item.product_image : undefined,
+          typeof item.product_image === "string"
+            ? resolveBackendAssetUrl(item.product_image)
+            : undefined,
         product_category:
           typeof item.product_category === "string"
             ? item.product_category
@@ -1124,6 +1317,10 @@ export const apiService = {
     // Transform product_price from string to number (Django DecimalField sends as string)
     return {
       ...(item as WishlistItem),
+      product_image:
+        typeof item.product_image === "string"
+          ? resolveBackendAssetUrl(item.product_image)
+          : undefined,
       product_price:
         typeof item.product_price === "string"
           ? parseFloat(item.product_price)
@@ -1145,6 +1342,22 @@ export const apiService = {
 
   // Admin API functions
   admin: {
+    storefrontSettings: {
+      get: async (): Promise<StorefrontSettingsResponse> => {
+        const response = await api.get("/storefront-settings/");
+        return normalizeStorefrontSettings(response.data);
+      },
+
+      updateHeroCategories: async (
+        heroCategorySlugs: string[],
+      ): Promise<StorefrontSettingsResponse> => {
+        const response = await api.patch("/storefront-settings/", {
+          hero_category_slugs: heroCategorySlugs,
+        });
+        return normalizeStorefrontSettings(response.data);
+      },
+    },
+
     // Products management
     getAllProducts: async (): Promise<AdminProduct[]> => {
       const response = await api.get("/products/", {
@@ -1372,6 +1585,125 @@ export const apiService = {
       }
     },
 
+    warehouses: {
+      getAll: async (): Promise<Warehouse[]> => {
+        const response = await api.get("/warehouses/");
+        const data = response.data;
+        const list = Array.isArray(data?.results)
+          ? data.results
+          : Array.isArray(data)
+            ? data
+            : [];
+        return list.map(transformAdminWarehouse);
+      },
+
+      create: async (payload: {
+        name: string;
+        warehouse_type?: "mighty-mart" | "kst" | "storage";
+        address: string;
+        city: string;
+        state: string;
+        zip_code?: string;
+        country?: string;
+        manager?: string;
+        phone?: string;
+        email?: string;
+        capacity: number;
+        status?: "active" | "inactive" | "maintenance";
+      }): Promise<Warehouse> => {
+        const response = await api.post("/warehouses/", payload);
+        return transformAdminWarehouse(response.data);
+      },
+
+      update: async (
+        id: string,
+        payload: Partial<{
+          name: string;
+          warehouse_type: "mighty-mart" | "kst" | "storage";
+          address: string;
+          city: string;
+          state: string;
+          zip_code: string;
+          country: string;
+          manager: string;
+          phone: string;
+          email: string;
+          capacity: number;
+          status: "active" | "inactive" | "maintenance";
+        }>,
+      ): Promise<Warehouse> => {
+        const response = await api.patch(`/warehouses/${id}/`, payload);
+        return transformAdminWarehouse(response.data);
+      },
+
+      delete: async (id: string): Promise<void> => {
+        await api.delete(`/warehouses/${id}/`);
+      },
+    },
+
+    inventory: {
+      getAll: async (params?: {
+        warehouse?: string;
+        status?: string;
+        category?: string;
+        search?: string;
+      }): Promise<InventoryItem[]> => {
+        const response = await api.get("/warehouse-inventory/", { params });
+        const data = response.data;
+        const list = Array.isArray(data?.results)
+          ? data.results
+          : Array.isArray(data)
+            ? data
+            : [];
+        return list.map(transformAdminInventoryItem);
+      },
+
+      create: async (payload: {
+        warehouse: string | number;
+        product?: string | number | null;
+        external_product_id?: string;
+        product_name: string;
+        sku: string;
+        quantity: number;
+        reserved_quantity?: number;
+        reorder_point: number;
+        max_stock: number;
+        unit_cost: number;
+        supplier?: string;
+        category?: string;
+        status?: "in-stock" | "low-stock" | "out-of-stock" | "discontinued";
+      }): Promise<InventoryItem> => {
+        const response = await api.post("/warehouse-inventory/", payload);
+        return transformAdminInventoryItem(response.data);
+      },
+
+      update: async (
+        id: string,
+        payload: Partial<{
+          warehouse: string | number;
+          product: string | number | null;
+          external_product_id: string;
+          product_name: string;
+          sku: string;
+          quantity: number;
+          reserved_quantity: number;
+          reorder_point: number;
+          max_stock: number;
+          unit_cost: number;
+          supplier: string;
+          category: string;
+          status: "in-stock" | "low-stock" | "out-of-stock" | "discontinued";
+        }>,
+      ): Promise<InventoryItem> => {
+        const response = await api.patch(`/warehouse-inventory/${id}/`, payload);
+        return transformAdminInventoryItem(response.data);
+      },
+
+      delete: async (id: string): Promise<void> => {
+        await api.delete(`/warehouse-inventory/${id}/`);
+      },
+    },
+
     users: {
       getAll: async (): Promise<AdminPanelUser[]> => {
         const response = await api.get("/admin/users/");
@@ -1447,6 +1779,11 @@ export const apiService = {
     reviews: {
       getAll: async (): Promise<ReviewResponse[]> => {
         const response = await api.get("/reviews/admin/all/");
+        return response.data;
+      },
+
+      toggleLanding: async (id: number): Promise<ReviewResponse> => {
+        const response = await api.post(`/reviews/${id}/admin/toggle-landing/`);
         return response.data;
       },
 
@@ -1581,6 +1918,11 @@ export const apiService = {
 
     toggleLike: async (id: number): Promise<ReviewLikeResponse> => {
       const response = await api.post(`/reviews/${id}/like/`);
+      return response.data;
+    },
+
+    getTestimonials: async (): Promise<ReviewResponse[]> => {
+      const response = await api.get("/reviews/testimonials/");
       return response.data;
     },
   },
