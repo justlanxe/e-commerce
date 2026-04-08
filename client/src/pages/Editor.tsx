@@ -1,4 +1,4 @@
-ï»¿import React, {
+import React, {
   useState,
   useMemo,
   useRef,
@@ -40,19 +40,6 @@ import { useAuth } from "../context/AuthContext";
 import { apiService } from "../services/api";
 import type { CustomizableProductOption } from "../services/api";
 import ChoppingBoard3DPreview from "../components/ChoppingBoard3DPreview";
-import choppingBoardImg from "../assets/chopping-board.png";
-import knifeHandleImg from "../assets/knife-handle.png";
-import mugLidImg from "../assets/wooden-muglid.png";
-
-// ---------------------------------------------------------------------------
-// Image map
-// ---------------------------------------------------------------------------
-
-const PRODUCT_IMAGES: Record<string, string> = {
-  "chopping-board": choppingBoardImg,
-  "knife-handle": knifeHandleImg,
-  "mug-lid": mugLidImg,
-};
 
 // ---------------------------------------------------------------------------
 // Types
@@ -92,6 +79,7 @@ interface EditorProductOption {
   productType: WoodProductType;
   label: string;
   categorySlug: string;
+  previewImageUrl: string;
   supports3d: boolean;
   inStock?: boolean;
   minimumQuantity?: number;
@@ -192,12 +180,6 @@ interface FontCombination {
   };
 }
 
-interface FontQuickCategory {
-  id: FontCategory;
-  label: string;
-  previewClass: string;
-}
-
 type FontCategory = "all" | "headlines" | "body" | "elegant" | "display" | "decorative";
 
 interface FontLibraryItem {
@@ -253,7 +235,6 @@ interface EditorDraftState {
   textSidebarView: TextSidebarView;
   sidebarWidthStep: number;
   quantity: number;
-  fontCategoryFilter: FontCategory;
   fontSearch: string;
   recentFontValues: string[];
 }
@@ -434,14 +415,6 @@ const getDefaultTransform = (
 // Constants
 // ---------------------------------------------------------------------------
 
-const FONT_CATEGORY_DESCRIPTIONS: Record<Exclude<FontCategory, "all">, string> = {
-  headlines: "Bold, attention-grabbing fonts for titles and headers",
-  body: "Clean, readable fonts for main text and descriptions",
-  elegant: "Sophisticated, classic fonts for upscale designs",
-  display: "Eye-catching fonts for prominent features",
-  decorative: "Creative, stylized fonts for personality",
-};
-
 const FONT_COMBINATIONS: FontCombination[] = [
   {
     id: "golden-hour",
@@ -619,14 +592,6 @@ const getDefaultTextYOffset = (
   if (productType === "mug-lid") return 35;
   return 30;
 };
-
-const FONT_QUICK_CATEGORIES: FontQuickCategory[] = [
-  { id: "headlines", label: "Headlines", previewClass: "font-preview-headlines" },
-  { id: "elegant", label: "Elegant", previewClass: "font-preview-elegant" },
-  { id: "display", label: "Display", previewClass: "font-preview-display" },
-  { id: "decorative", label: "Handwriting", previewClass: "font-preview-decorative" },
-  { id: "body", label: "Corporate", previewClass: "font-preview-body" },
-];
 
 const POPULAR_FONT_VALUES = [
   "Inter",
@@ -1025,6 +990,7 @@ const Section: React.FC<SectionProps> = ({ icon, title, children }) => (
 
 interface WoodProductPreviewProps {
   productType: WoodProductType;
+  productImageUrl?: string;
   knifeOrientation: KnifeOrientation;
   layers: DesignLayer[];
   activeLayerIndex: number;
@@ -1035,6 +1001,7 @@ interface WoodProductPreviewProps {
 
 const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
   productType,
+  productImageUrl,
   knifeOrientation,
   layers,
   activeLayerIndex,
@@ -1178,9 +1145,39 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
   const imgLayout = getImageLayout();
 
   const renderShape = () => {
+    if (!productImageUrl) {
+      return (
+        <g>
+          <rect
+            x="40"
+            y="40"
+            width="720"
+            height="560"
+            rx="18"
+            fill="#f4f4f5"
+            stroke="#d4d4d8"
+            strokeWidth="2"
+            strokeDasharray="8 6"
+          />
+          <text
+            x="400"
+            y="320"
+            textAnchor="middle"
+            dominantBaseline="middle"
+            fontSize="16"
+            fill="#71717a"
+            fontFamily="Inter, sans-serif"
+            fontWeight="500"
+          >
+            No preview image configured for this customizable product
+          </text>
+        </g>
+      );
+    }
+
     const imageNode = (
       <image
-        href={PRODUCT_IMAGES[productType]}
+        href={productImageUrl}
         x={imgLayout.x}
         y={imgLayout.y}
         width={imgLayout.width}
@@ -1376,7 +1373,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
 
         {renderShape()}
 
-        {/* Design zones clipped to shape â€” hidden when image uploaded */}
+        {/* Design zones clipped to shape — hidden when image uploaded */}
         {!hideZoneBorders && (
           <g clipPath="url(#board-clip)">
             {positions.map((pos) => {
@@ -1485,7 +1482,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
           </g>
         )}
 
-        {/* All design images â€” clipped to product shape, rendered bottom to top */}
+        {/* All design images — clipped to product shape, rendered bottom to top */}
         <g clipPath="url(#board-clip)">
           {layers.map((layer, idx) => {
             const layerPos = positions.find(
@@ -1568,7 +1565,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
           })}
         </g>
 
-        {/* Transform handles â€” above all layers, not clipped */}
+        {/* Transform handles — above all layers, not clipped */}
         {renderTransformOverlay()}
 
         {/* Text for all layers */}
@@ -1762,7 +1759,6 @@ const Editor: React.FC = () => {
   const { addToast } = useToast();
   const { addToCart, cartItems } = useCart();
   const [quantity, setQuantity] = useState(1);
-  const [fontCategoryFilter, setFontCategoryFilter] = useState<FontCategory>("all");
   const [fontSearch, setFontSearch] = useState("");
   const [recentFontValues, setRecentFontValues] = useState<string[]>([]);
   const [uploadedFonts, setUploadedFonts] = useState<UploadedFontItem[]>([]);
@@ -1982,6 +1978,7 @@ const Editor: React.FC = () => {
       productType: item.productType,
       label: item.displayName || item.name,
       categorySlug: item.categorySlug,
+      previewImageUrl: item.previewImageUrl,
       supports3d: item.supports3d,
       inStock: item.inStock,
       minimumQuantity: item.minimumQuantity,
@@ -2147,17 +2144,14 @@ const Editor: React.FC = () => {
 
   const popularFonts = useMemo(() => {
     const query = fontSearch.trim().toLowerCase();
-    const allowedCategories =
-      fontCategoryFilter === "all" ? null : new Set([fontCategoryFilter]);
     const selected = POPULAR_FONT_VALUES
       .map((value) => FONT_LIBRARY.find((font) => font.value === value))
       .filter((font): font is FontLibraryItem => Boolean(font));
     return selected.filter((font) => {
-      const categoryMatch = !allowedCategories || allowedCategories.has(font.category);
       const searchMatch = !query || font.label.toLowerCase().includes(query);
-      return categoryMatch && searchMatch;
+      return searchMatch;
     });
-  }, [fontCategoryFilter, fontSearch]);
+  }, [fontSearch]);
 
   const filteredFontCombinations = useMemo(() => {
     const query = fontSearch.trim().toLowerCase();
@@ -2399,7 +2393,7 @@ const Editor: React.FC = () => {
       });
       setRecentFontValues((prev) => {
         const next = [fontValue, ...prev.filter((value) => value !== fontValue)];
-        return next.slice(0, 8);
+        return next.slice(0, 3);
       });
     },
     [activeLayer.fontStyle, activeLayer.fontWeight, updateActiveLayer],
@@ -2643,14 +2637,12 @@ const Editor: React.FC = () => {
       textSidebarView,
       sidebarWidthStep,
       quantity,
-      fontCategoryFilter,
       fontSearch,
       recentFontValues,
     };
   }, [
     activeTabIndex,
     activeTool,
-    fontCategoryFilter,
     fontSearch,
     previewMode,
     quantity,
@@ -2736,9 +2728,12 @@ const Editor: React.FC = () => {
         Math.max(0, Math.min(SIDEBAR_WIDTH_CLASSES.length - 1, parsed.sidebarWidthStep || 0)),
       );
       setQuantity(Math.max(1, parsed.quantity || 1));
-      setFontCategoryFilter(parsed.fontCategoryFilter || "all");
       setFontSearch(parsed.fontSearch || "");
-      setRecentFontValues(Array.isArray(parsed.recentFontValues) ? parsed.recentFontValues : []);
+      setRecentFontValues(
+        Array.isArray(parsed.recentFontValues)
+          ? parsed.recentFontValues.slice(0, 3)
+          : [],
+      );
       hasHydratedLocalDraftRef.current = true;
     } catch (error) {
       console.warn("Failed to restore local editor draft", error);
@@ -2779,7 +2774,6 @@ const Editor: React.FC = () => {
     textSidebarView,
     sidebarWidthStep,
     quantity,
-    fontCategoryFilter,
     fontSearch,
     recentFontValues,
   ]);
@@ -2899,7 +2893,7 @@ const Editor: React.FC = () => {
             (value) => value !== combo.headline.font && value !== combo.subline.font,
           ),
         ];
-        return next.slice(0, 8);
+        return next.slice(0, 3);
       });
     },
     [activeTabIndex],
@@ -3063,7 +3057,7 @@ const Editor: React.FC = () => {
       prev.map((tab, i) => {
         if (i !== activeTabIndex) return tab;
         // Restriction: only allow adding another layer if it shares the same design signature (same type)
-        // We allow adding a blank layer â€” the user fills it in; mismatch is caught at save/checkout
+        // We allow adding a blank layer — the user fills it in; mismatch is caught at save/checkout
         const pos =
           getProductPositions(tab.productType, tab.knifeOrientation)[0]?.id ?? "center";
         const newLayer = createNewLayer(pos as DesignPosition);
@@ -3565,10 +3559,10 @@ const Editor: React.FC = () => {
       return;
     }
     if (!designName.trim()) {
-      setDesignName(`${shapeConfig.label} Design`);
+      setDesignName(`${activeEditorProduct?.label || shapeConfig.label} Design`);
     }
     setShowSaveDialog(true);
-  }, [user, isValid, designName, shapeConfig.label, addToast]);
+  }, [user, isValid, designName, activeEditorProduct?.label, shapeConfig.label, addToast]);
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground overflow-hidden">
@@ -3587,7 +3581,7 @@ const Editor: React.FC = () => {
               Back to product
             </button>
             <h2 className="text-sm font-bold text-foreground">
-              Customize {shapeConfig.label}
+              Customize {activeEditorProduct?.label || shapeConfig.label}
             </h2>
             <p className="text-[11px] text-muted-foreground mt-1">
               {activeToolLabel}
@@ -3814,7 +3808,7 @@ const Editor: React.FC = () => {
                                 : "text-violet-500"
                             }
                           >
-                            â€¢
+                            •
                           </span>
                         )}
                         {activeTab.layers.length > 1 && (
@@ -3849,7 +3843,7 @@ const Editor: React.FC = () => {
               {activeTool === "text" && (
               <Section
                 icon={<Type className="h-3.5 w-3.5" />}
-                title="Engraving Text"
+                title={textSidebarView === "fonts" ? "Fonts" : "Engraving Text"}
               >
                 <div className="space-y-2.5">
                   <input
@@ -3865,50 +3859,54 @@ const Editor: React.FC = () => {
                     }}
                   />
 
-                  <div className="space-y-1">
-                    <p className="text-[10px] font-medium text-muted-foreground">Primary line</p>
-                    <Input
-                      type="text"
-                      placeholder="Enter primary text..."
-                      value={activeLayer.text}
-                      onChange={(e) =>
-                        updateActiveLayer({ text: e.target.value })
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          focusOrCreateCompanionLine();
-                        }
-                      }}
-                      className="w-full text-sm"
-                      title="Primary text line"
-                    />
-                  </div>
+                  {textSidebarView !== "fonts" && activeLayer.font !== "Playfair Display" && (
+                    <>
+                      <div className="space-y-1">
+                        <p className="text-[10px] font-medium text-muted-foreground">Primary line</p>
+                        <Input
+                          type="text"
+                          placeholder="Enter primary text..."
+                          value={activeLayer.text}
+                          onChange={(e) =>
+                            updateActiveLayer({ text: e.target.value })
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              focusOrCreateCompanionLine();
+                            }
+                          }}
+                          className="w-full text-sm"
+                          title="Primary text line"
+                        />
+                      </div>
 
-                  {companionTextLayer ? (
-                    <div className="space-y-1">
-                      <p className="text-[10px] font-medium text-muted-foreground">Second line</p>
-                      <Input
-                        ref={secondaryTextInputRef}
-                        type="text"
-                        placeholder="Enter second line..."
-                        value={companionTextLayer.text}
-                        onChange={(e) =>
-                          updateLayerText(companionTextLayerIndex as number, e.target.value)
-                        }
-                        className="w-full text-sm"
-                        title="Second text line"
-                      />
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={focusOrCreateCompanionLine}
-                      className="w-full rounded-md border border-dashed border-border py-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:border-zinc-400 transition-colors"
-                      title="Add second line"
-                    >
-                      Add second line (press Enter)
-                    </button>
+                      {companionTextLayer ? (
+                        <div className="space-y-1">
+                          <p className="text-[10px] font-medium text-muted-foreground">Second line</p>
+                          <Input
+                            ref={secondaryTextInputRef}
+                            type="text"
+                            placeholder="Enter second line..."
+                            value={companionTextLayer.text}
+                            onChange={(e) =>
+                              updateLayerText(companionTextLayerIndex as number, e.target.value)
+                            }
+                            className="w-full text-sm"
+                            title="Second text line"
+                          />
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={focusOrCreateCompanionLine}
+                          className="w-full rounded-md border border-dashed border-border py-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:border-zinc-400 transition-colors"
+                          title="Add second line"
+                        >
+                          Add second line (press Enter)
+                        </button>
+                      )}
+                    </>
                   )}
 
                   {textSidebarView === "default" && (
@@ -4055,30 +4053,6 @@ const Editor: React.FC = () => {
                       >
                         Upload custom font (.ttf/.otf/.woff/.woff2)
                       </button>
-
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {FONT_QUICK_CATEGORIES.map((category) => (
-                          <button
-                            key={category.id}
-                            type="button"
-                            onClick={() => setFontCategoryFilter(category.id)}
-                            className={[
-                              "rounded-lg border px-1.5 py-1.5 text-[10px] font-medium transition-colors",
-                              fontCategoryFilter === category.id
-                                ? "border-zinc-900 dark:border-white bg-zinc-900 dark:bg-white text-white dark:text-zinc-900"
-                                : "border-border text-muted-foreground hover:text-foreground",
-                            ].join(" ")}
-                            title={FONT_CATEGORY_DESCRIPTIONS[category.id as Exclude<FontCategory, "all">]}
-                          >
-                            <span className={[
-                              "block truncate",
-                              category.previewClass,
-                            ].join(" ")}>
-                              {category.label}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
 
                       <div className="max-h-72 overflow-y-auto scrollbar-modern rounded-lg border border-border bg-zinc-50/60 dark:bg-zinc-900/20">
                         {filteredUploadedFonts.length > 0 && (
@@ -4335,7 +4309,7 @@ const Editor: React.FC = () => {
                   }
                   className="h-7 w-7 rounded-md border border-border flex items-center justify-center text-sm font-semibold transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
-                  âˆ’
+                  -
                 </button>
                 <input
                   type="number"
@@ -4766,6 +4740,7 @@ const Editor: React.FC = () => {
                 ) : (
                   <WoodProductPreview
                     productType={activeTab.productType}
+                    productImageUrl={activeEditorProduct?.previewImageUrl}
                     knifeOrientation={activeTab.knifeOrientation}
                     layers={activeTab.layers}
                     activeLayerIndex={activeTab.activeLayerIndex}

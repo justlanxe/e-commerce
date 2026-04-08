@@ -1,4 +1,5 @@
 from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
 from uuid import uuid4
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -72,6 +73,7 @@ class CustomizableProductsApiTests(APITestCase):
 			"base_price": "149.99",
 			"category_id": self.category.id,
 			"is_personalized": True,
+			"image_url": "https://example.com/chef-knife-preview.png",
 			"is_active": True,
 		}
 
@@ -96,6 +98,7 @@ class CustomizableProductsApiTests(APITestCase):
 			"category_id": self.category.id,
 			"is_customizable": True,
 			"customization_product_type": "knife-handle",
+			"image_url": "https://example.com/3d-knife-preview.png",
 			"customization_supports_3d": True,
 			"customization_3d_model_url": "",
 			"is_active": True,
@@ -104,6 +107,31 @@ class CustomizableProductsApiTests(APITestCase):
 		response = self.client.post("/api/products/", payload, format="json")
 		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 		self.assertIn("customization_3d_model_url", response.data)
+
+	def test_customizable_product_requires_preview_source(self):
+		admin_user = User.objects.create_user(
+			username="admin3",
+			email="admin3@example.com",
+			password="pass1234",
+			is_staff=True,
+		)
+		self.client.force_authenticate(user=admin_user)
+
+		payload = {
+			"name": "Custom Knife No Preview",
+			"description": "Missing preview fields",
+			"base_price": "179.99",
+			"category_id": self.category.id,
+			"is_customizable": True,
+			"customization_product_type": "knife-handle",
+			"customization_preview_image_url": "",
+			"image_url": "",
+			"is_active": True,
+		}
+
+		response = self.client.post("/api/products/", payload, format="json")
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.assertIn("customization_preview_image_url", response.data)
 
 
 class WarehouseInventoryApiTests(APITestCase):
@@ -347,6 +375,49 @@ class WarehouseInventoryApiTests(APITestCase):
 		variant.refresh_from_db()
 		self.assertEqual(variant.stock_quantity, 0)
 		self.assertFalse(variant.is_available)
+
+
+class ProductAssetUploadApiTests(APITestCase):
+	def setUp(self):
+		self.admin_user = User.objects.create_user(
+			username="asset_admin",
+			email="asset_admin@example.com",
+			password="pass1234",
+			is_staff=True,
+		)
+		self.client.force_authenticate(user=self.admin_user)
+
+	def test_upload_image_asset_returns_public_url(self):
+		file = SimpleUploadedFile(
+			"product.png",
+			b"fake-image-content",
+			content_type="image/png",
+		)
+
+		response = self.client.post(
+			"/api/products/upload-asset/",
+			{"asset_type": "image", "file": file},
+		)
+
+		self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+		self.assertEqual(response.data.get("asset_type"), "image")
+		self.assertTrue(str(response.data.get("asset_url", "")).startswith("http"))
+		self.assertIn("image_url", response.data)
+
+	def test_upload_model_asset_rejects_wrong_extension(self):
+		file = SimpleUploadedFile(
+			"not-a-model.txt",
+			b"fake-model-content",
+			content_type="text/plain",
+		)
+
+		response = self.client.post(
+			"/api/products/upload-asset/",
+			{"asset_type": "model", "file": file},
+		)
+
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.assertIn("error", response.data)
 
 
 class StorefrontSettingsApiTests(APITestCase):

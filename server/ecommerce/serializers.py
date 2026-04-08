@@ -375,6 +375,22 @@ class ProductCreateSerializer(serializers.ModelSerializer):
                     'customization_product_type': 'This field is required when product is customizable.'
                 })
 
+        preview_image_url = attrs.get('customization_preview_image_url')
+        if preview_image_url is None and instance is not None:
+            preview_image_url = instance.customization_preview_image_url
+
+        image_url = attrs.get('image_url')
+        if image_url is None and instance is not None:
+            image_url = instance.image_url
+
+        if is_customizable and not (preview_image_url or image_url):
+            raise serializers.ValidationError({
+                'customization_preview_image_url': (
+                    'Provide customization_preview_image_url or image_url '
+                    'for customizable products.'
+                )
+            })
+
         supports_3d = attrs.get('customization_supports_3d')
         if supports_3d is None and instance is not None:
             supports_3d = instance.customization_supports_3d

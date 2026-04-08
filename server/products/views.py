@@ -392,6 +392,80 @@ class ProductViewSet(viewsets.ModelViewSet):
 
         serializer = ProductListSerializer(queryset.order_by('name'), many=True)
         return Response(serializer.data)
+
+    @action(detail=False, methods=['post'], url_path='upload-asset')
+    def upload_asset(self, request):
+        """Upload product assets (images or 3D models) and return a public URL."""
+        uploaded_file = (
+            request.FILES.get('file')
+            or request.FILES.get('image')
+            or request.FILES.get('model')
+        )
+        if not uploaded_file:
+            return Response(
+                {'error': 'No file uploaded.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        asset_type = str(request.data.get('asset_type', 'image')).strip().lower()
+        if asset_type not in ['image', 'model']:
+            return Response(
+                {'error': "asset_type must be either 'image' or 'model'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        content_type = str(getattr(uploaded_file, 'content_type', '') or '').lower()
+        original_name = str(getattr(uploaded_file, 'name', 'product-asset') or 'product-asset')
+        extension = original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else ''
+
+        if asset_type == 'image':
+            if not content_type.startswith('image/'):
+                return Response(
+                    {'error': 'Only image uploads are allowed for image assets.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            max_size = 10 * 1024 * 1024
+            folder = 'products/images'
+            fallback_extension = 'jpg'
+        else:
+            allowed_model_extensions = {'glb', 'gltf'}
+            allowed_model_content_types = {
+                'model/gltf-binary',
+                'model/gltf+json',
+                'application/octet-stream',
+            }
+
+            if extension not in allowed_model_extensions and content_type not in allowed_model_content_types:
+                return Response(
+                    {'error': 'Only .glb or .gltf model files are allowed for model assets.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            max_size = 25 * 1024 * 1024
+            folder = 'products/models'
+            fallback_extension = 'glb'
+
+        if uploaded_file.size > max_size:
+            limit_mb = 10 if asset_type == 'image' else 25
+            return Response(
+                {'error': f'File must be {limit_mb}MB or smaller.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        safe_name = slugify(original_name.rsplit('.', 1)[0]) or f'product-{asset_type}'
+        filename = f"{folder}/{uuid.uuid4().hex}-{safe_name}.{extension or fallback_extension}"
+        saved_path = default_storage.save(filename, uploaded_file)
+        asset_url = request.build_absolute_uri(default_storage.url(saved_path))
+
+        response_data = {
+            'asset_url': asset_url,
+            'asset_type': asset_type,
+        }
+        if asset_type == 'image':
+            response_data['image_url'] = asset_url
+        else:
+            response_data['model_url'] = asset_url
+
+        return Response(response_data, status=status.HTTP_201_CREATED)
     
     def update(self, request, *args, **kwargs):
         """Override to return ProductListSerializer response with all fields"""
