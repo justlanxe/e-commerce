@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import {
   Search,
-  Plus,
   Edit,
   Trash2,
   Eye,
@@ -9,15 +8,17 @@ import {
   AlertCircle,
   ChevronLeft,
   ChevronRight,
+  AlertTriangle,
+  X,
 } from "lucide-react";
+import { useToast } from "../../context/ToastContext";
 import type { Product } from "../../types/admin";
 
 interface ProductTableProps {
   products: Product[];
   onEdit: (product: Product) => void;
-  onDelete: (productId: string) => void;
+  onDelete: (productId: string) => Promise<void>;
   onView: (product: Product) => void;
-  onAddProduct: () => void;
   onTogglePersonalized: (productId: string, isPersonalized: boolean) => void;
 }
 
@@ -26,14 +27,15 @@ export function ProductTable({
   onEdit,
   onDelete,
   onView,
-  onAddProduct,
   onTogglePersonalized,
 }: ProductTableProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
+  const { addToast } = useToast();
   const itemsPerPage = 8;
 
   const categories = Array.from(new Set(products.map((p) => p.category)));
@@ -132,27 +134,36 @@ export function ProductTable({
     return Array.from(keys).map(formatAttributeLabel).join(", ");
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) {
+      return;
+    }
+
+    try {
+      setDeletingId(deleteTarget.id);
+      await onDelete(deleteTarget.id);
+      addToast(`Deleted "${deleteTarget.name}" successfully.`, "success");
+      setDeleteTarget(null);
+    } catch (error) {
+      console.error("Failed to delete product:", error);
+      addToast("Failed to delete product. Please try again.", "error");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   return (
     <div className="bg-card/95 backdrop-blur-md rounded-2xl border border-border/50 shadow-xl overflow-hidden">
       {/* Header */}
       <div className="p-8 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
-        <div className="flex flex-col lg:flex-row gap-6 items-start lg:items-center justify-between">
-          <div className="space-y-2">
-            <h3 className="text-2xl font-bold text-foreground flex items-center gap-3">
-              <Package className="w-6 h-6 text-primary" />
-              Products Management
-            </h3>
-            <p className="text-sm text-muted-foreground leading-relaxed">
-              Manage your product inventory, pricing, and availability
-            </p>
-          </div>
-          <button
-            onClick={onAddProduct}
-            className="flex items-center gap-3 px-6 py-3 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl font-semibold transition-all duration-200 hover:scale-105 hover:shadow-lg"
-          >
-            <Plus className="w-5 h-5" />
-            Add New Product
-          </button>
+        <div className="space-y-2">
+          <h3 className="text-2xl font-bold text-foreground flex items-center gap-3">
+            <Package className="w-6 h-6 text-primary" />
+            Products Management
+          </h3>
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            Manage your product inventory, pricing, and availability
+          </p>
         </div>
       </div>
 
@@ -349,24 +360,8 @@ export function ProductTable({
                       <Edit className="w-4 h-4 text-amber-600 group-hover:text-amber-700" />
                     </button>
                     <button
-                      onClick={async () => {
-                        if (
-                          window.confirm(
-                            `Are you sure you want to delete "${product.name}"? This action cannot be undone.`,
-                          )
-                        ) {
-                          try {
-                            setDeletingId(product.id);
-                            await onDelete(product.id);
-                          } catch (error) {
-                            console.error("Failed to delete product:", error);
-                            alert(
-                              "Failed to delete product. Please try again.",
-                            );
-                          } finally {
-                            setDeletingId(null);
-                          }
-                        }
+                      onClick={() => {
+                        setDeleteTarget(product);
                       }}
                       disabled={deletingId === product.id}
                       className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all duration-200 hover:scale-105 group disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
@@ -461,6 +456,79 @@ export function ProductTable({
           </div>
         </div>
       )}
+
+      {deleteTarget ? (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+          <button
+            type="button"
+            className="absolute inset-0 bg-black/45 backdrop-blur-[2px]"
+            onClick={() => {
+              if (!deletingId) {
+                setDeleteTarget(null);
+              }
+            }}
+            aria-label="Close delete confirmation"
+          />
+
+          <div className="relative z-10 w-full max-w-md rounded-2xl border border-border/60 bg-card shadow-2xl">
+            <div className="flex items-start justify-between gap-4 p-5 border-b border-border/60">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400">
+                  <AlertTriangle className="w-5 h-5" />
+                </span>
+                <div>
+                  <h4 className="text-lg font-semibold text-foreground">
+                    Delete Product
+                  </h4>
+                  <p className="text-sm text-muted-foreground">
+                    This action cannot be undone.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (!deletingId) {
+                    setDeleteTarget(null);
+                  }
+                }}
+                className="p-1.5 rounded-md text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"
+                aria-label="Close"
+                disabled={Boolean(deletingId)}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5">
+              <p className="text-sm text-foreground/90 leading-relaxed">
+                Are you sure you want to delete
+                <span className="font-semibold"> {deleteTarget.name}</span>?
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-3 p-5 pt-0">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 rounded-lg border border-border text-sm font-medium text-foreground hover:bg-muted/70 transition-colors disabled:opacity-60"
+                disabled={Boolean(deletingId)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmDelete()}
+                className="px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                disabled={deletingId === deleteTarget.id}
+              >
+                {deletingId === deleteTarget.id ? "Deleting..." : "Delete Product"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

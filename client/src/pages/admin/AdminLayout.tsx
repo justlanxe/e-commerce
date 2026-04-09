@@ -13,6 +13,8 @@ import AdminDesigns from "./AdminDesigns";
 import AdminOrders from "./AdminOrders";
 import AdminSystemActivities from "./AdminSystemActivities";
 import AddProductForm from "./AddProductForm";
+import AddVariantForm from "./AddVariantForm.tsx";
+import AdminRecentlyDeletedProducts from "./AdminRecentlyDeletedProducts";
 import AllCategoriesPage from "./AllCategoriesPage";
 import { apiService } from "../../services/api";
 import api from "../../services/api";
@@ -28,13 +30,62 @@ import type {
   Review,
   Design,
   DesignFormData,
+  RecentlyDeletedProductEntry,
 } from "../../types/admin";
+
+const RECENTLY_DELETED_PRODUCTS_STORAGE_KEY =
+  "admin_recently_deleted_products_v1";
+const RECENTLY_DELETED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+const readRecentlyDeletedProducts = (): RecentlyDeletedProductEntry[] => {
+  if (typeof window === "undefined") {
+    return [];
+  }
+
+  try {
+    const stored = window.localStorage.getItem(
+      RECENTLY_DELETED_PRODUCTS_STORAGE_KEY,
+    );
+    if (!stored) {
+      return [];
+    }
+
+    const parsed: unknown = JSON.parse(stored);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+
+    return parsed.filter((entry): entry is RecentlyDeletedProductEntry => {
+      if (!entry || typeof entry !== "object") {
+        return false;
+      }
+
+      const typedEntry = entry as Record<string, unknown>;
+      const product = typedEntry.product;
+
+      return (
+        product !== null &&
+        typeof product === "object" &&
+        typeof (product as { id?: unknown }).id === "string" &&
+        typeof typedEntry.deletedAt === "string" &&
+        typeof typedEntry.purgeAt === "string"
+      );
+    });
+  } catch (error) {
+    console.error("Failed to read recently deleted products from storage:", error);
+    return [];
+  }
+};
 
 export function AdminLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const [activeSection, setActiveSection] = useState("dashboard");
   const [products, setProducts] = useState<Product[]>([]);
+  const [recentlyDeletedProducts, setRecentlyDeletedProducts] = useState<
+    RecentlyDeletedProductEntry[]
+  >(readRecentlyDeletedProducts);
+  const [recentlyDeletedPurgeTick, setRecentlyDeletedPurgeTick] = useState(0);
   const [users, setUsers] = useState<User[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersError, setUsersError] = useState<string | null>(null);
@@ -105,11 +156,26 @@ export function AdminLayout() {
     [reviews],
   );
 
+  const recentlyDeletedProductIds = useMemo(
+    () => new Set(recentlyDeletedProducts.map((entry) => entry.product.id)),
+    [recentlyDeletedProducts],
+  );
+
+  const visibleProducts = useMemo(
+    () =>
+      products.filter((product) => !recentlyDeletedProductIds.has(product.id)),
+    [products, recentlyDeletedProductIds],
+  );
+
   // Sync URL with activeSection
   useEffect(() => {
     const pathSegment = location.pathname.split("/")[2] || "dashboard";
     if (pathSegment === "add-product") {
       setActiveSection("add-product");
+    } else if (pathSegment === "add-variant") {
+      setActiveSection("add-variant");
+    } else if (pathSegment === "recently-deleted") {
+      setActiveSection("recently-deleted");
     } else if (pathSegment === "activities") {
       setActiveSection("activities");
     } else if (pathSegment === "products") {
@@ -264,9 +330,66 @@ export function AdminLayout() {
     }
   }, [isDarkMode]);
 
-  // Refetch products when navigating to products section
   useEffect(() => {
-    if (activeSection === "products") {
+    try {
+      window.localStorage.setItem(
+        RECENTLY_DELETED_PRODUCTS_STORAGE_KEY,
+        JSON.stringify(recentlyDeletedProducts),
+      );
+    } catch (error) {
+      console.error("Failed to persist recently deleted products:", error);
+    }
+  }, [recentlyDeletedProducts]);
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      setRecentlyDeletedPurgeTick((tick) => tick + 1);
+    }, 60_000);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, []);
+
+  useEffect(() => {
+    const now = Date.now();
+    const expiredEntries = recentlyDeletedProducts.filter(
+      (entry) => new Date(entry.purgeAt).getTime() <= now,
+    );
+
+    if (expiredEntries.length === 0) {
+      return;
+    }
+
+    const expiredIds = new Set(expiredEntries.map((entry) => entry.product.id));
+    setRecentlyDeletedProducts((prev) =>
+      prev.filter((entry) => !expiredIds.has(entry.product.id)),
+    );
+    setProducts((prev) => prev.filter((product) => !expiredIds.has(product.id)));
+
+    void (async () => {
+      await Promise.all(
+        expiredEntries.map(async (entry) => {
+          try {
+            await apiService.admin.deleteProduct(entry.product.id);
+          } catch (error) {
+            console.error(
+              `Failed to auto-delete expired product ${entry.product.id}:`,
+              error,
+            );
+          }
+        }),
+      );
+    })();
+  }, [recentlyDeletedProducts, recentlyDeletedPurgeTick]);
+
+  // Refetch products when navigating to product management sections
+  useEffect(() => {
+    if (
+      activeSection === "products" ||
+      activeSection === "add-variant" ||
+      activeSection === "recently-deleted"
+    ) {
       const refetchProducts = async () => {
         try {
           const productsData = await apiService.admin.getAllProducts();
@@ -397,11 +520,73 @@ export function AdminLayout() {
   };
 
   const handleDeleteProduct = async (productId: string) => {
+    const productToDelete = products.find((product) => product.id === productId);
+    if (!productToDelete) {
+      throw new Error("Product not found.");
+    }
+
+    const now = Date.now();
+    const deletedEntry: RecentlyDeletedProductEntry = {
+      product: {
+        ...productToDelete,
+        status: "inactive",
+      },
+      deletedAt: new Date(now).toISOString(),
+      purgeAt: new Date(now + RECENTLY_DELETED_RETENTION_MS).toISOString(),
+    };
+
     try {
-      await apiService.admin.deleteProduct(productId);
-      setProducts((prev) => prev.filter((product) => product.id !== productId));
+      await apiService.admin.updateProduct(productId, {
+        is_active: false,
+      });
+
+      setProducts((prev) =>
+        prev.map((product) =>
+          product.id === productId
+            ? { ...product, status: "inactive" }
+            : product,
+        ),
+      );
+      setRecentlyDeletedProducts((prev) => {
+        const withoutExisting = prev.filter(
+          (entry) => entry.product.id !== productId,
+        );
+        return [deletedEntry, ...withoutExisting];
+      });
     } catch (error) {
       console.error("Error deleting product:", error);
+      throw error;
+    }
+  };
+
+  const handleRestoreDeletedProduct = async (productId: string) => {
+    try {
+      await apiService.admin.updateProduct(productId, {
+        is_active: true,
+      });
+
+      setRecentlyDeletedProducts((prev) =>
+        prev.filter((entry) => entry.product.id !== productId),
+      );
+
+      const refreshedProducts = await apiService.admin.getAllProducts();
+      setProducts(refreshedProducts);
+    } catch (error) {
+      console.error("Error restoring product:", error);
+      throw error;
+    }
+  };
+
+  const handlePermanentlyDeleteProduct = async (productId: string) => {
+    try {
+      await apiService.admin.deleteProduct(productId);
+      setRecentlyDeletedProducts((prev) =>
+        prev.filter((entry) => entry.product.id !== productId),
+      );
+      setProducts((prev) => prev.filter((product) => product.id !== productId));
+    } catch (error) {
+      console.error("Error permanently deleting product:", error);
+      throw error;
     }
   };
 
@@ -619,6 +804,12 @@ export function AdminLayout() {
       );
     }
 
+    if (activeSection === "add-variant") {
+      return (
+        <AddVariantForm products={visibleProducts} />
+      );
+    }
+
     if (loading) {
       return (
         <div className="flex items-center justify-center h-64">
@@ -635,11 +826,19 @@ export function AdminLayout() {
       case "products":
         return (
           <AdminProducts
-            products={products}
+            products={visibleProducts}
             onAddProduct={handleAddProduct}
             onUpdateProduct={handleUpdateProduct}
             onDeleteProduct={handleDeleteProduct}
             onTogglePersonalized={handleTogglePersonalized}
+          />
+        );
+      case "recently-deleted":
+        return (
+          <AdminRecentlyDeletedProducts
+            recentlyDeletedProducts={recentlyDeletedProducts}
+            onRestoreProduct={handleRestoreDeletedProduct}
+            onPermanentlyDeleteProduct={handlePermanentlyDeleteProduct}
           />
         );
       case "categories":

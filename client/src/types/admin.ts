@@ -30,6 +30,12 @@ export interface User {
   };
 }
 
+export interface RecentlyDeletedProductEntry {
+  product: Product;
+  deletedAt: string;
+  purgeAt: string;
+}
+
 export interface Product {
   id: string;
   name: string;
