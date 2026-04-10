@@ -1072,6 +1072,8 @@ export const apiService = {
     last_name?: string;
     photo_url?: string;
     avatar_url?: string;
+    phone_number?: string;
+    phoneNumber?: string;
     uploaded_fonts?: Array<{
       name: string;
       source: string;

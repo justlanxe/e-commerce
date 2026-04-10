@@ -64,6 +64,7 @@ interface AuthContextType {
     email: string,
     password: string,
     displayName: string,
+    phoneNumber?: string,
   ) => Promise<void>;
   // Phone auth
   sendPhoneVerification: (phoneNumber: string) => Promise<void>;
@@ -255,6 +256,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     email: string,
     password: string,
     displayName: string,
+    phoneNumber?: string,
   ) => {
     try {
       setError(null);
@@ -266,6 +268,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       );
       // Update display name
       await updateProfile(result.user, { displayName });
+
+      // Persist primary phone number in backend profile during signup.
+      const normalizedPhone = (phoneNumber || "").trim();
+      if (normalizedPhone) {
+        await apiService.updateUserProfile({ phone_number: normalizedPhone });
+      }
+
       await sendEmailVerification(result.user);
       await firebaseSignOut(auth);
       syncedUsers.delete(result.user.uid);
