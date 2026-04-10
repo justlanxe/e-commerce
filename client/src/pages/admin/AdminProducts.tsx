@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { ProductTable } from "../../components/admin/ProductTable";
 import { ProductModal } from "../../components/admin/ProductModal";
 import type { Product, ProductFormData } from "../../types/admin";
@@ -10,7 +9,7 @@ interface AdminProductsProps {
     productId: string,
     productData: ProductFormData,
   ) => Promise<void>;
-  onDeleteProduct: (productId: string) => void;
+  onDeleteProduct: (productId: string) => Promise<void>;
   onAddProduct: (productData: ProductFormData) => Promise<void>;
   onTogglePersonalized: (productId: string, isPersonalized: boolean) => void;
 }
@@ -22,7 +21,6 @@ export function AdminProducts({
   onAddProduct,
   onTogglePersonalized,
 }: AdminProductsProps) {
-  const navigate = useNavigate();
   const [modalState, setModalState] = useState<{
     isOpen: boolean;
     mode: "add" | "edit" | "view";
@@ -48,10 +46,6 @@ export function AdminProducts({
     });
   };
 
-  const handleAddProduct = () => {
-    navigate("/admin/add-product");
-  };
-
   const handleCloseModal = () => {
     setModalState({
       isOpen: false,
@@ -72,10 +66,8 @@ export function AdminProducts({
     }
   };
 
-  const handleDelete = (productId: string) => {
-    if (window.confirm("Are you sure you want to delete this product?")) {
-      onDeleteProduct(productId);
-    }
+  const handleDelete = async (productId: string) => {
+    await onDeleteProduct(productId);
   };
 
   return (
@@ -94,7 +86,6 @@ export function AdminProducts({
         onEdit={handleEdit}
         onDelete={handleDelete}
         onView={handleView}
-        onAddProduct={handleAddProduct}
         onTogglePersonalized={onTogglePersonalized}
       />
 

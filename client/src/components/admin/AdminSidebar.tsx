@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -13,10 +13,11 @@ import {
   Warehouse,
   MessageSquareQuote,
   Palette,
-  LogOut,
   FolderOpen,
+  LogOut,
   Star,
   ShoppingCart,
+  ChevronDown,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { useAuth } from "../../context/AuthContext";
@@ -70,8 +71,17 @@ export function AdminSidebar({
 }: SidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const [isProductsOpen, setIsProductsOpen] = useState(() =>
+    ["products", "add-product", "add-variant", "recently-deleted"].includes(activeSection),
+  );
   const navigate = useNavigate();
   const { signOut } = useAuth();
+
+  useEffect(() => {
+    if (["products", "add-product", "add-variant", "recently-deleted"].includes(activeSection)) {
+      setIsProductsOpen(true);
+    }
+  }, [activeSection]);
 
   const handleToggleCollapse = () => {
     setIsCollapsed((prev) => {
@@ -180,6 +190,89 @@ export function AdminSidebar({
                     {group.items.map((item) => {
                       const Icon = item.icon;
                       const isActive = activeSection === item.id;
+
+                      if (item.id === "products") {
+                        const productSections = [
+                          { id: "products", label: "All Products" },
+                          { id: "add-product", label: "Add Product" },
+                          { id: "add-variant", label: "Add Variant" },
+                          { id: "recently-deleted", label: "Recently Deleted" },
+                        ] as const;
+                        const isProductsSectionActive = productSections.some(
+                          (section) => section.id === activeSection,
+                        );
+
+                        return (
+                          <li key={item.id}>
+                            <button
+                              onClick={() => {
+                                if (isCollapsed) {
+                                  onSectionChange("products");
+                                  setIsMobileOpen(false);
+                                  return;
+                                }
+                                setIsProductsOpen((prev) => !prev);
+                              }}
+                              className={cn(
+                                "w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all duration-200 ease-out",
+                                isProductsSectionActive
+                                  ? "bg-primary text-primary-foreground shadow-md"
+                                  : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                                isCollapsed && "justify-center px-2",
+                              )}
+                              title={isCollapsed ? item.label : undefined}
+                            >
+                              <Icon
+                                className={cn(
+                                  "flex-shrink-0",
+                                  isCollapsed ? "w-5 h-5" : "w-4 h-4",
+                                )}
+                              />
+                              {!isCollapsed && (
+                                <>
+                                  <span className="font-medium text-sm truncate flex-1 text-left">
+                                    {item.label}
+                                  </span>
+                                  <ChevronDown
+                                    className={cn(
+                                      "w-4 h-4 transition-transform duration-200",
+                                      isProductsOpen && "rotate-180",
+                                    )}
+                                  />
+                                </>
+                              )}
+                            </button>
+
+                            {!isCollapsed && isProductsOpen && (
+                              <ul className="mt-1 space-y-1 pl-10 pr-2 pb-1">
+                                {productSections.map((section) => {
+                                  const isSubItemActive =
+                                    activeSection === section.id;
+
+                                  return (
+                                    <li key={section.id}>
+                                      <button
+                                        onClick={() => {
+                                          onSectionChange(section.id);
+                                          setIsMobileOpen(false);
+                                        }}
+                                        className={cn(
+                                          "w-full text-left px-3 py-1.5 rounded-md text-sm transition-all duration-200",
+                                          isSubItemActive
+                                            ? "bg-primary/15 text-primary font-semibold"
+                                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                                        )}
+                                      >
+                                        {section.label}
+                                      </button>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            )}
+                          </li>
+                        );
+                      }
 
                       return (
                         <li key={item.id}>
