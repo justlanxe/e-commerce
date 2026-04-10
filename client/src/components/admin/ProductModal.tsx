@@ -107,8 +107,10 @@ export function ProductModal({
   const { addToast } = useToast();
 
   const isReadOnly = mode === "view";
-  const hasMultipleVariants = variants.length > 1;
-  const hasSingleVariant = variants.length === 1;
+  const showLegacyVariantSections = false;
+  const hasConfiguredVariants = variants.some(
+    (variant) => Object.keys(variant.attributes || {}).length > 0,
+  );
 
   const resolveCategoryOption = useCallback(
     (rawValue: string) => {
@@ -223,8 +225,12 @@ export function ProductModal({
           const response = await api.get("/variants/", {
             params: { product: product.id },
           });
-          // Ensure response.data is an array
-          const variantsArray = Array.isArray(response.data) ? response.data : [];
+          const data = response.data;
+          const variantsArray = Array.isArray(data)
+            ? data
+            : Array.isArray(data?.results)
+              ? data.results
+              : [];
           setVariants(variantsArray);
         } catch (error) {
           console.error("Failed to fetch variants:", error);
@@ -252,12 +258,14 @@ export function ProductModal({
       (sum, variant) => sum + (variant.stock_quantity || 0),
       0,
     );
+    const nextStock =
+      variants.length > 0 ? totalVariantStock : Number(product?.stock || 0);
 
     setFormData((prev) => ({
       ...prev,
-      stock: totalVariantStock,
+      stock: nextStock,
     }));
-  }, [variants, isOpen, mode]);
+  }, [variants, isOpen, mode, product?.stock]);
 
   if (!isOpen) return null;
 
@@ -343,40 +351,6 @@ export function ProductModal({
         return;
       }
 
-      // Product inventory is variant-based. For edit mode, sync stock field to variant stock.
-      if (mode === "edit" && product) {
-        const nextStock = Number.isFinite(formData.stock)
-          ? Math.max(0, formData.stock)
-          : 0;
-
-        try {
-          if (hasSingleVariant) {
-            const variantId = variants[0].id;
-            await api.patch(`/variants/${variantId}/`, {
-              stock_quantity: nextStock,
-              is_available: nextStock > 0,
-            });
-          } else if (variants.length === 0) {
-            await api.post("/variants/", {
-              product: product.id,
-              attributes: {},
-              stock_quantity: nextStock,
-              price_adjustment: 0,
-              is_available: nextStock > 0,
-            });
-          } else {
-            addToast(
-              "This product has multiple variants. Please edit stock per variant below.",
-              "error",
-            );
-          }
-        } catch (err) {
-          console.error("Failed to sync stock quantity:", err);
-          addToast("Failed to update stock quantity", "error");
-          return;
-        }
-      }
-
       // Filter out empty image URLs and set in formData
       const validImageUrls = imageUrls.filter((url) => url.trim() !== "");
       // Find the selected category to get its ID
@@ -425,6 +399,19 @@ export function ProductModal({
 
   const addImageUrl = () => {
     setImageUrls([...imageUrls, ""]);
+  };
+
+  const setPrimaryImage = (index: number) => {
+    if (index <= 0 || index >= imageUrls.length) {
+      return;
+    }
+
+    setImageUrls((prev) => {
+      const next = [...prev];
+      const [selected] = next.splice(index, 1);
+      next.unshift(selected);
+      return next;
+    });
   };
 
   const removeImageUrl = (index: number) => {
@@ -804,9 +791,9 @@ export function ProductModal({
             <div>
               <label className="block text-sm font-medium text-foreground mb-2">
                 Stock *
-                {hasMultipleVariants && !isReadOnly && (
+                {mode === "edit" && hasConfiguredVariants && !isReadOnly && (
                   <span className="ml-1 text-xs text-muted-foreground">
-                    (managed per variant below)
+                    (auto-calculated from variants)
                   </span>
                 )}
               </label>
@@ -822,13 +809,18 @@ export function ProductModal({
                 }
                 className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                 required
-                readOnly={isReadOnly || hasMultipleVariants}
+                readOnly={isReadOnly || (mode === "edit" && hasConfiguredVariants)}
                 placeholder="100"
               />
-              {hasMultipleVariants && (
+              {mode === "edit" && hasConfiguredVariants && (
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Total stock is the sum of all variants. Edit variant stock in the
-                  Variants section.
+                  Total stock is the combined quantity from all variants. Manage
+                  per-variant stock in the Add Variant tab.
+                </p>
+              )}
+              {mode === "edit" && !hasConfiguredVariants && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  No variants yet. You can set stock manually for this product.
                 </p>
               )}
             </div>
@@ -963,13 +955,24 @@ export function ProductModal({
                       readOnly={isReadOnly}
                     />
                     {!isReadOnly && (
-                      <button
-                        type="button"
-                        onClick={() => removeImageUrl(index)}
-                        className="px-3 py-2 text-xs text-muted-foreground hover:text-red-500 transition-colors"
-                      >
-                        Remove
-                      </button>
+                      <>
+                        {index > 0 && url.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => setPrimaryImage(index)}
+                            className="px-3 py-2 text-xs text-blue-600 hover:text-blue-700 transition-colors"
+                          >
+                            Use as Primary
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => removeImageUrl(index)}
+                          className="px-3 py-2 text-xs text-muted-foreground hover:text-red-500 transition-colors"
+                        >
+                          Remove
+                        </button>
+                      </>
                     )}
                   </div>
                   {url && (
@@ -1037,7 +1040,7 @@ export function ProductModal({
           </div>
 
           {/* Variant Attribute Definition Section - Only show in edit mode */}
-          {mode === "edit" && product && (
+          {showLegacyVariantSections && mode === "edit" && product && (
             <div className="space-y-4 pt-6 border-t border-border">
               <div className="flex items-center justify-between">
                 <h3 className="text-lg font-medium text-foreground flex items-center gap-2">
@@ -1158,7 +1161,7 @@ export function ProductModal({
           )}
 
           {/* Variant Management Section - Only show in edit/view mode */}
-          {(mode === "edit" || mode === "view") && product && (
+          {showLegacyVariantSections && (mode === "edit" || mode === "view") && product && (
             <div className="space-y-4 pt-6 border-t border-border">
               <div className="flex items-center justify-between">
                 <h3 className="text-lg font-medium text-foreground flex items-center gap-2">

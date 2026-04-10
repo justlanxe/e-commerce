@@ -629,138 +629,139 @@ export default function AdminWarehouses() {
         </div>
       )}
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center space-y-4 sm:space-y-0">
-        <div>
-          <h1 className="text-3xl font-bold">Warehouse Management</h1>
-          <p className="text-muted-foreground mt-1">
-            Manage your warehouses and track inventory across all locations
-          </p>
-        </div>
-        <div className="flex space-x-2">
-          <Button
-            variant="outline"
-            onClick={() => {
-              setEditingInventoryId(null);
-              setEditingWarehouseId(null);
-              setFormData({});
-              setActiveModal("inventory");
-            }}
-          >
-            <Package className="h-4 w-4 mr-2" />
-            Add Inventory
-          </Button>
-          <Button
-            onClick={() => {
-              setEditingWarehouseId(null);
-              setEditingInventoryId(null);
-              setFormData({});
-              setActiveModal("warehouse");
-            }}
-          >
-            <Building2 className="h-4 w-4 mr-2" />
-            Add Warehouse
-          </Button>
-        </div>
-      </div>
-
-      {/* Information Banner */}
-      <div className="bg-gradient-to-r from-blue-50 to-purple-50 dark:from-blue-950/30 dark:to-purple-950/30 border border-blue-200 dark:border-blue-800 rounded-xl p-6">
-        <div className="flex items-start gap-4">
-          <div className="size-10 rounded-lg bg-blue-600 dark:bg-blue-500 flex items-center justify-center flex-shrink-0">
-            <Info className="w-5 h-5 text-white" />
+      <section className="bg-card/95 backdrop-blur-md rounded-2xl border border-border/50 shadow-xl overflow-hidden">
+        <div className="p-8 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            <div>
+              <h2 className="text-2xl font-bold text-foreground flex items-center gap-3">
+                <Building2 className="w-6 h-6 text-primary" />
+                Warehouse Management
+              </h2>
+              <p className="text-sm text-muted-foreground mt-1">
+                Manage your warehouses and track inventory across all locations
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setEditingInventoryId(null);
+                  setEditingWarehouseId(null);
+                  setFormData({});
+                  setActiveModal("inventory");
+                }}
+              >
+                <Package className="h-4 w-4 mr-2" />
+                Add Inventory
+              </Button>
+              <Button
+                onClick={() => {
+                  setEditingWarehouseId(null);
+                  setEditingInventoryId(null);
+                  setFormData({});
+                  setActiveModal("warehouse");
+                }}
+              >
+                <Building2 className="h-4 w-4 mr-2" />
+                Add Warehouse
+              </Button>
+            </div>
           </div>
-          <div>
-            <h3 className="text-lg font-semibold text-foreground mb-2">
-              Warehouse Flow System
-            </h3>
-            <div className="grid md:grid-cols-2 gap-4 text-sm">
-              <div className="bg-white/50 dark:bg-gray-900/50 rounded-lg p-4 border border-blue-200 dark:border-blue-800">
-                <div className="flex items-center gap-2 mb-2">
-                  <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                  <h4 className="font-semibold text-foreground">Mighty Mart</h4>
-                </div>
-                <p className="text-muted-foreground">
-                  <strong>Purpose:</strong> Initial receiving warehouse where
-                  products are delivered and stored by suppliers. Products here
-                  are in their original packaging awaiting processing.
-                </p>
+        </div>
+
+        <div className="p-6 space-y-6">
+          <div className="bg-gradient-to-r from-blue-50 to-purple-50 dark:from-blue-950/30 dark:to-purple-950/30 border border-blue-200 dark:border-blue-800 rounded-xl p-6">
+            <div className="flex items-start gap-4">
+              <div className="size-10 rounded-lg bg-blue-600 dark:bg-blue-500 flex items-center justify-center flex-shrink-0">
+                <Info className="w-5 h-5 text-white" />
               </div>
-              <div className="bg-white/50 dark:bg-gray-900/50 rounded-lg p-4 border border-purple-200 dark:border-purple-800">
-                <div className="flex items-center gap-2 mb-2">
-                  <Package className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-                  <h4 className="font-semibold text-foreground">
-                    KST Warehouse
-                  </h4>
+              <div>
+                <h3 className="text-lg font-semibold text-foreground mb-2">
+                  Warehouse Flow System
+                </h3>
+                <div className="grid md:grid-cols-2 gap-4 text-sm">
+                  <div className="bg-white/50 dark:bg-gray-900/50 rounded-lg p-4 border border-blue-200 dark:border-blue-800">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                      <h4 className="font-semibold text-foreground">Mighty Mart</h4>
+                    </div>
+                    <p className="text-muted-foreground">
+                      <strong>Purpose:</strong> Initial receiving warehouse where
+                      products are delivered and stored by suppliers. Products here
+                      are in their original packaging awaiting processing.
+                    </p>
+                  </div>
+                  <div className="bg-white/50 dark:bg-gray-900/50 rounded-lg p-4 border border-purple-200 dark:border-purple-800">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Package className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                      <h4 className="font-semibold text-foreground">KST Warehouse</h4>
+                    </div>
+                    <p className="text-muted-foreground">
+                      <strong>Purpose:</strong> Processing and fulfillment center
+                      where products are unboxed, inspected, quality-checked, and
+                      made ready for customer orders and shipping.
+                    </p>
+                  </div>
                 </div>
-                <p className="text-muted-foreground">
-                  <strong>Purpose:</strong> Processing and fulfillment center
-                  where products are unboxed, inspected, quality-checked, and
-                  made ready for customer orders and shipping.
-                </p>
               </div>
             </div>
           </div>
-        </div>
-      </div>
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-card p-6 rounded-lg border">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-muted-foreground">
-                Total Warehouses
-              </p>
-              <p className="text-2xl font-bold">{warehouses.length}</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="bg-card p-6 rounded-lg border">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium text-muted-foreground">
+                    Total Warehouses
+                  </p>
+                  <p className="text-2xl font-bold">{warehouses.length}</p>
+                </div>
+                <Building2 className="h-8 w-8 text-blue-500" />
+              </div>
             </div>
-            <Building2 className="h-8 w-8 text-blue-500" />
-          </div>
-        </div>
 
-        <div className="bg-card p-6 rounded-lg border">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-muted-foreground">
-                Total Products
-              </p>
-              <p className="text-2xl font-bold">{totalProducts}</p>
+            <div className="bg-card p-6 rounded-lg border">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium text-muted-foreground">
+                    Total Products
+                  </p>
+                  <p className="text-2xl font-bold">{totalProducts}</p>
+                </div>
+                <Package className="h-8 w-8 text-green-500" />
+              </div>
             </div>
-            <Package className="h-8 w-8 text-green-500" />
-          </div>
-        </div>
 
-        <div className="bg-card p-6 rounded-lg border">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-muted-foreground">
-                Inventory Value
-              </p>
-              <p className="text-2xl font-bold">
-                ${totalValue.toLocaleString()}
-              </p>
-              {lowStockItems > 0 && (
-                <p className="text-sm text-yellow-600">
-                  {lowStockItems} low stock alerts
-                </p>
-              )}
+            <div className="bg-card p-6 rounded-lg border">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium text-muted-foreground">
+                    Inventory Value
+                  </p>
+                  <p className="text-2xl font-bold">${totalValue.toLocaleString()}</p>
+                  {lowStockItems > 0 && (
+                    <p className="text-sm text-yellow-600">
+                      {lowStockItems} low stock alerts
+                    </p>
+                  )}
+                </div>
+                <div className="text-2xl">💰</div>
+              </div>
             </div>
-            <div className="text-2xl">💰</div>
           </div>
-        </div>
-      </div>
 
-      {/* Combined Table */}
-      <CombinedWarehouseTable
-        warehouses={warehouses}
-        inventoryItems={inventoryItems}
-        onWarehouseView={handleWarehouseView}
-        onWarehouseEdit={handleWarehouseEdit}
-        onWarehouseDelete={handleWarehouseDelete}
-        onInventoryView={handleInventoryView}
-        onInventoryEdit={handleInventoryEdit}
-        onInventoryDelete={handleInventoryDelete}
-      />
+          <CombinedWarehouseTable
+            warehouses={warehouses}
+            inventoryItems={inventoryItems}
+            onWarehouseView={handleWarehouseView}
+            onWarehouseEdit={handleWarehouseEdit}
+            onWarehouseDelete={handleWarehouseDelete}
+            onInventoryView={handleInventoryView}
+            onInventoryEdit={handleInventoryEdit}
+            onInventoryDelete={handleInventoryDelete}
+          />
+        </div>
+      </section>
 
       {/* Add Modals */}
       {renderModal()}

@@ -99,16 +99,29 @@ export default function AdminRecentlyDeletedProducts({
         </p>
       </div>
 
-      {orderedEntries.length === 0 ? (
-        <div className="rounded-2xl border border-border/60 bg-card p-10 text-center shadow-sm">
-          <ArchiveRestore className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-          <p className="text-foreground font-semibold mb-1">No recently deleted products</p>
-          <p className="text-sm text-muted-foreground">
-            Deleted products will appear here with a 30-day restore window.
-          </p>
+      <section className="bg-card/95 backdrop-blur-md rounded-2xl border border-border/50 shadow-xl overflow-hidden">
+        <div className="p-8 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
+          <div className="space-y-2">
+            <h2 className="text-2xl font-bold text-foreground flex items-center gap-3">
+              <ArchiveRestore className="w-6 h-6 text-primary" />
+              Recently Deleted Management
+            </h2>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Restore deleted products or permanently remove them before auto-delete.
+            </p>
+          </div>
         </div>
-      ) : (
-        <div className="rounded-2xl border border-border/60 bg-card shadow-sm overflow-hidden">
+
+        {orderedEntries.length === 0 ? (
+          <div className="p-10 text-center">
+            <ArchiveRestore className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
+            <p className="text-foreground font-semibold mb-1">No recently deleted products</p>
+            <p className="text-sm text-muted-foreground">
+              Deleted products will appear here with a 30-day restore window.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead className="bg-muted/40 border-b border-border/60">
@@ -201,8 +214,9 @@ export default function AdminRecentlyDeletedProducts({
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

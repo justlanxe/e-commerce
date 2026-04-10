@@ -29,6 +29,15 @@ import {
   Italic,
   Underline,
   Palette,
+  ChevronDown,
+  Check,
+  Undo2,
+  Redo2,
+  ChevronUp,
+  Eye,
+  EyeOff,
+  Lock,
+  Unlock,
 } from "lucide-react";
 import Header from "../components/Header";
 import { Button } from "../components/ui/button";
@@ -137,6 +146,9 @@ interface DragState {
 
 interface DesignLayer {
   id: string;
+  name?: string;
+  isLocked?: boolean;
+  isVisible?: boolean;
   text: string;
   font: string;
   fontSize: number;
@@ -146,10 +158,16 @@ interface DesignLayer {
   textAlign: "left" | "center" | "right";
   textColor: string;
   textEffect: "none" | "shadow" | "outline" | "engraving";
+  outlineWidth: number;
+  shadowDepth: number;
+  shadowBlur: number;
+  engravingStyle: "soft" | "deep" | "stamped";
+  curveAmount: number;
   letterSpacing: number;
   designPosition: DesignPosition;
   textPosition: { x: number; y: number } | null;
   hasOwnDesign: boolean;
+  designImageSource?: "upload" | "element" | null;
   designImageFile: File | null;
   designImagePreview: string | null;
   designImageTransform: ImageTransform | null;
@@ -198,6 +216,9 @@ interface UploadedFontItem {
 }
 
 interface EditorDraftLayer {
+  name?: string;
+  isLocked?: boolean;
+  isVisible?: boolean;
   text: string;
   font: string;
   fontSize: number;
@@ -207,10 +228,16 @@ interface EditorDraftLayer {
   textAlign: "left" | "center" | "right";
   textColor: string;
   textEffect: "none" | "shadow" | "outline" | "engraving";
+  outlineWidth: number;
+  shadowDepth: number;
+  shadowBlur: number;
+  engravingStyle: "soft" | "deep" | "stamped";
+  curveAmount: number;
   letterSpacing: number;
   designPosition: DesignPosition;
   textPosition: { x: number; y: number } | null;
   hasOwnDesign: boolean;
+  designImageSource?: "upload" | "element" | null;
   designImagePreview: string | null;
   designImageTransform: ImageTransform | null;
   premadeFont: string;
@@ -239,6 +266,16 @@ interface EditorDraftState {
   recentFontValues: string[];
 }
 
+interface EditorHistorySnapshot {
+  tabs: DesignTab[];
+  activeTabIndex: number;
+}
+
+interface EditorHistoryEntry {
+  label: string;
+  snapshot: EditorHistorySnapshot;
+}
+
 interface DesignTab {
   id: string;
   label: string;
@@ -259,6 +296,9 @@ type TextSidebarView = "default" | "fonts" | "effects";
 
 const createNewLayer = (position: DesignPosition = "center"): DesignLayer => ({
   id: crypto.randomUUID(),
+  name: "Layer",
+  isLocked: false,
+  isVisible: true,
   text: "",
   font: "Inter",
   fontSize: 16,
@@ -268,10 +308,16 @@ const createNewLayer = (position: DesignPosition = "center"): DesignLayer => ({
   textAlign: "center",
   textColor: "#ffffff",
   textEffect: "engraving",
+  outlineWidth: 1,
+  shadowDepth: 2,
+  shadowBlur: 1.8,
+  engravingStyle: "soft",
+  curveAmount: 0,
   letterSpacing: 0,
   designPosition: position,
   textPosition: null,
   hasOwnDesign: false,
+  designImageSource: null,
   designImageFile: null,
   designImagePreview: null,
   designImageTransform: null,
@@ -571,17 +617,384 @@ const FONT_COMBINATIONS: FontCombination[] = [
       fallbackText: "KITCHEN COLLECTION",
     },
   },
+  {
+    id: "butcher-block",
+    label: "Butcher Block",
+    vibe: "Rustic workshop",
+    headline: {
+      font: "Bebas Neue",
+      fontWeight: "700",
+      fontStyle: "normal",
+      fontSize: 33,
+      letterSpacing: 1.1,
+      textByProduct: {
+        "chopping-board": "BUTCHER BLOCK",
+        "knife-handle": "EDGE WORKS",
+        "mug-lid": "ROAST HOUSE",
+      },
+      fallbackText: "BUTCHER BLOCK",
+    },
+    subline: {
+      font: "DM Sans",
+      fontWeight: "600",
+      fontStyle: "normal",
+      fontSize: 12,
+      letterSpacing: 1.15,
+      textByProduct: {
+        "chopping-board": "HANDCRAFTED PREP BOARD",
+        "knife-handle": "CUSTOM GRIP SERIES",
+        "mug-lid": "BREWED FRESH DAILY",
+      },
+      fallbackText: "HANDCRAFTED PREP BOARD",
+    },
+  },
+  {
+    id: "chef-signature",
+    label: "Chef Signature",
+    vibe: "Professional kitchen",
+    headline: {
+      font: "Georgia",
+      fontWeight: "700",
+      fontStyle: "italic",
+      fontSize: 29,
+      letterSpacing: 0.25,
+      textByProduct: {
+        "chopping-board": "CHEF SIGNATURE",
+        "knife-handle": "PREP KNIFE",
+        "mug-lid": "MORNING SHIFT",
+      },
+      fallbackText: "CHEF SIGNATURE",
+    },
+    subline: {
+      font: "Inter",
+      fontWeight: "500",
+      fontStyle: "normal",
+      fontSize: 12,
+      letterSpacing: 1,
+      textByProduct: {
+        "chopping-board": "PRIVATE KITCHEN EDITION",
+        "knife-handle": "BALANCED STEEL FEEL",
+        "mug-lid": "FUEL FOR SERVICE",
+      },
+      fallbackText: "PRIVATE KITCHEN EDITION",
+    },
+  },
+  {
+    id: "brew-counter",
+    label: "Brew Counter",
+    vibe: "Cafe-forward",
+    headline: {
+      font: "Syne",
+      fontWeight: "700",
+      fontStyle: "normal",
+      fontSize: 31,
+      letterSpacing: 0.8,
+      textByProduct: {
+        "chopping-board": "SERVE & SAVOR",
+        "knife-handle": "CLEAN SLICE",
+        "mug-lid": "BREW COUNTER",
+      },
+      fallbackText: "BREW COUNTER",
+    },
+    subline: {
+      font: "Open Sans",
+      fontWeight: "600",
+      fontStyle: "normal",
+      fontSize: 12,
+      letterSpacing: 1.1,
+      textByProduct: {
+        "chopping-board": "PLATTER READY",
+        "knife-handle": "SHARPENED DAILY",
+        "mug-lid": "COFFEE FIRST",
+      },
+      fallbackText: "COFFEE FIRST",
+    },
+  },
+  {
+    id: "artisan-line",
+    label: "Artisan Line",
+    vibe: "Clean premium",
+    headline: {
+      font: "Manrope",
+      fontWeight: "700",
+      fontStyle: "normal",
+      fontSize: 30,
+      letterSpacing: 0.7,
+      textByProduct: {
+        "chopping-board": "ARTISAN LINE",
+        "knife-handle": "PRECISION CUT",
+        "mug-lid": "DAILY POUR",
+      },
+      fallbackText: "ARTISAN LINE",
+    },
+    subline: {
+      font: "Merriweather",
+      fontWeight: "400",
+      fontStyle: "italic",
+      fontSize: 13,
+      letterSpacing: 0.55,
+      textByProduct: {
+        "chopping-board": "PREP, PLATE, SERVE",
+        "knife-handle": "BUILT FOR CONTROL",
+        "mug-lid": "HANDCRAFTED SIP",
+      },
+      fallbackText: "PREP, PLATE, SERVE",
+    },
+  },
+  {
+    id: "timber-stamp",
+    label: "Timber Stamp",
+    vibe: "Bold utility",
+    headline: {
+      font: "Montserrat",
+      fontWeight: "700",
+      fontStyle: "normal",
+      fontSize: 30,
+      letterSpacing: 1,
+      textByProduct: {
+        "chopping-board": "TIMBER STAMP",
+        "knife-handle": "KITCHEN TOOL",
+        "mug-lid": "BEAN STAMP",
+      },
+      fallbackText: "TIMBER STAMP",
+    },
+    subline: {
+      font: "Roboto",
+      fontWeight: "500",
+      fontStyle: "normal",
+      fontSize: 12,
+      letterSpacing: 1.05,
+      textByProduct: {
+        "chopping-board": "CUSTOM ENGRAVED BOARD",
+        "knife-handle": "ENGINEERED GRIP",
+        "mug-lid": "SHOP BLEND",
+      },
+      fallbackText: "CUSTOM ENGRAVED BOARD",
+    },
+  },
+  {
+    id: "heritage-atelier",
+    label: "Heritage Atelier",
+    vibe: "Refined classic",
+    headline: {
+      font: "Garamond",
+      fontWeight: "700",
+      fontStyle: "normal",
+      fontSize: 31,
+      letterSpacing: 0.35,
+      textByProduct: {
+        "chopping-board": "HERITAGE ATELIER",
+        "knife-handle": "STEEL & WOOD",
+        "mug-lid": "HOUSE ROAST",
+      },
+      fallbackText: "HERITAGE ATELIER",
+    },
+    subline: {
+      font: "Poppins",
+      fontWeight: "500",
+      fontStyle: "normal",
+      fontSize: 12,
+      letterSpacing: 1.25,
+      textByProduct: {
+        "chopping-board": "MADE FOR EVERYDAY PREP",
+        "knife-handle": "CRAFTED BALANCE",
+        "mug-lid": "SLOW BREW RITUAL",
+      },
+      fallbackText: "MADE FOR EVERYDAY PREP",
+    },
+  },
+  {
+    id: "signature-studio",
+    label: "Signature Studio",
+    vibe: "Premium clean",
+    headline: {
+      font: "Playfair Display",
+      fontWeight: "700",
+      fontStyle: "normal",
+      fontSize: 31,
+      letterSpacing: 0.45,
+      textByProduct: {
+        "chopping-board": "SIGNATURE STUDIO",
+        "knife-handle": "SIGNATURE STUDIO",
+        "mug-lid": "SIGNATURE STUDIO",
+      },
+      fallbackText: "SIGNATURE STUDIO",
+    },
+    subline: {
+      font: "Inter",
+      fontWeight: "500",
+      fontStyle: "normal",
+      fontSize: 12,
+      letterSpacing: 1.15,
+      textByProduct: {
+        "chopping-board": "CUSTOM ENGRAVED SERIES",
+        "knife-handle": "CUSTOM ENGRAVED SERIES",
+        "mug-lid": "CUSTOM ENGRAVED SERIES",
+      },
+      fallbackText: "CUSTOM ENGRAVED SERIES",
+    },
+  },
+  {
+    id: "maker-mark",
+    label: "Maker Mark",
+    vibe: "Workshop modern",
+    headline: {
+      font: "Space Grotesk",
+      fontWeight: "700",
+      fontStyle: "normal",
+      fontSize: 30,
+      letterSpacing: 0.95,
+      textByProduct: {
+        "chopping-board": "MAKER MARK",
+        "knife-handle": "MAKER MARK",
+        "mug-lid": "MAKER MARK",
+      },
+      fallbackText: "MAKER MARK",
+    },
+    subline: {
+      font: "Open Sans",
+      fontWeight: "600",
+      fontStyle: "normal",
+      fontSize: 12,
+      letterSpacing: 1.05,
+      textByProduct: {
+        "chopping-board": "BUILT FOR DAILY USE",
+        "knife-handle": "BUILT FOR DAILY USE",
+        "mug-lid": "BUILT FOR DAILY USE",
+      },
+      fallbackText: "BUILT FOR DAILY USE",
+    },
+  },
+  {
+    id: "everyday-craft",
+    label: "Everyday Craft",
+    vibe: "Warm utility",
+    headline: {
+      font: "Merriweather",
+      fontWeight: "700",
+      fontStyle: "normal",
+      fontSize: 29,
+      letterSpacing: 0.4,
+      textByProduct: {
+        "chopping-board": "EVERYDAY CRAFT",
+        "knife-handle": "EVERYDAY CRAFT",
+        "mug-lid": "EVERYDAY CRAFT",
+      },
+      fallbackText: "EVERYDAY CRAFT",
+    },
+    subline: {
+      font: "DM Sans",
+      fontWeight: "500",
+      fontStyle: "normal",
+      fontSize: 12,
+      letterSpacing: 0.95,
+      textByProduct: {
+        "chopping-board": "MADE TO PERSONALIZE",
+        "knife-handle": "MADE TO PERSONALIZE",
+        "mug-lid": "MADE TO PERSONALIZE",
+      },
+      fallbackText: "MADE TO PERSONALIZE",
+    },
+  },
+  {
+    id: "urban-batch",
+    label: "Urban Batch",
+    vibe: "Contemporary bold",
+    headline: {
+      font: "Montserrat",
+      fontWeight: "700",
+      fontStyle: "normal",
+      fontSize: 30,
+      letterSpacing: 1.05,
+      textByProduct: {
+        "chopping-board": "URBAN BATCH",
+        "knife-handle": "URBAN BATCH",
+        "mug-lid": "URBAN BATCH",
+      },
+      fallbackText: "URBAN BATCH",
+    },
+    subline: {
+      font: "Roboto",
+      fontWeight: "500",
+      fontStyle: "normal",
+      fontSize: 12,
+      letterSpacing: 1.15,
+      textByProduct: {
+        "chopping-board": "LIMITED DROP COLLECTION",
+        "knife-handle": "LIMITED DROP COLLECTION",
+        "mug-lid": "LIMITED DROP COLLECTION",
+      },
+      fallbackText: "LIMITED DROP COLLECTION",
+    },
+  },
+  {
+    id: "atelier-script",
+    label: "Atelier Script",
+    vibe: "Elegant artisan",
+    headline: {
+      font: "Cormorant Garamond",
+      fontWeight: "700",
+      fontStyle: "italic",
+      fontSize: 32,
+      letterSpacing: 0.35,
+      textByProduct: {
+        "chopping-board": "ATELIER SCRIPT",
+        "knife-handle": "ATELIER SCRIPT",
+        "mug-lid": "ATELIER SCRIPT",
+      },
+      fallbackText: "ATELIER SCRIPT",
+    },
+    subline: {
+      font: "Manrope",
+      fontWeight: "500",
+      fontStyle: "normal",
+      fontSize: 12,
+      letterSpacing: 1.25,
+      textByProduct: {
+        "chopping-board": "PERSONALIZED HAND FINISH",
+        "knife-handle": "PERSONALIZED HAND FINISH",
+        "mug-lid": "PERSONALIZED HAND FINISH",
+      },
+      fallbackText: "PERSONALIZED HAND FINISH",
+    },
+  },
+  {
+    id: "clean-label",
+    label: "Clean Label",
+    vibe: "Minimal neutral",
+    headline: {
+      font: "Poppins",
+      fontWeight: "600",
+      fontStyle: "normal",
+      fontSize: 29,
+      letterSpacing: 0.75,
+      textByProduct: {
+        "chopping-board": "CLEAN LABEL",
+        "knife-handle": "CLEAN LABEL",
+        "mug-lid": "CLEAN LABEL",
+      },
+      fallbackText: "CLEAN LABEL",
+    },
+    subline: {
+      font: "Inter",
+      fontWeight: "500",
+      fontStyle: "normal",
+      fontSize: 12,
+      letterSpacing: 1.2,
+      textByProduct: {
+        "chopping-board": "DESIGNED FOR CUSTOM TEXT",
+        "knife-handle": "DESIGNED FOR CUSTOM TEXT",
+        "mug-lid": "DESIGNED FOR CUSTOM TEXT",
+      },
+      fallbackText: "DESIGNED FOR CUSTOM TEXT",
+    },
+  },
 ];
 
 const getCombinationPreviewText = (
   line: FontCombination["headline"] | FontCombination["subline"],
   productType: WoodProductType,
 ): string => line.textByProduct[productType] ?? line.fallbackText;
-
-const getCombinationPreviewClass = (
-  comboId: string,
-  line: "headline" | "subline",
-): string => `combo-preview-${comboId}-${line}`;
 
 const getDefaultTextYOffset = (
   productType: WoodProductType,
@@ -619,15 +1032,143 @@ const EDITOR_TOOL_ITEMS: Array<{
 ];
 
 const SIDEBAR_WIDTH_CLASSES = [
-  "w-[380px]",
-  "w-[420px]",
-  "w-[460px]",
-  "w-[500px]",
-  "w-[540px]",
-  "w-[580px]",
+  "lg:w-[380px]",
+  "lg:w-[420px]",
+  "lg:w-[460px]",
+  "lg:w-[500px]",
+  "lg:w-[540px]",
+  "lg:w-[580px]",
 ] as const;
 
 const EDITOR_LOCAL_DRAFT_STORAGE_PREFIX = "editor-local-draft-v1";
+const EDITOR_HISTORY_LIMIT = 80;
+const EDITOR_HISTORY_GROUP_WINDOW_MS = 1200;
+
+const EDITOR_HISTORY_LABEL_BY_TOOL: Record<EditorTool, string> = {
+  templates: "Template change",
+  layers: "Layer change",
+  text: "Text edit",
+  elements: "Placement change",
+  uploads: "Image change",
+};
+
+type ElementCategory = "icons" | "badges" | "graphics";
+
+interface ElementPreset {
+  id: string;
+  label: string;
+  category: ElementCategory;
+  value?: string;
+  iconifyIcon?: string;
+  suggestedCurve?: number;
+}
+
+const ELEMENT_CATEGORY_LABELS: Record<ElementCategory, string> = {
+  icons: "Icons",
+  badges: "Geo Badges",
+  graphics: "Graphics",
+};
+
+const ELEMENT_PRESETS: ElementPreset[] = [
+  { id: "icon-knife", label: "Chef Knife", category: "icons", iconifyIcon: "mdi:knife" },
+  { id: "icon-coffee", label: "Coffee", category: "icons", iconifyIcon: "mdi:coffee" },
+  { id: "icon-leaf", label: "Leaf", category: "icons", iconifyIcon: "mdi:leaf" },
+  { id: "icon-cupcake", label: "Cupcake", category: "icons", iconifyIcon: "mdi:cupcake" },
+  { id: "icon-chef-hat", label: "Chef Hat", category: "icons", iconifyIcon: "mdi:chef-hat" },
+  { id: "icon-fire", label: "Flame", category: "icons", iconifyIcon: "mdi:fire" },
+  { id: "icon-cutlery", label: "Cutlery", category: "icons", iconifyIcon: "mdi:silverware-fork-knife" },
+  { id: "badge-hex", label: "Hex Badge", category: "badges", iconifyIcon: "mdi:hexagon-outline", suggestedCurve: 0 },
+  { id: "badge-ribbon", label: "Ribbon Badge", category: "badges", iconifyIcon: "mdi:ribbon-outline", suggestedCurve: 0 },
+  { id: "badge-seal", label: "Seal Badge", category: "badges", iconifyIcon: "mdi:seal-variant", suggestedCurve: 0 },
+  { id: "badge-star-circle", label: "Star Circle", category: "badges", iconifyIcon: "mdi:star-circle-outline", suggestedCurve: 0 },
+  { id: "badge-octagon", label: "Octagon Badge", category: "badges", iconifyIcon: "mdi:octagon-outline", suggestedCurve: 0 },
+  { id: "badge-bookmark", label: "Bookmark Badge", category: "badges", iconifyIcon: "mdi:bookmark-box-outline", suggestedCurve: 0 },
+  { id: "graphic-flower", label: "Floral", category: "graphics", iconifyIcon: "mdi:flower" },
+  { id: "graphic-star", label: "Star", category: "graphics", iconifyIcon: "mdi:star-four-points-outline" },
+  { id: "graphic-sparkles", label: "Sparkles", category: "graphics", iconifyIcon: "mdi:sparkles" },
+  { id: "graphic-mandala", label: "Mandala", category: "graphics", iconifyIcon: "mdi:flower-outline" },
+  { id: "graphic-wave", label: "Wave", category: "graphics", iconifyIcon: "mdi:waves" },
+  { id: "graphic-crown", label: "Crown", category: "graphics", iconifyIcon: "mdi:crown-outline" },
+  { id: "graphic-heart", label: "Heart", category: "graphics", iconifyIcon: "mdi:heart-outline" },
+];
+
+const buildIconifySvgUrl = (iconifyIcon: string, colorHex: string): string => {
+  const normalized = iconifyIcon.replace(":", "/");
+  return `https://api.iconify.design/${normalized}.svg?width=512&height=512&color=${encodeURIComponent(colorHex)}`;
+};
+
+const cloneHistorySnapshot = (
+  snapshot: EditorHistorySnapshot,
+): EditorHistorySnapshot => JSON.parse(JSON.stringify(snapshot)) as EditorHistorySnapshot;
+
+const getLayerLabel = (layer: DesignLayer | undefined, fallbackIndex: number): string => {
+  if (!layer) return `Layer ${fallbackIndex + 1}`;
+  return layer.name?.trim() || `Layer ${fallbackIndex + 1}`;
+};
+
+const getFriendlyHistoryLabel = (
+  previous: EditorHistorySnapshot,
+  current: EditorHistorySnapshot,
+  activeTool: EditorTool,
+): string => {
+  if (current.tabs.length > previous.tabs.length) return "Added design tab";
+  if (current.tabs.length < previous.tabs.length) return "Removed design tab";
+  if (current.activeTabIndex !== previous.activeTabIndex) return "Switched design tab";
+
+  const prevTab = previous.tabs[previous.activeTabIndex] ?? previous.tabs[0];
+  const currTab = current.tabs[current.activeTabIndex] ?? current.tabs[0];
+  if (!prevTab || !currTab) {
+    return EDITOR_HISTORY_LABEL_BY_TOOL[activeTool];
+  }
+
+  if (currTab.layers.length > prevTab.layers.length) return "Added layer";
+  if (currTab.layers.length < prevTab.layers.length) return "Deleted layer";
+
+  if (prevTab.activeLayerIndex !== currTab.activeLayerIndex) {
+    return `Selected ${getLayerLabel(currTab.layers[currTab.activeLayerIndex], currTab.activeLayerIndex)}`;
+  }
+
+  const prevLayer = prevTab.layers[prevTab.activeLayerIndex] ?? prevTab.layers[0];
+  const currLayer = currTab.layers[currTab.activeLayerIndex] ?? currTab.layers[0];
+  if (!prevLayer || !currLayer) {
+    return EDITOR_HISTORY_LABEL_BY_TOOL[activeTool];
+  }
+
+  if (prevLayer.name !== currLayer.name) return "Renamed layer";
+  if ((prevLayer.isVisible !== false) !== (currLayer.isVisible !== false)) {
+    return currLayer.isVisible === false ? "Hid layer" : "Showed layer";
+  }
+  if ((prevLayer.isLocked === true) !== (currLayer.isLocked === true)) {
+    return currLayer.isLocked ? "Locked layer" : "Unlocked layer";
+  }
+  if (prevLayer.font !== currLayer.font) return `Changed font to ${currLayer.font}`;
+  if (prevLayer.fontSize !== currLayer.fontSize) return "Adjusted font size";
+  if (prevLayer.textColor !== currLayer.textColor) return "Changed text color";
+  if (prevLayer.textAlign !== currLayer.textAlign) return "Changed text alignment";
+  if (prevLayer.textEffect !== currLayer.textEffect) return "Changed text effect";
+  if (prevLayer.outlineWidth !== currLayer.outlineWidth) return "Adjusted outline thickness";
+  if (prevLayer.shadowDepth !== currLayer.shadowDepth) return "Adjusted shadow depth";
+  if (prevLayer.shadowBlur !== currLayer.shadowBlur) return "Adjusted shadow blur";
+  if (prevLayer.engravingStyle !== currLayer.engravingStyle) return "Changed engraving style";
+  if (prevLayer.curveAmount !== currLayer.curveAmount) return "Adjusted text curve";
+  if (prevLayer.text !== currLayer.text) return "Edited text";
+  if (prevLayer.designPosition !== currLayer.designPosition) return "Changed design placement";
+
+  const hadImage = Boolean(prevLayer.designImagePreview);
+  const hasImage = Boolean(currLayer.designImagePreview);
+  if (hadImage !== hasImage) {
+    return hasImage ? "Uploaded design image" : "Removed design image";
+  }
+
+  if (
+    JSON.stringify(prevLayer.designImageTransform) !==
+    JSON.stringify(currLayer.designImageTransform)
+  ) {
+    return "Moved or resized design";
+  }
+
+  return EDITOR_HISTORY_LABEL_BY_TOOL[activeTool];
+};
 
 const FONT_LIBRARY: FontLibraryItem[] = [
   // HEADLINES - Bold, commanding fonts
@@ -1361,10 +1902,18 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
           <filter id="text-shadow" x="-20%" y="-20%" width="140%" height="140%">
             <feDropShadow dx="0" dy="1.2" stdDeviation="1.1" floodColor="rgba(0,0,0,0.55)" />
           </filter>
-          <filter id="text-engraving" x="-15%" y="-15%" width="130%" height="130%">
+          <filter id="text-engraving-soft" x="-15%" y="-15%" width="130%" height="130%">
             <feOffset dx="0" dy="1" result="offset" />
             <feGaussianBlur in="offset" stdDeviation="0.8" result="blur" />
             <feComposite in="SourceGraphic" in2="blur" operator="arithmetic" k1="0" k2="1" k3="-0.35" k4="0" />
+          </filter>
+          <filter id="text-engraving-deep" x="-20%" y="-20%" width="140%" height="140%">
+            <feOffset dx="0" dy="1.4" result="offset" />
+            <feGaussianBlur in="offset" stdDeviation="1.2" result="blur" />
+            <feComposite in="SourceGraphic" in2="blur" operator="arithmetic" k1="0" k2="1" k3="-0.55" k4="0" />
+          </filter>
+          <filter id="text-engraving-stamped" x="-20%" y="-20%" width="140%" height="140%">
+            <feDropShadow dx="0" dy="0.8" stdDeviation="0.5" floodColor="rgba(17,24,39,0.45)" />
           </filter>
           <clipPath id="board-clip">{renderClipPath()}</clipPath>
         </defs>
@@ -1585,15 +2134,28 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
             layer.textEffect === "shadow"
               ? "url(#text-shadow)"
               : layer.textEffect === "engraving"
-                ? "url(#text-engraving)"
+                ? layer.engravingStyle === "deep"
+                  ? "url(#text-engraving-deep)"
+                  : layer.engravingStyle === "stamped"
+                    ? "url(#text-engraving-stamped)"
+                    : "url(#text-engraving-soft)"
                 : undefined;
           const strokeColor =
             layer.textEffect === "outline"
               ? "rgba(17,24,39,0.85)"
               : layer.textEffect === "engraving"
-                ? "rgba(28,25,23,0.45)"
+                ? layer.engravingStyle === "deep"
+                  ? "rgba(28,25,23,0.72)"
+                  : layer.engravingStyle === "stamped"
+                    ? "rgba(17,24,39,0.5)"
+                    : "rgba(28,25,23,0.45)"
                 : "rgba(0,0,0,0.25)";
-          const strokeW = layer.textEffect === "outline" ? 0.9 : 0.45;
+          const strokeW =
+            layer.textEffect === "outline"
+              ? Math.max(0.4, layer.outlineWidth)
+              : layer.textEffect === "engraving" && layer.engravingStyle === "deep"
+                ? 0.8
+                : 0.45;
           const t =
             idx === activeLayerIndex
               ? (liveTransform ?? layer.designImageTransform)
@@ -1621,32 +2183,85 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
           const textX = layer.textPosition?.x ?? layerPos.svgX;
           const textY = layer.textPosition?.y ?? baseTextY + stackOffset;
           const activeBoxHeight = Math.max(28, Math.round(layer.fontSize * 1.45));
+          const hasCurve = Math.abs(layer.curveAmount) >= 5;
+          const estimatedTextWidth = Math.max(
+            100,
+            Math.min(460, layer.text.length * Math.max(layer.fontSize * 0.58 + layer.letterSpacing, 6)),
+          );
+          const curvePathId = `curve-path-${layer.id}`;
+          const curveStartX = textX - estimatedTextWidth / 2;
+          const curveEndX = textX + estimatedTextWidth / 2;
+          const curveControlY = textY - layer.curveAmount;
+          const curveStartOffset =
+            layer.textAlign === "left" ? "20%" : layer.textAlign === "right" ? "80%" : "50%";
+          const shadowStyle =
+            layer.textEffect === "shadow"
+              ? {
+                  filter: `drop-shadow(0px ${Math.max(0, layer.shadowDepth)}px ${Math.max(0, layer.shadowBlur)}px rgba(0,0,0,0.55))`,
+                }
+              : undefined;
           return (
             <g key={layer.id}>
-              <text
-                x={textX}
-                y={textY}
-                textAnchor={textAnchorValue}
-                dominantBaseline="middle"
-                fontSize={layer.fontSize}
-                fontFamily={getFontStack(layer.font)}
-                fontStyle={layer.fontStyle}
-                fill={layer.textColor}
-                fontWeight={layer.fontWeight}
-                letterSpacing={`${layer.letterSpacing}px`}
-                textDecoration={layer.textDecoration}
-                stroke={strokeColor}
-                strokeWidth={strokeW}
-                filter={effectFilter}
-                paintOrder="stroke"
-                className="cursor-text"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onLayerSelect?.(idx);
-                }}
-              >
-                {layer.text}
-              </text>
+              {hasCurve ? (
+                <>
+                  <defs>
+                    <path
+                      id={curvePathId}
+                      d={`M ${curveStartX} ${textY} Q ${textX} ${curveControlY} ${curveEndX} ${textY}`}
+                    />
+                  </defs>
+                  <text
+                    dominantBaseline="middle"
+                    fontSize={layer.fontSize}
+                    fontFamily={getFontStack(layer.font)}
+                    fontStyle={layer.fontStyle}
+                    fill={layer.textColor}
+                    fontWeight={layer.fontWeight}
+                    letterSpacing={`${layer.letterSpacing}px`}
+                    textDecoration={layer.textDecoration}
+                    stroke={strokeColor}
+                    strokeWidth={strokeW}
+                    filter={effectFilter}
+                    style={shadowStyle}
+                    paintOrder="stroke"
+                    className="cursor-text"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onLayerSelect?.(idx);
+                    }}
+                  >
+                    <textPath href={`#${curvePathId}`} startOffset={curveStartOffset} textAnchor="middle">
+                      {layer.text}
+                    </textPath>
+                  </text>
+                </>
+              ) : (
+                <text
+                  x={textX}
+                  y={textY}
+                  textAnchor={textAnchorValue}
+                  dominantBaseline="middle"
+                  fontSize={layer.fontSize}
+                  fontFamily={getFontStack(layer.font)}
+                  fontStyle={layer.fontStyle}
+                  fill={layer.textColor}
+                  fontWeight={layer.fontWeight}
+                  letterSpacing={`${layer.letterSpacing}px`}
+                  textDecoration={layer.textDecoration}
+                  stroke={strokeColor}
+                  strokeWidth={strokeW}
+                  filter={effectFilter}
+                  style={shadowStyle}
+                  paintOrder="stroke"
+                  className="cursor-text"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onLayerSelect?.(idx);
+                  }}
+                >
+                  {layer.text}
+                </text>
+              )}
               {isActiveText && (
                 <rect
                   x={textX - 110}
@@ -1742,14 +2357,28 @@ const Editor: React.FC = () => {
   const [textSidebarView, setTextSidebarView] = useState<TextSidebarView>("default");
   const [sidebarWidthStep, setSidebarWidthStep] = useState(0);
   const [isSidebarResizing, setIsSidebarResizing] = useState(false);
+  const [isMobileToolsOpen, setIsMobileToolsOpen] = useState(false);
+  const [historyPast, setHistoryPast] = useState<EditorHistoryEntry[]>([]);
+  const [historyFuture, setHistoryFuture] = useState<EditorHistoryEntry[]>([]);
+  const [isHistoryExpanded, setIsHistoryExpanded] = useState(false);
+  const [isProductPickerOpen, setIsProductPickerOpen] = useState(false);
+  const [productSearch, setProductSearch] = useState("");
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
   const [editingTabLabel, setEditingTabLabel] = useState("");
   const [draggingTabId, setDraggingTabId] = useState<string | null>(null);
   const [dragOverTabId, setDragOverTabId] = useState<string | null>(null);
   const tabBarScrollRef = useRef<HTMLDivElement | null>(null);
+  const productPickerRef = useRef<HTMLDivElement | null>(null);
+  const historyToggleRef = useRef<HTMLButtonElement | null>(null);
+  const historyPopoverRef = useRef<HTMLDivElement | null>(null);
   const secondaryTextInputRef = useRef<HTMLInputElement | null>(null);
   const sidebarDragStartXRef = useRef(0);
   const sidebarDragStartStepRef = useRef(0);
+  const historyRestoreRef = useRef(false);
+  const historyLastSignatureRef = useRef("");
+  const historyLastSnapshotRef = useRef<EditorHistorySnapshot | null>(null);
+  const historyLastPushAtRef = useRef(0);
+  const historyLastLabelRef = useRef("");
   const hasHydratedLocalDraftRef = useRef(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1765,6 +2394,8 @@ const Editor: React.FC = () => {
   const [hasHydratedAccountFonts, setHasHydratedAccountFonts] = useState(false);
   const [fontSizeInput, setFontSizeInput] = useState("16");
   const [isLoadingDesign, setIsLoadingDesign] = useState(false);
+  const [selectedElementCategory, setSelectedElementCategory] =
+    useState<ElementCategory>("icons");
 
   const activeToolLabel = useMemo(
     () => EDITOR_TOOL_ITEMS.find((tool) => tool.id === activeTool)?.label ?? "Text",
@@ -1779,6 +2410,17 @@ const Editor: React.FC = () => {
 
   const availableEditorProducts = useMemo(() => editorProducts, [editorProducts]);
   const hasAvailableEditorProducts = availableEditorProducts.length > 0;
+  const filteredEditorProducts = useMemo(() => {
+    const query = productSearch.trim().toLowerCase();
+    if (!query) return availableEditorProducts;
+
+    return availableEditorProducts.filter((item) => {
+      const haystack = [item.label, item.categorySlug, item.productType]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(query);
+    });
+  }, [availableEditorProducts, productSearch]);
 
   const activeEditorProduct = useMemo(() => {
     if (selectedEditorProductId !== null) {
@@ -1839,10 +2481,210 @@ const Editor: React.FC = () => {
     (typeof editorStockLimit === "number" && editorStockLimit < 1);
 
   useEffect(() => {
+    const currentSnapshot: EditorHistorySnapshot = {
+      tabs,
+      activeTabIndex,
+    };
+    const signature = JSON.stringify(currentSnapshot);
+
+    if (!historyLastSignatureRef.current) {
+      historyLastSignatureRef.current = signature;
+      historyLastSnapshotRef.current = cloneHistorySnapshot(currentSnapshot);
+      return;
+    }
+
+    if (signature === historyLastSignatureRef.current) {
+      return;
+    }
+
+    if (historyRestoreRef.current) {
+      historyRestoreRef.current = false;
+      historyLastSignatureRef.current = signature;
+      historyLastSnapshotRef.current = cloneHistorySnapshot(currentSnapshot);
+      historyLastPushAtRef.current = 0;
+      historyLastLabelRef.current = "";
+      return;
+    }
+
+    const previousSnapshot = historyLastSnapshotRef.current;
+    if (previousSnapshot) {
+      const nextLabel = getFriendlyHistoryLabel(
+        previousSnapshot,
+        currentSnapshot,
+        activeTool,
+      );
+      const now = Date.now();
+      const isGroupableLabel =
+        nextLabel === "Edited text" || nextLabel === "Renamed layer";
+      const shouldGroup =
+        isGroupableLabel &&
+        historyLastLabelRef.current === nextLabel &&
+        now - historyLastPushAtRef.current < EDITOR_HISTORY_GROUP_WINDOW_MS;
+
+      if (!shouldGroup) {
+        setHistoryPast((prev) => {
+          const next = [
+            ...prev,
+            {
+              label: nextLabel,
+              snapshot: cloneHistorySnapshot(previousSnapshot),
+            },
+          ];
+          return next.slice(-EDITOR_HISTORY_LIMIT);
+        });
+        setHistoryFuture([]);
+        historyLastPushAtRef.current = now;
+        historyLastLabelRef.current = nextLabel;
+      }
+    }
+
+    historyLastSignatureRef.current = signature;
+    historyLastSnapshotRef.current = cloneHistorySnapshot(currentSnapshot);
+  }, [activeTabIndex, activeTool, tabs]);
+
+  const handleUndoHistory = useCallback(() => {
+    if (historyPast.length === 0) return;
+
+    const previous = historyPast[historyPast.length - 1];
+    const currentSnapshot: EditorHistorySnapshot = {
+      tabs,
+      activeTabIndex,
+    };
+
+    historyRestoreRef.current = true;
+    setHistoryPast((prev) => prev.slice(0, -1));
+    setHistoryFuture((prev) => {
+      const next = [
+        ...prev,
+        {
+          label: previous.label,
+          snapshot: cloneHistorySnapshot(currentSnapshot),
+        },
+      ];
+      return next.slice(-EDITOR_HISTORY_LIMIT);
+    });
+
+    const restored = cloneHistorySnapshot(previous.snapshot);
+    setTabs(restored.tabs);
+    setActiveTabIndex(
+      Math.max(0, Math.min(restored.activeTabIndex, restored.tabs.length - 1)),
+    );
+  }, [activeTabIndex, historyPast, tabs]);
+
+  const handleRedoHistory = useCallback(() => {
+    if (historyFuture.length === 0) return;
+
+    const nextEntry = historyFuture[historyFuture.length - 1];
+    const currentSnapshot: EditorHistorySnapshot = {
+      tabs,
+      activeTabIndex,
+    };
+
+    historyRestoreRef.current = true;
+    setHistoryFuture((prev) => prev.slice(0, -1));
+    setHistoryPast((prev) => {
+      const next = [
+        ...prev,
+        {
+          label: nextEntry.label,
+          snapshot: cloneHistorySnapshot(currentSnapshot),
+        },
+      ];
+      return next.slice(-EDITOR_HISTORY_LIMIT);
+    });
+
+    const restored = cloneHistorySnapshot(nextEntry.snapshot);
+    setTabs(restored.tabs);
+    setActiveTabIndex(
+      Math.max(0, Math.min(restored.activeTabIndex, restored.tabs.length - 1)),
+    );
+  }, [activeTabIndex, historyFuture, tabs]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tagName = target?.tagName?.toLowerCase();
+      const isTypingContext =
+        tagName === "input" ||
+        tagName === "textarea" ||
+        Boolean(target?.closest("[contenteditable='true']"));
+
+      if (isTypingContext) return;
+
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        handleUndoHistory();
+        return;
+      }
+
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        (event.key.toLowerCase() === "y" || (event.shiftKey && event.key.toLowerCase() === "z"))
+      ) {
+        event.preventDefault();
+        handleRedoHistory();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleRedoHistory, handleUndoHistory]);
+
+  useEffect(() => {
+    if (!isHistoryExpanded) return;
+
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (historyPopoverRef.current?.contains(target)) return;
+      if (historyToggleRef.current?.contains(target)) return;
+      setIsHistoryExpanded(false);
+    };
+
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsHistoryExpanded(false);
+      }
+    };
+
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onEscape);
+
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onEscape);
+    };
+  }, [isHistoryExpanded]);
+
+  useEffect(() => {
     if (!activeEditorProduct?.supports3d && previewMode === "3d") {
       setPreviewMode("flat");
     }
   }, [activeEditorProduct?.supports3d, previewMode]);
+
+  useEffect(() => {
+    if (!isProductPickerOpen) return;
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!productPickerRef.current) return;
+      if (!productPickerRef.current.contains(event.target as Node)) {
+        setIsProductPickerOpen(false);
+      }
+    };
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsProductPickerOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleEscape);
+
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [isProductPickerOpen]);
 
   useEffect(() => {
     if (!isSidebarResizing) return;
@@ -2042,6 +2884,59 @@ const Editor: React.FC = () => {
   const activeLayer: DesignLayer =
     activeTab.layers[activeTab.activeLayerIndex] ?? activeTab.layers[0];
 
+  const activeLayerLocked = Boolean(activeLayer?.isLocked);
+  const visibleLayers = activeTab.layers.filter(
+    (layer) => layer.isVisible !== false,
+  );
+
+  const activeVisibleLayerIndex = Math.max(
+    0,
+    visibleLayers.findIndex((layer) => layer.id === activeLayer?.id),
+  );
+
+  const activeLayerDisplayName =
+    activeLayer?.name?.trim() || `Layer ${activeTab.activeLayerIndex + 1}`;
+
+  const recentHistoryEntries = useMemo(
+    () => historyPast.map((entry, index) => ({ entry, index })).reverse().slice(0, 25),
+    [historyPast],
+  );
+
+  const jumpToHistoryEntry = useCallback(
+    (historyIndex: number) => {
+      if (historyIndex < 0 || historyIndex >= historyPast.length) return;
+
+      const currentSnapshot: EditorHistorySnapshot = {
+        tabs,
+        activeTabIndex,
+      };
+      const target = historyPast[historyIndex];
+
+      const forwardEntries = [
+        ...historyPast.slice(historyIndex + 1),
+        {
+          label: "Returned from history",
+          snapshot: cloneHistorySnapshot(currentSnapshot),
+        },
+      ].reverse();
+
+      historyRestoreRef.current = true;
+      historyLastPushAtRef.current = 0;
+      historyLastLabelRef.current = "";
+
+      setHistoryPast(historyPast.slice(0, historyIndex));
+      setHistoryFuture(forwardEntries);
+      setIsHistoryExpanded(false);
+
+      const restored = cloneHistorySnapshot(target.snapshot);
+      setTabs(restored.tabs);
+      setActiveTabIndex(
+        Math.max(0, Math.min(restored.activeTabIndex, restored.tabs.length - 1)),
+      );
+    },
+    [activeTabIndex, historyPast, tabs],
+  );
+
   const setKnifeOrientation = useCallback(
     (knifeOrientation: KnifeOrientation) => {
       setTabs((prev) =>
@@ -2088,6 +2983,8 @@ const Editor: React.FC = () => {
       if (product.productType !== activeTab.productType) {
         switchActiveTabProductType(product.productType);
       }
+      setIsProductPickerOpen(false);
+      setProductSearch("");
     },
     [activeTab.productType, switchActiveTabProductType],
   );
@@ -2142,6 +3039,17 @@ const Editor: React.FC = () => {
     return "Custom Upload";
   }, [activeTab]);
 
+  const fontPanelPreviewText = useMemo(() => {
+    const current = activeLayer?.text?.trim() || "";
+    if (current) {
+      return current.slice(0, 28);
+    }
+
+    if (activeTab.productType === "knife-handle") return "Chef Signature";
+    if (activeTab.productType === "mug-lid") return "Morning Brew";
+    return "Family Kitchen";
+  }, [activeLayer?.text, activeTab.productType]);
+
   const popularFonts = useMemo(() => {
     const query = fontSearch.trim().toLowerCase();
     const selected = POPULAR_FONT_VALUES
@@ -2174,6 +3082,11 @@ const Editor: React.FC = () => {
     });
   }, [activeTab.productType, fontSearch]);
 
+  const filteredElementPresets = useMemo(
+    () => ELEMENT_PRESETS.filter((item) => item.category === selectedElementCategory),
+    [selectedElementCategory],
+  );
+
   const comboCardsGridClass = useMemo(
     () => (sidebarWidthStep <= 1 ? "grid-cols-1" : "grid-cols-2"),
     [sidebarWidthStep],
@@ -2185,9 +3098,11 @@ const Editor: React.FC = () => {
         prev.map((tab, i) => {
           if (i !== activeTabIndex) return tab;
           const layerIdx = tab.activeLayerIndex;
-          const newLayers = tab.layers.map((layer, li) =>
-            li === layerIdx ? { ...layer, ...updates } : layer,
-          );
+          const newLayers = tab.layers.map((layer, li) => {
+            if (li !== layerIdx) return layer;
+            if (layer.isLocked) return layer;
+            return { ...layer, ...updates };
+          });
           return { ...tab, layers: newLayers };
         }),
       );
@@ -2216,6 +3131,7 @@ const Editor: React.FC = () => {
 
           const activeLayer = tab.layers[tab.activeLayerIndex];
           if (!activeLayer) return tab;
+          if (activeLayer.isLocked) return tab;
 
           const activeOldPosition = activeLayer.designPosition;
           const groupedTextIndexes = tab.layers
@@ -2291,6 +3207,146 @@ const Editor: React.FC = () => {
 
   const companionTextLayer =
     companionTextLayerIndex !== null ? activeTab.layers[companionTextLayerIndex] : null;
+  
+  const setElementPlacementForActiveLayer = useCallback(
+    (position: PositionConfig) => {
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+          const layerIdx = tab.activeLayerIndex;
+          const nextLayers = tab.layers.map((layer, li) => {
+            if (li !== layerIdx) return layer;
+            if (layer.isLocked) return layer;
+
+            return {
+              ...layer,
+              designPosition: position.id,
+              textPosition: null,
+              designImageTransform: layer.hasOwnDesign
+                ? getDefaultTransform(
+                    tab.productType,
+                    position.id,
+                    tab.knifeOrientation,
+                  )
+                : layer.designImageTransform,
+            };
+          });
+
+          return { ...tab, layers: nextLayers };
+        }),
+      );
+    },
+    [activeTabIndex],
+  );
+
+  const clearActiveLayerContent = useCallback(() => {
+    setTabs((prev) =>
+      prev.map((tab, i) => {
+        if (i !== activeTabIndex) return tab;
+        const layerIdx = tab.activeLayerIndex;
+        const nextLayers = tab.layers.map((layer, li) => {
+          if (li !== layerIdx) return layer;
+          if (layer.isLocked) return layer;
+          if (layer.designImagePreview) {
+            URL.revokeObjectURL(layer.designImagePreview);
+          }
+          return {
+            ...layer,
+            text: "",
+            textPosition: null,
+            hasOwnDesign: false,
+            designImageSource: null,
+            designImageFile: null,
+            designImagePreview: null,
+            designImageTransform: null,
+          };
+        });
+        return { ...tab, layers: nextLayers };
+      }),
+    );
+  }, [activeTabIndex]);
+
+  const applyElementPreset = useCallback(
+    async (preset: ElementPreset) => {
+      if (activeLayer.isLocked) return;
+
+      if (preset.iconifyIcon) {
+        try {
+          const svgUrl = buildIconifySvgUrl(preset.iconifyIcon, activeLayer.textColor || "#ffffff");
+          const response = await fetch(svgUrl);
+          if (!response.ok) {
+            throw new Error(`Icon request failed (${response.status})`);
+          }
+
+          const svgMarkup = await response.text();
+          const svgBlob = new Blob([svgMarkup], { type: "image/svg+xml" });
+          const svgFile = new File([svgBlob], `${preset.id}.svg`, {
+            type: "image/svg+xml",
+          });
+          const previewUrl = URL.createObjectURL(svgFile);
+
+          setTabs((prev) =>
+            prev.map((tab, i) => {
+              if (i !== activeTabIndex) return tab;
+              const layerIdx = tab.activeLayerIndex;
+              const newLayers = tab.layers.map((layer, li) => {
+                if (li !== layerIdx) return layer;
+                if (layer.isLocked) return layer;
+                if (layer.designImageSource === "element" && layer.designImagePreview) {
+                  URL.revokeObjectURL(layer.designImagePreview);
+                }
+
+                return {
+                  ...layer,
+                  name: preset.label,
+                  hasOwnDesign: true,
+                  designImageSource: "element" as const,
+                  designImageFile: svgFile,
+                  designImagePreview: previewUrl,
+                  designImageTransform: getDefaultTransform(
+                    tab.productType,
+                    layer.designPosition,
+                    tab.knifeOrientation,
+                  ),
+                  curveAmount: preset.suggestedCurve ?? layer.curveAmount,
+                };
+              });
+
+              return {
+                ...tab,
+                layers: newLayers,
+              };
+            }),
+          );
+
+          addToast(`${preset.label} graphic added`, "success");
+          setActiveTool("elements");
+          return;
+        } catch (error) {
+          console.error("Failed to load element graphic", error);
+          addToast("Could not load this graphic element right now.", "error");
+        }
+      }
+
+      if (preset.value) {
+        updateActiveLayer({
+          text: preset.value,
+          hasOwnDesign: false,
+          curveAmount: preset.suggestedCurve ?? activeLayer.curveAmount,
+        });
+        setActiveTool("text");
+        setTextSidebarView("effects");
+      }
+    },
+    [
+      activeLayer.curveAmount,
+      activeLayer.isLocked,
+      activeLayer.textColor,
+      activeTabIndex,
+      addToast,
+      updateActiveLayer,
+    ],
+  );
 
   const updateLayerText = useCallback(
     (layerIndex: number, text: string) => {
@@ -2300,7 +3356,11 @@ const Editor: React.FC = () => {
           return {
             ...tab,
             layers: tab.layers.map((layer, li) =>
-              li === layerIndex ? { ...layer, text } : layer,
+              li === layerIndex
+                ? layer.isLocked
+                  ? layer
+                  : { ...layer, text }
+                : layer,
             ),
           };
         }),
@@ -2564,7 +3624,7 @@ const Editor: React.FC = () => {
           console.warn("Failed to immediately save uploaded font", error);
         });
         applyFontChoice(nextName);
-        addToast(`Uploaded font \"${nextName}\"`, "success");
+        addToast(`Uploaded font "${nextName}"`, "success");
       } catch (error) {
         console.error("Failed to upload custom font", error);
         addToast("Could not upload this font file.", "error");
@@ -2596,6 +3656,9 @@ const Editor: React.FC = () => {
             }
 
             return {
+              name: layer.name,
+              isLocked: layer.isLocked,
+              isVisible: layer.isVisible,
               text: layer.text,
               font: layer.font,
               fontSize: layer.fontSize,
@@ -2605,10 +3668,16 @@ const Editor: React.FC = () => {
               textAlign: layer.textAlign,
               textColor: layer.textColor,
               textEffect: layer.textEffect,
+              outlineWidth: layer.outlineWidth,
+              shadowDepth: layer.shadowDepth,
+              shadowBlur: layer.shadowBlur,
+              engravingStyle: layer.engravingStyle,
+              curveAmount: layer.curveAmount,
               letterSpacing: layer.letterSpacing,
               designPosition: layer.designPosition,
               textPosition: layer.textPosition,
               hasOwnDesign: layer.hasOwnDesign,
+              designImageSource: layer.designImageSource ?? null,
               designImagePreview: preview,
               designImageTransform: layer.designImageTransform,
               premadeFont: layer.premadeFont,
@@ -2693,6 +3762,9 @@ const Editor: React.FC = () => {
 
                 return {
                   id: crypto.randomUUID(),
+                  name: layer.name || `Layer ${layerIndex + 1}`,
+                  isLocked: layer.isLocked === true,
+                  isVisible: layer.isVisible !== false,
                   text: layer.text,
                   font: layer.font,
                   fontSize: layer.fontSize,
@@ -2702,10 +3774,16 @@ const Editor: React.FC = () => {
                   textAlign: layer.textAlign,
                   textColor: layer.textColor,
                   textEffect: layer.textEffect,
+                  outlineWidth: layer.outlineWidth ?? 1,
+                  shadowDepth: layer.shadowDepth ?? 2,
+                  shadowBlur: layer.shadowBlur ?? 1.8,
+                  engravingStyle: layer.engravingStyle ?? "soft",
+                  curveAmount: layer.curveAmount ?? 0,
                   letterSpacing: layer.letterSpacing,
                   designPosition: layer.designPosition,
                   textPosition: layer.textPosition,
                   hasOwnDesign: layer.hasOwnDesign,
+                  designImageSource: layer.designImageSource ?? null,
                   designImageFile: reconstructedFile,
                   designImagePreview: reconstructedFile
                     ? URL.createObjectURL(reconstructedFile)
@@ -3097,6 +4175,112 @@ const Editor: React.FC = () => {
     [activeTabIndex],
   );
 
+  const moveLayer = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+          if (toIndex < 0 || toIndex >= tab.layers.length) return tab;
+
+          const nextLayers = [...tab.layers];
+          const [moved] = nextLayers.splice(fromIndex, 1);
+          nextLayers.splice(toIndex, 0, moved);
+
+          let nextActiveIndex = tab.activeLayerIndex;
+          if (tab.activeLayerIndex === fromIndex) {
+            nextActiveIndex = toIndex;
+          } else if (fromIndex < tab.activeLayerIndex && tab.activeLayerIndex <= toIndex) {
+            nextActiveIndex -= 1;
+          } else if (toIndex <= tab.activeLayerIndex && tab.activeLayerIndex < fromIndex) {
+            nextActiveIndex += 1;
+          }
+
+          return {
+            ...tab,
+            layers: nextLayers,
+            activeLayerIndex: nextActiveIndex,
+          };
+        }),
+      );
+    },
+    [activeTabIndex],
+  );
+
+  const renameLayer = useCallback(
+    (layerIndex: number, value: string) => {
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+          const nextLayers = tab.layers.map((layer, li) =>
+            li === layerIndex ? { ...layer, name: value } : layer,
+          );
+          return {
+            ...tab,
+            layers: nextLayers,
+          };
+        }),
+      );
+    },
+    [activeTabIndex],
+  );
+
+  const toggleLayerVisibility = useCallback(
+    (layerIndex: number) => {
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+          const visibleCount = tab.layers.filter((layer) => layer.isVisible !== false).length;
+          const nextLayers = tab.layers.map((layer, li) =>
+            li === layerIndex
+              ? {
+                  ...layer,
+                  isVisible:
+                    layer.isVisible === false
+                      ? true
+                      : visibleCount <= 1
+                        ? true
+                        : false,
+                }
+              : layer,
+          );
+
+          const currentActive = nextLayers[tab.activeLayerIndex];
+          const nextActiveIndex =
+            currentActive && currentActive.isVisible !== false
+              ? tab.activeLayerIndex
+              : Math.max(0, nextLayers.findIndex((layer) => layer.isVisible !== false));
+
+          return {
+            ...tab,
+            layers: nextLayers,
+            activeLayerIndex: nextActiveIndex < 0 ? tab.activeLayerIndex : nextActiveIndex,
+          };
+        }),
+      );
+    },
+    [activeTabIndex],
+  );
+
+  const toggleLayerLock = useCallback(
+    (layerIndex: number) => {
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+          const nextLayers = tab.layers.map((layer, li) =>
+            li === layerIndex
+              ? { ...layer, isLocked: layer.isLocked === true ? false : true }
+              : layer,
+          );
+          return {
+            ...tab,
+            layers: nextLayers,
+          };
+        }),
+      );
+    },
+    [activeTabIndex],
+  );
+
   // ---- /Layer management ----
 
   const isValid = useMemo(() => {
@@ -3116,11 +4300,13 @@ const Editor: React.FC = () => {
           const layerIdx = tab.activeLayerIndex;
           const newLayers = tab.layers.map((layer, li) => {
             if (li !== layerIdx) return layer;
+            if (layer.isLocked) return layer;
             if (layer.designImagePreview)
               URL.revokeObjectURL(layer.designImagePreview);
             return {
               ...layer,
               hasOwnDesign: true,
+              designImageSource: "upload" as const,
               designImageFile: file,
               designImagePreview: url,
               designImageTransform: getDefaultTransform(
@@ -3144,6 +4330,7 @@ const Editor: React.FC = () => {
         const layerIdx = tab.activeLayerIndex;
         const newLayers = tab.layers.map((layer, li) => {
           if (li !== layerIdx) return layer;
+            if (layer.isLocked) return layer;
           if (layer.designImagePreview)
             URL.revokeObjectURL(layer.designImagePreview);
           return {
@@ -3151,6 +4338,7 @@ const Editor: React.FC = () => {
             designImageFile: null,
             designImagePreview: null,
             designImageTransform: null,
+            designImageSource: null,
           };
         });
         return { ...tab, layers: newLayers };
@@ -3194,11 +4382,17 @@ const Editor: React.FC = () => {
               textAlign?: "left" | "center" | "right";
               textColor?: string;
               textEffect?: "none" | "shadow" | "outline" | "engraving";
+              outlineWidth?: number;
+              shadowDepth?: number;
+              shadowBlur?: number;
+              engravingStyle?: "soft" | "deep" | "stamped";
+              curveAmount?: number;
               letterSpacing?: number;
               designPosition?: DesignPosition;
               textPosition?: { x: number; y: number } | null;
               designImage?: string | null;
               hasOwnDesign?: boolean;
+              designImageSource?: "upload" | "element" | null;
               premadeFont?: string;
               imageTransform?: ImageTransform | null;
             }>;
@@ -3227,10 +4421,16 @@ const Editor: React.FC = () => {
                 textAlign: layer.textAlign ?? "center",
                 textColor: layer.textColor ?? "#ffffff",
                 textEffect: layer.textEffect ?? "engraving",
+                outlineWidth: layer.outlineWidth ?? 1,
+                shadowDepth: layer.shadowDepth ?? 2,
+                shadowBlur: layer.shadowBlur ?? 1.8,
+                engravingStyle: layer.engravingStyle ?? "soft",
+                curveAmount: layer.curveAmount ?? 0,
                 letterSpacing: layer.letterSpacing ?? 0,
                 designPosition: layer.designPosition ?? "center",
                 textPosition: layer.textPosition ?? null,
                 hasOwnDesign: layer.hasOwnDesign ?? false,
+                designImageSource: layer.designImageSource ?? null,
                 designImageFile: null,
                 designImagePreview: layer.designImage ?? null,
                 designImageTransform: layer.imageTransform ?? null,
@@ -3290,6 +4490,7 @@ const Editor: React.FC = () => {
                   ? await fileToDataUrl(layer.designImageFile)
                   : null,
               hasOwnDesign: layer.hasOwnDesign,
+              designImageSource: layer.designImageSource ?? null,
               premadeFont: layer.premadeFont,
               imageTransform: layer.designImageTransform,
             })),
@@ -3427,6 +4628,7 @@ const Editor: React.FC = () => {
                 ? await fileToDataUrl(layer.designImageFile)
                 : null,
             hasOwnDesign: layer.hasOwnDesign,
+            designImageSource: layer.designImageSource ?? null,
             premadeFont: layer.premadeFont,
             imageTransform: layer.designImageTransform,
           })),
@@ -3564,22 +4766,49 @@ const Editor: React.FC = () => {
     setShowSaveDialog(true);
   }, [user, isValid, designName, activeEditorProduct?.label, shapeConfig.label, addToast]);
 
+  const closeMobileTools = () => setIsMobileToolsOpen(false);
+
   return (
     <div className="flex h-screen flex-col bg-background text-foreground overflow-hidden">
       <Header />
-      <div className="flex flex-1 min-h-0">
+      <div className="relative flex flex-1 min-h-0">
+        {isMobileToolsOpen && (
+          <button
+            type="button"
+            aria-label="Close tools panel"
+            onClick={closeMobileTools}
+            className="fixed inset-0 z-30 bg-black/40 backdrop-blur-[1px] lg:hidden"
+          />
+        )}
+
         {/* LEFT SIDEBAR */}
-        <aside className={`${sidebarWidthClass} flex-shrink-0 border-r border-border bg-white dark:bg-card/70 flex flex-col`}>
+        <aside
+          className={[
+            "fixed inset-y-0 left-0 z-40 w-[88vw] max-w-[420px] flex-shrink-0 border-r border-border bg-white dark:bg-card/90 flex flex-col transition-transform duration-200 lg:static lg:z-auto lg:max-w-none",
+            sidebarWidthClass,
+            isMobileToolsOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
+          ].join(" ")}
+        >
           {/* Header */}
           <div className="h-[110px] px-4 pt-4 pb-3 border-b border-border">
-            <button
-              type="button"
-              onClick={() => navigate(-1)}
-              className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors group mb-2"
-            >
-              <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
-              Back to product
-            </button>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => navigate(-1)}
+                className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors group"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
+                Back to product
+              </button>
+              <button
+                type="button"
+                aria-label="Close tools"
+                onClick={closeMobileTools}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border text-muted-foreground hover:text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800 lg:hidden"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
             <h2 className="text-sm font-bold text-foreground">
               Customize {activeEditorProduct?.label || shapeConfig.label}
             </h2>
@@ -3589,6 +4818,76 @@ const Editor: React.FC = () => {
           </div>
 
           <div className="flex flex-1 flex-col min-h-0">
+
+          <div className="relative px-4 py-2 border-b border-border bg-zinc-50/50 dark:bg-zinc-900/25">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                ref={historyToggleRef}
+                type="button"
+                onClick={() => setIsHistoryExpanded((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-foreground hover:text-violet-500"
+                title={isHistoryExpanded ? "Collapse history" : "Expand history"}
+              >
+                History
+                <span className="rounded-full bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                  {historyPast.length}
+                </span>
+                <ChevronDown className={["h-3 w-3 transition-transform", isHistoryExpanded ? "rotate-180" : ""].join(" ")} />
+              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handleUndoHistory}
+                  disabled={historyPast.length === 0}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-border px-2 text-[11px] text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                  title="Undo (Ctrl/Cmd + Z)"
+                >
+                  <Undo2 className="h-3 w-3" />
+                  Undo
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRedoHistory}
+                  disabled={historyFuture.length === 0}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-border px-2 text-[11px] text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                  title="Redo (Ctrl/Cmd + Y or Shift + Z)"
+                >
+                  <Redo2 className="h-3 w-3" />
+                  Redo
+                </button>
+              </div>
+            </div>
+
+            {isHistoryExpanded && (
+              <div
+                ref={historyPopoverRef}
+                className="absolute left-4 right-4 top-[calc(100%+0.3rem)] z-50 rounded-lg border border-border bg-background/95 shadow-xl backdrop-blur"
+              >
+                {recentHistoryEntries.length > 0 ? (
+                  <div className="p-2">
+                    <p className="mb-1 text-[10px] text-muted-foreground">
+                      Click an item to restore that point.
+                    </p>
+                    <div className="max-h-44 overflow-y-auto space-y-1 pr-1">
+                      {recentHistoryEntries.map(({ entry, index }) => (
+                        <button
+                          key={`${entry.label}-${index}`}
+                          type="button"
+                          onClick={() => jumpToHistoryEntry(index)}
+                          className="w-full rounded px-2 py-1 text-left text-[10px] text-muted-foreground hover:bg-zinc-100 hover:text-foreground dark:hover:bg-zinc-800"
+                          title={`Restore: ${entry.label}`}
+                        >
+                          {entry.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="px-2 py-2 text-[10px] text-muted-foreground">No edits yet.</p>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Tab Bar */}
           <div className="px-4 pt-2.5 pb-0 border-b border-border">
@@ -3782,50 +5081,116 @@ const Editor: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Layer pills */}
-                <div className="flex flex-wrap gap-1.5">
+                <div className="space-y-1.5">
                   {activeTab.layers.map((layer, li) => {
                     const isActiveLayer = li === activeTab.activeLayerIndex;
+                    const layerName = layer.name?.trim() || `Layer ${li + 1}`;
+                    const isLayerLocked = layer.isLocked === true;
+                    const isLayerVisible = layer.isVisible !== false;
                     return (
                       <div
                         key={layer.id}
                         className={[
-                          "group flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer border transition-all",
+                          "group flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left text-[11px] font-medium transition-all",
                           isActiveLayer
                             ? "bg-violet-600 border-violet-600 text-white"
-                            : "border-border text-muted-foreground hover:border-violet-400 hover:text-foreground",
+                            : "border-border text-foreground hover:border-violet-400 hover:text-foreground",
+                          !isLayerVisible ? "opacity-60" : "",
                         ].join(" ")}
-                        onClick={() =>
-                          updateActiveTab({ activeLayerIndex: li })
-                        }
                       >
-                        <span>Layer {li + 1}</span>
-                        {(layer.text || layer.designImagePreview) && (
-                          <span
-                            className={
-                              isActiveLayer
-                                ? "text-violet-200"
-                                : "text-violet-500"
-                            }
-                          >
-                            �
-                          </span>
-                        )}
-                        {activeTab.layers.length > 1 && (
+                        <button
+                          type="button"
+                          className="flex-1 truncate text-left"
+                          onClick={() => updateActiveTab({ activeLayerIndex: li })}
+                          title={`Select ${layerName}`}
+                          aria-label={`Select ${layerName}`}
+                        >
+                          {layerName}
+                        </button>
+                        <div className="flex items-center gap-1">
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              removeLayer(li);
+                              toggleLayerVisibility(li);
                             }}
-                            className="opacity-0 group-hover:opacity-100 transition-opacity ml-0.5 hover:text-red-400"
+                            className="inline-flex h-5 w-5 items-center justify-center rounded border border-current/20"
+                            title={isLayerVisible ? "Hide layer" : "Show layer"}
                           >
-                            <X className="h-2.5 w-2.5" />
+                            {isLayerVisible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
                           </button>
-                        )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleLayerLock(li);
+                            }}
+                            className="inline-flex h-5 w-5 items-center justify-center rounded border border-current/20"
+                            title={isLayerLocked ? "Unlock layer" : "Lock layer"}
+                          >
+                            {isLayerLocked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              moveLayer(li, li - 1);
+                            }}
+                            disabled={li === 0}
+                            className="inline-flex h-5 w-5 items-center justify-center rounded border border-current/20 disabled:opacity-40 disabled:cursor-not-allowed"
+                            title="Move layer up"
+                          >
+                            <ChevronUp className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              moveLayer(li, li + 1);
+                            }}
+                            disabled={li === activeTab.layers.length - 1}
+                            className="inline-flex h-5 w-5 items-center justify-center rounded border border-current/20 disabled:opacity-40 disabled:cursor-not-allowed"
+                            title="Move layer down"
+                          >
+                            <ChevronDown className="h-3 w-3" />
+                          </button>
+                          {activeTab.layers.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                removeLayer(li);
+                              }}
+                              className="inline-flex h-5 w-5 items-center justify-center rounded border border-current/20 hover:text-red-300"
+                              title="Delete layer"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
+                </div>
+
+                <div className="space-y-1 pt-1">
+                  <p className="text-[10px] font-medium text-muted-foreground">Active layer name</p>
+                  <Input
+                    type="text"
+                    value={activeLayerDisplayName}
+                    onChange={(e) =>
+                      renameLayer(activeTab.activeLayerIndex, e.target.value)
+                    }
+                    disabled={activeLayerLocked}
+                    className="h-9 text-sm"
+                    title="Active layer name"
+                    aria-label="Active layer name"
+                  />
+                  {activeLayerLocked && (
+                    <p className="text-[10px] text-amber-600 dark:text-amber-400">
+                      Active layer is locked. Unlock it to edit content.
+                    </p>
+                  )}
                 </div>
 
                 {activeTab.layers.length > 1 && (
@@ -3911,6 +5276,33 @@ const Editor: React.FC = () => {
 
                   {textSidebarView === "default" && (
                     <div className="space-y-3">
+                      <div className="space-y-2">
+                        <p className="text-[10px] font-semibold text-foreground">Text placement</p>
+                        <p className="text-[10px] text-muted-foreground">
+                          Choose where your text or uploaded design appears on the product.
+                        </p>
+                        <div className="flex gap-1.5">
+                          {shapePositions.map((pos) => {
+                            const isSelected = activeLayer.designPosition === pos.id;
+                            return (
+                              <button
+                                key={`text-panel-${pos.id}`}
+                                type="button"
+                                onClick={() => setPlacementForActiveLayerGroup(pos)}
+                                className={[
+                                  "flex-1 rounded-lg border py-2 px-2 text-center text-xs font-medium transition-all",
+                                  isSelected
+                                    ? "border-zinc-900 dark:border-white bg-zinc-900 dark:bg-white text-white dark:text-zinc-900"
+                                    : "border-border text-muted-foreground hover:border-zinc-400 hover:text-foreground",
+                                ].join(" ")}
+                              >
+                                {pos.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
                       <div className="grid grid-cols-2 gap-2">
                         <Input
                           type="text"
@@ -3987,18 +5379,26 @@ const Editor: React.FC = () => {
                             >
                               <div className="rounded-md border border-border/70 bg-white dark:bg-zinc-900/50 px-2.5 py-2">
                                 <p
-                                  className={[
-                                    "leading-tight text-foreground",
-                                    getCombinationPreviewClass(combo.id, "headline"),
-                                  ].join(" ")}
+                                  className="leading-tight text-foreground"
+                                  style={{
+                                    fontFamily: getFontStack(combo.headline.font),
+                                    fontWeight: combo.headline.fontWeight,
+                                    fontStyle: combo.headline.fontStyle,
+                                    fontSize: `${Math.max(18, Math.round(combo.headline.fontSize * 0.78))}px`,
+                                    letterSpacing: `${Math.max(0, combo.headline.letterSpacing * 0.9)}px`,
+                                  }}
                                 >
                                   {headlineText}
                                 </p>
                                 <p
-                                  className={[
-                                    "mt-1 leading-tight text-muted-foreground",
-                                    getCombinationPreviewClass(combo.id, "subline"),
-                                  ].join(" ")}
+                                  className="mt-1 leading-tight text-muted-foreground"
+                                  style={{
+                                    fontFamily: getFontStack(combo.subline.font),
+                                    fontWeight: combo.subline.fontWeight,
+                                    fontStyle: combo.subline.fontStyle,
+                                    fontSize: `${Math.max(11, Math.round(combo.subline.fontSize * 0.9))}px`,
+                                    letterSpacing: `${Math.max(0, combo.subline.letterSpacing * 0.9)}px`,
+                                  }}
                                 >
                                   {sublineText}
                                 </p>
@@ -4092,7 +5492,18 @@ const Editor: React.FC = () => {
                                   className="w-full text-left px-3 py-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-800/50"
                                   title={`Select ${font.label}`}
                                 >
-                                  <p className="text-sm font-medium text-foreground">{font.label}</p>
+                                  <p
+                                    className="text-base font-semibold text-foreground"
+                                    style={{ fontFamily: getFontStack(font.value) }}
+                                  >
+                                    {font.label}
+                                  </p>
+                                  <p
+                                    className="text-xs text-muted-foreground"
+                                    style={{ fontFamily: getFontStack(font.value) }}
+                                  >
+                                    {fontPanelPreviewText}
+                                  </p>
                                 </button>
                               ))}
                             </div>
@@ -4110,7 +5521,18 @@ const Editor: React.FC = () => {
                                 className="w-full text-left px-3 py-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-800/50"
                                 title={`Select ${font.label}`}
                               >
-                                <p className="text-sm font-medium text-foreground">{font.label}</p>
+                                <p
+                                  className="text-base font-semibold text-foreground"
+                                  style={{ fontFamily: getFontStack(font.value) }}
+                                >
+                                  {font.label}
+                                </p>
+                                <p
+                                  className="text-xs text-muted-foreground"
+                                  style={{ fontFamily: getFontStack(font.value) }}
+                                >
+                                  {fontPanelPreviewText}
+                                </p>
                               </button>
                             ))}
                           </div>
@@ -4152,6 +5574,142 @@ const Editor: React.FC = () => {
                           </button>
                         ))}
                       </div>
+
+                      <div className="rounded-md border border-border px-2 py-2 space-y-1.5">
+                        <p className="text-[10px] font-semibold text-foreground">Curved text tool</p>
+                        <div className="grid grid-cols-3 gap-1">
+                          <button
+                            type="button"
+                            onClick={() => updateActiveLayer({ curveAmount: 0 })}
+                            className={[
+                              "rounded border py-1 text-[10px] font-medium",
+                              Math.abs(activeLayer.curveAmount) < 5
+                                ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
+                                : "border-border text-muted-foreground hover:text-foreground",
+                            ].join(" ")}
+                          >
+                            Off
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateActiveLayer({ curveAmount: 70 })}
+                            className={[
+                              "rounded border py-1 text-[10px] font-medium",
+                              activeLayer.curveAmount >= 5
+                                ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
+                                : "border-border text-muted-foreground hover:text-foreground",
+                            ].join(" ")}
+                          >
+                            Arc Up
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateActiveLayer({ curveAmount: -70 })}
+                            className={[
+                              "rounded border py-1 text-[10px] font-medium",
+                              activeLayer.curveAmount <= -5
+                                ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
+                                : "border-border text-muted-foreground hover:text-foreground",
+                            ].join(" ")}
+                          >
+                            Arc Down
+                          </button>
+                        </div>
+                        <label htmlFor="curve-amount" className="block text-[9px] text-muted-foreground">
+                          Curve amount: {Math.round(activeLayer.curveAmount)}
+                        </label>
+                        <input
+                          id="curve-amount"
+                          type="range"
+                          min={-120}
+                          max={120}
+                          step={2}
+                          value={activeLayer.curveAmount}
+                          onChange={(e) => updateActiveLayer({ curveAmount: Number(e.target.value) })}
+                          className="w-full h-3"
+                          title="Curve amount"
+                        />
+                      </div>
+
+                      {activeLayer.textEffect === "outline" && (
+                        <div className="rounded-md border border-border px-2 py-1">
+                          <label htmlFor="outline-width" className="block text-[9px] text-muted-foreground">
+                            Outline thickness: {activeLayer.outlineWidth.toFixed(1)}
+                          </label>
+                          <input
+                            id="outline-width"
+                            type="range"
+                            min={0.4}
+                            max={4}
+                            step={0.1}
+                            value={activeLayer.outlineWidth}
+                            onChange={(e) => updateActiveLayer({ outlineWidth: Number(e.target.value) })}
+                            className="w-full h-3"
+                            title="Outline thickness"
+                          />
+                        </div>
+                      )}
+
+                      {activeLayer.textEffect === "shadow" && (
+                        <div className="rounded-md border border-border px-2 py-1 space-y-1.5">
+                          <div>
+                            <label htmlFor="shadow-depth" className="block text-[9px] text-muted-foreground">
+                              Shadow depth: {activeLayer.shadowDepth.toFixed(1)}
+                            </label>
+                            <input
+                              id="shadow-depth"
+                              type="range"
+                              min={0}
+                              max={8}
+                              step={0.2}
+                              value={activeLayer.shadowDepth}
+                              onChange={(e) => updateActiveLayer({ shadowDepth: Number(e.target.value) })}
+                              className="w-full h-3"
+                              title="Shadow depth"
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor="shadow-blur" className="block text-[9px] text-muted-foreground">
+                              Shadow blur: {activeLayer.shadowBlur.toFixed(1)}
+                            </label>
+                            <input
+                              id="shadow-blur"
+                              type="range"
+                              min={0}
+                              max={8}
+                              step={0.2}
+                              value={activeLayer.shadowBlur}
+                              onChange={(e) => updateActiveLayer({ shadowBlur: Number(e.target.value) })}
+                              className="w-full h-3"
+                              title="Shadow blur"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {activeLayer.textEffect === "engraving" && (
+                        <div className="rounded-md border border-border px-2 py-2 space-y-1.5">
+                          <p className="text-[10px] font-medium text-muted-foreground">Engrave depth style</p>
+                          <div className="grid grid-cols-3 gap-1">
+                            {(["soft", "deep", "stamped"] as const).map((style) => (
+                              <button
+                                key={style}
+                                type="button"
+                                onClick={() => updateActiveLayer({ engravingStyle: style })}
+                                className={[
+                                  "rounded border py-1 text-[10px] font-medium",
+                                  activeLayer.engravingStyle === style
+                                    ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
+                                    : "border-border text-muted-foreground hover:text-foreground",
+                                ].join(" ")}
+                              >
+                                {style}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                       <div className="rounded-md border border-border px-2 py-1">
                         <label htmlFor="letter-spacing" className="block text-[9px] text-muted-foreground">
                           Letter spacing
@@ -4178,31 +5736,112 @@ const Editor: React.FC = () => {
               {activeTool === "elements" && (
               <Section
                 icon={<MapPin className="h-3.5 w-3.5" />}
-                title="Text Placement"
+                title="Element Library"
               >
-                <div className="space-y-2">
-                  <p className="text-[10px] text-muted-foreground">
-                    Choose where your text or uploaded design appears on the product.
-                  </p>
-                  <div className="flex gap-1.5">
-                  {shapePositions.map((pos) => {
-                    const isSelected = activeLayer.designPosition === pos.id;
-                    return (
+                                    <div className="space-y-1.5">
+                      <p className="text-[10px] font-medium text-muted-foreground">Element placement</p>
+                      <div className="flex gap-1.5">
+                        {shapePositions.map((pos) => {
+                          const isSelected = activeLayer.designPosition === pos.id;
+                          return (
+                            <button
+                              key={`element-pos-${pos.id}`}
+                              type="button"
+                              onClick={() => setElementPlacementForActiveLayer(pos)}
+                              className={[
+                                "flex-1 rounded-lg border py-2 px-2 text-center text-xs font-medium transition-all",
+                                isSelected
+                                  ? "border-zinc-900 dark:border-white bg-zinc-900 dark:bg-white text-white dark:text-zinc-900"
+                                  : "border-border text-muted-foreground hover:border-zinc-400 hover:text-foreground",
+                              ].join(" ")}
+                            >
+                              {pos.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                <div className="space-y-3">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[10px] font-semibold text-foreground">Library</p>
+                      {(activeLayer.text.trim().length > 0 || activeLayer.designImagePreview) && (
+                        <button
+                          type="button"
+                          onClick={clearActiveLayerContent}
+                          disabled={activeLayerLocked}
+                          className="inline-flex h-6 items-center gap-1 rounded border border-border px-2 text-[10px] text-muted-foreground hover:text-foreground disabled:opacity-50 disabled:cursor-not-allowed"
+                          title="Clear active layer content"
+                        >
+                          <X className="h-3 w-3" />
+                          Remove
+                        </button>
+                      )}
+                    </div>
+
+
+
+                    <div className="flex gap-1.5">
+                      {(Object.keys(ELEMENT_CATEGORY_LABELS) as ElementCategory[]).map((category) => (
+                        <button
+                          key={category}
+                          type="button"
+                          onClick={() => setSelectedElementCategory(category)}
+                          className={[
+                            "flex-1 rounded-lg border py-2 px-2 text-center text-xs font-medium transition-all",
+                            selectedElementCategory === category
+                              ? "border-zinc-900 dark:border-white bg-zinc-900 dark:bg-white text-white dark:text-zinc-900"
+                              : "border-border text-muted-foreground hover:border-zinc-400 hover:text-foreground",
+                          ].join(" ")}
+                        >
+                          {ELEMENT_CATEGORY_LABELS[category]}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
-                        key={pos.id}
                         type="button"
-                        onClick={() => setPlacementForActiveLayerGroup(pos)}
-                        className={[
-                          "flex-1 rounded-lg border py-2 px-2 text-center text-xs font-medium transition-all",
-                          isSelected
-                            ? "border-zinc-900 dark:border-white bg-zinc-900 dark:bg-white text-white dark:text-zinc-900"
-                            : "border-border text-muted-foreground hover:border-zinc-400 hover:text-foreground",
-                        ].join(" ")}
+                        onClick={clearActiveLayerContent}
+                        disabled={activeLayerLocked || (activeLayer.text.trim().length === 0 && !activeLayer.designImagePreview)}
+                        className="rounded-lg border border-border px-2 py-2 transition-all hover:border-zinc-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                        title="None / clear content"
                       >
-                        {pos.label}
+                        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-dashed border-border/80 bg-zinc-50/50 dark:bg-zinc-900/40">
+                          <X className="h-5 w-5 text-muted-foreground" />
+                        </div>
                       </button>
-                    );
-                  })}
+                      {filteredElementPresets.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            void applyElementPreset(preset);
+                          }}
+                          disabled={activeLayerLocked}
+                          className="rounded-lg border border-border px-2 py-2 transition-all hover:border-zinc-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                          title={`Insert ${preset.label}`}
+                        >
+                          {preset.iconifyIcon ? (
+                            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-border/80 bg-zinc-50 dark:bg-zinc-900/50">
+                              <img
+                                src={buildIconifySvgUrl(preset.iconifyIcon, "#d4d4d8")}
+                                alt={`${preset.label} graphic`}
+                                title={preset.label}
+                                className="h-7 w-7 object-contain"
+                              />
+                            </div>
+                          ) : (
+                            <p
+                              className="text-sm font-semibold text-foreground leading-tight text-center"
+                              style={{ fontFamily: getFontStack(activeLayer.font) }}
+                            >
+                              {preset.value}
+                            </p>
+                          )}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </Section>
@@ -4229,7 +5868,7 @@ const Editor: React.FC = () => {
                         handleImageUpload(e.target.files?.[0] ?? null)
                       }
                     />
-                    {activeLayer.designImagePreview ? (
+                    {activeLayer.designImagePreview && activeLayer.designImageSource === "upload" ? (
                       <div className="space-y-2">
                         <div className="relative rounded-lg overflow-hidden border border-border">
                           <img
@@ -4363,7 +6002,7 @@ const Editor: React.FC = () => {
                 ? "Selected product is currently out of stock."
                 : editorReachedCartLimit
                   ? `Per-order limit reached. You already have ${editorCurrentCartQuantity} in cart (max ${editorMaxQuantity}).`
-                  : `Allowed now: ${editorMinQuantity} to ${editorEffectiveMaxQuantity} (${editorRemainingAddableQuantity} remaining).`}
+                  : `Order range: ${editorMinQuantity}-${editorEffectiveMaxQuantity}`}
             </p>
             <Button
               onClick={openSaveDialog}
@@ -4408,43 +6047,125 @@ const Editor: React.FC = () => {
           aria-label="Resize tools panel"
           title="Drag to resize tools panel"
           onMouseDown={handleSidebarResizeStart}
-          className="group relative w-2 flex-shrink-0 cursor-col-resize bg-transparent"
+          className="group relative hidden w-2 flex-shrink-0 cursor-col-resize bg-transparent lg:block"
         >
           <span className="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-px bg-border/70 group-hover:bg-zinc-500 transition-colors" />
         </button>
 
         {/* MAIN CONTENT - Product Preview */}
         <section className="flex flex-1 flex-col min-w-0 bg-zinc-50 dark:bg-zinc-900/30">
-          <div className="h-[110px] px-8 pt-4 pb-3 border-b border-border/70">
+          <div className="h-[110px] px-4 sm:px-6 lg:px-8 pt-4 pb-3 border-b border-border/70">
             <div className="flex h-full items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 overflow-x-auto scrollbar-hide">
-                <p className="text-xs font-semibold text-muted-foreground shrink-0">Available Products:</p>
-                <div className="inline-flex rounded-lg border border-border bg-background p-1">
-                  {availableEditorProducts.length === 0 ? (
-                    <span className="px-3 py-1.5 text-xs text-muted-foreground whitespace-nowrap">
-                      No customizable products are active.
-                    </span>
-                  ) : (
-                    availableEditorProducts.map((item) => {
-                      const isSelected =
-                        item.productId !== null &&
-                        item.productId === selectedEditorProductId;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => handleEditorProductSelect(item)}
-                          className={[
-                            "rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap",
-                            isSelected
-                              ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
-                              : "text-muted-foreground hover:text-foreground",
-                          ].join(" ")}
-                        >
-                          {item.label}
-                        </button>
-                      );
-                    })
+              <div className="flex min-w-0 items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIsMobileToolsOpen(true)}
+                  className="inline-flex h-8 items-center rounded-lg border border-border px-2.5 text-xs font-medium text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800 lg:hidden"
+                >
+                  Tools
+                </button>
+                <div className="relative min-w-0 w-full max-w-[360px]" ref={productPickerRef}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!hasAvailableEditorProducts) return;
+                      setIsProductPickerOpen((prev) => !prev);
+                    }}
+                    disabled={!hasAvailableEditorProducts}
+                    className="flex h-10 w-full items-center justify-between rounded-lg border border-border bg-background px-3 text-left disabled:opacity-60 disabled:cursor-not-allowed"
+                    title="Select customizable product"
+                  >
+                    <div className="min-w-0 pr-2 text-xs">
+                      <span className="font-semibold uppercase tracking-wide text-muted-foreground">
+                        Products:
+                      </span>{" "}
+                      <span className="font-medium text-foreground truncate align-middle inline-block max-w-[180px] sm:max-w-[220px]">
+                        {activeEditorProduct?.label || "No customizable products are active"}
+                      </span>
+                    </div>
+                    <div className="ml-2 flex items-center gap-1.5">
+                      <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                        {availableEditorProducts.length}
+                      </span>
+                      <ChevronDown
+                        className={[
+                          "h-4 w-4 text-muted-foreground transition-transform",
+                          isProductPickerOpen ? "rotate-180" : "",
+                        ].join(" ")}
+                      />
+                    </div>
+                  </button>
+
+                  {isProductPickerOpen && hasAvailableEditorProducts && (
+                    <div className="absolute left-0 right-0 top-[calc(100%+0.4rem)] z-40 rounded-xl border border-border bg-background shadow-xl">
+                      <div className="border-b border-border p-2">
+                        <Input
+                          value={productSearch}
+                          onChange={(e) => setProductSearch(e.target.value)}
+                          placeholder="Search product"
+                          className="h-8 text-xs"
+                          aria-label="Search available products"
+                          title="Search available products"
+                        />
+                      </div>
+                      <div className="max-h-60 overflow-y-auto p-1.5">
+                        {filteredEditorProducts.length === 0 ? (
+                          <p className="rounded-md border border-dashed border-border px-3 py-4 text-xs text-muted-foreground">
+                            No products match your search.
+                          </p>
+                        ) : (
+                          filteredEditorProducts.map((item) => {
+                            const isSelected =
+                              item.productId !== null &&
+                              item.productId === selectedEditorProductId;
+
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => handleEditorProductSelect(item)}
+                                className={[
+                                  "mb-1 w-full rounded-lg border px-3 py-2 text-left transition-colors",
+                                  isSelected
+                                    ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
+                                    : "border-border hover:border-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-900/40",
+                                ].join(" ")}
+                                title={`Select ${item.label}`}
+                              >
+                                <div className="flex items-center justify-between gap-3">
+                                  <div className="min-w-0">
+                                    <p className="truncate text-xs font-semibold">{item.label}</p>
+                                    <p
+                                      className={[
+                                        "truncate text-[10px]",
+                                        isSelected ? "text-zinc-200 dark:text-zinc-600" : "text-muted-foreground",
+                                      ].join(" ")}
+                                    >
+                                      {item.categorySlug}
+                                    </p>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    {item.inStock === false && (
+                                      <span
+                                        className={[
+                                          "rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                                          isSelected
+                                            ? "bg-zinc-700 text-zinc-100 dark:bg-zinc-300 dark:text-zinc-900"
+                                            : "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300",
+                                        ].join(" ")}
+                                      >
+                                        Out of stock
+                                      </span>
+                                    )}
+                                    {isSelected && <Check className="h-3.5 w-3.5" />}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
                   )}
                 </div>
               </div>
@@ -4724,7 +6445,7 @@ const Editor: React.FC = () => {
               </div>
             )}
 
-            <div className="flex flex-1 items-center justify-center p-8 pt-4">
+            <div className="flex flex-1 items-center justify-center p-4 sm:p-6 lg:p-8 pt-4">
               <div className="w-full max-w-2xl">
                 {!hasAvailableEditorProducts ? (
                   <div className="rounded-2xl border border-dashed border-border bg-background/70 p-10 text-center">
@@ -4736,21 +6457,28 @@ const Editor: React.FC = () => {
                     </p>
                   </div>
                 ) : previewMode === "3d" && activeTab.productType === "chopping-board" ? (
-                  <ChoppingBoard3DPreview layers={activeTab.layers} />
+                  <ChoppingBoard3DPreview layers={visibleLayers} />
                 ) : (
                   <WoodProductPreview
                     productType={activeTab.productType}
                     productImageUrl={activeEditorProduct?.previewImageUrl}
                     knifeOrientation={activeTab.knifeOrientation}
-                    layers={activeTab.layers}
-                    activeLayerIndex={activeTab.activeLayerIndex}
-                    hideZoneBorders={activeTab.layers.some(
+                    layers={visibleLayers}
+                    activeLayerIndex={activeVisibleLayerIndex}
+                    hideZoneBorders={visibleLayers.some(
                       (l) => l.hasOwnDesign && !!l.designImagePreview,
                     )}
                     onImageTransformChange={handleImageTransformChange}
-                    onLayerSelect={(idx) =>
-                      updateActiveTab({ activeLayerIndex: idx })
-                    }
+                    onLayerSelect={(idx) => {
+                      const selected = visibleLayers[idx];
+                      if (!selected) return;
+                      const originalIndex = activeTab.layers.findIndex(
+                        (layer) => layer.id === selected.id,
+                      );
+                      if (originalIndex >= 0) {
+                        updateActiveTab({ activeLayerIndex: originalIndex });
+                      }
+                    }}
                   />
                 )}
               </div>

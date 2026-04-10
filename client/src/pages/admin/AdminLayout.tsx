@@ -503,6 +503,14 @@ export function AdminLayout() {
               stock_quantity: desiredStock,
               is_available: desiredStock > 0,
             });
+          } else if (variants.length === 0 && desiredStock > 0) {
+            await api.post("/variants/", {
+              product: Number(productId),
+              attributes: {},
+              stock_quantity: desiredStock,
+              price_adjustment: 0,
+              is_available: desiredStock > 0,
+            });
           }
         } catch (stockSyncError) {
           // Keep product update successful even if stock sync fails.
