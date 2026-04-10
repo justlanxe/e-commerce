@@ -19,6 +19,7 @@ from .emails import (
 from users.models import UserProfile
 import logging
 import os
+import re
 import uuid
 
 logger = logging.getLogger(__name__)
@@ -516,6 +517,22 @@ def get_user_profile(request):
                 profile.photo_url = str(photo_url)
                 profile.save(update_fields=['photo_url', 'updated_at'])
 
+            phone_number = request.data.get('phone_number', request.data.get('phoneNumber'))
+            if phone_number is not None:
+                normalized_phone = str(phone_number).strip()
+                if normalized_phone and not re.match(r'^\+63\d{10}$', normalized_phone):
+                    return Response(
+                        {
+                            'phone_number': [
+                                'Enter a valid PH phone number in +63 format (e.g., +639171234567).'
+                            ]
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if profile.phone_number != normalized_phone:
+                    profile.phone_number = normalized_phone
+                    profile.save(update_fields=['phone_number', 'updated_at'])
+
             if 'uploaded_fonts' in request.data:
                 normalized_fonts = _normalize_uploaded_fonts(request.data.get('uploaded_fonts'))
                 profile.uploaded_fonts = normalized_fonts
@@ -526,6 +543,7 @@ def get_user_profile(request):
             return Response({
                 'message': 'Profile updated successfully',
                 'user': serializer.data,
+                'phone_number': profile.phone_number,
                 'photo_url': profile.photo_url,
                 'avatar_url': profile.photo_url,
                 'uploaded_fonts': profile.uploaded_fonts,
@@ -925,9 +943,16 @@ def admin_user_detail(request, user_id):
         phone_number = payload.get('phoneNumber')
         avatar = payload.get('avatar')
         profile_updated = False
-        if phone_number is not None and profile.phone_number != str(phone_number):
-            profile.phone_number = str(phone_number)
-            profile_updated = True
+        if phone_number is not None:
+            normalized_phone = str(phone_number).strip()
+            if normalized_phone and not re.match(r'^\+63\d{10}$', normalized_phone):
+                return Response(
+                    {'error': 'Phone number must be in PH +63 format (e.g., +639171234567).'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if profile.phone_number != normalized_phone:
+                profile.phone_number = normalized_phone
+                profile_updated = True
         if avatar is not None and profile.photo_url != str(avatar):
             profile.photo_url = str(avatar)
             profile_updated = True

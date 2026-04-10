@@ -22,6 +22,13 @@ import {
   getBarangays,
   isNCR,
 } from "../services/psgc";
+import {
+  formatPhilippinePhoneDisplay,
+  isValidPhilippineE164Phone,
+  PHONE_PH_DISPLAY_MAX_LENGTH,
+  PHONE_PH_ERROR,
+  toPhilippineE164Phone,
+} from "../lib/phoneValidation";
 
 type BillingInfo = {
   firstName: string;
@@ -59,7 +66,6 @@ type AddressMode = "saved" | "custom";
 type AddressLabel = "home" | "work" | "office" | "other";
 
 const ZIP_CODE_REGEX = /^\d{4}$/;
-const PH_PHONE_PATTERN = /^09\d{9}$/;
 const ADDRESS_LABEL_OPTIONS: Array<{ value: AddressLabel; label: string }> = [
   { value: "home", label: "Home" },
   { value: "work", label: "Work" },
@@ -69,32 +75,6 @@ const ADDRESS_LABEL_OPTIONS: Array<{ value: AddressLabel; label: string }> = [
 const FORM_CONTROL_CLASS =
   "w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-colors disabled:opacity-60";
 const HELPER_TEXT_WRAPPER_CLASS = "mt-1 min-h-[1rem]";
-
-const normalizePhilippinePhone = (input: string): string | null => {
-  const digits = input.replace(/\D/g, "");
-  if (/^09\d{9}$/.test(digits)) {
-    return `+63${digits.slice(1)}`;
-  }
-  return null;
-};
-
-const toLocalPhilippinePhone = (input: string): string => {
-  const digits = input.replace(/\D/g, "");
-
-  if (/^09\d{9}$/.test(digits)) {
-    return digits;
-  }
-
-  if (/^639\d{9}$/.test(digits)) {
-    return `0${digits.slice(2)}`;
-  }
-
-  if (/^9\d{9}$/.test(digits)) {
-    return `0${digits}`;
-  }
-
-  return digits.slice(0, 11);
-};
 
 const getProvinceByName = (
   provinceName: string,
@@ -111,6 +91,14 @@ const getProvinceByName = (
   }
 
   return undefined;
+};
+
+const splitFullName = (fullName: string): { firstName: string; lastName: string } => {
+  const parts = String(fullName || "").trim().split(/\s+/).filter(Boolean);
+  return {
+    firstName: parts[0] || "",
+    lastName: parts.slice(1).join(" "),
+  };
 };
 
 const Checkout: React.FC = () => {
@@ -151,6 +139,9 @@ const Checkout: React.FC = () => {
     null,
   );
   const [savedAddresses, setSavedAddresses] = useState<UserAddress[]>([]);
+  const [primaryProfilePhone, setPrimaryProfilePhone] = useState("");
+  const [primaryProfileFirstName, setPrimaryProfileFirstName] = useState("");
+  const [primaryProfileLastName, setPrimaryProfileLastName] = useState("");
   const [addressMode, setAddressMode] = useState<AddressMode>("custom");
   const [customAddressLabel, setCustomAddressLabel] = useState<AddressLabel>("other");
   const [addressLoading, setAddressLoading] = useState(true);
@@ -385,15 +376,17 @@ const Checkout: React.FC = () => {
   useEffect(() => {
     const applyAddressToBilling = (address: UserAddress) => {
       const nameParts = address.recipient_name.trim().split(/\s+/);
-      const firstName = nameParts[0] || "";
-      const lastName = nameParts.slice(1).join(" ") || "";
+      const addressFirstName = nameParts[0] || "";
+      const addressLastName = nameParts.slice(1).join(" ") || "";
+      const addressPhone = toPhilippineE164Phone(address.phone || "");
+      const fallbackPhone = toPhilippineE164Phone(primaryProfilePhone || "");
 
       setBillingInfo((prev) => ({
         ...prev,
-        firstName,
-        lastName,
+        firstName: primaryProfileFirstName || addressFirstName || prev.firstName,
+        lastName: primaryProfileLastName || addressLastName || prev.lastName,
         email: userEmail || prev.email,
-        phone: toLocalPhilippinePhone(address.phone || prev.phone),
+        phone: fallbackPhone || addressPhone || prev.phone,
         address: address.street_address || prev.address,
         barangay: address.barangay || prev.barangay,
         city: address.city || prev.city,
@@ -404,8 +397,31 @@ const Checkout: React.FC = () => {
     };
 
     const loadDefaultAddress = async () => {
+      let resolvedPrimaryPhone = toPhilippineE164Phone(primaryProfilePhone || "");
+      let resolvedPrimaryFirstName = primaryProfileFirstName;
+      let resolvedPrimaryLastName = primaryProfileLastName;
+
       try {
         setAddressLoading(true);
+        const profile = (await apiService.getUserProfile()) as {
+          phone_number?: string;
+          user?: {
+            first_name?: string;
+            last_name?: string;
+          };
+        };
+
+        const fromDisplayName = splitFullName(user?.displayName || "");
+        resolvedPrimaryFirstName =
+          String(profile?.user?.first_name || "").trim() || fromDisplayName.firstName;
+        resolvedPrimaryLastName =
+          String(profile?.user?.last_name || "").trim() || fromDisplayName.lastName;
+        resolvedPrimaryPhone = toPhilippineE164Phone(profile?.phone_number || "");
+
+        setPrimaryProfileFirstName(resolvedPrimaryFirstName);
+        setPrimaryProfileLastName(resolvedPrimaryLastName);
+        setPrimaryProfilePhone(resolvedPrimaryPhone);
+
         const addresses = await apiService.addresses.getAll();
         setSavedAddresses(addresses);
         const defaultAddr = addresses.find((a) => a.is_default) || addresses[0];
@@ -420,7 +436,10 @@ const Checkout: React.FC = () => {
           // No saved address — still pre-fill email
           setBillingInfo((prev) => ({
             ...prev,
+            firstName: resolvedPrimaryFirstName || prev.firstName,
+            lastName: resolvedPrimaryLastName || prev.lastName,
             email: userEmail || prev.email,
+            phone: resolvedPrimaryPhone || prev.phone,
           }));
         }
       } catch (error) {
@@ -430,7 +449,10 @@ const Checkout: React.FC = () => {
         // Still pre-fill email even if address fetch fails
         setBillingInfo((prev) => ({
           ...prev,
+          firstName: resolvedPrimaryFirstName || prev.firstName,
+          lastName: resolvedPrimaryLastName || prev.lastName,
           email: userEmail || prev.email,
+          phone: resolvedPrimaryPhone || prev.phone,
         }));
       } finally {
         setAddressLoading(false);
@@ -442,7 +464,14 @@ const Checkout: React.FC = () => {
     } else {
       setAddressLoading(false);
     }
-  }, [userEmail, userId]);
+  }, [
+    primaryProfileFirstName,
+    primaryProfileLastName,
+    primaryProfilePhone,
+    user?.displayName,
+    userEmail,
+    userId,
+  ]);
 
   const checkoutItems = cartItems.filter(
     (item) =>
@@ -478,17 +507,20 @@ const Checkout: React.FC = () => {
     }
 
     const nameParts = selectedAddress.recipient_name.trim().split(/\s+/);
-    const firstName = nameParts[0] || "";
-    const lastName = nameParts.slice(1).join(" ") || "";
+    const addressFirstName = nameParts[0] || "";
+    const addressLastName = nameParts.slice(1).join(" ") || "";
 
     setAddressMode("saved");
     setSelectedAddressId(selectedAddress.id);
 
     setBillingInfo((prev) => ({
       ...prev,
-      firstName,
-      lastName,
-      phone: toLocalPhilippinePhone(selectedAddress.phone || prev.phone),
+      firstName: primaryProfileFirstName || addressFirstName || prev.firstName,
+      lastName: primaryProfileLastName || addressLastName || prev.lastName,
+      phone:
+        toPhilippineE164Phone(primaryProfilePhone || "") ||
+        toPhilippineE164Phone(selectedAddress.phone || "") ||
+        prev.phone,
       address: selectedAddress.street_address || prev.address,
       barangay: selectedAddress.barangay || prev.barangay,
       city: selectedAddress.city || prev.city,
@@ -525,7 +557,7 @@ const Checkout: React.FC = () => {
 
     setBillingInfo((prev) => {
       if (name === "phone") {
-        const sanitizedPhone = value.replace(/\D/g, "").slice(0, 11);
+        const sanitizedPhone = toPhilippineE164Phone(value);
         return {
           ...prev,
           phone: sanitizedPhone,
@@ -587,13 +619,11 @@ const Checkout: React.FC = () => {
       errors.lastName = "Last name must contain letters only (no numbers).";
     }
 
-    if (!PH_PHONE_PATTERN.test(billingInfo.phone.trim())) {
-      errors.phone = "Phone number must be exactly 11 digits (09XXXXXXXXX).";
-    }
-
-    const normalizedPhone = normalizePhilippinePhone(billingInfo.phone.trim());
+    const normalizedPhone = toPhilippineE164Phone(billingInfo.phone.trim());
     if (!normalizedPhone) {
-      errors.phone = "Phone number must be a valid Philippine mobile number.";
+      errors.phone = PHONE_PH_ERROR;
+    } else if (!isValidPhilippineE164Phone(normalizedPhone)) {
+      errors.phone = PHONE_PH_ERROR;
     }
 
     const selectedProvince = getProvinceByName(billingInfo.province, provinceOptions);
@@ -637,7 +667,9 @@ const Checkout: React.FC = () => {
     e.preventDefault();
 
     const normalizedPhone =
-      addressMode === "custom" ? validateBillingInfo() : normalizePhilippinePhone(billingInfo.phone.trim());
+      addressMode === "custom"
+        ? validateBillingInfo()
+        : toPhilippineE164Phone(billingInfo.phone.trim());
     if (!normalizedPhone) {
       addToast("Please correct the highlighted checkout fields.", "error");
       return;
@@ -1080,15 +1112,14 @@ const Checkout: React.FC = () => {
                           type="tel"
                           name="phone"
                           required
-                          value={billingInfo.phone}
+                          value={formatPhilippinePhoneDisplay(billingInfo.phone)}
                           onChange={handleInputChange}
                           disabled={isUsingSavedAddress}
-                          inputMode="numeric"
-                          maxLength={11}
-                          pattern="[0-9]{11}"
-                          title="Phone number must be exactly 11 digits (09XXXXXXXXX)"
+                          inputMode="tel"
+                          maxLength={PHONE_PH_DISPLAY_MAX_LENGTH}
+                          title="Phone number must be in PH +63 format"
                           className={FORM_CONTROL_CLASS}
-                          placeholder="09XXXXXXXXX"
+                          placeholder="+63 917 1234 567"
                         />
                         <div className={HELPER_TEXT_WRAPPER_CLASS}>
                           {fieldErrors.phone && (
