@@ -306,6 +306,25 @@ function transformAdminProduct(
         resolveBackendAssetUrl(typeof img === "string" ? img : img.url || img)
       )
     : [];
+
+  const variantStockTotal = Array.isArray(backendProduct.variants)
+    ? backendProduct.variants.reduce(
+        (sum: number, variant: Record<string, unknown>) =>
+          sum + (typeof variant.stock_quantity === "number"
+            ? variant.stock_quantity
+            : typeof variant.stock_quantity === "string"
+              ? parseInt(variant.stock_quantity, 10) || 0
+              : 0),
+        0,
+      )
+    : 0;
+
+  const normalizedTotalStock =
+    typeof backendProduct.total_stock === "number"
+      ? backendProduct.total_stock
+      : typeof backendProduct.total_stock === "string"
+        ? parseInt(backendProduct.total_stock, 10)
+        : variantStockTotal;
   
   return {
     id: String(backendProduct.id),
@@ -313,7 +332,9 @@ function transformAdminProduct(
     description: backendProduct.description || "",
     category: backendProduct.category_name || "other",
     price: parseFloat(backendProduct.base_price || backendProduct.price || 0),
-    stock: backendProduct.total_stock || 0,
+    stock: Number.isFinite(normalizedTotalStock)
+      ? Math.max(0, normalizedTotalStock)
+      : 0,
     image:
       resolveBackendAssetUrl(backendProduct.image_url) ||
       (images.length > 0 ? images[0] : ""),
