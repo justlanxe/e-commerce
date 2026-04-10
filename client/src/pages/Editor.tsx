@@ -1373,7 +1373,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
 
         {renderShape()}
 
-        {/* Design zones clipped to shape — hidden when image uploaded */}
+        {/* Design zones clipped to shape ï¿½ hidden when image uploaded */}
         {!hideZoneBorders && (
           <g clipPath="url(#board-clip)">
             {positions.map((pos) => {
@@ -1482,7 +1482,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
           </g>
         )}
 
-        {/* All design images — clipped to product shape, rendered bottom to top */}
+        {/* All design images ï¿½ clipped to product shape, rendered bottom to top */}
         <g clipPath="url(#board-clip)">
           {layers.map((layer, idx) => {
             const layerPos = positions.find(
@@ -1565,7 +1565,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
           })}
         </g>
 
-        {/* Transform handles — above all layers, not clipped */}
+        {/* Transform handles ï¿½ above all layers, not clipped */}
         {renderTransformOverlay()}
 
         {/* Text for all layers */}
@@ -3057,7 +3057,7 @@ const Editor: React.FC = () => {
       prev.map((tab, i) => {
         if (i !== activeTabIndex) return tab;
         // Restriction: only allow adding another layer if it shares the same design signature (same type)
-        // We allow adding a blank layer — the user fills it in; mismatch is caught at save/checkout
+        // We allow adding a blank layer ï¿½ the user fills it in; mismatch is caught at save/checkout
         const pos =
           getProductPositions(tab.productType, tab.knifeOrientation)[0]?.id ?? "center";
         const newLayer = createNewLayer(pos as DesignPosition);
@@ -3808,7 +3808,7 @@ const Editor: React.FC = () => {
                                 : "text-violet-500"
                             }
                           >
-                            •
+                            ï¿½
                           </span>
                         )}
                         {activeTab.layers.length > 1 && (

@@ -519,40 +519,27 @@ const Product: React.FC = () => {
       )
     : [];
 
-  const previewMatchingVariants = (product?.variants || []).filter((variant) =>
-    attributeDefinitions.every((attr) => {
-      const selectedValue = selectedAttributes[attr.name];
-      if (!selectedValue) return true;
-      return (variant.attributes || {})[attr.name] === selectedValue;
-    }),
-  );
-
   // Prefer a purchasable variant when multiple variants match the same selection.
   const selectedVariant =
     matchingVariants.find(
       (variant) => variant.is_available && variant.stock_quantity > 0,
     ) || matchingVariants[0];
-  const galleryVariant =
-    selectedVariant ||
-    previewMatchingVariants.find(
-      (variant) => variant.is_available && variant.stock_quantity > 0,
-    ) ||
-    previewMatchingVariants[0];
 
-  const selectedVariantImage = galleryVariant?.image_url?.trim() || "";
-  const selectedVariantGallery = (galleryVariant?.image_urls || [])
+  const shouldUseVariantGallery = hasCompleteAttributeSelection && Boolean(selectedVariant);
+  const selectedVariantImage = selectedVariant?.image_url?.trim() || "";
+  const selectedVariantGallery = (selectedVariant?.image_urls || [])
     .map((url) => String(url || "").trim())
     .filter(Boolean);
   const activeGallery =
-    selectedVariantGallery.length > 0
+    shouldUseVariantGallery && selectedVariantGallery.length > 0
       ? selectedVariantGallery
-      : selectedVariantImage
+      : shouldUseVariantGallery && selectedVariantImage
         ? [selectedVariantImage]
         : productImages;
 
   useEffect(() => {
     setSelectedImageIndex(0);
-  }, [galleryVariant?.id]);
+  }, [shouldUseVariantGallery, selectedVariant?.id]);
 
   const displayPrice = selectedVariant?.price ?? product?.price ?? 0;
   const displayStock =
