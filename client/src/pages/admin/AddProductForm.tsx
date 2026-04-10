@@ -1,5 +1,6 @@
-import { useState, useEffect, type FormEvent } from "react";
+import { useState, useEffect, type ChangeEvent, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import { Package } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
@@ -33,6 +34,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
   });
 
   const [imageUrls, setImageUrls] = useState<string[]>([""]);
+  const [uploadingImages, setUploadingImages] = useState(false);
 
   // Fetch categories from backend
   useEffect(() => {
@@ -98,6 +100,59 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
       setImageUrls(imageUrls.filter((_, i) => i !== index));
     } else {
       setImageUrls([""]);
+    }
+  };
+
+  const handleImageFileSelection = async (
+    event: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+
+    if (files.length === 0) {
+      return;
+    }
+
+    setUploadingImages(true);
+    try {
+      const uploadResults = await Promise.allSettled(
+        files.map(async (file) => {
+          const response = await apiService.uploadProductImage(file);
+          return String(response.image_url || "").trim();
+        }),
+      );
+
+      const uploadedUrls = uploadResults
+        .filter((result): result is PromiseFulfilledResult<string> =>
+          result.status === "fulfilled",
+        )
+        .map((result) => result.value)
+        .filter(Boolean);
+
+      const failedCount = uploadResults.filter(
+        (result) => result.status === "rejected",
+      ).length;
+
+      if (uploadedUrls.length > 0) {
+        setImageUrls((prev) => {
+          const existing = prev.map((url) => url.trim()).filter(Boolean);
+          const merged = Array.from(new Set([...existing, ...uploadedUrls]));
+          return merged.length > 0 ? merged : [""];
+        });
+        addToast(
+          `${uploadedUrls.length} image(s) uploaded successfully.`,
+          "success",
+        );
+      }
+
+      if (failedCount > 0) {
+        addToast(`${failedCount} image(s) failed to upload.`, "error");
+      }
+    } catch (uploadError) {
+      console.error("Failed to upload product images:", uploadError);
+      addToast("Failed to upload image files.", "error");
+    } finally {
+      setUploadingImages(false);
     }
   };
 
@@ -220,16 +275,11 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-10">
+    <div className="space-y-6">
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <p className="text-sm uppercase tracking-wide text-muted-foreground">
-            Catalog
-          </p>
-          <h1 className="text-2xl font-semibold text-foreground">
-            Add New Product
-          </h1>
-          <p className="text-muted-foreground text-sm">
+          <h1 className="text-3xl font-bold text-foreground">Add Product</h1>
+          <p className="text-muted-foreground">
             Create a product and attach images.
           </p>
         </div>
@@ -237,25 +287,35 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
           <Button variant="outline" onClick={() => navigate("/admin/products")}>
             View all products
           </Button>
-          <Button variant="ghost" onClick={() => navigate("/")}>
-            Back to site
-          </Button>
         </div>
       </div>
 
       {error ? (
-        <div className="mt-6 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-destructive">
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-destructive">
           {error}
         </div>
       ) : null}
       {success ? (
-        <div className="mt-6 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-emerald-700">
+        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-emerald-700">
           Product created successfully!
         </div>
       ) : null}
 
-      <form onSubmit={handleSubmit} className="mt-8 space-y-8">
-        <section className="rounded-xl border border-border/60 bg-card shadow-sm">
+      <section className="bg-card/95 backdrop-blur-md rounded-2xl border border-border/50 shadow-xl overflow-hidden">
+        <div className="p-8 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
+          <div className="space-y-2">
+            <h2 className="text-2xl font-bold text-foreground flex items-center gap-3">
+              <Package className="w-6 h-6 text-primary" />
+              Add Product Management
+            </h2>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Create and configure product details, pricing, and media.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-8">
+          <section className="rounded-xl border border-border/60 bg-card shadow-sm">
           <div className="border-b border-border/60 px-6 py-4">
             <h2 className="text-lg font-semibold">Product Information</h2>
             <p className="text-sm text-muted-foreground">
@@ -386,7 +446,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
           </div>
         </section>
 
-        <section className="rounded-xl border border-border/60 bg-card shadow-sm">
+          <section className="rounded-xl border border-border/60 bg-card shadow-sm">
           <div className="border-b border-border/60 px-6 py-4">
             <h2 className="text-lg font-semibold">Images</h2>
             <p className="text-sm text-muted-foreground">
@@ -428,34 +488,51 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
             ))}
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
-                Add as many URLs as you need; drag order is based on entry
-                order.
+                Add images by URL or choose files from your computer.
               </p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={addImageUrl}
-              >
-                + Add image
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={addImageUrl}
+                >
+                  + Add image URL
+                </Button>
+                <label className="inline-flex">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(event) => {
+                      void handleImageFileSelection(event);
+                    }}
+                    disabled={uploadingImages || loading}
+                  />
+                  <span className="inline-flex h-9 cursor-pointer items-center rounded-md border border-input bg-background px-3 text-sm font-medium text-foreground shadow-sm transition-colors hover:bg-muted">
+                    {uploadingImages ? "Uploading..." : "Choose file(s)"}
+                  </span>
+                </label>
+              </div>
             </div>
           </div>
         </section>
 
-        <div className="flex flex-col gap-3 border-t border-border/60 pt-6 sm:flex-row sm:items-center sm:justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => navigate("/admin/products")}
-          >
-            Cancel
-          </Button>
-          <Button type="submit" disabled={loading} className="w-full sm:w-auto">
-            {loading ? "Creating..." : "Create product"}
-          </Button>
-        </div>
-      </form>
+          <div className="flex flex-col gap-3 border-t border-border/60 pt-6 sm:flex-row sm:items-center sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => navigate("/admin/products")}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={loading} className="w-full sm:w-auto">
+              {loading ? "Creating..." : "Create product"}
+            </Button>
+          </div>
+        </form>
+      </section>
     </div>
   );
 };

@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { type ChangeEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Edit2, Plus, Save, Trash2, X } from "lucide-react";
+import { Copy, Edit2, Package, Plus, Save, Trash2, X } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
 import { useToast } from "../../context/ToastContext";
-import api from "../../services/api";
+import api, { apiService } from "../../services/api";
 import type { Product } from "../../types/admin";
 
 interface AddVariantFormProps {
@@ -15,13 +15,14 @@ interface AddVariantFormProps {
 interface VariantAttribute {
   name: string;
   values: string[];
-  inputValue: string;
 }
 
 interface VariantItem {
   id: number;
   sku: string;
   attributes: Record<string, string>;
+  image_url?: string;
+  image_urls?: string[];
   price_adjustment: number;
   stock_quantity: number;
   is_available: boolean;
@@ -36,6 +37,41 @@ const buildVariantKey = (attributes: Record<string, string>) =>
     .map(([key, value]) => `${key}:${value}`)
     .join("|");
 
+const dedupeFiles = (files: File[]) => {
+  const seen = new Set<string>();
+  return files.filter((file) => {
+    const key = `${file.name}-${file.size}-${file.lastModified}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+};
+
+const normalizeImageUrls = (urls: Array<string | undefined | null>) =>
+  Array.from(
+    new Set(urls.map((url) => String(url || "").trim()).filter(Boolean)),
+  );
+
+const getVariantImageUrls = (variant: VariantItem) => {
+  const gallery = normalizeImageUrls(variant.image_urls || []);
+  if (gallery.length > 0) {
+    return gallery;
+  }
+
+  const fallback = String(variant.image_url || "").trim();
+  return fallback ? [fallback] : [];
+};
+
+const toPersistedVariantAttributes = (attributes: VariantAttribute[]) =>
+  attributes
+    .map((attr) => ({
+      name: attr.name.trim(),
+      values: normalizeAttributeValues(attr.values),
+    }))
+    .filter((attr) => attr.name && attr.values.length > 0);
+
 export default function AddVariantForm({ products }: AddVariantFormProps) {
   const navigate = useNavigate();
   const { addToast } = useToast();
@@ -44,6 +80,9 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
   const [error, setError] = useState<string | null>(null);
 
   const [variantAttributes, setVariantAttributes] = useState<VariantAttribute[]>([]);
+  const [savedAttributes, setSavedAttributes] = useState<
+    Array<{ name: string; values: string[] }>
+  >([]);
   const [savingAttributes, setSavingAttributes] = useState(false);
 
   const [variants, setVariants] = useState<VariantItem[]>([]);
@@ -54,26 +93,36 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
   const [newVariantData, setNewVariantData] = useState<
     Partial<{
       attributes: Record<string, string>;
+      image_urls: string[];
       price_adjustment: number;
       stock_quantity: number;
       is_available: boolean;
     }>
   >({
     attributes: {},
+    image_urls: [],
     price_adjustment: 0,
     stock_quantity: 10,
     is_available: true,
   });
 
+  const [newVariantImageFiles, setNewVariantImageFiles] = useState<File[]>([]);
+  const [newVariantImagePreviews, setNewVariantImagePreviews] = useState<string[]>([]);
+  const [uploadingVariantImages, setUploadingVariantImages] = useState(false);
+
   const [editingVariantId, setEditingVariantId] = useState<number | null>(null);
   const [editVariantData, setEditVariantData] = useState<
     Partial<{
       attributes: Record<string, string>;
+      image_urls: string[];
       price_adjustment: number;
       stock_quantity: number;
       is_available: boolean;
     }>
   >({});
+  const [editVariantImageFiles, setEditVariantImageFiles] = useState<File[]>([]);
+  const [editVariantImagePreviews, setEditVariantImagePreviews] = useState<string[]>([]);
+  const [uploadingEditVariantImages, setUploadingEditVariantImages] = useState(false);
 
   const productOptions = useMemo(
     () =>
@@ -90,25 +139,21 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
   );
 
   const validAttributes = useMemo(
-    () =>
-      variantAttributes
-        .map((attr) => ({
-          name: attr.name.trim(),
-          values: normalizeAttributeValues(attr.values),
-        }))
-        .filter((attr) => attr.name && attr.values.length > 0),
+    () => toPersistedVariantAttributes(variantAttributes),
     [variantAttributes],
   );
 
-  useEffect(() => {
-    if (!selectedProductId && productOptions.length > 0) {
-      setSelectedProductId(productOptions[0].value);
-    }
-  }, [productOptions, selectedProductId]);
+  const hasUnsavedAttributeChanges = useMemo(
+    () => JSON.stringify(validAttributes) !== JSON.stringify(savedAttributes),
+    [validAttributes, savedAttributes],
+  );
+
+  const hasSelectedProduct = Boolean(selectedProductId);
 
   useEffect(() => {
     if (!selectedProduct) {
       setVariantAttributes([]);
+      setSavedAttributes([]);
       return;
     }
 
@@ -116,13 +161,20 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
       ? selectedProduct.variantAttributes
       : [];
 
-    setVariantAttributes(
-      productAttrs.map((attr) => ({
-        name: attr.name,
+    const normalizedSavedAttributes = productAttrs
+      .map((attr) => ({
+        name: String(attr.name || "").trim(),
         values: normalizeAttributeValues(attr.values || []),
-        inputValue: "",
+      }))
+      .filter((attr) => attr.name);
+
+    setVariantAttributes(
+      normalizedSavedAttributes.map((attr) => ({
+        name: attr.name,
+        values: attr.values,
       })),
     );
+    setSavedAttributes(normalizedSavedAttributes);
     setAddingVariant(false);
     setEditingVariantId(null);
     setError(null);
@@ -158,77 +210,60 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
     void fetchVariants();
   }, [selectedProductId]);
 
+  useEffect(() => {
+    const previews = newVariantImageFiles.map((file) => URL.createObjectURL(file));
+    setNewVariantImagePreviews(previews);
+
+    return () => {
+      previews.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [newVariantImageFiles]);
+
+  useEffect(() => {
+    const previews = editVariantImageFiles.map((file) => URL.createObjectURL(file));
+    setEditVariantImagePreviews(previews);
+
+    return () => {
+      previews.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [editVariantImageFiles]);
+
   const addAttribute = () => {
     setVariantAttributes((prev) => [
       ...prev,
-      { name: "", values: [], inputValue: "" },
+      { name: "", values: [""] },
     ]);
   };
 
-  const removeAttribute = (index: number) => {
-    setVariantAttributes((prev) => prev.filter((_, i) => i !== index));
-  };
+  const persistVariantAttributes = async (
+    attributes: VariantAttribute[],
+    options?: {
+      showSuccessToast?: boolean;
+      successMessage?: string;
+    },
+  ) => {
+    if (!selectedProductId) {
+      return;
+    }
 
-  const updateAttributeName = (index: number, name: string) => {
-    setVariantAttributes((prev) =>
-      prev.map((attr, i) => (i === index ? { ...attr, name } : attr)),
-    );
-  };
-
-  const updateAttributeInput = (index: number, inputValue: string) => {
-    setVariantAttributes((prev) =>
-      prev.map((attr, i) => (i === index ? { ...attr, inputValue } : attr)),
-    );
-  };
-
-  const addAttributeValue = (index: number) => {
-    setVariantAttributes((prev) =>
-      prev.map((attr, i) => {
-        if (i !== index) {
-          return attr;
-        }
-
-        const trimmed = attr.inputValue.trim();
-        if (!trimmed || attr.values.includes(trimmed)) {
-          return attr;
-        }
-
-        return {
-          ...attr,
-          values: [...attr.values, trimmed],
-          inputValue: "",
-        };
-      }),
-    );
-  };
-
-  const removeAttributeValue = (attributeIndex: number, valueIndex: number) => {
-    setVariantAttributes((prev) =>
-      prev.map((attr, i) =>
-        i === attributeIndex
-          ? { ...attr, values: attr.values.filter((_, vi) => vi !== valueIndex) }
-          : attr,
-      ),
-    );
-  };
-
-  const handleSaveAttributes = async () => {
     setError(null);
 
     try {
-      if (!selectedProductId) {
-        throw new Error("Please select a product first.");
-      }
-      if (validAttributes.length === 0) {
-        throw new Error("Add at least one attribute with values.");
-      }
-
       setSavingAttributes(true);
+      const nextValidAttributes = toPersistedVariantAttributes(attributes);
+
       await api.patch(`/products/${selectedProductId}/`, {
-        variant_attributes: validAttributes,
+        variant_attributes: nextValidAttributes,
       });
 
-      addToast("Variant attributes saved successfully", "success");
+      setSavedAttributes(nextValidAttributes);
+
+      if (options?.showSuccessToast ?? true) {
+        addToast(
+          options?.successMessage || "Variant attributes saved successfully",
+          "success",
+        );
+      }
     } catch (err: unknown) {
       console.error("Failed to save variant attributes:", err);
       const message =
@@ -240,19 +275,131 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
     }
   };
 
+  const removeAttribute = (index: number) => {
+    const nextAttributes = variantAttributes.filter((_, i) => i !== index);
+    setVariantAttributes(nextAttributes);
+
+    if (selectedProductId) {
+      void persistVariantAttributes(nextAttributes, { showSuccessToast: false });
+    }
+  };
+
+  const updateAttributeName = (index: number, name: string) => {
+    setVariantAttributes((prev) =>
+      prev.map((attr, i) => (i === index ? { ...attr, name } : attr)),
+    );
+  };
+
+  const updateAttributeValue = (
+    attributeIndex: number,
+    valueIndex: number,
+    value: string,
+  ) => {
+    setVariantAttributes((prev) =>
+      prev.map((attr, i) =>
+        i === attributeIndex
+          ? {
+              ...attr,
+              values: attr.values.map((existingValue, vi) =>
+                vi === valueIndex ? value : existingValue,
+              ),
+            }
+          : attr,
+      ),
+    );
+  };
+
+  const addAttributeValueInput = (index: number) => {
+    setVariantAttributes((prev) =>
+      prev.map((attr, i) => {
+        if (i !== index) {
+          return attr;
+        }
+        return {
+          ...attr,
+          values: [...attr.values, ""],
+        };
+      }),
+    );
+  };
+
+  const removeAttributeValue = (attributeIndex: number, valueIndex: number) => {
+    const nextAttributes = variantAttributes.map((attr, i) =>
+      i === attributeIndex
+        ? { ...attr, values: attr.values.filter((_, vi) => vi !== valueIndex) }
+        : attr,
+    );
+
+    setVariantAttributes(nextAttributes);
+
+    if (selectedProductId) {
+      void persistVariantAttributes(nextAttributes, { showSuccessToast: false });
+    }
+  };
+
+  const handleSaveAttributes = async () => {
+    if (!selectedProductId) {
+      setError("Please select a product first.");
+      addToast("Please select a product first.", "error");
+      return;
+    }
+
+    await persistVariantAttributes(variantAttributes, {
+      showSuccessToast: true,
+      successMessage: "Variant attributes saved successfully",
+    });
+  };
+
   const handleAddVariantClick = () => {
     setAddingVariant(true);
     setNewVariantData({
       attributes: {},
+      image_urls: [],
       price_adjustment: 0,
       stock_quantity: 10,
       is_available: true,
     });
+    setNewVariantImageFiles([]);
   };
 
   const handleCancelAddVariant = () => {
     setAddingVariant(false);
     setNewVariantData({});
+    setNewVariantImageFiles([]);
+  };
+
+  const handleVariantImageSelection = (
+    event: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const files = Array.from(event.target.files || []);
+    setNewVariantImageFiles((prev) => dedupeFiles([...prev, ...files]));
+    // Allow selecting the same file again after removing/re-adding.
+    event.target.value = "";
+  };
+
+  const handleRemoveNewVariantImage = (index: number) => {
+    setNewVariantData((prev) => {
+      const current = [...(prev.image_urls || [])];
+      return {
+        ...prev,
+        image_urls: current.filter((_, i) => i !== index),
+      };
+    });
+  };
+
+  const handleSetNewVariantPrimaryImage = (index: number) => {
+    setNewVariantData((prev) => {
+      const current = [...(prev.image_urls || [])];
+      if (index <= 0 || index >= current.length) {
+        return prev;
+      }
+      const [selected] = current.splice(index, 1);
+      current.unshift(selected);
+      return {
+        ...prev,
+        image_urls: current,
+      };
+    });
   };
 
   const handleSaveNewVariant = async () => {
@@ -260,7 +407,7 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
       return;
     }
 
-    const requiredAttributes = validAttributes;
+    const requiredAttributes = savedAttributes;
     const selectedAttributes = newVariantData.attributes || {};
 
     for (const attr of requiredAttributes) {
@@ -282,9 +429,46 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
 
     setSavingVariant(true);
     try {
+      const existingImageUrls = (newVariantData.image_urls || [])
+        .map((url) => String(url || "").trim())
+        .filter(Boolean);
+
+      let uploadedImageUrls: string[] = [];
+      if (newVariantImageFiles.length > 0) {
+        setUploadingVariantImages(true);
+        const uploadResults = await Promise.allSettled(
+          newVariantImageFiles.map(async (file) => {
+            const result = await apiService.uploadVariantImage(file);
+            return String(result.image_url || "").trim();
+          }),
+        );
+        uploadedImageUrls = uploadResults
+          .filter((result): result is PromiseFulfilledResult<string> =>
+            result.status === "fulfilled",
+          )
+          .map((result) => result.value)
+          .filter(Boolean);
+
+        const failedUploads = uploadResults.filter(
+          (result) => result.status === "rejected",
+        ).length;
+        if (failedUploads > 0) {
+          addToast(
+            `${failedUploads} image(s) failed to upload. Successful uploads were kept.`,
+            "error",
+          );
+        }
+      }
+
+      const finalImageUrls = Array.from(
+        new Set([...existingImageUrls, ...uploadedImageUrls]),
+      );
+
       const payload = {
         product: Number(selectedProductId),
         attributes: selectedAttributes,
+        image_url: finalImageUrls[0] || "",
+        image_urls: finalImageUrls,
         price_adjustment: newVariantData.price_adjustment ?? 0,
         stock_quantity: newVariantData.stock_quantity ?? 0,
         is_available: newVariantData.is_available ?? true,
@@ -300,6 +484,7 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
       console.error("Failed to add variant", err);
       addToast("Failed to add variant", "error");
     } finally {
+      setUploadingVariantImages(false);
       setSavingVariant(false);
     }
   };
@@ -308,22 +493,95 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
     setEditingVariantId(variant.id);
     setEditVariantData({
       attributes: { ...variant.attributes },
+      image_urls: getVariantImageUrls(variant),
       price_adjustment: variant.price_adjustment,
       stock_quantity: variant.stock_quantity,
       is_available: variant.is_available,
     });
+    setEditVariantImageFiles([]);
   };
 
   const handleCancelVariantEdit = () => {
     setEditingVariantId(null);
     setEditVariantData({});
+    setEditVariantImageFiles([]);
+  };
+
+  const handleEditVariantImageSelection = (
+    event: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const files = Array.from(event.target.files || []);
+    setEditVariantImageFiles((prev) => dedupeFiles([...prev, ...files]));
+    event.target.value = "";
+  };
+
+  const handleRemoveEditVariantImage = (index: number) => {
+    setEditVariantData((prev) => {
+      const current = [...(prev.image_urls || [])];
+      return {
+        ...prev,
+        image_urls: current.filter((_, i) => i !== index),
+      };
+    });
+  };
+
+  const handleSetEditVariantPrimaryImage = (index: number) => {
+    setEditVariantData((prev) => {
+      const current = [...(prev.image_urls || [])];
+      if (index <= 0 || index >= current.length) {
+        return prev;
+      }
+      const [selected] = current.splice(index, 1);
+      current.unshift(selected);
+      return {
+        ...prev,
+        image_urls: current,
+      };
+    });
   };
 
   const handleSaveVariantEdit = async (variantId: number) => {
     setSavingVariant(true);
     try {
+      const existingImageUrls = normalizeImageUrls(editVariantData.image_urls || []);
+      let uploadedImageUrls: string[] = [];
+
+      if (editVariantImageFiles.length > 0) {
+        setUploadingEditVariantImages(true);
+        const uploadResults = await Promise.allSettled(
+          editVariantImageFiles.map(async (file) => {
+            const result = await apiService.uploadVariantImage(file);
+            return String(result.image_url || "").trim();
+          }),
+        );
+
+        uploadedImageUrls = uploadResults
+          .filter((result): result is PromiseFulfilledResult<string> =>
+            result.status === "fulfilled",
+          )
+          .map((result) => result.value)
+          .filter(Boolean);
+
+        const failedUploads = uploadResults.filter(
+          (result) => result.status === "rejected",
+        ).length;
+        if (failedUploads > 0) {
+          addToast(
+            `${failedUploads} image(s) failed to upload while editing variant.`,
+            "error",
+          );
+        }
+      }
+
+      const finalImageUrls = normalizeImageUrls([
+        ...existingImageUrls,
+        ...uploadedImageUrls,
+      ]);
+
       const payload = {
         attributes: editVariantData.attributes || {},
+        image_url: finalImageUrls[0] || "",
+        image_urls: finalImageUrls,
         price_adjustment: editVariantData.price_adjustment ?? 0,
         stock_quantity: editVariantData.stock_quantity ?? 0,
         is_available: editVariantData.is_available ?? true,
@@ -341,6 +599,7 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
       console.error("Failed to update variant", err);
       addToast("Failed to update variant", "error");
     } finally {
+      setUploadingEditVariantImages(false);
       setSavingVariant(false);
     }
   };
@@ -359,15 +618,40 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
     }
   };
 
+  const handleDuplicateVariant = (variant: VariantItem) => {
+    const baseImageUrls = (variant.image_urls || [])
+      .map((url) => String(url || "").trim())
+      .filter(Boolean);
+    const mergedImageUrls =
+      baseImageUrls.length > 0
+        ? baseImageUrls
+        : variant.image_url
+          ? [String(variant.image_url).trim()]
+          : [];
+
+    setAddingVariant(true);
+    setEditingVariantId(null);
+    setNewVariantData({
+      attributes: { ...(variant.attributes || {}) },
+      image_urls: mergedImageUrls,
+      price_adjustment: variant.price_adjustment,
+      stock_quantity: variant.stock_quantity,
+      is_available: variant.is_available,
+    });
+    setNewVariantImageFiles([]);
+
+    addToast(
+      "Variant duplicated. Change attribute values before saving to avoid duplicates.",
+      "success",
+    );
+  };
+
   return (
-    <div className="max-w-5xl mx-auto px-4 py-10">
+    <div className="space-y-6">
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <p className="text-sm uppercase tracking-wide text-muted-foreground">
-            Catalog
-          </p>
-          <h1 className="text-2xl font-semibold text-foreground">Add Variant</h1>
-          <p className="text-muted-foreground text-sm">
+          <h1 className="text-3xl font-bold text-foreground">Add Variant</h1>
+          <p className="text-muted-foreground">
             Select product, save variant attributes, then add product variants.
           </p>
         </div>
@@ -375,19 +659,29 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
           <Button variant="outline" onClick={() => navigate("/admin/products")}>
             View all products
           </Button>
-          <Button variant="ghost" onClick={() => navigate("/")}>
-            Back to site
-          </Button>
         </div>
       </div>
 
       {error ? (
-        <div className="mt-6 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-destructive">
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-destructive">
           {error}
         </div>
       ) : null}
 
-      <div className="mt-8 space-y-8">
+      <section className="bg-card/95 backdrop-blur-md rounded-2xl border border-border/50 shadow-xl overflow-hidden">
+        <div className="p-8 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
+          <div className="space-y-2">
+            <h2 className="text-2xl font-bold text-foreground flex items-center gap-3">
+              <Package className="w-6 h-6 text-primary" />
+              Add Variant Management
+            </h2>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Configure variant attributes, inventory, pricing, and images.
+            </p>
+          </div>
+        </div>
+
+        <div className="p-6 space-y-8">
         <section className="rounded-xl border border-border/60 bg-card shadow-sm">
           <div className="border-b border-border/60 px-6 py-4">
             <h2 className="text-lg font-semibold">Select Product</h2>
@@ -396,34 +690,49 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
             </p>
           </div>
           <div className="grid gap-6 px-6 py-6 md:grid-cols-2">
-            <div className="space-y-2 md:col-span-2">
+            <div className="space-y-2 md:col-span-2 rounded-lg border border-primary/30 bg-primary/5 p-4">
               <label className="text-sm font-medium text-foreground">Product *</label>
               <Select
                 name="product"
                 value={selectedProductId}
                 onChange={(event) => setSelectedProductId(event.target.value)}
                 options={productOptions}
+                placeholder="Select a product first"
                 required
+                searchable
+                searchPlaceholder="Search by product name or SKU..."
+                emptyMessage="No product matches your search."
+                disabled={productOptions.length === 0}
+                className="h-11 border-primary/40"
               />
+              {!hasSelectedProduct ? (
+                <p className="text-xs text-amber-700">
+                  Select a product first to unlock variant attributes and variant creation.
+                </p>
+              ) : null}
             </div>
 
-            <div className="rounded-lg border border-border/60 bg-muted/40 p-4">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">
-                Saved Attributes
-              </p>
-              <p className="text-lg font-semibold text-foreground">
-                {validAttributes.length}
-              </p>
-            </div>
+            {hasSelectedProduct ? (
+              <>
+                <div className="rounded-lg border border-border/60 bg-muted/40 p-4">
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">
+                    Saved Attributes
+                  </p>
+                  <p className="text-lg font-semibold text-foreground">
+                    {savedAttributes.length}
+                  </p>
+                </div>
 
-            <div className="rounded-lg border border-border/60 bg-muted/40 p-4">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">
-                Product Variants
-              </p>
-              <p className="text-lg font-semibold text-foreground">
-                {variants.length}
-              </p>
-            </div>
+                <div className="rounded-lg border border-border/60 bg-muted/40 p-4">
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground mb-1">
+                    Product Variants
+                  </p>
+                  <p className="text-lg font-semibold text-foreground">
+                    {variants.length}
+                  </p>
+                </div>
+              </>
+            ) : null}
           </div>
         </section>
 
@@ -457,62 +766,67 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
                   key={attrIdx}
                   className="rounded-lg border border-border/60 bg-muted/20 p-4 space-y-3"
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="relative flex items-center gap-3 pr-10">
                     <Input
                       placeholder="Attribute name (e.g. Color, Size, Material)"
                       value={attr.name}
                       onChange={(event) =>
                         updateAttributeName(attrIdx, event.target.value)
                       }
-                      className="max-w-xs"
+                      className="max-w-xs font-semibold"
+                      disabled={!hasSelectedProduct}
                     />
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
+                      size="icon"
                       onClick={() => removeAttribute(attrIdx)}
-                      className="text-destructive hover:text-destructive"
+                      disabled={!hasSelectedProduct}
+                      className="absolute right-0 top-0 h-8 w-8 text-destructive hover:text-destructive"
+                      title="Remove attribute"
+                      aria-label="Remove attribute"
                     >
-                      Remove
+                      <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="space-y-2">
                     {attr.values.map((value, valueIdx) => (
-                      <span
-                        key={valueIdx}
-                        className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-3 py-1 text-xs font-medium text-foreground shadow-sm"
-                      >
-                        {value}
-                        <button
+                      <div key={valueIdx} className="flex items-center gap-2">
+                        <Input
+                          placeholder={`Value ${valueIdx + 1}`}
+                          value={value}
+                          onChange={(event) =>
+                            updateAttributeValue(attrIdx, valueIdx, event.target.value)
+                          }
+                          className="h-9 text-sm"
+                          disabled={!hasSelectedProduct}
+                        />
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="icon"
                           onClick={() => removeAttributeValue(attrIdx, valueIdx)}
-                          className="ml-1 text-muted-foreground hover:text-destructive"
+                          disabled={!hasSelectedProduct}
+                          className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                          title="Remove value input"
+                          aria-label="Remove value input"
                         >
-                          x
-                        </button>
-                      </span>
+                          <X className="h-4 w-4" />
+                        </Button>
+                      </div>
                     ))}
 
-                    <form
-                      className="flex items-center gap-1"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        addAttributeValue(attrIdx);
-                      }}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => addAttributeValueInput(attrIdx)}
+                      disabled={!hasSelectedProduct}
+                      className="w-fit"
                     >
-                      <Input
-                        placeholder="Add value..."
-                        value={attr.inputValue}
-                        onChange={(event) =>
-                          updateAttributeInput(attrIdx, event.target.value)
-                        }
-                        className="h-8 w-32 text-xs"
-                      />
-                      <Button type="submit" variant="outline" size="sm">
-                        +
-                      </Button>
-                    </form>
+                      + Add value input
+                    </Button>
                   </div>
                 </div>
               ))
@@ -520,9 +834,9 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
 
             <Button
               type="button"
-              variant="outline"
               size="sm"
               onClick={addAttribute}
+              disabled={!hasSelectedProduct}
               className="w-fit"
             >
               + Add attribute
@@ -543,7 +857,7 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
               <Button
                 type="button"
                 onClick={handleAddVariantClick}
-                disabled={savingVariant || validAttributes.length === 0}
+                disabled={savingVariant || savedAttributes.length === 0}
                 className="inline-flex items-center gap-2"
               >
                 <Plus className="w-4 h-4" />
@@ -553,6 +867,13 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
           </div>
 
           <div className="px-6 py-6 space-y-4">
+            {hasUnsavedAttributeChanges ? (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                You changed attributes. Click "Save Attributes" first to apply them in
+                the variant form.
+              </div>
+            ) : null}
+
             {addingVariant ? (
               <div className="rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-4">
                 <div className="flex items-center justify-between">
@@ -568,9 +889,9 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {validAttributes.map((attr) => (
+                  {savedAttributes.map((attr) => (
                     <div key={attr.name}>
-                      <label className="block text-xs font-medium text-muted-foreground mb-1">
+                      <label className="mb-1 block text-xs font-bold text-foreground">
                         {attr.name}
                       </label>
                       <select
@@ -632,17 +953,92 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
                       disabled={savingVariant}
                     />
                   </div>
+
+                  <div className="md:col-span-2">
+                    <label className="block text-xs font-medium text-muted-foreground mb-1">
+                      Variant Images (Multiple)
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={handleVariantImageSelection}
+                      disabled={savingVariant || uploadingVariantImages}
+                      className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-medium"
+                    />
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      The first selected image becomes the primary image for this variant.
+                    </p>
+                    {newVariantImageFiles.length > 0 ? (
+                      <p className="mt-1 text-xs text-foreground">
+                        {newVariantImageFiles.length} image(s) selected.
+                      </p>
+                    ) : null}
+                    {Array.isArray(newVariantData.image_urls) &&
+                    newVariantData.image_urls.length > 0 ? (
+                      <div className="mt-2 flex flex-wrap items-start gap-2">
+                        {newVariantData.image_urls.map((imageUrl, index) => (
+                          <div
+                            key={`${imageUrl}-${index}`}
+                            className="w-[88px] rounded-md border border-border bg-background p-1"
+                          >
+                            <div className="relative">
+                              <img
+                                src={imageUrl}
+                                alt={`Variant existing preview ${index + 1}`}
+                                className="h-16 w-full rounded object-cover"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveNewVariantImage(index)}
+                                className="absolute right-1 top-1 rounded-full bg-background/90 p-1 text-destructive shadow-sm hover:bg-background"
+                                title="Remove image"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleSetNewVariantPrimaryImage(index)}
+                              disabled={index === 0}
+                              className={`mt-1 w-full rounded px-1 py-1 text-[10px] font-medium transition-colors ${
+                                index === 0
+                                  ? "bg-primary/15 text-primary cursor-default"
+                                  : "bg-muted text-foreground hover:bg-primary/10"
+                              }`}
+                            >
+                              {index === 0 ? "Primary" : "Use as Primary"}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                    {newVariantImagePreviews.length > 0 ? (
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {newVariantImagePreviews.map((previewUrl, index) => (
+                          <img
+                            key={`${previewUrl}-${index}`}
+                            src={previewUrl}
+                            alt={`Variant preview ${index + 1}`}
+                            className="h-14 w-14 rounded-md border border-border object-cover"
+                          />
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
 
                 <div className="flex justify-end">
                   <Button
                     type="button"
                     onClick={() => void handleSaveNewVariant()}
-                    disabled={savingVariant}
+                    disabled={savingVariant || uploadingVariantImages}
                     className="inline-flex items-center gap-2"
                   >
                     <Save className="w-4 h-4" />
-                    {savingVariant ? "Saving..." : "Save Variant"}
+                    {savingVariant || uploadingVariantImages
+                      ? "Saving..."
+                      : "Save Variant"}
                   </Button>
                 </div>
               </div>
@@ -664,9 +1060,9 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
                     {editingVariantId === variant.id ? (
                       <div className="space-y-4">
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                          {validAttributes.map((attr) => (
+                          {savedAttributes.map((attr) => (
                             <div key={attr.name}>
-                              <label className="block text-xs font-medium text-muted-foreground mb-1">
+                              <label className="mb-1 block text-xs font-bold text-foreground">
                                 {attr.name}
                               </label>
                               <select
@@ -728,6 +1124,76 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
                               disabled={savingVariant}
                             />
                           </div>
+
+                          <div className="md:col-span-2">
+                            <label className="block text-xs font-medium text-muted-foreground mb-1">
+                              Variant Images (Multiple)
+                            </label>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              onChange={handleEditVariantImageSelection}
+                              disabled={savingVariant || uploadingEditVariantImages}
+                              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-medium"
+                            />
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Reorder images to set the primary image first.
+                            </p>
+
+                            {Array.isArray(editVariantData.image_urls) &&
+                            editVariantData.image_urls.length > 0 ? (
+                              <div className="mt-2 flex flex-wrap items-start gap-2">
+                                {editVariantData.image_urls.map((imageUrl, index) => (
+                                  <div
+                                    key={`${variant.id}-edit-${imageUrl}-${index}`}
+                                    className="w-[88px] rounded-md border border-border bg-background p-1"
+                                  >
+                                    <div className="relative">
+                                      <img
+                                        src={imageUrl}
+                                        alt={`Edit variant existing ${index + 1}`}
+                                        className="h-16 w-full rounded object-cover"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveEditVariantImage(index)}
+                                        className="absolute right-1 top-1 rounded-full bg-background/90 p-1 text-destructive shadow-sm hover:bg-background"
+                                        title="Remove image"
+                                      >
+                                        <Trash2 className="h-3 w-3" />
+                                      </button>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSetEditVariantPrimaryImage(index)}
+                                      disabled={index === 0}
+                                      className={`mt-1 w-full rounded px-1 py-1 text-[10px] font-medium transition-colors ${
+                                        index === 0
+                                          ? "bg-primary/15 text-primary cursor-default"
+                                          : "bg-muted text-foreground hover:bg-primary/10"
+                                      }`}
+                                    >
+                                      {index === 0 ? "Primary" : "Use as Primary"}
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : null}
+
+                            {editVariantImagePreviews.length > 0 ? (
+                              <div className="mt-2 flex flex-wrap items-center gap-2">
+                                {editVariantImagePreviews.map((previewUrl, index) => (
+                                  <img
+                                    key={`${variant.id}-new-preview-${index}`}
+                                    src={previewUrl}
+                                    alt={`Edit variant new preview ${index + 1}`}
+                                    className="h-14 w-14 rounded-md border border-border object-cover"
+                                  />
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
                         </div>
 
                         <div className="flex justify-end gap-2">
@@ -751,8 +1217,8 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-6">
+                        <div className="min-w-0 flex-1 space-y-3">
                           <p className="font-semibold text-foreground">
                             {variant.sku || `Variant #${variant.id}`}
                           </p>
@@ -766,31 +1232,61 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
                               </span>
                             ))}
                           </div>
-                          <p className="text-xs text-muted-foreground">
-                            Stock: {variant.stock_quantity} | Price Adj: {variant.price_adjustment}
-                          </p>
+                          {getVariantImageUrls(variant).length > 0 ? (
+                            <div className="flex flex-wrap items-center gap-3 pt-1">
+                              {getVariantImageUrls(variant).slice(0, 8).map((imageUrl, index) => (
+                                <img
+                                  key={`${variant.id}-${imageUrl}-${index}`}
+                                  src={imageUrl}
+                                  alt={`Variant ${variant.sku || variant.id} image ${index + 1}`}
+                                  className="h-16 w-16 rounded-md border border-border object-cover md:h-20 md:w-20"
+                                />
+                              ))}
+                            </div>
+                          ) : null}
                         </div>
 
-                        <div className="flex items-center gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleEditVariantClick(variant)}
-                            disabled={savingVariant}
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => void handleDeleteVariant(variant.id)}
-                            disabled={savingVariant}
-                            className="text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </Button>
+                        <div className="flex min-w-[170px] self-stretch flex-col items-end justify-between gap-4">
+                          <div className="flex items-center gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleEditVariantClick(variant)}
+                              disabled={savingVariant}
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleDuplicateVariant(variant)}
+                              disabled={savingVariant || addingVariant}
+                              title="Duplicate variant"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void handleDeleteVariant(variant.id)}
+                              disabled={savingVariant}
+                              className="text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </div>
+
+                          <div className="text-right">
+                            <p className="text-xs text-muted-foreground">
+                              Stock: {variant.stock_quantity}
+                            </p>
+                            <p className="text-sm font-semibold text-emerald-600">
+                              + P{Number(variant.price_adjustment || 0).toFixed(2)}
+                            </p>
+                          </div>
                         </div>
                       </div>
                     )}
@@ -800,7 +1296,8 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
             )}
           </div>
         </section>
-      </div>
+        </div>
+      </section>
     </div>
   );
 }

@@ -9,8 +9,6 @@ import {
   Trash2,
   X,
   Package,
-  ArrowUp,
-  ArrowDown,
 } from "lucide-react";
 import api, { invalidateCategoriesCache } from "../../services/api";
 
@@ -43,13 +41,6 @@ const sortCategories = (items: Category[]): Category[] => {
   });
 };
 
-const normalizeCategoryOrder = (items: Category[]): Category[] => {
-  return sortCategories(items).map((category, index) => ({
-    ...category,
-    display_order: index,
-  }));
-};
-
 const getNextDisplayOrder = (items: Category[]): number => {
   if (items.length === 0) return 0;
   return Math.max(...items.map((category) => category.display_order)) + 1;
@@ -60,7 +51,6 @@ const AllCategoriesPage = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [reordering, setReordering] = useState(false);
 
   // Modal states
   const [showAddModal, setShowAddModal] = useState(false);
@@ -330,68 +320,15 @@ const AllCategoriesPage = () => {
     }
   };
 
-  const handleMoveCategory = async (
-    categoryId: number,
-    direction: "up" | "down",
-  ) => {
-    if (reordering) return;
-
-    const ordered = sortCategories(categories);
-    const currentIndex = ordered.findIndex((category) => category.id === categoryId);
-    if (currentIndex < 0) return;
-
-    const targetIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
-    if (targetIndex < 0 || targetIndex >= ordered.length) return;
-
-    const swapped = [...ordered];
-    [swapped[currentIndex], swapped[targetIndex]] = [
-      swapped[targetIndex],
-      swapped[currentIndex],
-    ];
-
-    const normalized = normalizeCategoryOrder(swapped);
-    const changedCategories = normalized.filter((updatedCategory, index) => {
-      const previous = ordered[index];
-      return previous && previous.display_order !== updatedCategory.display_order;
-    });
-
-    setCategories(normalized);
-    setReordering(true);
-    setError(null);
-
-    try {
-      await Promise.all(
-        changedCategories.map((category) =>
-          api.patch(`/categories/${category.slug}/`, {
-            display_order: category.display_order,
-          }),
-        ),
-      );
-      invalidateCategoriesCache();
-      setSuccess("Category order updated");
-    } catch (err: unknown) {
-      console.error("Failed to update category order", err);
-      setCategories(ordered);
-      setError("Failed to update category order. Please try again.");
-    } finally {
-      setReordering(false);
-    }
-  };
-
   const orderedCategories = sortCategories(categories);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8 px-4 py-10">
+    <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">
-            Organization
-          </p>
-          <h1 className="text-2xl font-semibold text-foreground">
-            All Categories
-          </h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-3xl font-bold text-foreground">Categories</h1>
+          <p className="text-muted-foreground">
             Manage product categories and their organization.
           </p>
         </div>
@@ -416,7 +353,19 @@ const AllCategoriesPage = () => {
       ) : null}
 
       {/* Categories Table */}
-      <section className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm">
+      <section className="bg-card/95 backdrop-blur-md rounded-2xl border border-border/50 shadow-xl overflow-hidden">
+        <div className="p-8 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
+          <div className="space-y-2">
+            <h2 className="text-2xl font-bold text-foreground flex items-center gap-3">
+              <FolderOpen className="w-6 h-6 text-primary" />
+              Categories Management
+            </h2>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Manage category catalog, ordering, and availability.
+            </p>
+          </div>
+        </div>
+
         {loading ? (
           <div className="flex items-center justify-center gap-3 px-6 py-16 text-muted-foreground">
             <Spinner size="md" />
@@ -443,7 +392,7 @@ const AllCategoriesPage = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/80">
-                {orderedCategories.map((category, index) => (
+                {orderedCategories.map((category) => (
                   <tr key={category.id} className="bg-card hover:bg-muted/30">
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-3">
@@ -496,22 +445,6 @@ const AllCategoriesPage = () => {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-center gap-2">
-                        <button
-                          onClick={() => void handleMoveCategory(category.id, "up")}
-                          className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-                          title="Move up"
-                          disabled={reordering || index === 0}
-                        >
-                          <ArrowUp className="h-4 w-4" />
-                        </button>
-                        <button
-                          onClick={() => void handleMoveCategory(category.id, "down")}
-                          className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-                          title="Move down"
-                          disabled={reordering || index === orderedCategories.length - 1}
-                        >
-                          <ArrowDown className="h-4 w-4" />
-                        </button>
                         <button
                           onClick={() => handleEditClick(category)}
                           className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"

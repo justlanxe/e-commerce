@@ -1458,58 +1458,59 @@ export default function AdminSettings() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold text-foreground flex items-center gap-3">
-          <Settings className="w-8 h-8" />
-          Settings
-        </h1>
-        <p className="text-muted-foreground mt-1">
-          Manage your store configuration and preferences
-        </p>
-      </div>
-
-      {/* Save Notification */}
-      {saved && (
-        <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4 flex items-center gap-3">
-          <Check className="w-5 h-5 text-green-600" />
-          <p className="text-sm text-green-900 dark:text-green-100 font-medium">
-            Settings saved successfully!
+      <section className="bg-card/95 backdrop-blur-md rounded-2xl border border-border/50 shadow-xl overflow-hidden">
+        <div className="p-8 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
+          <h2 className="text-2xl font-bold text-foreground flex items-center gap-3">
+            <Settings className="w-6 h-6 text-primary" />
+            Settings Management
+          </h2>
+          <p className="text-sm text-muted-foreground mt-1">
+            Manage your store configuration and preferences
           </p>
         </div>
-      )}
 
-      {/* Settings Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {settingsSections.map((section) => {
-          const Icon = section.icon;
-          return (
-            <div
-              key={section.id}
-              className="bg-card rounded-xl border border-border p-6 hover:shadow-lg transition-all duration-200 cursor-pointer group"
-              onClick={() => handleOpenModal(section.id as ModalType)}
-            >
-              <div className="flex items-start justify-between mb-4">
-                <div
-                  className={`size-12 rounded-xl ${section.bgColor} flex items-center justify-center group-hover:scale-110 transition-transform`}
-                >
-                  <Icon className={`w-6 h-6 ${section.color}`} />
-                </div>
-                <Edit className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
-              </div>
-              <h3 className="font-semibold text-foreground mb-2">
-                {section.title}
-              </h3>
-              <p className="text-sm text-muted-foreground">
-                {section.description}
+        <div className="p-6 space-y-6">
+          {saved && (
+            <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4 flex items-center gap-3">
+              <Check className="w-5 h-5 text-green-600" />
+              <p className="text-sm text-green-900 dark:text-green-100 font-medium">
+                Settings saved successfully!
               </p>
-              <button className="mt-4 text-sm font-medium text-primary hover:underline">
-                Configure →
-              </button>
             </div>
-          );
-        })}
-      </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {settingsSections.map((section) => {
+              const Icon = section.icon;
+              return (
+                <div
+                  key={section.id}
+                  className="bg-card rounded-xl border border-border p-6 hover:shadow-lg transition-all duration-200 cursor-pointer group"
+                  onClick={() => handleOpenModal(section.id as ModalType)}
+                >
+                  <div className="flex items-start justify-between mb-4">
+                    <div
+                      className={`size-12 rounded-xl ${section.bgColor} flex items-center justify-center group-hover:scale-110 transition-transform`}
+                    >
+                      <Icon className={`w-6 h-6 ${section.color}`} />
+                    </div>
+                    <Edit className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
+                  </div>
+                  <h3 className="font-semibold text-foreground mb-2">
+                    {section.title}
+                  </h3>
+                  <p className="text-sm text-muted-foreground">
+                    {section.description}
+                  </p>
+                  <button className="mt-4 text-sm font-medium text-primary hover:underline">
+                    Configure →
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
 
       {/* Modal */}
       {renderModal()}
