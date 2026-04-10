@@ -634,7 +634,7 @@ const Product: React.FC = () => {
       : isPreorderMode
         ? product?.preorderMessage || "Available for pre-order"
       : !product?.inStock || !selectedVariantInStock
-        ? "Selected option is currently out of stock"
+        ? "Selected option is out of stock and unavailable for pre-order"
         : reachedStockLimit
           ? `Per-order limit reached (${selectedLimit})`
       : typeof selectedStockLimit === "number" && selectedStockLimit <= 3
@@ -1260,7 +1260,7 @@ const Product: React.FC = () => {
               <p className="text-xs text-muted-foreground">
                 {reachedStockLimit
                   ? `Per-order limit reached (${selectedLimit}).`
-                  : `Allowed range: ${getMinQuantity()} to ${maxAddableQuantityNow} for this add (${remainingAddableQuantity} remaining).`}
+                  : `Order range: ${getMinQuantity()}-${maxAddableQuantityNow}`}
               </p>
             </div>
 
@@ -1445,9 +1445,6 @@ const Product: React.FC = () => {
                       {stockStatusText}
                     </p>
                   )}
-                  <p className="text-xs text-muted-foreground">
-                    Items in cart do not reserve stock. Final stock is confirmed at checkout.
-                  </p>
                 </div>
               )}
             </div>
