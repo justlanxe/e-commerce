@@ -56,7 +56,10 @@ dist-ssr/
 .DS_Store
 Thumbs.db
 
-# # Environment variables
-# .env
-# .env.local
-# .env.production
+# Environment variables
+.env
+.env.local
+.env.production
+server/.env
+client/.env
+server/*.json
