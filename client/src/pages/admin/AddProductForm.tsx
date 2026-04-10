@@ -3,20 +3,16 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
+import { useToast } from "../../context/ToastContext";
 import api, { apiService } from "../../services/api";
 
 interface AddProductFormProps {
   onProductAdded?: () => void;
 }
 
-interface VariantAttribute {
-  name: string;
-  values: string[];
-  inputValue: string; // current input text for adding values
-}
-
 const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
   const navigate = useNavigate();
+  const { addToast } = useToast();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -37,9 +33,6 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
   });
 
   const [imageUrls, setImageUrls] = useState<string[]>([""]);
-  const [variantAttributes, setVariantAttributes] = useState<VariantAttribute[]>([]);
-  const [defaultStock, setDefaultStock] = useState(10);
-  const [defaultVariantPrice, setDefaultVariantPrice] = useState(0);
 
   // Fetch categories from backend
   useEffect(() => {
@@ -108,71 +101,6 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
     }
   };
 
-  // --- Dynamic variant attribute handlers ---
-  const addAttribute = () => {
-    setVariantAttributes((prev) => [
-      ...prev,
-      { name: "", values: [], inputValue: "" },
-    ]);
-  };
-
-  const removeAttribute = (index: number) => {
-    setVariantAttributes((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const updateAttributeName = (index: number, name: string) => {
-    setVariantAttributes((prev) =>
-      prev.map((attr, i) => (i === index ? { ...attr, name } : attr)),
-    );
-  };
-
-  const updateAttributeInput = (index: number, inputValue: string) => {
-    setVariantAttributes((prev) =>
-      prev.map((attr, i) => (i === index ? { ...attr, inputValue } : attr)),
-    );
-  };
-
-  const addAttributeValue = (index: number) => {
-    setVariantAttributes((prev) =>
-      prev.map((attr, i) => {
-        if (i !== index) return attr;
-        const trimmed = attr.inputValue.trim();
-        if (!trimmed || attr.values.includes(trimmed)) return attr;
-        return { ...attr, values: [...attr.values, trimmed], inputValue: "" };
-      }),
-    );
-  };
-
-  const removeAttributeValue = (attrIndex: number, valueIndex: number) => {
-    setVariantAttributes((prev) =>
-      prev.map((attr, i) =>
-        i === attrIndex
-          ? { ...attr, values: attr.values.filter((_, vi) => vi !== valueIndex) }
-          : attr,
-      ),
-    );
-  };
-
-  // Generate variant combinations from dynamic attributes (Cartesian product)
-  const getVariantCombinations = (): Record<string, string>[] => {
-    const validAttrs = variantAttributes.filter(
-      (a) => a.name.trim() && a.values.length > 0,
-    );
-    if (validAttrs.length === 0) return [];
-
-    let combinations: Record<string, string>[] = [{}];
-    for (const attr of validAttrs) {
-      const next: Record<string, string>[] = [];
-      for (const combo of combinations) {
-        for (const value of attr.values) {
-          next.push({ ...combo, [attr.name]: value });
-        }
-      }
-      combinations = next;
-    }
-    return combinations;
-  };
-
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -194,11 +122,6 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
       // Filter out empty image URLs
       const validImageUrls = imageUrls.filter((url) => url.trim() !== "");
 
-      // Create product
-      const variantAttrDefs = variantAttributes
-        .filter((a) => a.name.trim() && a.values.length > 0)
-        .map((a) => ({ name: a.name.trim(), values: a.values }));
-
       const selectedCategory = categories.find(
         (cat) => cat.value === formData.category,
       );
@@ -218,7 +141,6 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
         is_personalized: formData.is_personalized,
         minimum_quantity: parseInt(formData.minimum_quantity),
         maximum_quantity: parseInt(formData.maximum_quantity),
-        variant_attributes: variantAttrDefs,
       };
 
       console.log("Creating product with data:", productData);
@@ -228,20 +150,8 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
       const productId = productResponse.data.id;
       console.log("Product created with ID:", productId);
 
-      // Generate and create variants from dynamic attribute combinations
-      const combinations = getVariantCombinations();
-      for (const combo of combinations) {
-        await api.post("/variants/", {
-          product: productId,
-          attributes: combo,
-          stock_quantity: defaultStock,
-          price_adjustment: defaultVariantPrice,
-          is_available: true,
-        });
-      }
-
       setSuccess(true);
-      alert("Product created successfully!");
+      addToast("Product created successfully!", "success");
 
       // Call the callback if provided
       if (onProductAdded) {
@@ -263,9 +173,6 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
         maximum_quantity: "100",
       });
       setImageUrls([""]);
-      setVariantAttributes([]);
-      setDefaultStock(10);
-      setDefaultVariantPrice(0);
     } catch (err: unknown) {
       console.error("Error creating product:", err);
       let errorMessage = "Failed to create product";
@@ -323,7 +230,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
             Add New Product
           </h1>
           <p className="text-muted-foreground text-sm">
-            Create a product, attach images, and generate variants in one flow.
+            Create a product and attach images.
           </p>
         </div>
         <div className="flex gap-3">
@@ -532,159 +439,6 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
               >
                 + Add image
               </Button>
-            </div>
-          </div>
-        </section>
-
-        <section className="rounded-xl border border-border/60 bg-card shadow-sm">
-          <div className="border-b border-border/60 px-6 py-4 flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-lg font-semibold">Variants</h2>
-              <p className="text-sm text-muted-foreground">
-                Define attributes (e.g. Color, Size) and their values. A variant
-                is created for every combination.
-              </p>
-            </div>
-            <div className="text-right text-sm text-muted-foreground">
-              {getVariantCombinations().length} variants
-            </div>
-          </div>
-          <div className="grid gap-6 px-6 py-6">
-            {/* Dynamic attribute rows */}
-            {variantAttributes.map((attr, attrIdx) => (
-              <div
-                key={attrIdx}
-                className="rounded-lg border border-border/60 bg-muted/20 p-4 space-y-3"
-              >
-                <div className="flex items-center gap-3">
-                  <Input
-                    placeholder="Attribute name (e.g. Color, Size, Material)"
-                    value={attr.name}
-                    onChange={(e) =>
-                      updateAttributeName(attrIdx, e.target.value)
-                    }
-                    className="max-w-xs"
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => removeAttribute(attrIdx)}
-                    className="text-destructive hover:text-destructive"
-                  >
-                    Remove
-                  </Button>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {attr.values.map((val, valIdx) => (
-                    <span
-                      key={valIdx}
-                      className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-3 py-1 text-xs font-medium text-foreground shadow-sm"
-                    >
-                      {val}
-                      <button
-                        type="button"
-                        onClick={() => removeAttributeValue(attrIdx, valIdx)}
-                        className="ml-1 text-muted-foreground hover:text-destructive"
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                  <form
-                    className="flex items-center gap-1"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      addAttributeValue(attrIdx);
-                    }}
-                  >
-                    <Input
-                      placeholder="Add value…"
-                      value={attr.inputValue}
-                      onChange={(e) =>
-                        updateAttributeInput(attrIdx, e.target.value)
-                      }
-                      className="h-8 w-32 text-xs"
-                    />
-                    <Button type="submit" variant="outline" size="sm">
-                      +
-                    </Button>
-                  </form>
-                </div>
-              </div>
-            ))}
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={addAttribute}
-              className="w-fit"
-            >
-              + Add attribute
-            </Button>
-
-            <div className="grid gap-6 md:grid-cols-2">
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground">
-                  Stock quantity per variant
-                </label>
-                <Input
-                  type="number"
-                  value={defaultStock}
-                  onChange={(e) =>
-                    setDefaultStock(parseInt(e.target.value) || 0)
-                  }
-                  min="0"
-                  className="md:w-60"
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground">
-                  Price
-                </label>
-                <Input
-                  type="number"
-                  value={defaultVariantPrice}
-                  onChange={(e) =>
-                    setDefaultVariantPrice(parseFloat(e.target.value) || 0)
-                  }
-                  step="0.01"
-                  className="md:w-60"
-                />
-              </div>
-            </div>
-
-            <div className="rounded-lg border border-dashed border-border/80 bg-muted/30 p-4">
-              <p className="text-sm font-semibold text-foreground mb-2">
-                Variants preview
-              </p>
-              {getVariantCombinations().length > 0 ? (
-                <div className="flex flex-wrap gap-2">
-                  {getVariantCombinations()
-                    .slice(0, 20)
-                    .map((combo, idx) => (
-                      <span
-                        key={idx}
-                        className="rounded-full border border-border bg-background px-3 py-1 text-xs text-foreground shadow-sm"
-                      >
-                        {Object.entries(combo)
-                          .map(([k, v]) => `${k}: ${v}`)
-                          .join(" / ")}
-                      </span>
-                    ))}
-                  {getVariantCombinations().length > 20 ? (
-                    <span className="text-xs text-muted-foreground">
-                      +{getVariantCombinations().length - 20} more
-                    </span>
-                  ) : null}
-                </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  Add at least one attribute with values to generate variants.
-                </p>
-              )}
             </div>
           </div>
         </section>

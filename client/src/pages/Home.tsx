@@ -1416,29 +1416,34 @@ const Home: React.FC = () => {
           </Link>
         </div>
         {loading ? (
-          <div className="rounded-[2rem] border border-border bg-card/80 p-6 md:p-10 animate-pulse">
-            <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-10">
-              <div className="h-[320px] md:h-[420px] rounded-[1.75rem] bg-muted/40"></div>
-              <div className="space-y-4">
-                <div className="h-3 w-20 bg-muted/50 rounded"></div>
-                <div className="h-10 w-72 bg-muted/50 rounded"></div>
-                <div className="h-5 w-56 bg-muted/50 rounded"></div>
-                <div className="h-7 w-36 bg-muted/50 rounded"></div>
-                <div className="h-4 w-full bg-muted/50 rounded"></div>
-                <div className="h-4 w-full bg-muted/50 rounded"></div>
-                <div className="h-4 w-11/12 bg-muted/50 rounded"></div>
-                <div className="h-11 w-40 bg-muted/50 rounded"></div>
+          <div className="mx-auto w-full max-w-[1220px] space-y-5 md:space-y-6">
+            <div className="rounded-[2rem] border border-border bg-card/80 p-6 md:p-10 animate-pulse">
+              <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-10">
+                <div className="h-[320px] md:h-[420px] rounded-[1.75rem] bg-muted/40"></div>
+                <div className="space-y-4">
+                  <div className="h-3 w-20 bg-muted/50 rounded"></div>
+                  <div className="h-10 w-72 bg-muted/50 rounded"></div>
+                  <div className="h-5 w-56 bg-muted/50 rounded"></div>
+                  <div className="h-7 w-36 bg-muted/50 rounded"></div>
+                  <div className="h-4 w-full bg-muted/50 rounded"></div>
+                  <div className="h-4 w-full bg-muted/50 rounded"></div>
+                  <div className="h-4 w-11/12 bg-muted/50 rounded"></div>
+                  <div className="h-11 w-40 bg-muted/50 rounded"></div>
+                </div>
               </div>
             </div>
-            <div className="mt-10 pt-7 border-t border-border/70 grid grid-cols-2 sm:grid-cols-4 gap-4">
-              {[1, 2, 3, 4].map((item) => (
-                <div key={item} className="h-24 bg-muted/40 rounded-xl"></div>
-              ))}
+            <div className="rounded-[1.5rem] border border-border bg-card/80 p-4 sm:p-5 md:p-6 animate-pulse">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                {[1, 2, 3, 4].map((item) => (
+                  <div key={item} className="h-24 bg-muted/40 rounded-xl"></div>
+                ))}
+              </div>
             </div>
           </div>
         ) : featuredTrendingProduct ? (
-          <div className="mx-auto w-full max-w-[1220px] rounded-[2rem] border border-border bg-card/80 p-6 md:p-10 backdrop-blur-sm">
-            <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-10 xl:gap-14 items-center">
+          <div className="mx-auto w-full max-w-[1220px] space-y-5 md:space-y-6">
+            <div className="rounded-[2rem] border border-border bg-card/80 p-6 md:p-10 backdrop-blur-sm">
+              <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-10 xl:gap-14 items-center">
               <Link
                 to={`/product/${featuredTrendingProduct.slug}`}
                 className="group relative flex items-end justify-center h-[320px] md:h-[440px]"
@@ -1569,43 +1574,46 @@ const Home: React.FC = () => {
                 )}
               </div>
             </div>
+            </div>
 
-            <div className="mt-10 grid grid-cols-2 sm:grid-cols-4 gap-4">
-              {trendingThumbnails.map((product, idx) => {
-                const isBusy = isTrendingSwapping || addingProductIds.has(product.id);
-                const isSwapTarget =
-                  isTrendingSwapping && trendingSwapTargetId === product.id;
+            <div className="rounded-[1.5rem] border border-border bg-card/80 p-4 sm:p-5 md:p-6 backdrop-blur-sm">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                {trendingThumbnails.map((product, idx) => {
+                  const isBusy = isTrendingSwapping || addingProductIds.has(product.id);
+                  const isSwapTarget =
+                    isTrendingSwapping && trendingSwapTargetId === product.id;
 
-                return (
-                  <button
-                    key={`trending-thumb-${idx}`}
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => swapTrendingProducts(product.id)}
-                    className={`group relative h-28 sm:h-36 md:h-40 pb-3 flex items-end justify-center transition-[transform,opacity,filter] ease-[cubic-bezier(0.22,1,0.36,1)] disabled:opacity-70 disabled:cursor-not-allowed ${
-                      isSwapTarget
-                        ? `${trendingSwapDirection === "left" ? "translate-x-5" : "-translate-x-5"} opacity-0 blur-[1px]`
-                        : "translate-x-0 opacity-100 blur-0"
-                    }`}
-                    style={{ transitionDuration: `${TRENDING_SWAP_OUT_MS}ms` }}
-                  >
-                    {product.image ? (
-                      <img
-                        src={product.image}
-                        alt={product.name}
-                        className="relative z-20 h-full max-h-[150px] w-auto max-w-full object-contain drop-shadow-[0_8px_10px_rgba(0,0,0,0.14)] transition-transform duration-300 group-hover:scale-105"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center relative z-20">
-                        <span className="text-3xl font-black text-primary/30">
-                          {product.name.charAt(0)}
-                        </span>
-                      </div>
-                    )}
-                    <div className="absolute left-1/2 -translate-x-1/2 bottom-0 w-20 sm:w-24 md:w-28 h-5 rounded-full bg-black/25 blur-[10px] opacity-90"></div>
-                  </button>
-                );
-              })}
+                  return (
+                    <button
+                      key={`trending-thumb-${idx}`}
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => swapTrendingProducts(product.id)}
+                      className={`group relative h-28 sm:h-36 md:h-40 pb-3 flex items-end justify-center transition-[transform,opacity,filter] ease-[cubic-bezier(0.22,1,0.36,1)] disabled:opacity-70 disabled:cursor-not-allowed ${
+                        isSwapTarget
+                          ? `${trendingSwapDirection === "left" ? "translate-x-5" : "-translate-x-5"} opacity-0 blur-[1px]`
+                          : "translate-x-0 opacity-100 blur-0"
+                      }`}
+                      style={{ transitionDuration: `${TRENDING_SWAP_OUT_MS}ms` }}
+                    >
+                      {product.image ? (
+                        <img
+                          src={product.image}
+                          alt={product.name}
+                          className="relative z-20 h-full max-h-[150px] w-auto max-w-full object-contain drop-shadow-[0_8px_10px_rgba(0,0,0,0.14)] transition-transform duration-300 group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center relative z-20">
+                          <span className="text-3xl font-black text-primary/30">
+                            {product.name.charAt(0)}
+                          </span>
+                        </div>
+                      )}
+                      <div className="absolute left-1/2 -translate-x-1/2 bottom-0 w-20 sm:w-24 md:w-28 h-5 rounded-full bg-black/25 blur-[10px] opacity-90"></div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         ) : (
