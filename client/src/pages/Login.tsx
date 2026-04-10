@@ -3,9 +3,17 @@ import { Link, useNavigate, useLocation } from "react-router-dom";
 import { ArrowLeft, Phone, Mail, Shield } from "lucide-react";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
+import { apiService } from "../services/api";
 import { Spinner } from "../components/ui/Loading";
 import ForgotPasswordModal from "../components/ForgotPasswordModal";
 import boatLogo from "../assets/KST LOGO.png";
+import {
+  formatPhilippinePhoneDisplay,
+  isValidPhilippineE164Phone,
+  PHONE_PH_DISPLAY_MAX_LENGTH,
+  PHONE_PH_ERROR,
+  toPhilippineE164Phone,
+} from "../lib/phoneValidation";
 
 type AuthMethod = "email" | "phone" | "admin";
 
@@ -15,6 +23,7 @@ interface AuthNavigationState {
   };
   email?: string;
   verificationRequired?: boolean;
+  requirePhoneCompletion?: boolean;
 }
 
 const Login: React.FC = () => {
@@ -25,6 +34,11 @@ const Login: React.FC = () => {
   const [verificationCode, setVerificationCode] = useState("");
   const [rememberMe, setRememberMe] = useState(true);
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
+  const [showPhoneCompletionModal, setShowPhoneCompletionModal] = useState(false);
+  const [googlePhoneNumber, setGooglePhoneNumber] = useState("");
+  const [googlePhoneError, setGooglePhoneError] = useState("");
+  const [isSavingGooglePhone, setIsSavingGooglePhone] = useState(false);
+  const [blockAutoRedirect, setBlockAutoRedirect] = useState(false);
   const [errors, setErrors] = useState<{
     email?: string;
     password?: string;
@@ -44,6 +58,7 @@ const Login: React.FC = () => {
     sendPhoneVerification,
     verifyPhoneCode,
     setAuthPersistence,
+    signOut,
     resetPassword,
     isPhoneVerificationSent,
     phoneVerificationLoading,
@@ -51,26 +66,87 @@ const Login: React.FC = () => {
     clearError,
   } = useAuth();
 
+  const navigationState = location.state as AuthNavigationState | undefined;
+
   // Redirect if already logged in
   useEffect(() => {
-    if (user) {
+    if (user && !blockAutoRedirect && !navigationState?.requirePhoneCompletion) {
       // Redirect to admin dashboard if using admin login, otherwise go to category page
       const defaultPath =
         authMethod === "admin" ? "/dashboard" : "/category/all";
       const from =
-        (location.state as AuthNavigationState | undefined)?.from?.pathname ||
-        defaultPath;
+        navigationState?.from?.pathname || defaultPath;
       navigate(from, { replace: true });
     }
-  }, [user, navigate, location, authMethod]);
+  }, [
+    user,
+    navigate,
+    authMethod,
+    blockAutoRedirect,
+    navigationState?.from?.pathname,
+    navigationState?.requirePhoneCompletion,
+  ]);
 
   useEffect(() => {
-    const state = location.state as AuthNavigationState | undefined;
+    let isMounted = true;
+
+    const enforcePhoneCompletion = async () => {
+      if (!user || !navigationState?.requirePhoneCompletion) {
+        return;
+      }
+
+      setBlockAutoRedirect(true);
+
+      try {
+        const profile = (await apiService.getUserProfile()) as {
+          phone_number?: string;
+        };
+        const phone = toPhilippineE164Phone(profile?.phone_number || "");
+
+        if (!isMounted) {
+          return;
+        }
+
+        if (phone && isValidPhilippineE164Phone(phone)) {
+          const defaultPath = user.isAdmin ? "/dashboard" : "/category/all";
+          const from = navigationState?.from?.pathname || defaultPath;
+          setBlockAutoRedirect(false);
+          navigate(from, { replace: true });
+          return;
+        }
+
+        setGooglePhoneNumber(phone);
+        setGooglePhoneError("");
+        setShowPhoneCompletionModal(true);
+      } catch {
+        if (!isMounted) {
+          return;
+        }
+        setGooglePhoneNumber("");
+        setGooglePhoneError("");
+        setShowPhoneCompletionModal(true);
+      }
+    };
+
+    void enforcePhoneCompletion();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [
+    user,
+    navigationState?.requirePhoneCompletion,
+    navigationState?.from?.pathname,
+    navigate,
+  ]);
+
+  useEffect(() => {
+    const state = navigationState;
 
     if (state?.email) {
       setEmail(state.email);
     }
-  }, [location.state]);
+  }, [navigationState]);
 
   // Show auth errors as toasts
   useEffect(() => {
@@ -101,12 +177,12 @@ const Login: React.FC = () => {
 
   const validatePhoneForm = () => {
     const newErrors: { phone?: string } = {};
+    const normalizedPhone = toPhilippineE164Phone(phoneNumber);
 
-    if (!phoneNumber) {
+    if (!normalizedPhone) {
       newErrors.phone = "Phone number is required";
-    } else if (!/^\+[1-9]\d{1,14}$/.test(phoneNumber)) {
-      newErrors.phone =
-        "Please enter a valid phone number with country code (e.g., +1234567890)";
+    } else if (!isValidPhilippineE164Phone(normalizedPhone)) {
+      newErrors.phone = PHONE_PH_ERROR;
     }
 
     setErrors(newErrors);
@@ -156,7 +232,7 @@ const Login: React.FC = () => {
 
     try {
       await setAuthPersistence(rememberMe);
-      await sendPhoneVerification(phoneNumber);
+      await sendPhoneVerification(toPhilippineE164Phone(phoneNumber));
       addToast("Verification code sent!", "success");
     } catch {
       // Error is handled by auth context
@@ -184,11 +260,77 @@ const Login: React.FC = () => {
 
   const handleGoogleSignIn = async () => {
     try {
+      setBlockAutoRedirect(true);
       await setAuthPersistence(rememberMe);
       await signInWithGoogle();
+
+      const profile = (await apiService.getUserProfile()) as {
+        phone_number?: string;
+      };
+      const phone = toPhilippineE164Phone(profile?.phone_number || "");
+      if (!phone || !isValidPhilippineE164Phone(phone)) {
+        setGooglePhoneNumber(phone);
+        setGooglePhoneError("");
+        setShowPhoneCompletionModal(true);
+        addToast("Please complete your phone number to continue.", "info");
+        return;
+      }
+
+      setBlockAutoRedirect(false);
       addToast("Login successful!", "success");
     } catch {
+      setBlockAutoRedirect(false);
       // Error is handled by auth context
+    }
+  };
+
+  const handleCancelGooglePhoneCompletion = async () => {
+    setIsSavingGooglePhone(true);
+    try {
+      await signOut();
+      setShowPhoneCompletionModal(false);
+      setGooglePhoneNumber("");
+      setGooglePhoneError("");
+      setBlockAutoRedirect(false);
+      addToast("Google sign-in cancelled. Phone number is required.", "info");
+      navigate("/login", { replace: true });
+    } catch {
+      addToast("Failed to cancel session. Please refresh.", "error");
+    } finally {
+      setIsSavingGooglePhone(false);
+    }
+  };
+
+  const handleCompleteGooglePhone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const normalized = toPhilippineE164Phone(googlePhoneNumber);
+
+    if (!normalized) {
+      setGooglePhoneError("Phone number is required.");
+      return;
+    }
+
+    if (!isValidPhilippineE164Phone(normalized)) {
+      setGooglePhoneError(PHONE_PH_ERROR);
+      return;
+    }
+
+    setGooglePhoneError("");
+    setIsSavingGooglePhone(true);
+    try {
+      await apiService.updateUserProfile({ phone_number: normalized });
+      setShowPhoneCompletionModal(false);
+      setBlockAutoRedirect(false);
+      addToast("Phone number saved.", "success");
+
+      const defaultPath = authMethod === "admin" ? "/dashboard" : "/category/all";
+      const from =
+        navigationState?.from?.pathname || defaultPath;
+      navigate(from, { replace: true });
+    } catch {
+      addToast("Failed to save phone number.", "error");
+    } finally {
+      setIsSavingGooglePhone(false);
     }
   };
 
@@ -243,14 +385,16 @@ const Login: React.FC = () => {
 
         <div className="flex flex-col max-w-[480px] w-full mx-auto mt-12 lg:mt-0">
           {/* Text Content */}
-          <div className="mb-10 animate-slideInUp">
-            <h1 className="text-4xl font-bold tracking-tight mb-3 text-foreground">
-              Welcome Back
-            </h1>
-            <p className="text-muted-foreground text-base leading-relaxed">
-              Log in to access your account and saved designs.
-            </p>
-          </div>
+          {!showPhoneCompletionModal && (
+            <div className="mb-10 animate-slideInUp">
+              <h1 className="text-4xl font-bold tracking-tight mb-3 text-foreground">
+                Welcome Back
+              </h1>
+              <p className="text-muted-foreground text-base leading-relaxed">
+                Log in to access your account and saved designs.
+              </p>
+            </div>
+          )}
 
           {(location.state as { verificationRequired?: boolean } | undefined)
             ?.verificationRequired && (
@@ -270,8 +414,80 @@ const Login: React.FC = () => {
             </div>
           )}
 
+          {showPhoneCompletionModal && (
+            <div className="mb-8 animate-scaleIn">
+              <div className="mb-5">
+                <h2 className="text-3xl font-bold tracking-tight text-foreground">
+                  One Last Step
+                </h2>
+                <p className="text-muted-foreground text-base leading-relaxed mt-2">
+                  Add your primary phone number to finish Google sign-in.
+                </p>
+              </div>
+
+              <form onSubmit={handleCompleteGooglePhone} className="flex flex-col gap-5">
+                <div className="flex flex-col gap-2">
+                  <label
+                    className="text-sm font-medium ml-2 text-foreground"
+                    htmlFor="google-complete-phone"
+                  >
+                    Primary Phone Number *
+                  </label>
+                  <input
+                    id="google-complete-phone"
+                    type="tel"
+                    value={formatPhilippinePhoneDisplay(googlePhoneNumber)}
+                    onChange={(e) => {
+                      setGooglePhoneNumber(toPhilippineE164Phone(e.target.value));
+                      if (googlePhoneError) setGooglePhoneError("");
+                    }}
+                    inputMode="tel"
+                    maxLength={PHONE_PH_DISPLAY_MAX_LENGTH}
+                    className={`w-full h-12 px-4 rounded-xl border ${
+                      googlePhoneError
+                        ? "border-red-500 focus:ring-red-500"
+                        : "border-border focus:ring-primary"
+                    } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
+                    placeholder="+639171234567"
+                    disabled={isSavingGooglePhone}
+                  />
+                  {googlePhoneError && (
+                    <p className="text-xs text-red-500 ml-2">{googlePhoneError}</p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleCancelGooglePhoneCompletion();
+                    }}
+                    disabled={isSavingGooglePhone}
+                    className="h-12 rounded-full border border-border bg-card text-foreground text-sm font-semibold hover:border-primary hover:scale-105 transition-all duration-300 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingGooglePhone}
+                    className="h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100 disabled:hover:scale-100 flex items-center justify-center gap-2"
+                  >
+                    {isSavingGooglePhone ? (
+                      <>
+                        <Spinner size="sm" />
+                        Saving...
+                      </>
+                    ) : (
+                      "Save and Continue"
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
           {/* Auth Method Tabs */}
-          <div className="flex gap-2 mb-6 animate-scaleIn">
+          {!showPhoneCompletionModal && <div className="flex gap-2 mb-6 animate-scaleIn">
             <button
               type="button"
               onClick={() => setAuthMethod("email")}
@@ -308,13 +524,13 @@ const Login: React.FC = () => {
               <Shield className="w-4 h-4" />
               <span className="text-sm font-medium">Admin</span>
             </button>
-          </div>
+          </div>}
 
           {/* Invisible reCAPTCHA container */}
           <div id="recaptcha-container"></div>
 
           {/* Admin Login Alert */}
-          {authMethod === "admin" && (
+          {!showPhoneCompletionModal && authMethod === "admin" && (
             <div className="mb-4 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 animate-scaleIn">
               <div className="flex items-start gap-3">
                 <Shield className="w-5 h-5 text-amber-600 dark:text-amber-500 flex-shrink-0 mt-0.5" />
@@ -332,7 +548,7 @@ const Login: React.FC = () => {
           )}
 
           {/* Email Login Form */}
-          {authMethod === "email" && (
+          {!showPhoneCompletionModal && authMethod === "email" && (
             <form
               onSubmit={handleEmailSubmit}
               className="flex flex-col gap-5 animate-scaleIn"
@@ -436,7 +652,7 @@ const Login: React.FC = () => {
           )}
 
           {/* Admin Login Form */}
-          {authMethod === "admin" && (
+          {!showPhoneCompletionModal && authMethod === "admin" && (
             <form
               onSubmit={handleEmailSubmit}
               className="flex flex-col gap-5 animate-scaleIn"
@@ -536,7 +752,7 @@ const Login: React.FC = () => {
           )}
 
           {/* Phone Login Form */}
-          {authMethod === "phone" && !isPhoneVerificationSent && (
+          {!showPhoneCompletionModal && authMethod === "phone" && !isPhoneVerificationSent && (
             <form
               onSubmit={handlePhoneSubmit}
               className="flex flex-col gap-5 animate-scaleIn"
@@ -552,12 +768,14 @@ const Login: React.FC = () => {
                 <input
                   id="phone"
                   type="tel"
-                  value={phoneNumber}
+                  value={formatPhilippinePhoneDisplay(phoneNumber)}
                   onChange={(e) => {
-                    setPhoneNumber(e.target.value);
+                    setPhoneNumber(toPhilippineE164Phone(e.target.value));
                     if (errors.phone)
                       setErrors({ ...errors, phone: undefined });
                   }}
+                  inputMode="tel"
+                  maxLength={PHONE_PH_DISPLAY_MAX_LENGTH}
                   className={`w-full h-12 px-4 rounded-xl border ${
                     errors.phone
                       ? "border-red-500 focus:ring-red-500"
@@ -569,9 +787,6 @@ const Login: React.FC = () => {
                 {errors.phone && (
                   <p className="text-xs text-red-500 ml-2">{errors.phone}</p>
                 )}
-                <p className="text-xs text-muted-foreground ml-2">
-                  Include country code (e.g., +1 for US, +63 for PH)
-                </p>
               </div>
 
               {/* Send Code Button */}
@@ -593,7 +808,7 @@ const Login: React.FC = () => {
           )}
 
           {/* Phone Verification Code Form */}
-          {authMethod === "phone" && isPhoneVerificationSent && (
+          {!showPhoneCompletionModal && authMethod === "phone" && isPhoneVerificationSent && (
             <form
               onSubmit={handleVerifyCode}
               className="flex flex-col gap-5 animate-scaleIn"
@@ -650,7 +865,7 @@ const Login: React.FC = () => {
               {/* Resend Code */}
               <button
                 type="button"
-                onClick={() => sendPhoneVerification(phoneNumber)}
+                onClick={() => sendPhoneVerification(toPhilippineE164Phone(phoneNumber))}
                 disabled={phoneVerificationLoading}
                 className="text-sm text-primary hover:underline transition-all duration-300 disabled:opacity-50"
               >
@@ -660,7 +875,7 @@ const Login: React.FC = () => {
           )}
 
           {/* Divider - Only show for non-admin login */}
-          {authMethod !== "admin" && (
+          {!showPhoneCompletionModal && authMethod !== "admin" && (
             <div className="relative my-6">
               <div className="absolute inset-0 flex items-center">
                 <div className="w-full border-t border-border"></div>
@@ -674,7 +889,7 @@ const Login: React.FC = () => {
           )}
 
           {/* Social Login Buttons - Only show for non-admin login */}
-          {authMethod !== "admin" && (
+          {!showPhoneCompletionModal && authMethod !== "admin" && (
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
@@ -718,7 +933,7 @@ const Login: React.FC = () => {
           )}
 
           {/* Sign Up Link - Only show for non-admin login */}
-          {authMethod !== "admin" && (
+          {!showPhoneCompletionModal && authMethod !== "admin" && (
             <p className="text-center text-sm text-muted-foreground mt-6">
               Don't have an account?{" "}
               <Link

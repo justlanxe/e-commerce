@@ -4,6 +4,13 @@ import { ArrowLeft, Phone, Mail } from "lucide-react";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import { Spinner } from "../components/ui/Loading";
+import {
+  formatPhilippinePhoneDisplay,
+  isValidPhilippineE164Phone,
+  PHONE_PH_DISPLAY_MAX_LENGTH,
+  PHONE_PH_ERROR,
+  toPhilippineE164Phone,
+} from "../lib/phoneValidation";
 
 type AuthMethod = "email" | "phone";
 
@@ -31,6 +38,7 @@ const Signup: React.FC = () => {
     email: "",
     password: "",
     confirmPassword: "",
+    phone: "",
   });
   const [phoneNumber, setPhoneNumber] = useState("");
   const [verificationCode, setVerificationCode] = useState("");
@@ -94,6 +102,13 @@ const Signup: React.FC = () => {
       newErrors.password = "Password must be at least 8 characters";
     }
 
+    const normalizedPhone = toPhilippineE164Phone(formData.phone);
+    if (!normalizedPhone) {
+      newErrors.phone = "Phone number is required";
+    } else if (!isValidPhilippineE164Phone(normalizedPhone)) {
+      newErrors.phone = PHONE_PH_ERROR;
+    }
+
     if (formData.confirmPassword !== formData.password) {
       newErrors.confirmPassword = "Passwords do not match";
     }
@@ -105,11 +120,11 @@ const Signup: React.FC = () => {
   const validatePhoneForm = () => {
     const newErrors: SignupErrors = {};
 
-    if (!phoneNumber) {
+    const normalizedPhone = toPhilippineE164Phone(phoneNumber);
+    if (!normalizedPhone) {
       newErrors.phone = "Phone number is required";
-    } else if (!/^\+[1-9]\d{1,14}$/.test(phoneNumber)) {
-      newErrors.phone =
-        "Please enter a valid phone number with country code (e.g., +1234567890)";
+    } else if (!isValidPhilippineE164Phone(normalizedPhone)) {
+      newErrors.phone = PHONE_PH_ERROR;
     }
 
     setErrors(newErrors);
@@ -131,9 +146,10 @@ const Signup: React.FC = () => {
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
+    const nextValue = name === "phone" ? toPhilippineE164Phone(value) : value;
     setFormData((prev) => ({
       ...prev,
-      [name]: value,
+      [name]: nextValue,
     }));
     if (errors[name as keyof SignupErrors]) {
       setErrors((prev) => ({
@@ -154,7 +170,12 @@ const Signup: React.FC = () => {
     setIsLoading(true);
     try {
       const displayName = `${formData.firstName.trim()} ${formData.lastName.trim()}`;
-      await signUpWithEmail(formData.email, formData.password, displayName);
+      await signUpWithEmail(
+        formData.email,
+        formData.password,
+        displayName,
+        toPhilippineE164Phone(formData.phone),
+      );
       addToast("Account created. Please verify your email before logging in.", "success");
       navigate("/login", {
         replace: true,
@@ -179,7 +200,7 @@ const Signup: React.FC = () => {
     }
 
     try {
-      await sendPhoneVerification(phoneNumber);
+      await sendPhoneVerification(toPhilippineE164Phone(phoneNumber));
       addToast("Verification code sent!", "success");
     } catch {
       // Error is handled by auth context
@@ -368,6 +389,35 @@ const Signup: React.FC = () => {
                 )}
               </div>
 
+              {/* Primary Phone Input */}
+              <div className="flex flex-col gap-2">
+                <label
+                  className="text-sm font-medium ml-2 text-foreground"
+                  htmlFor="phone"
+                >
+                  Primary Phone Number *
+                </label>
+                <input
+                  id="phone"
+                  type="tel"
+                  name="phone"
+                  value={formatPhilippinePhoneDisplay(formData.phone)}
+                  onChange={handleChange}
+                  inputMode="tel"
+                  maxLength={PHONE_PH_DISPLAY_MAX_LENGTH}
+                  className={`w-full h-12 px-4 rounded-xl border ${
+                    errors.phone
+                      ? "border-red-500 focus:ring-red-500"
+                      : "border-border focus:ring-primary"
+                  } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
+                  placeholder="+639171234567"
+                  disabled={isLoading}
+                />
+                {errors.phone && (
+                  <p className="text-xs text-red-500 ml-2">{errors.phone}</p>
+                )}
+              </div>
+
               {/* Password Input */}
               <div className="flex flex-col gap-2">
                 <label
@@ -478,12 +528,14 @@ const Signup: React.FC = () => {
                 <input
                   id="phone"
                   type="tel"
-                  value={phoneNumber}
+                  value={formatPhilippinePhoneDisplay(phoneNumber)}
                   onChange={(e) => {
-                    setPhoneNumber(e.target.value);
+                    setPhoneNumber(toPhilippineE164Phone(e.target.value));
                     if (errors.phone)
                       setErrors({ ...errors, phone: undefined });
                   }}
+                  inputMode="tel"
+                  maxLength={PHONE_PH_DISPLAY_MAX_LENGTH}
                   className={`w-full h-12 px-4 rounded-xl border ${
                     errors.phone
                       ? "border-red-500 focus:ring-red-500"
@@ -495,9 +547,6 @@ const Signup: React.FC = () => {
                 {errors.phone && (
                   <p className="text-xs text-red-500 ml-2">{errors.phone}</p>
                 )}
-                <p className="text-xs text-muted-foreground ml-2">
-                  Include country code (e.g., +1 for US, +63 for PH)
-                </p>
               </div>
 
               {/* Terms Agreement */}

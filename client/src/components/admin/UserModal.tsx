@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { X, User, MapPin, Shield } from "lucide-react";
 import type { User as UserType, UserFormData } from "../../types/admin";
+import {
+  formatPhilippinePhoneDisplay,
+  isValidPhilippineE164Phone,
+  PHONE_PH_DISPLAY_MAX_LENGTH,
+  PHONE_PH_ERROR,
+  toPhilippineE164Phone,
+} from "../../lib/phoneValidation";
 
 const emptyAddress = {
   street: "",
@@ -63,10 +70,16 @@ export function UserModal({
   mode,
 }: UserModalProps) {
   const [formData, setFormData] = useState<UserFormData>(buildFormData(user));
+  const [phoneError, setPhoneError] = useState("");
 
   useEffect(() => {
     if (!isOpen) return;
-    setFormData(buildFormData(mode === "add" ? undefined : user));
+    const nextData = buildFormData(mode === "add" ? undefined : user);
+    setFormData({
+      ...nextData,
+      phoneNumber: toPhilippineE164Phone(nextData.phoneNumber || ""),
+    });
+    setPhoneError("");
   }, [isOpen, mode, user]);
 
   const isReadOnly = mode === "view";
@@ -77,8 +90,18 @@ export function UserModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const normalizedPhone = toPhilippineE164Phone(formData.phoneNumber || "");
+
+    if (normalizedPhone && !isValidPhilippineE164Phone(normalizedPhone)) {
+      setPhoneError(PHONE_PH_ERROR);
+      return;
+    }
+
     if (mode !== "view") {
-      onSave(formData);
+      onSave({
+        ...formData,
+        phoneNumber: normalizedPhone,
+      });
       onClose();
     }
   };
@@ -159,17 +182,25 @@ export function UserModal({
                 </label>
                 <input
                   type="tel"
-                  value={formData.phoneNumber}
-                  onChange={(e) =>
+                  value={formatPhilippinePhoneDisplay(formData.phoneNumber || "")}
+                  onChange={(e) => {
+                    setPhoneError("");
                     setFormData((prev) => ({
                       ...prev,
-                      phoneNumber: e.target.value,
-                    }))
-                  }
+                      phoneNumber: toPhilippineE164Phone(e.target.value),
+                    }));
+                  }}
                   className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                   title="Phone number"
+                  inputMode="tel"
+                  maxLength={PHONE_PH_DISPLAY_MAX_LENGTH}
                   readOnly={isReadOnly}
                 />
+                {!isReadOnly && (
+                  <p className={`mt-2 text-xs ${phoneError ? "text-red-500" : "text-muted-foreground"}`}>
+                    {phoneError}
+                  </p>
+                )}
               </div>
 
               <div>

@@ -3,6 +3,7 @@ import {
   MapPin,
   Calendar,
   User,
+  Phone,
   Edit3,
   Plus,
   Trash2,
@@ -19,11 +20,19 @@ import { auth } from "../config/firebase";
 import { updateProfile, verifyBeforeUpdateEmail } from "firebase/auth";
 import AddressModal from "./AddressModal";
 import Avatar from "./Avatar";
+import {
+  formatPhilippinePhoneDisplay,
+  isValidPhilippineE164Phone,
+  PHONE_PH_DISPLAY_MAX_LENGTH,
+  PHONE_PH_ERROR,
+  toPhilippineE164Phone,
+} from "../lib/phoneValidation";
 
 
 interface EditProfileData {
   firstName: string;
   lastName: string;
+  phone: string;
 }
 
 interface ProfileResponse {
@@ -34,6 +43,7 @@ interface ProfileResponse {
     date_joined?: string;
   };
   email_verified?: boolean;
+  phone_number?: string;
   photo_url?: string;
   avatar_url?: string;
 }
@@ -52,13 +62,18 @@ export default function ProfileInfo() {
 
   // Profile edit state
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
-  const [editingProfile, setEditingProfile] = useState<EditProfileData>({ firstName: "", lastName: "" });
+  const [editingProfile, setEditingProfile] = useState<EditProfileData>({
+    firstName: "",
+    lastName: "",
+    phone: "",
+  });
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState("");
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [updatingProfile, setUpdatingProfile] = useState(false);
   const [firstNameError, setFirstNameError] = useState("");
   const [lastNameError, setLastNameError] = useState("");
+  const [phoneError, setPhoneError] = useState("");
   const [showEmailChangeForm, setShowEmailChangeForm] = useState(false);
   const [newEmail, setNewEmail] = useState("");
   const [newEmailError, setNewEmailError] = useState("");
@@ -75,6 +90,7 @@ export default function ProfileInfo() {
   const profilePhotoUrl = profileData?.photo_url || profileData?.avatar_url;
   const currentEmail = user?.email || profileData?.user?.email || "";
   const isEmailVerified = Boolean(user?.emailVerified || profileData?.email_verified);
+  const profilePhoneNumber = toPhilippineE164Phone(profileData?.phone_number || "");
   const displayName =
     `${profileData?.user?.first_name || ""} ${profileData?.user?.last_name || ""}`.trim() ||
     user?.displayName ||
@@ -210,6 +226,7 @@ export default function ProfileInfo() {
     let valid = true;
     setFirstNameError("");
     setLastNameError("");
+    setPhoneError("");
 
     if (!editingProfile.firstName.trim()) {
       setFirstNameError("First name is required");
@@ -219,6 +236,16 @@ export default function ProfileInfo() {
       setLastNameError("Last name is required");
       valid = false;
     }
+
+    const normalizedPhone = toPhilippineE164Phone(editingProfile.phone);
+    if (!normalizedPhone) {
+      setPhoneError("Phone number is required");
+      valid = false;
+    } else if (!isValidPhilippineE164Phone(normalizedPhone)) {
+      setPhoneError(PHONE_PH_ERROR);
+      valid = false;
+    }
+
     return valid;
   };
 
@@ -231,6 +258,7 @@ export default function ProfileInfo() {
       await apiService.updateUserProfile({
         first_name: editingProfile.firstName,
         last_name: editingProfile.lastName,
+        phone_number: toPhilippineE164Phone(editingProfile.phone),
       });
       
       // Update Firebase displayName
@@ -311,9 +339,11 @@ const maskEmail = (email: string) => {
 };
 
 const handleProfileInputChange = (field: keyof EditProfileData, value: string) => {
-  setEditingProfile(prev => ({ ...prev, [field]: value }));
+  const nextValue = field === "phone" ? toPhilippineE164Phone(value) : value;
+  setEditingProfile(prev => ({ ...prev, [field]: nextValue }));
   if (field === "firstName") setFirstNameError("");
   if (field === "lastName") setLastNameError("");
+  if (field === "phone") setPhoneError("");
 };
 
 const handleEmailInputChange = (value: string) => {
@@ -420,6 +450,10 @@ const handleVerifyEmail = async () => {
                     <Mail className="w-4 h-4 flex-shrink-0" />
                     {currentEmail || 'No email set'}
                   </p>
+                  <p className="text-sm text-muted-foreground flex items-center gap-2">
+                    <Phone className="w-4 h-4 flex-shrink-0" />
+                    {profilePhoneNumber ? formatPhilippinePhoneDisplay(profilePhoneNumber) : "No primary phone set"}
+                  </p>
                   <p className="text-sm text-muted-foreground max-w-md">
                     Hey bro! Manage your profile, update your information.
                   </p>
@@ -432,11 +466,13 @@ const handleVerifyEmail = async () => {
                         profileData?.user?.last_name ||
                         user?.displayName?.split(" ").slice(1).join(" ") ||
                         "",
+                      phone: toPhilippineE164Phone(profileData?.phone_number || ""),
                     });
                     setAvatarFile(null);
                     setAvatarPreview("");
                     setFirstNameError("");
                     setLastNameError("");
+                    setPhoneError("");
                     setShowEmailChangeForm(false);
                     setNewEmail(currentEmail);
                     setNewEmailError("");
@@ -739,6 +775,29 @@ const handleVerifyEmail = async () => {
                         <p className="text-sm text-destructive mt-2">{lastNameError}</p>
                       )}
                     </div>
+                  </div>
+
+                  <div className="mt-6 max-w-1xl mx-auto">
+                    <label className="block text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
+                      <Phone className="w-4 h-4 text-primary" />
+                      Primary Phone Number
+                    </label>
+                    <input
+                      type="tel"
+                      value={formatPhilippinePhoneDisplay(editingProfile.phone)}
+                      onChange={(e) => handleProfileInputChange("phone", e.target.value)}
+                      className={`w-full h-14 px-5 py-3 text-base border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:border-transparent transition-all shadow-sm ${
+                        phoneError
+                          ? "border-red-500 focus:ring-red-500"
+                          : "border-border focus:ring-primary"
+                      }`}
+                      placeholder="+639171234567"
+                      inputMode="tel"
+                      maxLength={PHONE_PH_DISPLAY_MAX_LENGTH}
+                    />
+                    {phoneError && (
+                      <p className="text-sm text-destructive mt-2">{phoneError}</p>
+                    )}
                   </div>
                   
                   {/* Email Display - Full Width Matching Name Fields */}
