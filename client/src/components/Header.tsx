@@ -25,7 +25,7 @@ import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import { apiService } from "../services/api";
 import type { Category } from "../services/api";
-import { getCategoryEmoji, getCategoryIcon, sortStorefrontCategories } from "../lib/categoryDisplay";
+import { getCategoryIcon, sortStorefrontCategories } from "../lib/categoryDisplay";
 import boatLogo from "../assets/KST LOGO.png";
 import { ScrollArea } from "./ui/scroll-area";
 import Avatar from "./Avatar";
@@ -100,6 +100,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
   const [scrolled, setScrolled] = useState(false);
   const desktopSearchRef = useRef<HTMLDivElement>(null);
   const mobileSearchRef = useRef<HTMLDivElement>(null);
+  const itemsDropdownCloseTimeoutRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (isDark) {
@@ -235,8 +236,35 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (itemsDropdownCloseTimeoutRef.current !== null) {
+        window.clearTimeout(itemsDropdownCloseTimeoutRef.current);
+      }
+    };
+  }, []);
+
   const toggleDarkMode = () => {
     setIsDark(!isDark);
+  };
+
+  const openItemsDropdown = () => {
+    if (itemsDropdownCloseTimeoutRef.current !== null) {
+      window.clearTimeout(itemsDropdownCloseTimeoutRef.current);
+      itemsDropdownCloseTimeoutRef.current = null;
+    }
+    setItemsDropdownOpen(true);
+  };
+
+  const scheduleItemsDropdownClose = () => {
+    if (itemsDropdownCloseTimeoutRef.current !== null) {
+      window.clearTimeout(itemsDropdownCloseTimeoutRef.current);
+    }
+
+    itemsDropdownCloseTimeoutRef.current = window.setTimeout(() => {
+      setItemsDropdownOpen(false);
+      itemsDropdownCloseTimeoutRef.current = null;
+    }, 140);
   };
 
   const toggleCart = () => {
@@ -442,6 +470,18 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
       ? sortStorefrontCategories(categories)
       : sortStorefrontCategories(fallbackCategories);
 
+  const productMegaMenuColumns = useMemo(() => {
+    if (navCategories.length === 0) {
+      return [] as Category[][];
+    }
+
+    const columnCount = 3;
+    const columnSize = Math.ceil(navCategories.length / columnCount);
+    return Array.from({ length: columnCount }, (_, index) =>
+      navCategories.slice(index * columnSize, (index + 1) * columnSize),
+    ).filter((column) => column.length > 0);
+  }, [navCategories]);
+
   useEffect(() => {
     if (cartOpen) {
       requestAnimationFrame(() => {
@@ -478,50 +518,90 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
           {/* Desktop Nav Links */}
           <nav className="hidden md:flex items-center gap-8">
             <div
-              className="relative group"
-              onMouseEnter={() => setItemsDropdownOpen(true)}
-              onMouseLeave={() => setItemsDropdownOpen(false)}
+              className="static"
+              onMouseEnter={openItemsDropdown}
+              onMouseLeave={scheduleItemsDropdownClose}
             >
-              <button className="flex items-center gap-1 text-sm font-medium text-foreground hover:text-primary transition-colors">
+              <button className="relative flex items-center gap-1 text-sm font-medium text-foreground transition-colors">
                 Products
+                <span
+                  className={`pointer-events-none absolute -bottom-1 left-0 h-[1.5px] bg-foreground transition-all duration-300 ${
+                    itemsDropdownOpen ? "w-[58px]" : "w-0"
+                  }`}
+                  aria-hidden="true"
+                />
                 <ChevronDown
                   className={`size-3.5 transition-transform duration-200 ${itemsDropdownOpen ? "rotate-180" : ""}`}
                 />
               </button>
 
-              {itemsDropdownOpen && (
-                <div className="absolute top-full left-0 pt-3 w-52">
-                  <div className="bg-card border border-border rounded-xl shadow-xl p-1.5 z-50">
-                    {navCategories.map((cat) => (
-                      <Link
-                        key={cat.slug}
-                        to={`/category/${cat.slug}`}
-                        className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                          activeNav === cat.slug
-                            ? "bg-primary/10 text-primary"
-                            : "text-foreground hover:bg-muted"
-                        }`}
-                      >
-                        <img
-                          src={getCategoryIcon(cat)}
-                          alt={`${cat.name} icon`}
-                          className="size-5 rounded-md object-contain dark:invert"
-                          loading="lazy"
-                        />
-                        {cat.name}
-                      </Link>
-                    ))}
-                    <div className="my-1.5 border-t border-border" />
-                    <Link
-                      to="/category/all"
-                      className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-foreground hover:bg-muted transition-colors"
-                    >
-                      <span className="text-base" aria-hidden="true">{getCategoryEmoji("all")}</span>
-                      All Products
-                    </Link>
+              <div
+                className={`absolute left-0 top-full z-40 w-screen bg-white shadow-[0_20px_40px_rgba(15,23,42,0.12)] transition-all duration-300 ${
+                  itemsDropdownOpen
+                    ? "pointer-events-auto translate-y-0 opacity-100"
+                    : "pointer-events-none -translate-y-1 opacity-0"
+                }`}
+                onMouseEnter={openItemsDropdown}
+                onMouseLeave={scheduleItemsDropdownClose}
+              >
+                <div className="mx-auto w-full max-w-7xl px-4 md:px-10 py-5">
+                  <div className="rounded-lg bg-white p-6 text-slate-900">
+                    <div className="grid grid-cols-4 gap-8">
+                      <div className="border-r border-slate-200 pr-6">
+                        <p className="text-lg font-semibold tracking-tight">New & Trending</p>
+                        <div className="mt-4 space-y-2.5">
+                          <Link
+                            to="/category/all?sort=popular"
+                            className="block text-slate-600 transition-colors hover:text-slate-900"
+                          >
+                            Most Popular
+                          </Link>
+                          <Link
+                            to="/category/all?sort=newest"
+                            className="block text-slate-600 transition-colors hover:text-slate-900"
+                          >
+                            New Arrivals
+                          </Link>
+                          <Link
+                            to="/category/all"
+                            className="block text-slate-600 transition-colors hover:text-slate-900"
+                          >
+                            All Products
+                          </Link>
+                        </div>
+                      </div>
+
+                      {productMegaMenuColumns.map((column, columnIndex) => (
+                        <div key={`products-column-${columnIndex}`}>
+                          <p className="text-lg font-semibold tracking-tight">Products</p>
+                          <div className="mt-4 space-y-2.5">
+                            {column.map((cat) => (
+                              <Link
+                                key={cat.slug}
+                                to={`/category/${cat.slug}`}
+                                className={`flex items-center gap-2.5 transition-colors ${
+                                  activeNav === cat.slug
+                                    ? "text-primary"
+                                    : "text-slate-600 hover:text-slate-900"
+                                }`}
+                              >
+                                <img
+                                  src={getCategoryIcon(cat)}
+                                  alt={`${cat.name} icon`}
+                                  className="size-4 rounded object-contain"
+                                  loading="lazy"
+                                />
+                                <span>{cat.name}</span>
+                              </Link>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
                   </div>
                 </div>
-              )}
+              </div>
             </div>
             <Link
               to="/design"

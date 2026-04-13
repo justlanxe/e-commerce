@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link, useSearchParams } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { useCart } from "../context/CartContext";
@@ -20,6 +20,7 @@ import { Heart } from "lucide-react";
 
 const Category: React.FC = () => {
   const { categoryName } = useParams<{ categoryName: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { addToCart, cartItems } = useCart();
   const { addToast } = useToast();
   const { addToWishlist, removeFromWishlist, isInWishlist, wishlistItems, isLoading: wishlistLoading } = useWishlist();
@@ -33,6 +34,11 @@ const Category: React.FC = () => {
   const [totalCount, setTotalCount] = useState(0);
   const itemsPerPage = 6;
   const selectedCategory = categories.find((cat) => cat.slug === categoryName);
+  const getSortFromSearch = () => {
+    const requestedSort = searchParams.get("sort");
+    const validSortValues = new Set(["popular", "price_asc", "price_desc", "newest"]);
+    return requestedSort && validSortValues.has(requestedSort) ? requestedSort : "popular";
+  };
 
   useEffect(() => {
     const fetchCategories = async () => {
@@ -49,8 +55,8 @@ const Category: React.FC = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-    setSortValue("popular");
-  }, [categoryName]);
+    setSortValue(getSortFromSearch());
+  }, [categoryName, searchParams]);
 
   // Scroll to top when category changes or page changes
   useEffect(() => {
@@ -298,8 +304,17 @@ const Category: React.FC = () => {
                 className="bg-card border border-border text-foreground rounded-xl px-4 py-2.5 text-sm hover:border-primary focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all duration-300 outline-none cursor-pointer"
                 value={sortValue}
                 onChange={(e) => {
-                  setSortValue(e.target.value);
+                  const nextSortValue = e.target.value;
+                  setSortValue(nextSortValue);
                   setCurrentPage(1);
+
+                  const nextSearchParams = new URLSearchParams(searchParams);
+                  if (nextSortValue === "popular") {
+                    nextSearchParams.delete("sort");
+                  } else {
+                    nextSearchParams.set("sort", nextSortValue);
+                  }
+                  setSearchParams(nextSearchParams, { replace: true });
                 }}
               >
                 <option value="popular">Most Popular</option>
