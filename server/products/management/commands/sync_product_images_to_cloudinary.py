@@ -149,7 +149,8 @@ class Command(BaseCommand):
         if not source_root.exists():
             raise CommandError(f"Source root does not exist: {source_root}")
 
-        self._configure_cloudinary()
+        if not dry_run:
+            self._configure_cloudinary()
 
         folders_by_normalized, folders_by_compact = _build_folder_indexes(source_root)
 
