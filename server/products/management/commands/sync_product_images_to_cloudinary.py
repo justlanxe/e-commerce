@@ -4,6 +4,8 @@ import cloudinary
 import cloudinary.uploader
 from decouple import config
 from django.core.management.base import BaseCommand, CommandError
+from django.db import close_old_connections
+from django.db import OperationalError
 from django.db.models import Q
 
 from products.models import Product, ProductImage
@@ -139,6 +141,21 @@ class Command(BaseCommand):
             secure=True,
         )
 
+    def _persist_product_images(self, product: Product, secure_urls):
+        ProductImage.objects.filter(product=product).delete()
+        for order, image_url in enumerate(secure_urls):
+            ProductImage.objects.create(
+                product=product,
+                url=image_url,
+                is_primary=(order == 0),
+                display_order=order,
+            )
+
+        product.image_url = secure_urls[0]
+        product.save(update_fields=["image_url", "updated_at"])
+
+        product.variants.filter(image_url__in=["", None]).update(image_url=secure_urls[0])
+
     def handle(self, *args, **options):
         max_images = max(1, options["max_images"])
         folder_prefix = options["folder_prefix"].strip().strip("/") or "products"
@@ -170,6 +187,7 @@ class Command(BaseCommand):
         skipped_no_folder = 0
         skipped_no_files = 0
         upload_errors = 0
+        db_write_errors = 0
 
         for product in queryset:
             scanned += 1
@@ -220,19 +238,21 @@ class Command(BaseCommand):
                 continue
 
             if not dry_run:
-                ProductImage.objects.filter(product=product).delete()
-                for order, image_url in enumerate(secure_urls):
-                    ProductImage.objects.create(
-                        product=product,
-                        url=image_url,
-                        is_primary=(order == 0),
-                        display_order=order,
-                    )
-
-                product.image_url = secure_urls[0]
-                product.save(update_fields=["image_url", "updated_at"])
-
-                product.variants.filter(image_url__in=["", None]).update(image_url=secure_urls[0])
+                try:
+                    self._persist_product_images(product, secure_urls)
+                except OperationalError:
+                    # Neon connections can close during long upload loops; reconnect and retry once.
+                    close_old_connections()
+                    try:
+                        self._persist_product_images(product, secure_urls)
+                    except OperationalError as exc:
+                        db_write_errors += 1
+                        self.stdout.write(
+                            self.style.WARNING(
+                                f"DB write failed for {product.slug} after reconnect: {exc}"
+                            )
+                        )
+                        continue
 
             updated += 1
 
@@ -242,6 +262,7 @@ class Command(BaseCommand):
                 f"scanned={scanned}, updated={updated}, "
                 f"skipped_has_images={skipped_has_images}, "
                 f"skipped_no_folder={skipped_no_folder}, skipped_no_files={skipped_no_files}, "
-                f"upload_errors={upload_errors}, dry_run={dry_run}, source_root={source_root}"
+                f"upload_errors={upload_errors}, db_write_errors={db_write_errors}, "
+                f"dry_run={dry_run}, source_root={source_root}"
             )
         )
