@@ -9,6 +9,9 @@ from django.db import transaction
 from django.utils import timezone
 from django.core.files.storage import default_storage
 from django.utils.text import slugify
+from decouple import config
+import cloudinary
+import cloudinary.uploader
 import uuid
 from .models import Category, Product, ProductVariant, StorefrontSettings, Wishlist, WishlistItem, Warehouse, WarehouseInventory
 from .warehouse_serializers import (
@@ -32,6 +35,53 @@ from ecommerce.serializers import (
     WishlistItemCreateSerializer,
     WishlistMergeSerializer,
 )
+
+
+def _configure_cloudinary_if_available():
+    cloud_url = config('CLOUDINARY_URL', default='').strip()
+    if cloud_url:
+        cloudinary.config(secure=True)
+        return True
+
+    cloud_name = config('CLOUDINARY_CLOUD_NAME', default='').strip()
+    api_key = config('CLOUDINARY_API_KEY', default='').strip()
+    api_secret = config('CLOUDINARY_API_SECRET', default='').strip()
+
+    if not (cloud_name and api_key and api_secret):
+        return False
+
+    cloudinary.config(
+        cloud_name=cloud_name,
+        api_key=api_key,
+        api_secret=api_secret,
+        secure=True,
+    )
+    return True
+
+
+def _upload_asset_and_get_url(uploaded_file, folder, asset_type='image'):
+    original_name = str(getattr(uploaded_file, 'name', 'asset') or 'asset')
+    safe_name = slugify(original_name.rsplit('.', 1)[0]) or f'{asset_type}-asset'
+
+    if _configure_cloudinary_if_available():
+        resource_type = 'image' if asset_type == 'image' else 'raw'
+        public_id = f"{folder}/{uuid.uuid4().hex}-{safe_name}"
+        result = cloudinary.uploader.upload(
+            uploaded_file,
+            public_id=public_id,
+            overwrite=True,
+            resource_type=resource_type,
+        )
+        secure_url = (result.get('secure_url') or '').strip()
+        if not secure_url:
+            raise ValueError('Cloudinary upload succeeded without secure URL.')
+        return secure_url
+
+    # Keep local development/test flows functional when cloud credentials are absent.
+    extension = original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else ('jpg' if asset_type == 'image' else 'bin')
+    filename = f"{folder}/{uuid.uuid4().hex}-{safe_name}.{extension}"
+    saved_path = default_storage.save(filename, uploaded_file)
+    return default_storage.url(saved_path)
 
 
 class ProductPagination(PageNumberPagination):
@@ -215,13 +265,9 @@ class CategoryViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        original_name = getattr(image, 'name', 'category-image')
-        safe_name = slugify(original_name.rsplit('.', 1)[0]) or 'category-image'
-        extension = original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else 'jpg'
-        filename = f"categories/{uuid.uuid4().hex}-{safe_name}.{extension}"
-
-        saved_path = default_storage.save(filename, image)
-        image_url = request.build_absolute_uri(default_storage.url(saved_path))
+        image_url = _upload_asset_and_get_url(image, folder='categories', asset_type='image')
+        if not image_url.startswith('http://') and not image_url.startswith('https://'):
+            image_url = request.build_absolute_uri(image_url)
 
         return Response({'image_url': image_url}, status=status.HTTP_201_CREATED)
     
@@ -362,13 +408,9 @@ class ProductViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        original_name = getattr(image, 'name', 'product-image')
-        safe_name = slugify(original_name.rsplit('.', 1)[0]) or 'product-image'
-        extension = original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else 'jpg'
-        filename = f"products/{uuid.uuid4().hex}-{safe_name}.{extension}"
-
-        saved_path = default_storage.save(filename, image)
-        image_url = request.build_absolute_uri(default_storage.url(saved_path))
+        image_url = _upload_asset_and_get_url(image, folder='products', asset_type='image')
+        if not image_url.startswith('http://') and not image_url.startswith('https://'):
+            image_url = request.build_absolute_uri(image_url)
 
         return Response({'image_url': image_url}, status=status.HTTP_201_CREATED)
 
@@ -426,7 +468,6 @@ class ProductViewSet(viewsets.ModelViewSet):
                 )
             max_size = 10 * 1024 * 1024
             folder = 'products/images'
-            fallback_extension = 'jpg'
         else:
             allowed_model_extensions = {'glb', 'gltf'}
             allowed_model_content_types = {
@@ -442,7 +483,6 @@ class ProductViewSet(viewsets.ModelViewSet):
                 )
             max_size = 25 * 1024 * 1024
             folder = 'products/models'
-            fallback_extension = 'glb'
 
         if uploaded_file.size > max_size:
             limit_mb = 10 if asset_type == 'image' else 25
@@ -451,10 +491,13 @@ class ProductViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        safe_name = slugify(original_name.rsplit('.', 1)[0]) or f'product-{asset_type}'
-        filename = f"{folder}/{uuid.uuid4().hex}-{safe_name}.{extension or fallback_extension}"
-        saved_path = default_storage.save(filename, uploaded_file)
-        asset_url = request.build_absolute_uri(default_storage.url(saved_path))
+        asset_url = _upload_asset_and_get_url(
+            uploaded_file,
+            folder=folder,
+            asset_type=asset_type,
+        )
+        if not asset_url.startswith('http://') and not asset_url.startswith('https://'):
+            asset_url = request.build_absolute_uri(asset_url)
 
         response_data = {
             'asset_url': asset_url,
@@ -529,13 +572,9 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        original_name = getattr(image, 'name', 'variant-image')
-        safe_name = slugify(original_name.rsplit('.', 1)[0]) or 'variant-image'
-        extension = original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else 'jpg'
-        filename = f"variants/{uuid.uuid4().hex}-{safe_name}.{extension}"
-
-        saved_path = default_storage.save(filename, image)
-        image_url = request.build_absolute_uri(default_storage.url(saved_path))
+        image_url = _upload_asset_and_get_url(image, folder='variants', asset_type='image')
+        if not image_url.startswith('http://') and not image_url.startswith('https://'):
+            image_url = request.build_absolute_uri(image_url)
 
         return Response({'image_url': image_url}, status=status.HTTP_201_CREATED)
 
