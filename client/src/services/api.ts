@@ -24,6 +24,38 @@ const BACKEND_ORIGIN = (() => {
 const DEFAULT_API_TIMEOUT_MS = Number(import.meta.env.VITE_API_TIMEOUT_MS || 30000);
 const UPLOAD_REQUEST_TIMEOUT_MS = Number(import.meta.env.VITE_UPLOAD_TIMEOUT_MS || 90000);
 const UPLOAD_URL_PATTERN = /\/upload-(image|asset)\/?$/;
+const RETRYABLE_STATUS_CODES = new Set([502, 503, 504]);
+const MAX_RETRY_ATTEMPTS = Number(import.meta.env.VITE_API_MAX_RETRIES || 1);
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function optimizeCloudinaryImageUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const isCloudinaryImage =
+      parsed.hostname === "res.cloudinary.com" &&
+      parsed.pathname.includes("/image/upload/");
+
+    if (!isCloudinaryImage) {
+      return rawUrl;
+    }
+
+    if (
+      parsed.pathname.includes("/image/upload/f_auto") ||
+      parsed.pathname.includes("/image/upload/q_auto")
+    ) {
+      return rawUrl;
+    }
+
+    parsed.pathname = parsed.pathname.replace(
+      "/image/upload/",
+      "/image/upload/f_auto,q_auto/",
+    );
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
 
 function resolveBackendAssetUrl(value?: string): string {
   const raw = (value || "").trim();
@@ -35,7 +67,7 @@ function resolveBackendAssetUrl(value?: string): string {
     raw.startsWith("data:") ||
     raw.startsWith("blob:")
   ) {
-    return raw;
+    return optimizeCloudinaryImageUrl(raw);
   }
 
   const normalizedPath = raw.startsWith("/") ? raw : `/${raw}`;
@@ -107,6 +139,34 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
+
+    if (!originalRequest) {
+      return Promise.reject(error);
+    }
+
+    const method = String(originalRequest.method || "get").toLowerCase();
+    const statusCode = Number(error?.response?.status || 0);
+    const isTimeout = error?.code === "ECONNABORTED";
+    const isNetworkIssue = !error?.response;
+    const isRetryableStatus = RETRYABLE_STATUS_CODES.has(statusCode);
+    const isUploadRequest =
+      typeof originalRequest.url === "string" &&
+      UPLOAD_URL_PATTERN.test(originalRequest.url);
+    const isSafeRetryMethod = ["get", "head", "options"].includes(method);
+    const canRetryRequest = isSafeRetryMethod || isUploadRequest;
+    const currentRetryCount = Number((originalRequest as { _networkRetryCount?: number })._networkRetryCount || 0);
+
+    if (
+      canRetryRequest &&
+      (isTimeout || isNetworkIssue || isRetryableStatus) &&
+      currentRetryCount < MAX_RETRY_ATTEMPTS
+    ) {
+      (originalRequest as { _networkRetryCount?: number })._networkRetryCount =
+        currentRetryCount + 1;
+      const waitMs = 1200 * (currentRetryCount + 1);
+      await sleep(waitMs);
+      return api(originalRequest);
+    }
 
     if (error.response?.status === 401 && !originalRequest._retry) {
       originalRequest._retry = true;

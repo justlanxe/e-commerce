@@ -4,7 +4,7 @@ services:
     env: python
     rootDir: server
     buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate
-    startCommand: gunicorn ecommerce.wsgi:application --bind 0.0.0.0:$PORT
+    startCommand: gunicorn ecommerce.wsgi:application --bind 0.0.0.0:$PORT --workers 3 --threads 2 --timeout 120 --keep-alive 5
     envVars:
       - key: DEBUG
         value: "False"
@@ -22,6 +22,16 @@ services:
         sync: false
       - key: FIREBASE_PROJECT_ID
         sync: false
+      - key: CLOUDINARY_URL
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: ALLOW_LOCAL_MEDIA_UPLOADS
+        value: "False"
       - key: EMAIL_HOST
         sync: false
       - key: EMAIL_PORT
