@@ -5,6 +5,7 @@ import React, {
   useEffect,
   useCallback,
 } from "react";
+import type { FirebaseError } from "firebase/app";
 import type { User, ConfirmationResult } from "firebase/auth";
 import {
   signInWithEmailAndPassword,
@@ -88,12 +89,6 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
-
-// Firebase error interface
-interface FirebaseError {
-  code: string;
-  message: string;
-}
 
 // Type guard for Firebase errors
 const isFirebaseError = (error: unknown): error is FirebaseError => {
@@ -411,7 +406,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       if (errorCode === "auth/account-exists-with-different-credential") {
-        const pendingCredential = FacebookAuthProvider.credentialFromError(err);
+        const pendingCredential = isFirebaseError(err)
+          ? FacebookAuthProvider.credentialFromError(err)
+          : null;
         const email =
           typeof err === "object" &&
           err !== null &&
