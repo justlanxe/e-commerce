@@ -1909,6 +1909,11 @@ export const apiService = {
 
   // Reviews API
   reviews: {
+    getAll: async (): Promise<ReviewResponse[]> => {
+      const response = await api.get("/reviews/");
+      return response.data;
+    },
+
     getByProduct: async (
       productId: number | string,
     ): Promise<ReviewResponse[]> => {

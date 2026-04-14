@@ -1,6 +1,7 @@
 import { useState, useEffect, type ChangeEvent, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { Package } from "lucide-react";
+import { Package, Trash2 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
@@ -35,6 +36,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
 
   const [imageUrls, setImageUrls] = useState<string[]>([""]);
   const [uploadingImages, setUploadingImages] = useState(false);
+  const [deleteImageIndex, setDeleteImageIndex] = useState<number | null>(null);
 
   // Fetch categories from backend
   useEffect(() => {
@@ -103,8 +105,22 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
     }
   };
 
+  const requestRemoveImageUrl = (index: number) => {
+    setDeleteImageIndex(index);
+  };
+
+  const confirmRemoveImageUrl = () => {
+    if (deleteImageIndex === null) {
+      return;
+    }
+
+    removeImageUrl(deleteImageIndex);
+    setDeleteImageIndex(null);
+  };
+
   const handleImageFileSelection = async (
     event: ChangeEvent<HTMLInputElement>,
+    targetIndex?: number,
   ) => {
     const files = Array.from(event.target.files || []);
     event.target.value = "";
@@ -135,8 +151,25 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
 
       if (uploadedUrls.length > 0) {
         setImageUrls((prev) => {
-          const existing = prev.map((url) => url.trim()).filter(Boolean);
-          const merged = Array.from(new Set([...existing, ...uploadedUrls]));
+          const existing = prev.length > 0 ? [...prev] : [""];
+
+          if (typeof targetIndex === "number") {
+            const safeIndex = Math.min(
+              Math.max(targetIndex, 0),
+              Math.max(existing.length - 1, 0),
+            );
+            const next = [...existing];
+            next[safeIndex] = uploadedUrls[0];
+
+            if (uploadedUrls.length > 1) {
+              next.splice(safeIndex + 1, 0, ...uploadedUrls.slice(1));
+            }
+
+            return next;
+          }
+
+          const existingFilled = existing.map((url) => url.trim()).filter(Boolean);
+          const merged = Array.from(new Set([...existingFilled, ...uploadedUrls]));
           return merged.length > 0 ? merged : [""];
         });
         addToast(
@@ -457,64 +490,64 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
             {imageUrls.map((url, index) => (
               <div
                 key={index}
-                className="flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/30 p-4 md:flex-row md:items-center"
+                className="rounded-lg border border-border/60 bg-muted/30 p-4"
               >
-                <div className="flex-1 space-y-2">
+                <div className="space-y-2">
                   <label className="text-sm font-medium text-foreground">
                     {index === 0
                       ? "Primary image URL"
                       : `Image URL ${index + 1}`}
                   </label>
-                  <Input
-                    type="url"
-                    value={url}
-                    onChange={(e) =>
-                      handleImageUrlChange(index, e.target.value)
-                    }
-                    placeholder="https://..."
-                  />
-                </div>
-                <div className="flex items-center gap-2 self-start md:self-center">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => removeImageUrl(index)}
-                  >
-                    Remove
-                  </Button>
+                  <div className="flex flex-col gap-2 md:flex-row md:items-center">
+                    <Input
+                      type="url"
+                      value={url}
+                      onChange={(e) =>
+                        handleImageUrlChange(index, e.target.value)
+                      }
+                      placeholder="https://..."
+                      className="md:flex-1"
+                    />
+                    <label className="inline-flex">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        className="hidden"
+                        onChange={(event) => {
+                          void handleImageFileSelection(event, index);
+                        }}
+                        disabled={uploadingImages || loading}
+                      />
+                      <span className="inline-flex h-10 cursor-pointer items-center rounded-md border border-input bg-background px-3 text-sm font-medium text-foreground shadow-sm transition-colors hover:bg-muted whitespace-nowrap">
+                        {uploadingImages ? "Uploading..." : "Choose file(s)"}
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => requestRemoveImageUrl(index)}
+                      className="inline-flex h-10 w-10 items-center justify-center text-red-500 transition-colors hover:text-red-600"
+                      aria-label={`Remove image ${index + 1}`}
+                      title="Remove image"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
-                Add images by URL or choose files from your computer.
+                Add Image creates a new image entry. Paste a link instantly or upload files per entry.
               </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={addImageUrl}
-                >
-                  + Add image URL
-                </Button>
-                <label className="inline-flex">
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    className="hidden"
-                    onChange={(event) => {
-                      void handleImageFileSelection(event);
-                    }}
-                    disabled={uploadingImages || loading}
-                  />
-                  <span className="inline-flex h-9 cursor-pointer items-center rounded-md border border-input bg-background px-3 text-sm font-medium text-foreground shadow-sm transition-colors hover:bg-muted">
-                    {uploadingImages ? "Uploading..." : "Choose file(s)"}
-                  </span>
-                </label>
-              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={addImageUrl}
+              >
+                + Add Image
+              </Button>
             </div>
           </div>
         </section>
@@ -533,6 +566,50 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
           </div>
         </form>
       </section>
+
+      {deleteImageIndex !== null &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/40 px-4"
+            onClick={() => setDeleteImageIndex(null)}
+          >
+            <div
+              className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl"
+              onClick={(event) => event.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-image-modal-title"
+            >
+              <h3
+                id="delete-image-modal-title"
+                className="text-lg font-semibold text-foreground"
+              >
+                Delete image?
+              </h3>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Are you sure you want to delete this image entry?
+              </p>
+              <div className="mt-6 flex items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDeleteImageIndex(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  className="bg-red-600 text-white hover:bg-red-700"
+                  onClick={confirmRemoveImageUrl}
+                >
+                  Delete
+                </Button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };
