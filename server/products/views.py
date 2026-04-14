@@ -38,6 +38,10 @@ from ecommerce.serializers import (
 )
 
 
+MAX_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024
+MAX_UPLOAD_SIZE_LABEL = '5MB'
+
+
 def _configure_cloudinary_if_available():
     cloud_url = config('CLOUDINARY_URL', default='').strip()
     if cloud_url:
@@ -271,10 +275,9 @@ class CategoryViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        max_size = 10 * 1024 * 1024
-        if image.size > max_size:
+        if image.size > MAX_UPLOAD_SIZE_BYTES:
             return Response(
-                {'error': 'Image must be 10MB or smaller.'},
+                {'error': f'Image must be {MAX_UPLOAD_SIZE_LABEL} or smaller.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -417,10 +420,9 @@ class ProductViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        max_size = 10 * 1024 * 1024
-        if image.size > max_size:
+        if image.size > MAX_UPLOAD_SIZE_BYTES:
             return Response(
-                {'error': 'Image must be 10MB or smaller.'},
+                {'error': f'Image must be {MAX_UPLOAD_SIZE_LABEL} or smaller.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -485,7 +487,7 @@ class ProductViewSet(viewsets.ModelViewSet):
                     {'error': 'Only image uploads are allowed for image assets.'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            max_size = 10 * 1024 * 1024
+            max_size = MAX_UPLOAD_SIZE_BYTES
             folder = 'products/images'
         else:
             allowed_model_extensions = {'glb', 'gltf'}
@@ -500,13 +502,12 @@ class ProductViewSet(viewsets.ModelViewSet):
                     {'error': 'Only .glb or .gltf model files are allowed for model assets.'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            max_size = 25 * 1024 * 1024
+            max_size = MAX_UPLOAD_SIZE_BYTES
             folder = 'products/models'
 
         if uploaded_file.size > max_size:
-            limit_mb = 10 if asset_type == 'image' else 25
             return Response(
-                {'error': f'File must be {limit_mb}MB or smaller.'},
+                {'error': f'File must be {MAX_UPLOAD_SIZE_LABEL} or smaller.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -591,6 +592,12 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
         if not content_type.startswith('image/'):
             return Response(
                 {'error': 'Only image uploads are allowed.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if image.size > MAX_UPLOAD_SIZE_BYTES:
+            return Response(
+                {'error': f'Image must be {MAX_UPLOAD_SIZE_LABEL} or smaller.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 

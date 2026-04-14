@@ -1,4 +1,5 @@
 import axios from "axios";
+import type { AxiosProgressEvent } from "axios";
 import { auth } from "../config/firebase";
 import type {
   Product as AdminProduct,
@@ -26,8 +27,36 @@ const UPLOAD_REQUEST_TIMEOUT_MS = Number(import.meta.env.VITE_UPLOAD_TIMEOUT_MS 
 const UPLOAD_URL_PATTERN = /\/upload-(image|asset)\/?$/;
 const RETRYABLE_STATUS_CODES = new Set([502, 503, 504]);
 const MAX_RETRY_ATTEMPTS = Number(import.meta.env.VITE_API_MAX_RETRIES || 1);
+const MAX_FILE_UPLOAD_BYTES = 5 * 1024 * 1024;
+
+type UploadProgressHandler = (progressPercent: number) => void;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const validateFileUploadSize = (file: File, limitBytes = MAX_FILE_UPLOAD_BYTES) => {
+  if (file.size > limitBytes) {
+    throw new Error("File must be 5MB or smaller.");
+  }
+};
+
+const toProgressPercent = (event: AxiosProgressEvent): number => {
+  if (!event.total || event.total <= 0) {
+    return 0;
+  }
+  return Math.min(100, Math.max(0, Math.round((event.loaded / event.total) * 100)));
+};
+
+const createUploadProgressConfig = (onProgress?: UploadProgressHandler) => {
+  if (!onProgress) {
+    return undefined;
+  }
+
+  return {
+    onUploadProgress: (event: AxiosProgressEvent) => {
+      onProgress(toProgressPercent(event));
+    },
+  };
+};
 
 function optimizeCloudinaryImageUrl(rawUrl: string): string {
   try {
@@ -1177,24 +1206,54 @@ export const apiService = {
     return response.data;
   },
 
-  uploadProfileAvatar: async (file: File): Promise<unknown> => {
+  uploadCategoryImage: async (
+    file: File,
+    onProgress?: UploadProgressHandler,
+  ): Promise<{ image_url: string }> => {
+    validateFileUploadSize(file);
+    const formData = new FormData();
+    formData.append("image", file);
+    const response = await api.post(
+      "/categories/upload-image/",
+      formData,
+      {
+        headers: {
+          "Content-Type": "multipart/form-data",
+        },
+        ...createUploadProgressConfig(onProgress),
+      },
+    );
+    return response.data;
+  },
+
+  uploadProfileAvatar: async (
+    file: File,
+    onProgress?: UploadProgressHandler,
+  ): Promise<unknown> => {
+    validateFileUploadSize(file);
     const formData = new FormData();
     formData.append("avatar", file);
     const response = await api.post("/auth/profile/avatar/", formData, {
       headers: {
         "Content-Type": "multipart/form-data",
       },
+      ...createUploadProgressConfig(onProgress),
     });
     return response.data;
   },
 
-  uploadVariantImage: async (file: File): Promise<{ image_url: string }> => {
+  uploadVariantImage: async (
+    file: File,
+    onProgress?: UploadProgressHandler,
+  ): Promise<{ image_url: string }> => {
+    validateFileUploadSize(file);
     const formData = new FormData();
     formData.append("image", file);
     const response = await api.post("/variants/upload-image/", formData, {
       headers: {
         "Content-Type": "multipart/form-data",
       },
+      ...createUploadProgressConfig(onProgress),
     });
     return response.data;
   },
@@ -1202,12 +1261,14 @@ export const apiService = {
   uploadProductAsset: async (
     file: File,
     assetType: "image" | "model" = "image",
+    onProgress?: UploadProgressHandler,
   ): Promise<{
     asset_url: string;
     asset_type: "image" | "model";
     image_url?: string;
     model_url?: string;
   }> => {
+    validateFileUploadSize(file);
     const formData = new FormData();
     formData.append("file", file);
     formData.append("asset_type", assetType);
@@ -1215,17 +1276,23 @@ export const apiService = {
       headers: {
         "Content-Type": "multipart/form-data",
       },
+      ...createUploadProgressConfig(onProgress),
     });
     return response.data;
   },
 
-  uploadProductImage: async (file: File): Promise<{ image_url: string }> => {
+  uploadProductImage: async (
+    file: File,
+    onProgress?: UploadProgressHandler,
+  ): Promise<{ image_url: string }> => {
+    validateFileUploadSize(file);
     const formData = new FormData();
     formData.append("image", file);
     const response = await api.post("/products/upload-image/", formData, {
       headers: {
         "Content-Type": "multipart/form-data",
       },
+      ...createUploadProgressConfig(onProgress),
     });
     return response.data;
   },
