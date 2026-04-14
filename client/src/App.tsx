@@ -119,7 +119,7 @@ function App() {
         setLoaderMessage("Loading app shell...");
         await waitForWindowLoad();
 
-        setLoaderMessage("Connecting to backend...");
+        setLoaderMessage("Getting everything ready...");
         const storefrontSettingsPromise = apiService.getStorefrontSettings();
         const bootstrapRequests = Promise.allSettled([
           apiService.checkHealth(),

@@ -486,6 +486,11 @@ const Product: React.FC = () => {
     return cleaned;
   };
 
+  const isNetworkImageUrl = (value: string): boolean => {
+    const normalized = String(value || "").trim().toLowerCase();
+    return normalized.startsWith("http://") || normalized.startsWith("https://");
+  };
+
   // Get all images (prefer primary image first, then gallery)
   const getProductImages = (): string[] => {
     if (!product) return [];
@@ -499,6 +504,7 @@ const Product: React.FC = () => {
   };
 
   const productImages = getProductImages();
+  const hasNetworkProductImage = productImages.some(isNetworkImageUrl);
   const attributeDefinitions = inferAttributeDefinitions(product);
   const hasVariantAttributes = attributeDefinitions.length > 0;
   const hasCompleteAttributeSelection = hasVariantAttributes
@@ -553,10 +559,13 @@ const Product: React.FC = () => {
   const selectedVariantGallery = sanitizeGallery(
     (selectedVariant?.image_urls || []).map((url) => String(url || "").trim()),
   );
-  const variantImages = sanitizeGallery([
+  const rawVariantImages = sanitizeGallery([
     ...selectedVariantGallery,
     selectedVariantImage,
   ]);
+  const variantImages = hasNetworkProductImage
+    ? rawVariantImages.filter((url) => !url.startsWith("/media/"))
+    : rawVariantImages;
   const activeGallery =
     shouldUseVariantGallery && variantImages.length > 0
       ? variantImages
