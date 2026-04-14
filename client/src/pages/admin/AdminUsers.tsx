@@ -10,6 +10,9 @@ interface AdminUsersProps {
   onAddUser: (userData: UserFormData) => void;
   onUpdateUser: (userId: string, userData: UserFormData) => void;
   onDeleteUser: (userId: string) => void;
+  canManageUsers: boolean;
+  canAddUsers?: boolean;
+  canViewSpendData?: boolean;
 }
 
 export function AdminUsers({
@@ -19,18 +22,29 @@ export function AdminUsers({
   onAddUser,
   onUpdateUser,
   onDeleteUser,
+  canManageUsers,
+  canAddUsers = true,
+  canViewSpendData = true,
 }: AdminUsersProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"add" | "edit" | "view">("add");
   const [selectedUser, setSelectedUser] = useState<User | undefined>();
 
   const handleAddUser = () => {
+    if (!canAddUsers) {
+      return;
+    }
+
     setSelectedUser(undefined);
     setModalMode("add");
     setModalOpen(true);
   };
 
   const handleEditUser = (user: User) => {
+    if (!canManageUsers) {
+      return;
+    }
+
     setSelectedUser(user);
     setModalMode("edit");
     setModalOpen(true);
@@ -43,6 +57,10 @@ export function AdminUsers({
   };
 
   const handleDeleteUser = (userId: string) => {
+    if (!canManageUsers) {
+      return;
+    }
+
     if (window.confirm("Are you sure you want to delete this user?")) {
       onDeleteUser(userId);
     }
@@ -72,6 +90,9 @@ export function AdminUsers({
         onDelete={handleDeleteUser}
         onView={handleViewUser}
         onAddUser={handleAddUser}
+        canManageUsers={canManageUsers}
+        canAddUsers={canAddUsers}
+        canViewSpendData={canViewSpendData}
       />
 
       <UserModal

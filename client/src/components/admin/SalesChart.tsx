@@ -11,15 +11,22 @@ import type { SalesData } from "../../types/admin";
 
 interface SalesChartProps {
   data: SalesData[];
+  showRevenueData?: boolean;
 }
 
 interface TooltipProps {
   active?: boolean;
   payload?: Array<{ value: number; dataKey: string; color: string }>;
   label?: string;
+  showRevenueData?: boolean;
 }
 
-const CustomTooltip = ({ active, payload, label }: TooltipProps) => {
+const CustomTooltip = ({
+  active,
+  payload,
+  label,
+  showRevenueData = true,
+}: TooltipProps) => {
   if (active && payload && payload.length && label) {
     const salesPoint = payload.find((item) => item.dataKey === "sales");
     const revenuePoint = payload.find((item) => item.dataKey === "revenue");
@@ -47,21 +54,23 @@ const CustomTooltip = ({ active, payload, label }: TooltipProps) => {
                 : 0}
             </span>
           </div>
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-2">
-              <div className="w-3 h-3 rounded-full bg-green-500"></div>
-              <span className="text-xs font-medium text-muted-foreground">
-                Revenue
+          {showRevenueData ? (
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2">
+                <div className="w-3 h-3 rounded-full bg-green-500"></div>
+                <span className="text-xs font-medium text-muted-foreground">
+                  Revenue
+                </span>
+              </div>
+              <span className="text-sm font-bold text-green-600">
+                ${
+                  typeof revenuePoint?.value === "number"
+                    ? revenuePoint.value.toLocaleString()
+                    : 0
+                }
               </span>
             </div>
-            <span className="text-sm font-bold text-green-600">
-              ${
-                typeof revenuePoint?.value === "number"
-                  ? revenuePoint.value.toLocaleString()
-                  : 0
-              }
-            </span>
-          </div>
+          ) : null}
         </div>
       </div>
     );
@@ -69,7 +78,7 @@ const CustomTooltip = ({ active, payload, label }: TooltipProps) => {
   return null;
 };
 
-export function SalesChart({ data }: SalesChartProps) {
+export function SalesChart({ data, showRevenueData = true }: SalesChartProps) {
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
   const [chartSize, setChartSize] = useState({ width: 0, height: 0 });
 
@@ -196,12 +205,14 @@ export function SalesChart({ data }: SalesChartProps) {
               Sales
             </span>
           </div>
-          <div className="flex items-center gap-2">
-            <div className="w-3 h-3 rounded-full bg-green-500"></div>
-            <span className="text-xs font-medium text-muted-foreground tracking-wide">
-              Revenue 
-            </span>
-          </div>
+          {showRevenueData ? (
+            <div className="flex items-center gap-2">
+              <div className="w-3 h-3 rounded-full bg-green-500"></div>
+              <span className="text-xs font-medium text-muted-foreground tracking-wide">
+                Revenue
+              </span>
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -258,9 +269,9 @@ export function SalesChart({ data }: SalesChartProps) {
               domain={[0, "dataMax + 100"]}
               tickFormatter={(value: number) => `$${compactNumberFormatter.format(value)}`}
               width={52}
-              hide={hideRevenueAxis}
+              hide={hideRevenueAxis || !showRevenueData}
             />
-            <Tooltip content={<CustomTooltip />} />
+            <Tooltip content={<CustomTooltip showRevenueData={showRevenueData} />} />
             <Area
               type="monotone"
               yAxisId="sales"
@@ -270,15 +281,17 @@ export function SalesChart({ data }: SalesChartProps) {
               fillOpacity={1}
               fill="url(#salesGradient)"
             />
-            <Area
-              type="monotone"
-              yAxisId="revenue"
-              dataKey="revenue"
-              stroke="#10b981"
-              strokeWidth={2}
-              fillOpacity={1}
-              fill="url(#revenueGradient)"
-            />
+            {showRevenueData ? (
+              <Area
+                type="monotone"
+                yAxisId="revenue"
+                dataKey="revenue"
+                stroke="#10b981"
+                strokeWidth={2}
+                fillOpacity={1}
+                fill="url(#revenueGradient)"
+              />
+            ) : null}
           </AreaChart>
         ) : (
           <div className="w-full h-full min-h-[14rem] rounded-xl bg-muted/30 animate-pulse" />
