@@ -188,12 +188,34 @@ class Command(BaseCommand):
         skipped_no_files = 0
         upload_errors = 0
         db_write_errors = 0
+        db_read_errors = 0
 
         for product in queryset:
+            close_old_connections()
             scanned += 1
 
-            has_main_image = bool((product.image_url or "").strip())
-            has_gallery = product.images.exists()
+            try:
+                has_main_image = bool((product.image_url or "").strip())
+                has_gallery = product.images.exists()
+            except OperationalError as exc:
+                db_read_errors += 1
+                self.stdout.write(
+                    self.style.WARNING(
+                        f"DB read failed for {product.slug}; retrying with fresh connection: {exc}"
+                    )
+                )
+                close_old_connections()
+                try:
+                    has_main_image = bool((product.image_url or "").strip())
+                    has_gallery = product.images.exists()
+                except OperationalError as second_exc:
+                    self.stdout.write(
+                        self.style.WARNING(
+                            f"DB read failed again for {product.slug}: {second_exc}"
+                        )
+                    )
+                    continue
+
             if not force and has_main_image and has_gallery:
                 skipped_has_images += 1
                 continue
@@ -262,7 +284,7 @@ class Command(BaseCommand):
                 f"scanned={scanned}, updated={updated}, "
                 f"skipped_has_images={skipped_has_images}, "
                 f"skipped_no_folder={skipped_no_folder}, skipped_no_files={skipped_no_files}, "
-                f"upload_errors={upload_errors}, db_write_errors={db_write_errors}, "
+                f"upload_errors={upload_errors}, db_read_errors={db_read_errors}, db_write_errors={db_write_errors}, "
                 f"dry_run={dry_run}, source_root={source_root}"
             )
         )
