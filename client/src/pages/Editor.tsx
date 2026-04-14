@@ -87,6 +87,8 @@ interface EditorProductOption {
   productId: number | null;
   productType: WoodProductType;
   label: string;
+  description: string;
+  price: number;
   categorySlug: string;
   previewImageUrl: string;
   supports3d: boolean;
@@ -293,6 +295,7 @@ type EditorTool =
   | "uploads";
 
 type TextSidebarView = "default" | "fonts" | "effects";
+type EditorStage = "selection" | "canvas";
 
 const createNewLayer = (position: DesignPosition = "center"): DesignLayer => ({
   id: crypto.randomUUID(),
@@ -2339,6 +2342,7 @@ const Editor: React.FC = () => {
   const designId = searchParams.get("design") ?? null;
   const initialProductType = categoryToProductType(productCategory);
   const initialProductId = productId ? Number(productId) : null;
+  const shouldStartInCanvas = initialProductId !== null || Boolean(designId);
 
   // ---- Tab-based state ----
   const [tabs, setTabs] = useState<DesignTab[]>(() => [
@@ -2349,6 +2353,9 @@ const Editor: React.FC = () => {
     Number.isFinite(initialProductId) ? initialProductId : null,
   );
   const [selectedProductCategory, setSelectedProductCategory] = useState(productCategory);
+  const [editorStage, setEditorStage] = useState<EditorStage>(
+    shouldStartInCanvas ? "canvas" : "selection",
+  );
   const [activeTabIndex, setActiveTabIndex] = useState(0);
   const activeTab = tabs[activeTabIndex];
   const shapeConfig = PRODUCT_SHAPES[activeTab.productType];
@@ -2396,11 +2403,6 @@ const Editor: React.FC = () => {
   const [isLoadingDesign, setIsLoadingDesign] = useState(false);
   const [selectedElementCategory, setSelectedElementCategory] =
     useState<ElementCategory>("icons");
-
-  const activeToolLabel = useMemo(
-    () => EDITOR_TOOL_ITEMS.find((tool) => tool.id === activeTool)?.label ?? "Text",
-    [activeTool],
-  );
 
   const draftStorageKey = useMemo(() => {
     const owner = user?.uid || "guest";
@@ -2819,6 +2821,8 @@ const Editor: React.FC = () => {
       productId: item.id,
       productType: item.productType,
       label: item.displayName || item.name,
+      description: item.description,
+      price: item.price,
       categorySlug: item.categorySlug,
       previewImageUrl: item.previewImageUrl,
       supports3d: item.supports3d,
@@ -4768,6 +4772,109 @@ const Editor: React.FC = () => {
 
   const closeMobileTools = () => setIsMobileToolsOpen(false);
 
+  if (editorStage === "selection") {
+    return (
+      <div className="min-h-screen bg-[#f5f5f5] text-zinc-900">
+        <Header />
+        <main className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12">
+          <section className="px-1 py-2">
+            <p className="text-sm text-zinc-500">
+              Home <span className="mx-1">/</span>
+              <span className="font-semibold text-zinc-900">Design Your Own</span>
+            </p>
+            <h1 className="mt-3 text-4xl font-semibold tracking-tight text-zinc-900">Create a design</h1>
+            <p className="mt-2 text-lg text-zinc-500">Select product that you want to edit</p>
+          </section>
+
+          <section className="mt-6 border-t border-zinc-200 pt-5">
+            <div className="mb-6 flex items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">
+                Showing 1-{availableEditorProducts.length} of {availableEditorProducts.length} products
+              </p>
+              <select
+                className="h-11 rounded-xl border border-zinc-200 bg-white px-4 text-sm font-semibold text-zinc-700 shadow-[0_8px_20px_rgba(15,23,42,0.06)] outline-none"
+                title="Sort products"
+                defaultValue="popular"
+              >
+                <option value="popular">Most Popular</option>
+              </select>
+            </div>
+
+            {availableEditorProducts.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-zinc-300 bg-zinc-50 px-6 py-12 text-center">
+                <p className="text-lg font-semibold text-zinc-800">No personalized products available</p>
+                <p className="mt-2 text-sm text-zinc-500">
+                  Enable customizable products in admin to show them here.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
+                {availableEditorProducts.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      handleEditorProductSelect(item);
+                      setEditorStage("canvas");
+                    }}
+                    className="group rounded-2xl bg-transparent p-0 text-left transition-transform duration-300 hover:-translate-y-1"
+                    title={`Customize ${item.label}`}
+                  >
+                    <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-[0_10px_24px_rgba(15,23,42,0.1)] transition-all duration-300 group-hover:shadow-[0_16px_34px_rgba(15,23,42,0.16)]">
+                      <div className="relative flex h-[250px] items-center justify-center overflow-hidden bg-[#f7f7f7]">
+                        {item.inStock === false && (
+                          <span className="absolute left-3 top-3 rounded-full bg-red-600 px-3 py-1 text-[11px] font-semibold text-white">
+                            Out of stock
+                          </span>
+                        )}
+                        {item.previewImageUrl ? (
+                          <img
+                            src={item.previewImageUrl}
+                            alt={item.label}
+                            className="h-full w-full object-contain"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <span className="text-sm text-zinc-400">No image</span>
+                        )}
+                      </div>
+
+                      <div className="space-y-2 p-5">
+                        <h3 className="line-clamp-1 text-lg font-bold text-zinc-900 group-hover:text-primary transition-colors">
+                          {item.label}
+                        </h3>
+                        <p className="line-clamp-2 text-sm text-zinc-500">
+                          {item.description || "Personalized product ready for custom engraving."}
+                        </p>
+
+                        <div className="flex items-center justify-between gap-3 pt-1">
+                          <div>
+                            <p className="text-2xl font-bold text-zinc-900">
+                              ₱{Number(item.price || 0).toLocaleString(undefined, {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                            </p>
+                            <p className="text-xs text-zinc-500">
+                              {item.inStock === false ? "Currently unavailable" : "Personalization available"}
+                            </p>
+                          </div>
+                          <span className="inline-flex h-9 items-center rounded-full bg-zinc-900 px-4 text-xs font-semibold text-white group-hover:bg-black">
+                            Customize
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-screen flex-col bg-background text-foreground overflow-hidden">
       <Header />
@@ -4790,15 +4897,15 @@ const Editor: React.FC = () => {
           ].join(" ")}
         >
           {/* Header */}
-          <div className="h-[110px] px-4 pt-4 pb-3 border-b border-border">
-            <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="h-[64px] px-4 py-3 border-b border-border">
+            <div className="flex h-full items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => navigate(-1)}
+                onClick={() => navigate("/")}
                 className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors group"
               >
                 <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
-                Back to product
+                Back to Home
               </button>
               <button
                 type="button"
@@ -4809,12 +4916,6 @@ const Editor: React.FC = () => {
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
-            <h2 className="text-sm font-bold text-foreground">
-              Customize {activeEditorProduct?.label || shapeConfig.label}
-            </h2>
-            <p className="text-[11px] text-muted-foreground mt-1">
-              {activeToolLabel}
-            </p>
           </div>
 
           <div className="flex flex-1 flex-col min-h-0">
@@ -5457,7 +5558,7 @@ const Editor: React.FC = () => {
                       <div className="max-h-72 overflow-y-auto scrollbar-modern rounded-lg border border-border bg-zinc-50/60 dark:bg-zinc-900/20">
                         {filteredUploadedFonts.length > 0 && (
                           <div className="border-b border-border">
-                            <p className="px-3 pt-3 pb-2 text-[11px] font-semibold text-foreground">Uploaded fonts</p>
+                            <p className="px-3 pt-3 pb-2 text-xs font-semibold text-foreground">Uploaded fonts</p>
                             <div className="divide-y divide-border">
                               {filteredUploadedFonts.map((font) => (
                                 <button
@@ -5468,12 +5569,12 @@ const Editor: React.FC = () => {
                                   title={`Select ${font.name}`}
                                 >
                                   <p
-                                    className="text-sm font-medium text-foreground"
+                                    className="text-base font-medium text-foreground"
                                     style={{ fontFamily: getFontStack(font.name) }}
                                   >
                                     {font.name}
                                   </p>
-                                  <p className="text-[10px] text-muted-foreground">Custom upload</p>
+                                  <p className="text-xs text-muted-foreground">Custom upload</p>
                                 </button>
                               ))}
                             </div>
@@ -5482,7 +5583,7 @@ const Editor: React.FC = () => {
 
                         {recentlyUsedFonts.length > 0 && (
                           <div className="border-b border-border">
-                            <p className="px-3 pt-3 pb-2 text-[11px] font-semibold text-foreground">Recently used</p>
+                            <p className="px-3 pt-3 pb-2 text-xs font-semibold text-foreground">Recently used</p>
                             <div className="divide-y divide-border">
                               {recentlyUsedFonts.map((font) => (
                                 <button
@@ -5493,13 +5594,13 @@ const Editor: React.FC = () => {
                                   title={`Select ${font.label}`}
                                 >
                                   <p
-                                    className="text-base font-semibold text-foreground"
+                                    className="text-lg font-semibold text-foreground"
                                     style={{ fontFamily: getFontStack(font.value) }}
                                   >
                                     {font.label}
                                   </p>
                                   <p
-                                    className="text-xs text-muted-foreground"
+                                    className="text-sm text-muted-foreground"
                                     style={{ fontFamily: getFontStack(font.value) }}
                                   >
                                     {fontPanelPreviewText}
@@ -5511,7 +5612,7 @@ const Editor: React.FC = () => {
                         )}
 
                         <div>
-                          <p className="px-3 pt-3 pb-2 text-[11px] font-semibold text-foreground">Popular fonts</p>
+                          <p className="px-3 pt-3 pb-2 text-xs font-semibold text-foreground">Popular fonts</p>
                           <div className="divide-y divide-border">
                             {popularFonts.map((font) => (
                               <button
@@ -5522,13 +5623,13 @@ const Editor: React.FC = () => {
                                 title={`Select ${font.label}`}
                               >
                                 <p
-                                  className="text-base font-semibold text-foreground"
+                                  className="text-lg font-semibold text-foreground"
                                   style={{ fontFamily: getFontStack(font.value) }}
                                 >
                                   {font.label}
                                 </p>
                                 <p
-                                  className="text-xs text-muted-foreground"
+                                  className="text-sm text-muted-foreground"
                                   style={{ fontFamily: getFontStack(font.value) }}
                                 >
                                   {fontPanelPreviewText}
@@ -6054,194 +6155,6 @@ const Editor: React.FC = () => {
 
         {/* MAIN CONTENT - Product Preview */}
         <section className="flex flex-1 flex-col min-w-0 bg-zinc-50 dark:bg-zinc-900/30">
-          <div className="h-[110px] px-4 sm:px-6 lg:px-8 pt-4 pb-3 border-b border-border/70">
-            <div className="flex h-full items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setIsMobileToolsOpen(true)}
-                  className="inline-flex h-8 items-center rounded-lg border border-border px-2.5 text-xs font-medium text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800 lg:hidden"
-                >
-                  Tools
-                </button>
-                <div className="relative min-w-0 w-full max-w-[360px]" ref={productPickerRef}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!hasAvailableEditorProducts) return;
-                      setIsProductPickerOpen((prev) => !prev);
-                    }}
-                    disabled={!hasAvailableEditorProducts}
-                    className="flex h-10 w-full items-center justify-between rounded-lg border border-border bg-background px-3 text-left disabled:opacity-60 disabled:cursor-not-allowed"
-                    title="Select customizable product"
-                  >
-                    <div className="min-w-0 pr-2 text-xs">
-                      <span className="font-semibold uppercase tracking-wide text-muted-foreground">
-                        Products:
-                      </span>{" "}
-                      <span className="font-medium text-foreground truncate align-middle inline-block max-w-[180px] sm:max-w-[220px]">
-                        {activeEditorProduct?.label || "No customizable products are active"}
-                      </span>
-                    </div>
-                    <div className="ml-2 flex items-center gap-1.5">
-                      <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                        {availableEditorProducts.length}
-                      </span>
-                      <ChevronDown
-                        className={[
-                          "h-4 w-4 text-muted-foreground transition-transform",
-                          isProductPickerOpen ? "rotate-180" : "",
-                        ].join(" ")}
-                      />
-                    </div>
-                  </button>
-
-                  {isProductPickerOpen && hasAvailableEditorProducts && (
-                    <div className="absolute left-0 right-0 top-[calc(100%+0.4rem)] z-40 rounded-xl border border-border bg-background shadow-xl">
-                      <div className="border-b border-border p-2">
-                        <Input
-                          value={productSearch}
-                          onChange={(e) => setProductSearch(e.target.value)}
-                          placeholder="Search product"
-                          className="h-8 text-xs"
-                          aria-label="Search available products"
-                          title="Search available products"
-                        />
-                      </div>
-                      <div className="max-h-60 overflow-y-auto p-1.5">
-                        {filteredEditorProducts.length === 0 ? (
-                          <p className="rounded-md border border-dashed border-border px-3 py-4 text-xs text-muted-foreground">
-                            No products match your search.
-                          </p>
-                        ) : (
-                          filteredEditorProducts.map((item) => {
-                            const isSelected =
-                              item.productId !== null &&
-                              item.productId === selectedEditorProductId;
-
-                            return (
-                              <button
-                                key={item.id}
-                                type="button"
-                                onClick={() => handleEditorProductSelect(item)}
-                                className={[
-                                  "mb-1 w-full rounded-lg border px-3 py-2 text-left transition-colors",
-                                  isSelected
-                                    ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                                    : "border-border hover:border-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-900/40",
-                                ].join(" ")}
-                                title={`Select ${item.label}`}
-                              >
-                                <div className="flex items-center justify-between gap-3">
-                                  <div className="min-w-0">
-                                    <p className="truncate text-xs font-semibold">{item.label}</p>
-                                    <p
-                                      className={[
-                                        "truncate text-[10px]",
-                                        isSelected ? "text-zinc-200 dark:text-zinc-600" : "text-muted-foreground",
-                                      ].join(" ")}
-                                    >
-                                      {item.categorySlug}
-                                    </p>
-                                  </div>
-                                  <div className="flex items-center gap-2">
-                                    {item.inStock === false && (
-                                      <span
-                                        className={[
-                                          "rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                                          isSelected
-                                            ? "bg-zinc-700 text-zinc-100 dark:bg-zinc-300 dark:text-zinc-900"
-                                            : "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300",
-                                        ].join(" ")}
-                                      >
-                                        Out of stock
-                                      </span>
-                                    )}
-                                    {isSelected && <Check className="h-3.5 w-3.5" />}
-                                  </div>
-                                </div>
-                              </button>
-                            );
-                          })
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {activeTab.productType === "knife-handle" && (
-                  <div className="inline-flex rounded-lg border border-border bg-background p-1">
-                    <button
-                      type="button"
-                      onClick={() => setKnifeOrientation("horizontal")}
-                      className={[
-                        "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                        activeTab.knifeOrientation === "horizontal"
-                          ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
-                          : "text-muted-foreground hover:text-foreground",
-                      ].join(" ")}
-                    >
-                      Horizontal Knife
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setKnifeOrientation("vertical")}
-                      className={[
-                        "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                        activeTab.knifeOrientation === "vertical"
-                          ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
-                          : "text-muted-foreground hover:text-foreground",
-                      ].join(" ")}
-                    >
-                      Vertical Knife
-                    </button>
-                  </div>
-                )}
-
-                <div className="inline-flex rounded-lg border border-border bg-background p-1">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewMode("flat")}
-                    className={[
-                      "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                      previewMode === "flat"
-                        ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
-                        : "text-muted-foreground hover:text-foreground",
-                    ].join(" ")}
-                  >
-                    Flat
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPreviewMode(
-                        activeEditorProduct?.supports3d ? "3d" : "flat",
-                      )
-                    }
-                    disabled={!activeEditorProduct?.supports3d}
-                    className={[
-                      "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                      previewMode === "3d"
-                        ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
-                        : "text-muted-foreground hover:text-foreground",
-                      !activeEditorProduct?.supports3d
-                        ? "opacity-40 cursor-not-allowed"
-                        : "",
-                    ].join(" ")}
-                    title={
-                      !activeEditorProduct?.supports3d
-                        ? "3D preview is disabled for this product"
-                        : "Switch to 3D preview"
-                    }
-                  >
-                    3D
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
           <main className="flex flex-1 flex-col overflow-hidden">
             {activeTool === "text" && (
               <div className="sticky top-0 z-10 px-6 pt-4 pb-2">
@@ -6446,7 +6359,195 @@ const Editor: React.FC = () => {
             )}
 
             <div className="flex flex-1 items-center justify-center p-4 sm:p-6 lg:p-8 pt-4">
-              <div className="w-full max-w-2xl">
+              <div className="relative w-full max-w-2xl pt-11 sm:pt-12">
+                <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2">
+                  <div className="pointer-events-auto flex min-w-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsMobileToolsOpen(true)}
+                      className="inline-flex h-8 items-center rounded-lg border border-border bg-background/90 px-2.5 text-xs font-medium text-foreground shadow-sm backdrop-blur hover:bg-zinc-100 dark:hover:bg-zinc-800 lg:hidden"
+                    >
+                      Tools
+                    </button>
+
+                    <div className="relative min-w-0 w-[180px] sm:w-[240px] md:w-[300px]" ref={productPickerRef}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!hasAvailableEditorProducts) return;
+                          setIsProductPickerOpen((prev) => !prev);
+                        }}
+                        disabled={!hasAvailableEditorProducts}
+                        className="flex h-8 w-full items-center justify-between rounded-lg border border-border bg-background/90 px-2.5 text-left shadow-sm backdrop-blur disabled:cursor-not-allowed disabled:opacity-60"
+                        title="Select customizable product"
+                      >
+                        <div className="min-w-0 pr-2 text-xs">
+                          <span className="hidden font-semibold uppercase tracking-wide text-muted-foreground sm:inline">
+                            Products:
+                          </span>{" "}
+                          <span className="font-medium text-foreground truncate align-middle inline-block max-w-[110px] sm:max-w-[150px] md:max-w-[200px]">
+                            {activeEditorProduct?.label || "No customizable products are active"}
+                          </span>
+                        </div>
+                        <div className="ml-2 flex items-center gap-1.5">
+                          <span className="rounded-full bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                            {availableEditorProducts.length}
+                          </span>
+                          <ChevronDown
+                            className={[
+                              "h-3.5 w-3.5 text-muted-foreground transition-transform",
+                              isProductPickerOpen ? "rotate-180" : "",
+                            ].join(" ")}
+                          />
+                        </div>
+                      </button>
+
+                      {isProductPickerOpen && hasAvailableEditorProducts && (
+                        <div className="absolute left-0 right-0 top-[calc(100%+0.35rem)] z-40 rounded-xl border border-border bg-background shadow-xl">
+                          <div className="border-b border-border p-2">
+                            <Input
+                              value={productSearch}
+                              onChange={(e) => setProductSearch(e.target.value)}
+                              placeholder="Search product"
+                              className="h-8 text-xs"
+                              aria-label="Search available products"
+                              title="Search available products"
+                            />
+                          </div>
+                          <div className="max-h-60 overflow-y-auto p-1.5">
+                            {filteredEditorProducts.length === 0 ? (
+                              <p className="rounded-md border border-dashed border-border px-3 py-4 text-xs text-muted-foreground">
+                                No products match your search.
+                              </p>
+                            ) : (
+                              filteredEditorProducts.map((item) => {
+                                const isSelected =
+                                  item.productId !== null &&
+                                  item.productId === selectedEditorProductId;
+
+                                return (
+                                  <button
+                                    key={item.id}
+                                    type="button"
+                                    onClick={() => handleEditorProductSelect(item)}
+                                    className={[
+                                      "mb-1 w-full rounded-lg border px-3 py-2 text-left transition-colors",
+                                      isSelected
+                                        ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
+                                        : "border-border hover:border-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-900/40",
+                                    ].join(" ")}
+                                    title={`Select ${item.label}`}
+                                  >
+                                    <div className="flex items-center justify-between gap-3">
+                                      <div className="min-w-0">
+                                        <p className="truncate text-xs font-semibold">{item.label}</p>
+                                        <p
+                                          className={[
+                                            "truncate text-[10px]",
+                                            isSelected ? "text-zinc-200 dark:text-zinc-600" : "text-muted-foreground",
+                                          ].join(" ")}
+                                        >
+                                          {item.categorySlug}
+                                        </p>
+                                      </div>
+                                      <div className="flex items-center gap-2">
+                                        {item.inStock === false && (
+                                          <span
+                                            className={[
+                                              "rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                                              isSelected
+                                                ? "bg-zinc-700 text-zinc-100 dark:bg-zinc-300 dark:text-zinc-900"
+                                                : "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300",
+                                            ].join(" ")}
+                                          >
+                                            Out of stock
+                                          </span>
+                                        )}
+                                        {isSelected && <Check className="h-3.5 w-3.5" />}
+                                      </div>
+                                    </div>
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="pointer-events-auto ml-auto flex items-center gap-2">
+                    {activeTab.productType === "knife-handle" && (
+                      <div className="inline-flex rounded-lg border border-border bg-background/90 p-1 shadow-sm backdrop-blur">
+                        <button
+                          type="button"
+                          onClick={() => setKnifeOrientation("horizontal")}
+                          className={[
+                            "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                            activeTab.knifeOrientation === "horizontal"
+                              ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
+                              : "text-muted-foreground hover:text-foreground",
+                          ].join(" ")}
+                        >
+                          Horizontal Knife
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setKnifeOrientation("vertical")}
+                          className={[
+                            "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                            activeTab.knifeOrientation === "vertical"
+                              ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
+                              : "text-muted-foreground hover:text-foreground",
+                          ].join(" ")}
+                        >
+                          Vertical Knife
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="inline-flex rounded-lg border border-border bg-background/90 p-1 shadow-sm backdrop-blur">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewMode("flat")}
+                        className={[
+                          "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                          previewMode === "flat"
+                            ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
+                            : "text-muted-foreground hover:text-foreground",
+                        ].join(" ")}
+                      >
+                        Flat
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewMode(
+                            activeEditorProduct?.supports3d ? "3d" : "flat",
+                          )
+                        }
+                        disabled={!activeEditorProduct?.supports3d}
+                        className={[
+                          "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                          previewMode === "3d"
+                            ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
+                            : "text-muted-foreground hover:text-foreground",
+                          !activeEditorProduct?.supports3d
+                            ? "opacity-40 cursor-not-allowed"
+                            : "",
+                        ].join(" ")}
+                        title={
+                          !activeEditorProduct?.supports3d
+                            ? "3D preview is disabled for this product"
+                            : "Switch to 3D preview"
+                        }
+                      >
+                        3D
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
                 {!hasAvailableEditorProducts ? (
                   <div className="rounded-2xl border border-dashed border-border bg-background/70 p-10 text-center">
                     <h3 className="text-base font-semibold text-foreground">

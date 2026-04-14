@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Flame, Heart } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
@@ -30,11 +30,25 @@ const CATEGORY_SLIDE_DURATION_MS = 420;
 const TRENDING_SWAP_OUT_MS = 240;
 const TRENDING_SWAP_IN_MS = 280;
 
+const formatCompactMetric = (value: number) => {
+  const safeValue = Math.max(0, Math.floor(value));
+  if (safeValue === 0) return "0";
+
+  const compact = new Intl.NumberFormat("en-US", {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(safeValue);
+
+  return compact.endsWith("+") ? compact : `${compact}+`;
+};
+
 type CategoryCarouselCard = {
   id: "far-left" | "left" | "center" | "right" | "far-right";
   categoryIndex: number;
   position: -3 | -2 | -1 | 0 | 1 | 2 | 3;
 };
+
+type DashboardFilterMode = "popular" | "new-arrivals";
 
 function buildCategoryCarouselCards(
   activeIndex: number,
@@ -82,6 +96,7 @@ const Home: React.FC = () => {
   const CUSTOMIZABLE_MIN_COLLECTIONS = 3;
 
   const navigate = useNavigate();
+  const location = useLocation();
   const { addToCart, cartItems } = useCart();
   const { addToast } = useToast();
   const { addToWishlist, removeFromWishlist, isInWishlist, wishlistItems } =
@@ -94,6 +109,7 @@ const Home: React.FC = () => {
   );
   const [addingProductIds, setAddingProductIds] = useState<Set<string>>(new Set());
   const [testimonialReviews, setTestimonialReviews] = useState<ReviewResponse[]>([]);
+  const [allReviews, setAllReviews] = useState<ReviewResponse[]>([]);
   const [customizableProducts, setCustomizableProducts] = useState<
     CustomizableProductOption[]
   >([]);
@@ -114,6 +130,13 @@ const Home: React.FC = () => {
   const settleRafRef = useRef<number | null>(null);
   const trendingSwapTimeoutRef = useRef<number | null>(null);
   const trendingEnterTimeoutRef = useRef<number | null>(null);
+  const trustStatsRef = useRef<HTMLDivElement | null>(null);
+  const [shouldAnimateTrustStats, setShouldAnimateTrustStats] = useState(false);
+  const [animatedTrustStats, setAnimatedTrustStats] = useState({
+    customers: 0,
+    rating: 0,
+    products: 0,
+  });
 
   const orderedCategories = useMemo(
     () => sortStorefrontCategories(categories),
@@ -229,7 +252,51 @@ const Home: React.FC = () => {
     }));
   }, [testimonialReviews]);
 
+  const reviewStats = useMemo(() => {
+    const source = allReviews.length > 0 ? allReviews : testimonialReviews;
+    const total = source.length;
+    const average =
+      total > 0
+        ? source.reduce((sum, review) => sum + review.rating, 0) / total
+        : 0;
+
+    return {
+      total,
+      average,
+    };
+  }, [allReviews, testimonialReviews]);
+
+  const averageRatingLabel = reviewStats.average.toFixed(1);
+  const reviewCountLabel = reviewStats.total.toLocaleString();
+
+  const productsCreatedCount = useMemo(() => {
+    const totalSold = products.reduce(
+      (sum, product) => sum + Math.max(0, product.totalSold ?? 0),
+      0,
+    );
+
+    return totalSold > 0 ? totalSold : products.length;
+  }, [products]);
+  const animatedCustomersLabel = formatCompactMetric(animatedTrustStats.customers);
+  const animatedProductsLabel = formatCompactMetric(animatedTrustStats.products);
+  const animatedRatingLabel = animatedTrustStats.rating.toFixed(1);
+
+  const dashboardFilterMode = useMemo<DashboardFilterMode>(() => {
+    const filter = new URLSearchParams(location.search).get("dashboardFilter");
+    return filter === "new-arrivals" ? "new-arrivals" : "popular";
+  }, [location.search]);
+
   const trendingProducts = useMemo(() => {
+    if (dashboardFilterMode === "new-arrivals") {
+      return [...products]
+        .sort((a, b) => {
+          const aId = Number.parseInt(a.id, 10);
+          const bId = Number.parseInt(b.id, 10);
+          return (Number.isNaN(bId) ? 0 : bId) - (Number.isNaN(aId) ? 0 : aId);
+        })
+        .slice(0, 5);
+    }
+
     return [...products]
       .sort((a, b) => {
         const soldDiff = (b.totalSold ?? 0) - (a.totalSold ?? 0);
@@ -237,14 +304,120 @@ const Home: React.FC = () => {
         return (b.reviews ?? 0) - (a.reviews ?? 0);
       })
       .slice(0, 5);
+  }, [products, dashboardFilterMode]);
+
+  const trendingSectionTitle =
+    dashboardFilterMode === "new-arrivals" ? "New Arrivals" : "Trending Now";
+  const trendingSectionSubtitle =
+    dashboardFilterMode === "new-arrivals"
+      ? "See the latest products added to our catalog"
+      : "Discover our most popular designs";
+
+  const mostSoldProductId = useMemo(() => {
+    if (products.length === 0) {
+      return null;
+    }
+
+    return [...products]
+      .sort((a, b) => {
+        const soldDiff = (b.totalSold ?? 0) - (a.totalSold ?? 0);
+        if (soldDiff !== 0) return soldDiff;
+        return (b.reviews ?? 0) - (a.reviews ?? 0);
+      })[0]?.id ?? null;
   }, [products]);
 
   useEffect(() => {
     setDisplayedTrendingProducts(trendingProducts);
   }, [trendingProducts]);
 
+  useEffect(() => {
+    if (!location.hash.includes("featured-products")) {
+      return;
+    }
+
+    const section = document.getElementById("featured-products");
+    if (!section) {
+      return;
+    }
+
+    requestAnimationFrame(() => {
+      section.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }, [location.hash, dashboardFilterMode]);
+
+  useEffect(() => {
+    if (!trustStatsRef.current) {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const isVisible = entries.some((entry) => entry.isIntersecting);
+        if (!isVisible) {
+          return;
+        }
+
+        setShouldAnimateTrustStats(true);
+        observer.disconnect();
+      },
+      { threshold: 0.3 },
+    );
+
+    observer.observe(trustStatsRef.current);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!shouldAnimateTrustStats) {
+      return;
+    }
+
+    const customerTarget = 50000;
+    const ratingTarget = Math.max(0, reviewStats.average);
+    const productsTarget = Math.max(0, productsCreatedCount);
+
+    const startCustomers = animatedTrustStats.customers;
+    const startRating = animatedTrustStats.rating;
+    const startProducts = animatedTrustStats.products;
+
+    const duration = 1400;
+    const startTime = performance.now();
+    const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+    let rafId: number | null = null;
+
+    const tick = (now: number) => {
+      const progress = Math.min((now - startTime) / duration, 1);
+      const easedProgress = easeOutCubic(progress);
+
+      setAnimatedTrustStats({
+        customers: Math.round(
+          startCustomers + (customerTarget - startCustomers) * easedProgress,
+        ),
+        rating: startRating + (ratingTarget - startRating) * easedProgress,
+        products: Math.round(
+          startProducts + (productsTarget - startProducts) * easedProgress,
+        ),
+      });
+
+      if (progress < 1) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [shouldAnimateTrustStats, reviewStats.average, productsCreatedCount]);
+
   const featuredTrendingProduct = displayedTrendingProducts[0];
   const trendingThumbnails = displayedTrendingProducts.slice(1, 5);
+  const isFeaturedMostSold =
+    Boolean(featuredTrendingProduct) &&
+    featuredTrendingProduct.id === mostSoldProductId;
 
   const categoryCount = showcaseCategories.length;
   const expectedCarouselCardCount =
@@ -483,6 +656,39 @@ const Home: React.FC = () => {
     window.scrollTo(0, 0);
   }, []);
 
+  useEffect(() => {
+    const sections = Array.from(
+      document.querySelectorAll<HTMLElement>(".scroll-reveal-section"),
+    );
+
+    if (sections.length === 0) {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) {
+            return;
+          }
+
+          entry.target.classList.add("is-visible");
+          observer.unobserve(entry.target);
+        });
+      },
+      {
+        threshold: 0.14,
+        rootMargin: "0px 0px -8% 0px",
+      },
+    );
+
+    sections.forEach((section) => observer.observe(section));
+
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
   // Fetch featured products
   useEffect(() => {
     const fetchProducts = async () => {
@@ -492,18 +698,21 @@ const Home: React.FC = () => {
           productsData,
           categoriesData,
           testimonialsData,
+          allReviewsData,
           customizableProductsData,
           storefrontSettings,
         ] = await Promise.all([
           apiService.getProducts({ page_size: 1000 }),
           apiService.getCategories(),
           apiService.reviews.getTestimonials().catch(() => []),
+          apiService.reviews.getAll().catch(() => []),
           apiService.getCustomizableProducts().catch(() => []),
           apiService.getStorefrontSettings().catch(() => null),
         ]);
         setProducts(productsData);
         setCategories(categoriesData);
         setTestimonialReviews(Array.isArray(testimonialsData) ? testimonialsData : []);
+        setAllReviews(Array.isArray(allReviewsData) ? allReviewsData : []);
         setCustomizableProducts(
           Array.isArray(customizableProductsData) ? customizableProductsData : [],
         );
@@ -828,7 +1037,7 @@ const Home: React.FC = () => {
                     ))}
                   </div>
                   <div className="text-sm">
-                    <p className="font-semibold text-foreground">4.9/5</p>
+                    <p className="font-semibold text-foreground">{averageRatingLabel}/5</p>
                     <p className="text-muted-foreground text-xs">Avg. Rating</p>
                   </div>
                 </div>
@@ -904,7 +1113,7 @@ const Home: React.FC = () => {
         </section>
 
       {/* How it Works Section */}
-      <section className="max-w-7xl mx-auto px-4 md:px-10 py-16 md:py-24">
+      <section className="scroll-reveal-section how-it-works-section max-w-7xl mx-auto px-4 md:px-10 py-16 md:py-24">
         <div className="text-center mb-14">
           <span className="inline-block text-xs font-bold tracking-[0.2em] uppercase text-primary mb-3">
             How It Works
@@ -986,7 +1195,11 @@ const Home: React.FC = () => {
                 "Receive your one-of-a-kind product at your door within days, not weeks",
             },
           ].map((feature, idx) => (
-            <div key={idx} className="group relative text-center">
+            <div
+              key={idx}
+              className="how-step-card group relative text-center"
+              style={{ transitionDelay: `${idx * 180}ms` }}
+            >
               {/* Step number circle */}
               <div className="relative mx-auto mb-6 w-[104px] h-[104px]">
                 <div className="absolute inset-0 rounded-full bg-primary/5 group-hover:bg-primary/10 transition-colors duration-300"></div>
@@ -1009,7 +1222,7 @@ const Home: React.FC = () => {
       </section>
 
       {/* Featured Categories */}
-      <section className="relative py-16 md:py-24 bg-muted/20">
+      <section className="scroll-reveal-section relative py-16 md:py-24 bg-muted/20">
         <div className="max-w-7xl mx-auto px-4 md:px-10">
           <div className="text-center mb-14">
             <span className="inline-block text-xs font-bold tracking-[0.2em] uppercase text-primary mb-3">
@@ -1151,7 +1364,7 @@ const Home: React.FC = () => {
       </section>
 
       {/* Testimonials Section */}
-      <section className="relative py-16 md:py-24 overflow-hidden bg-gradient-to-b from-muted/30 via-background to-background">
+      <section className="scroll-reveal-section relative py-16 md:py-24 overflow-hidden bg-gradient-to-b from-muted/30 via-background to-background">
         {/* Decorative elements */}
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
           <div className="absolute top-1/4 left-0 w-64 h-64 bg-primary/5 rounded-full blur-3xl"></div>
@@ -1174,11 +1387,11 @@ const Home: React.FC = () => {
                 ))}
               </div>
               <span className="text-sm font-semibold text-foreground">
-                4.9 out of 5
+                {averageRatingLabel} out of 5
               </span>
               <span className="text-xs text-muted-foreground">•</span>
               <span className="text-sm text-muted-foreground">
-                2,847 reviews
+                {reviewCountLabel} reviews
               </span>
             </div>
 
@@ -1283,7 +1496,7 @@ const Home: React.FC = () => {
           </div>
 
           {/* Trust indicators with refined design */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-5xl mx-auto">
+          <div ref={trustStatsRef} className="grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-5xl mx-auto">
             {[
               {
                 icon: (
@@ -1301,7 +1514,7 @@ const Home: React.FC = () => {
                     />
                   </svg>
                 ),
-                value: "50K+",
+                value: animatedCustomersLabel,
                 label: "Happy Customers",
                 description: "Worldwide",
                 color: "from-emerald-500/10 to-green-500/5",
@@ -1318,9 +1531,9 @@ const Home: React.FC = () => {
                     <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
                   </svg>
                 ),
-                value: "4.9",
+                value: animatedRatingLabel,
                 label: "Average Rating",
-                description: "From 2,847 reviews",
+                description: `From ${reviewCountLabel} reviews`,
                 color: "from-amber-500/10 to-yellow-500/5",
                 iconBg:
                   "bg-amber-500/10 group-hover:bg-amber-500 group-hover:text-white",
@@ -1341,7 +1554,7 @@ const Home: React.FC = () => {
                     />
                   </svg>
                 ),
-                value: "100K+",
+                value: animatedProductsLabel,
                 label: "Products Created",
                 description: "And counting",
                 color: "from-purple-500/10 to-pink-500/5",
@@ -1381,18 +1594,18 @@ const Home: React.FC = () => {
       </section>
 
       {/* Featured Products */}
-      <section className="max-w-7xl mx-auto px-4 md:px-10 py-16 md:py-24">
+      <section id="featured-products" className="scroll-reveal-section max-w-7xl mx-auto px-4 md:px-10 py-16 md:py-24">
         <div className="flex items-end justify-between mb-14">
           <div>
             <span className="inline-block text-xs font-bold tracking-[0.2em] uppercase text-primary mb-3">
               Featured
             </span>
             <h2 className="text-3xl md:text-5xl font-bold text-foreground mb-2 flex items-center gap-3">
-              Trending Now
+              {trendingSectionTitle}
               <Flame className="w-7 h-7 text-red-500" />
             </h2>
             <p className="text-muted-foreground text-lg">
-              Discover our most popular designs
+              {trendingSectionSubtitle}
             </p>
           </div>
           <Link
@@ -1442,7 +1655,12 @@ const Home: React.FC = () => {
           </div>
         ) : featuredTrendingProduct ? (
           <div className="mx-auto w-full max-w-[1220px] space-y-5 md:space-y-6">
-            <div className="rounded-[2rem] border border-border bg-card/80 p-6 md:p-10 backdrop-blur-sm">
+            <div className="relative overflow-hidden rounded-[2rem] border border-border bg-card/80 p-6 md:p-10 backdrop-blur-sm">
+              {isFeaturedMostSold && (
+                <div className="absolute right-0 top-0 bg-red-600 px-6 py-2.5 text-sm font-bold uppercase tracking-[0.08em] text-white">
+                  Most Sold Item
+                </div>
+              )}
               <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-10 xl:gap-14 items-center">
               <Link
                 to={`/product/${featuredTrendingProduct.slug}`}
@@ -1632,7 +1850,7 @@ const Home: React.FC = () => {
       </section>
 
       {/* CTA Section */}
-      <section className="max-w-7xl mx-auto px-4 md:px-10 py-16 md:py-24">
+      <section className="scroll-reveal-section max-w-7xl mx-auto px-4 md:px-10 py-16 md:py-24">
         <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 px-8 py-16 md:px-16 md:py-20 text-center">
           {/* Decorative elements */}
           <div className="absolute inset-0 pointer-events-none overflow-hidden">

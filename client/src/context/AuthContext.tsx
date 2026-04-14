@@ -11,6 +11,7 @@ import {
   createUserWithEmailAndPassword,
   signOut as firebaseSignOut,
   signInWithPopup,
+  signInWithRedirect,
   signInWithPhoneNumber,
   onIdTokenChanged,
   sendEmailVerification,
@@ -20,6 +21,9 @@ import {
   setPersistence,
   browserLocalPersistence,
   browserSessionPersistence,
+  fetchSignInMethodsForEmail,
+  linkWithCredential,
+  FacebookAuthProvider,
 } from "firebase/auth";
 import {
   auth,
@@ -400,6 +404,40 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       await signInWithPopup(auth, facebookProvider);
     } catch (err: unknown) {
       const errorCode = isFirebaseError(err) ? err.code : "unknown";
+
+      if (errorCode === "auth/popup-blocked") {
+        await signInWithRedirect(auth, facebookProvider);
+        return;
+      }
+
+      if (errorCode === "auth/account-exists-with-different-credential") {
+        const pendingCredential = FacebookAuthProvider.credentialFromError(err);
+        const email =
+          typeof err === "object" &&
+          err !== null &&
+          "customData" in err &&
+          typeof (err as { customData?: { email?: string } }).customData?.email ===
+            "string"
+            ? (err as { customData?: { email?: string } }).customData?.email || ""
+            : "";
+
+        if (email && pendingCredential) {
+          const existingMethods = await fetchSignInMethodsForEmail(auth, email);
+
+          if (existingMethods.includes("google.com")) {
+            const googleResult = await signInWithPopup(auth, googleProvider);
+            await linkWithCredential(googleResult.user, pendingCredential);
+            return;
+          }
+
+          if (existingMethods.includes("password")) {
+            throw new Error(
+              "This email already uses password sign-in. Log in with email/password first, then connect Facebook.",
+            );
+          }
+        }
+      }
+
       const errorMessage = getFirebaseErrorMessage(errorCode);
       setError(errorMessage);
       throw new Error(errorMessage);

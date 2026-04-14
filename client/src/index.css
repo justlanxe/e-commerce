@@ -151,6 +151,59 @@ body {
   animation: scaleIn 0.6s ease-out;
 }
 
+.scroll-reveal-section {
+  opacity: 0;
+  transform: translateY(34px);
+  transition: opacity 0.7s ease, transform 0.7s ease;
+  will-change: opacity, transform;
+}
+
+.scroll-reveal-section.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.how-it-works-section .how-step-card {
+  opacity: 0;
+  transform: translateY(24px) scale(0.98);
+  transition: opacity 0.55s ease, transform 0.55s ease;
+  will-change: opacity, transform;
+}
+
+.how-it-works-section.is-visible .how-step-card {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@keyframes kstLogoPulse {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.08) rotate(2deg);
+    opacity: 0.92;
+  }
+}
+
+@keyframes kstLoaderTrack {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.kst-loader-logo {
+  animation: kstLogoPulse 1.4s ease-in-out infinite;
+}
+
+.kst-loader-ring {
+  animation: kstLoaderTrack 1.6s linear infinite;
+}
+
 .scrollbar-hide {
   scrollbar-width: none; /* Firefox */
   -ms-overflow-style: none; /* Internet Explorer and Edge */
