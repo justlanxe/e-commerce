@@ -1,6 +1,6 @@
 from django.shortcuts import render, redirect
 from django.http import HttpResponse
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.db import IntegrityError
 from django.conf import settings
 from django.core.files.storage import default_storage
@@ -26,6 +26,15 @@ logger = logging.getLogger(__name__)
 
 EMAIL_CHANGE_SALT = 'email-change-verification'
 EMAIL_CHANGE_MAX_AGE_SECONDS = 60 * 60
+MANAGER_GROUP_NAME = 'manager'
+
+
+def _assign_manager_membership(user: User, is_manager: bool) -> None:
+    manager_group, _ = Group.objects.get_or_create(name=MANAGER_GROUP_NAME)
+    if is_manager:
+        user.groups.add(manager_group)
+    else:
+        user.groups.remove(manager_group)
 
 
 def _resolve_email_action_base_url(request) -> str:
@@ -83,6 +92,8 @@ def _resolve_firebase_uid_for_user(user: User, profile: UserProfile | None) -> s
 def _get_role_from_user(user: User) -> str:
     if user.is_superuser:
         return 'super-admin'
+    if user.is_staff and user.groups.filter(name=MANAGER_GROUP_NAME).exists():
+        return 'manager'
     if user.is_staff:
         return 'admin'
     return 'customer'
@@ -873,12 +884,15 @@ def admin_users(request):
     if role == 'super-admin':
         user.is_staff = True
         user.is_superuser = True
+        _assign_manager_membership(user, False)
     elif role in ['admin', 'manager']:
         user.is_staff = True
         user.is_superuser = False
+        _assign_manager_membership(user, role == 'manager')
     else:
         user.is_staff = False
         user.is_superuser = False
+        _assign_manager_membership(user, False)
 
     user.save()
     return Response(_serialize_admin_user(user), status=status.HTTP_201_CREATED)
@@ -929,12 +943,15 @@ def admin_user_detail(request, user_id):
         if role == 'super-admin':
             target.is_staff = True
             target.is_superuser = True
+            _assign_manager_membership(target, False)
         elif role in ['admin', 'manager']:
             target.is_staff = True
             target.is_superuser = False
+            _assign_manager_membership(target, role == 'manager')
         else:
             target.is_staff = False
             target.is_superuser = False
+            _assign_manager_membership(target, False)
 
     target.save()
 

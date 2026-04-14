@@ -12,6 +12,7 @@ interface AdminProductsProps {
   onDeleteProduct: (productId: string) => Promise<void>;
   onAddProduct: (productData: ProductFormData) => Promise<void>;
   onTogglePersonalized: (productId: string, isPersonalized: boolean) => void;
+  canDeleteProducts: boolean;
 }
 
 export function AdminProducts({
@@ -20,6 +21,7 @@ export function AdminProducts({
   onDeleteProduct,
   onAddProduct,
   onTogglePersonalized,
+  canDeleteProducts,
 }: AdminProductsProps) {
   const [modalState, setModalState] = useState<{
     isOpen: boolean;
@@ -67,6 +69,10 @@ export function AdminProducts({
   };
 
   const handleDelete = async (productId: string) => {
+    if (!canDeleteProducts) {
+      return;
+    }
+
     await onDeleteProduct(productId);
   };
 
@@ -87,6 +93,7 @@ export function AdminProducts({
         onDelete={handleDelete}
         onView={handleView}
         onTogglePersonalized={onTogglePersonalized}
+        canDelete={canDeleteProducts}
       />
 
       {/* Product Modal */}

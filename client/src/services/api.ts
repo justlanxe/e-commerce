@@ -160,6 +160,8 @@ export interface CustomizableProductOption {
   categorySlug: string;
   productType: "chopping-board" | "knife-handle" | "mug-lid";
   displayName: string;
+  description: string;
+  price: number;
   previewImageUrl: string;
   supports3d: boolean;
   model3dUrl: string;
@@ -1053,6 +1055,8 @@ export const apiService = {
           | "mug-lid",
         displayName:
           item.customization_display_name?.trim() || item.name,
+        description: item.description || "Personalized product ready for custom engraving.",
+        price: Number(item.price || 0),
         previewImageUrl:
           resolveBackendAssetUrl(item.customization_preview_image_url?.trim()) ||
           resolveBackendAssetUrl(item.image_url) ||

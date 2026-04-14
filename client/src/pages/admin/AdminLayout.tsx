@@ -18,6 +18,7 @@ import AdminRecentlyDeletedProducts from "./AdminRecentlyDeletedProducts";
 import AllCategoriesPage from "./AllCategoriesPage";
 import { apiService } from "../../services/api";
 import api from "../../services/api";
+import { useAuth } from "../../context/AuthContext";
 import type { AdminOrderResponse, ReviewResponse } from "../../services/api";
 import { mockNotifications } from "../../data/mockAdminData";
 import type {
@@ -38,6 +39,20 @@ const RECENTLY_DELETED_PRODUCTS_STORAGE_KEY =
 const RECENTLY_DELETED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 type GlobalSearchSection = "products" | "orders" | "users";
+type AdminRole = "super-admin" | "admin" | "manager";
+
+interface AdminPermissions {
+  allowedSections: Set<string>;
+  defaultSection: string;
+  canDeleteProducts: boolean;
+  canAccessRecentlyDeleted: boolean;
+  canManageUsers: boolean;
+  canAddUsers: boolean;
+  canAccessUsers: boolean;
+  canAccessActivities: boolean;
+  canAccessSettings: boolean;
+  canViewSpendData: boolean;
+}
 
 interface GlobalSearchResult {
   id: string;
@@ -103,7 +118,10 @@ const readRecentlyDeletedProducts = (): RecentlyDeletedProductEntry[] => {
 export function AdminLayout() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { user: authUser } = useAuth();
   const [activeSection, setActiveSection] = useState("dashboard");
+  const [currentAdminRole, setCurrentAdminRole] = useState<AdminRole>("admin");
+  const [hasResolvedAdminRole, setHasResolvedAdminRole] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [recentlyDeletedProducts, setRecentlyDeletedProducts] = useState<
     RecentlyDeletedProductEntry[]
@@ -195,6 +213,86 @@ export function AdminLayout() {
 
   const normalizedSearchQuery = searchQuery.trim().toLowerCase();
 
+  const permissions = useMemo<AdminPermissions>(() => {
+    if (currentAdminRole === "super-admin") {
+      return {
+        allowedSections: new Set([
+          "dashboard",
+          "orders",
+          "activities",
+          "products",
+          "add-product",
+          "add-variant",
+          "recently-deleted",
+          "categories",
+          "designs",
+          "warehouses",
+          "users",
+          "reviews",
+          "testimonials",
+          "settings",
+        ]),
+        defaultSection: "dashboard",
+        canDeleteProducts: true,
+        canAccessRecentlyDeleted: true,
+        canManageUsers: true,
+        canAddUsers: true,
+        canAccessUsers: true,
+        canAccessActivities: true,
+        canAccessSettings: true,
+        canViewSpendData: true,
+      };
+    }
+
+    if (currentAdminRole === "manager") {
+      return {
+        allowedSections: new Set([
+          "dashboard",
+          "orders",
+          "products",
+          "add-product",
+          "add-variant",
+          "reviews",
+        ]),
+        defaultSection: "dashboard",
+        canDeleteProducts: false,
+        canAccessRecentlyDeleted: false,
+        canManageUsers: false,
+        canAddUsers: false,
+        canAccessUsers: false,
+        canAccessActivities: false,
+        canAccessSettings: false,
+        canViewSpendData: false,
+      };
+    }
+
+    return {
+      allowedSections: new Set([
+        "dashboard",
+        "orders",
+        "activities",
+        "products",
+        "add-product",
+        "add-variant",
+        "categories",
+        "designs",
+        "warehouses",
+        "users",
+        "reviews",
+        "testimonials",
+      ]),
+      defaultSection: "dashboard",
+      canDeleteProducts: false,
+      canAccessRecentlyDeleted: false,
+      canManageUsers: false,
+      canAddUsers: true,
+      canAccessUsers: true,
+      canAccessActivities: true,
+      canAccessSettings: false,
+      canViewSpendData: true,
+    };
+  }, [currentAdminRole]);
+
   const globalSearchResults = useMemo<GlobalSearchResult[]>(() => {
     if (!normalizedSearchQuery) {
       return [];
@@ -234,23 +332,25 @@ export function AdminLayout() {
         subtitle: `${order.user_name} • ${order.shipping_city}`,
       }));
 
-    const userResults = users
-      .filter((user) =>
-        [user.name, user.email].some((field) =>
-          matchesPrefix(field, normalizedSearchQuery),
-        ),
-      )
-      .slice(0, 5)
-      .map((user) => ({
-        id: `user-${user.id}`,
-        section: "users" as const,
-        entityLabel: "Customer" as const,
-        title: user.name,
-        subtitle: user.email,
-      }));
+    const userResults = permissions.canAccessUsers
+      ? users
+          .filter((user) =>
+            [user.name, user.email].some((field) =>
+              matchesPrefix(field, normalizedSearchQuery),
+            ),
+          )
+          .slice(0, 5)
+          .map((user) => ({
+            id: `user-${user.id}`,
+            section: "users" as const,
+            entityLabel: "Customer" as const,
+            title: user.name,
+            subtitle: user.email,
+          }))
+      : [];
 
     return [...productResults, ...orderResults, ...userResults].slice(0, 12);
-  }, [normalizedSearchQuery, visibleProducts, orders, users]);
+  }, [normalizedSearchQuery, visibleProducts, orders, users, permissions.canAccessUsers]);
 
   const filteredProducts = useMemo(() => {
     if (!normalizedSearchQuery) {
@@ -265,6 +365,10 @@ export function AdminLayout() {
   }, [visibleProducts, normalizedSearchQuery]);
 
   const filteredUsers = useMemo(() => {
+    if (!permissions.canAccessUsers) {
+      return [];
+    }
+
     if (!normalizedSearchQuery) {
       return users;
     }
@@ -274,7 +378,7 @@ export function AdminLayout() {
         matchesPrefix(field, normalizedSearchQuery),
       ),
     );
-  }, [users, normalizedSearchQuery]);
+  }, [users, normalizedSearchQuery, permissions.canAccessUsers]);
 
   const filteredOrders = useMemo(() => {
     if (!normalizedSearchQuery) {
@@ -292,47 +396,101 @@ export function AdminLayout() {
     );
   }, [orders, normalizedSearchQuery]);
 
+  useEffect(() => {
+    if (!authUser?.email) {
+      setCurrentAdminRole("admin");
+      setHasResolvedAdminRole(true);
+      return;
+    }
+
+    let isCancelled = false;
+
+    const resolveCurrentAdminRole = async () => {
+      setHasResolvedAdminRole(false);
+      try {
+        const adminUsers = await apiService.admin.users.getAll();
+        const normalizedEmail = authUser.email?.toLowerCase() || "";
+        const currentAdmin = adminUsers.find(
+          (candidate) => candidate.email?.toLowerCase() === normalizedEmail,
+        );
+        const resolvedRole = currentAdmin?.role;
+        const normalizedRole: AdminRole =
+          resolvedRole === "super-admin" ||
+          resolvedRole === "admin" ||
+          resolvedRole === "manager"
+            ? resolvedRole
+            : "admin";
+
+        if (!isCancelled) {
+          setCurrentAdminRole(normalizedRole);
+        }
+      } catch (error) {
+        console.error("Failed to resolve current admin role:", error);
+        if (!isCancelled) {
+          setCurrentAdminRole("admin");
+        }
+      } finally {
+        if (!isCancelled) {
+          setHasResolvedAdminRole(true);
+        }
+      }
+    };
+
+    void resolveCurrentAdminRole();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [authUser?.email]);
+
   // Sync URL with activeSection
   useEffect(() => {
     const pathSegment = location.pathname.split("/")[2] || "dashboard";
-    if (pathSegment === "add-product") {
-      setActiveSection("add-product");
-    } else if (pathSegment === "add-variant") {
-      setActiveSection("add-variant");
-    } else if (pathSegment === "recently-deleted") {
-      setActiveSection("recently-deleted");
-    } else if (pathSegment === "activities") {
-      setActiveSection("activities");
-    } else if (pathSegment === "products") {
-      setActiveSection("products");
-    } else if (pathSegment === "categories") {
-      setActiveSection("categories");
-    } else if (pathSegment === "users") {
-      setActiveSection("users");
-    } else if (pathSegment === "orders") {
-      setActiveSection("orders");
-    } else if (pathSegment === "warehouses") {
-      setActiveSection("warehouses");
-    } else if (pathSegment === "designs") {
-      setActiveSection("designs");
-    } else if (pathSegment === "testimonials") {
-      setActiveSection("testimonials");
-    } else if (pathSegment === "reviews") {
-      setActiveSection("reviews");
-    } else if (pathSegment === "settings") {
-      setActiveSection("settings");
-    } else {
-      setActiveSection("dashboard");
+    const requestedSection = [
+      "dashboard",
+      "add-product",
+      "add-variant",
+      "recently-deleted",
+      "activities",
+      "products",
+      "categories",
+      "users",
+      "orders",
+      "warehouses",
+      "designs",
+      "testimonials",
+      "reviews",
+      "settings",
+    ].includes(pathSegment)
+      ? pathSegment
+      : "dashboard";
+
+    const nextSection = permissions.allowedSections.has(requestedSection)
+      ? requestedSection
+      : permissions.defaultSection;
+
+    setActiveSection(nextSection);
+
+    if (nextSection !== requestedSection) {
+      if (nextSection === "dashboard") {
+        navigate("/admin", { replace: true });
+      } else {
+        navigate(`/admin/${nextSection}`, { replace: true });
+      }
     }
-  }, [location.pathname]);
+  }, [location.pathname, permissions, navigate, hasResolvedAdminRole]);
 
   // Navigate when activeSection changes
   const handleSectionChange = (section: string) => {
-    setActiveSection(section);
-    if (section === "dashboard") {
+    const nextSection = permissions.allowedSections.has(section)
+      ? section
+      : permissions.defaultSection;
+
+    setActiveSection(nextSection);
+    if (nextSection === "dashboard") {
       navigate("/admin");
     } else {
-      navigate(`/admin/${section}`);
+      navigate(`/admin/${nextSection}`);
     }
   };
 
@@ -434,9 +592,11 @@ export function AdminLayout() {
 
   useEffect(() => {
     if (activeSection === "users") {
-      void fetchUsers();
+      if (permissions.canAccessUsers) {
+        void fetchUsers();
+      }
     }
-  }, [activeSection]);
+  }, [activeSection, permissions.canAccessUsers]);
 
   useEffect(() => {
     if (activeSection === "dashboard") {
@@ -450,7 +610,11 @@ export function AdminLayout() {
       return;
     }
 
-    const shouldFetchUsers = users.length === 0 && !usersLoading && !usersError;
+    const shouldFetchUsers =
+      permissions.canAccessUsers &&
+      users.length === 0 &&
+      !usersLoading &&
+      !usersError;
     const shouldFetchOrders = orders.length === 0 && !ordersLoading;
 
     if (!shouldFetchUsers && !shouldFetchOrders) {
@@ -486,6 +650,7 @@ export function AdminLayout() {
     usersError,
     orders.length,
     ordersLoading,
+    permissions.canAccessUsers,
   ]);
 
   useEffect(() => {
@@ -733,6 +898,10 @@ export function AdminLayout() {
   };
 
   const handleDeleteProduct = async (productId: string) => {
+    if (!permissions.canDeleteProducts) {
+      throw new Error("Only super admins can delete products.");
+    }
+
     const productToDelete = products.find((product) => product.id === productId);
     if (!productToDelete) {
       throw new Error("Product not found.");
@@ -773,6 +942,10 @@ export function AdminLayout() {
   };
 
   const handleRestoreDeletedProduct = async (productId: string) => {
+    if (!permissions.canDeleteProducts) {
+      throw new Error("Only super admins can restore deleted products.");
+    }
+
     try {
       await apiService.admin.updateProduct(productId, {
         is_active: true,
@@ -791,6 +964,10 @@ export function AdminLayout() {
   };
 
   const handlePermanentlyDeleteProduct = async (productId: string) => {
+    if (!permissions.canDeleteProducts) {
+      throw new Error("Only super admins can permanently delete products.");
+    }
+
     try {
       await apiService.admin.deleteProduct(productId);
       setRecentlyDeletedProducts((prev) =>
@@ -824,6 +1001,10 @@ export function AdminLayout() {
 
   // User management handlers
   const handleAddUser = (userData: UserFormData) => {
+    if (!permissions.canAddUsers) {
+      return;
+    }
+
     void (async () => {
       try {
         const createdUser = await apiService.admin.users.create(userData);
@@ -835,6 +1016,10 @@ export function AdminLayout() {
   };
 
   const handleUpdateUser = (userId: string, userData: UserFormData) => {
+    if (!permissions.canManageUsers) {
+      return;
+    }
+
     void (async () => {
       try {
         const updatedUser = await apiService.admin.users.update(userId, userData);
@@ -848,6 +1033,10 @@ export function AdminLayout() {
   };
 
   const handleDeleteUser = (userId: string) => {
+    if (!permissions.canManageUsers) {
+      return;
+    }
+
     void (async () => {
       try {
         await apiService.admin.users.delete(userId);
@@ -1031,9 +1220,27 @@ export function AdminLayout() {
       );
     }
 
+    if (!permissions.allowedSections.has(activeSection)) {
+      return (
+        <AdminDashboard
+          stats={dashboardStats}
+          canViewSpendData={permissions.canViewSpendData}
+          canAccessUsers={permissions.canAccessUsers}
+          canAccessActivities={permissions.canAccessActivities}
+        />
+      );
+    }
+
     switch (activeSection) {
       case "dashboard":
-        return <AdminDashboard stats={dashboardStats} />;
+        return (
+          <AdminDashboard
+            stats={dashboardStats}
+            canViewSpendData={permissions.canViewSpendData}
+            canAccessUsers={permissions.canAccessUsers}
+            canAccessActivities={permissions.canAccessActivities}
+          />
+        );
       case "activities":
         return <AdminSystemActivities />;
       case "products":
@@ -1044,9 +1251,31 @@ export function AdminLayout() {
             onUpdateProduct={handleUpdateProduct}
             onDeleteProduct={handleDeleteProduct}
             onTogglePersonalized={handleTogglePersonalized}
+            canDeleteProducts={permissions.canDeleteProducts}
           />
         );
       case "recently-deleted":
+        if (!hasResolvedAdminRole) {
+          return (
+            <div className="flex items-center justify-center h-64">
+              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+            </div>
+          );
+        }
+
+        if (!permissions.canAccessRecentlyDeleted) {
+          return (
+            <AdminProducts
+              products={filteredProducts}
+              onAddProduct={handleAddProduct}
+              onUpdateProduct={handleUpdateProduct}
+              onDeleteProduct={handleDeleteProduct}
+              onTogglePersonalized={handleTogglePersonalized}
+              canDeleteProducts={false}
+            />
+          );
+        }
+
         return (
           <AdminRecentlyDeletedProducts
             recentlyDeletedProducts={recentlyDeletedProducts}
@@ -1065,6 +1294,9 @@ export function AdminLayout() {
             onAddUser={handleAddUser}
             onUpdateUser={handleUpdateUser}
             onDeleteUser={handleDeleteUser}
+            canManageUsers={permissions.canManageUsers}
+            canAddUsers={permissions.canAddUsers}
+            canViewSpendData={permissions.canViewSpendData}
           />
         );
       case "orders":
@@ -1121,6 +1353,10 @@ export function AdminLayout() {
         activeSection={activeSection}
         onSectionChange={handleSectionChange}
         onCollapseChange={setIsSidebarCollapsed}
+        canAccessRecentlyDeleted={
+          hasResolvedAdminRole && permissions.canAccessRecentlyDeleted
+        }
+        allowedSectionIds={Array.from(permissions.allowedSections)}
       />
 
       {/* Main Content */}

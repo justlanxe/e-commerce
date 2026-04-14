@@ -126,14 +126,16 @@ export function RecentActivityTable({
         ))}
       </div>
 
-      <div className="p-4 border-t border-border">
-        <button
-          onClick={onViewAll}
-          className="text-sm text-primary hover:text-primary/80 font-medium transition-colors"
-        >
-          View all activities →
-        </button>
-      </div>
+      {onViewAll ? (
+        <div className="p-4 border-t border-border">
+          <button
+            onClick={onViewAll}
+            className="text-sm text-primary hover:text-primary/80 font-medium transition-colors"
+          >
+            View all activities →
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

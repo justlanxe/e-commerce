@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -26,6 +26,8 @@ interface SidebarProps {
   activeSection: string;
   onSectionChange: (section: string) => void;
   onCollapseChange?: (isCollapsed: boolean) => void;
+  canAccessRecentlyDeleted?: boolean;
+  allowedSectionIds?: string[];
 }
 
 const menuGroups = [
@@ -68,20 +70,66 @@ export function AdminSidebar({
   activeSection,
   onSectionChange,
   onCollapseChange,
+  canAccessRecentlyDeleted = false,
+  allowedSectionIds,
 }: SidebarProps) {
+  const allowedSectionSet = useMemo(
+    () => (allowedSectionIds ? new Set(allowedSectionIds) : null),
+    [allowedSectionIds],
+  );
+
+  const isSectionAllowed = (sectionId: string) =>
+    !allowedSectionSet || allowedSectionSet.has(sectionId);
+
+  const productSections = useMemo(
+    () => [
+      ...(isSectionAllowed("products")
+        ? ([{ id: "products", label: "All Products" }] as const)
+        : []),
+      ...(isSectionAllowed("add-product")
+        ? ([{ id: "add-product", label: "Add Product" }] as const)
+        : []),
+      ...(isSectionAllowed("add-variant")
+        ? ([{ id: "add-variant", label: "Add Variant" }] as const)
+        : []),
+      ...(canAccessRecentlyDeleted
+        && isSectionAllowed("recently-deleted")
+        ? ([{ id: "recently-deleted", label: "Recently Deleted" }] as const)
+        : []),
+    ],
+    [canAccessRecentlyDeleted, allowedSectionSet],
+  );
+
+  const productSectionIds = useMemo(
+    () => productSections.map((section) => section.id),
+    [productSections],
+  );
+
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isProductsOpen, setIsProductsOpen] = useState(() =>
-    ["products", "add-product", "add-variant", "recently-deleted"].includes(activeSection),
+    productSectionIds.includes(activeSection),
   );
+
+  const filteredMenuGroups = useMemo(
+    () =>
+      menuGroups
+        .map((group) => ({
+          ...group,
+          items: group.items.filter((item) => isSectionAllowed(item.id)),
+        }))
+        .filter((group) => group.items.length > 0),
+    [allowedSectionSet],
+  );
+
   const navigate = useNavigate();
   const { signOut } = useAuth();
 
   useEffect(() => {
-    if (["products", "add-product", "add-variant", "recently-deleted"].includes(activeSection)) {
+    if (productSectionIds.includes(activeSection)) {
       setIsProductsOpen(true);
     }
-  }, [activeSection]);
+  }, [activeSection, productSectionIds]);
 
   const handleToggleCollapse = () => {
     setIsCollapsed((prev) => {
@@ -178,7 +226,7 @@ export function AdminSidebar({
           {/* Navigation */}
           <nav className="flex-1 p-4 overflow-y-auto flex flex-col">
             <ul className="space-y-3 flex-1">
-              {menuGroups.map((group) => (
+              {filteredMenuGroups.map((group) => (
                 <li key={group.id}>
                   {!isCollapsed && (
                     <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground/80">
@@ -192,12 +240,6 @@ export function AdminSidebar({
                       const isActive = activeSection === item.id;
 
                       if (item.id === "products") {
-                        const productSections = [
-                          { id: "products", label: "All Products" },
-                          { id: "add-product", label: "Add Product" },
-                          { id: "add-variant", label: "Add Variant" },
-                          { id: "recently-deleted", label: "Recently Deleted" },
-                        ] as const;
                         const isProductsSectionActive = productSections.some(
                           (section) => section.id === activeSection,
                         );
