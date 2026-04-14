@@ -314,7 +314,20 @@ const AllCategoriesPage = () => {
       setSuccess("Category image uploaded.");
     } catch (err: unknown) {
       console.error("Failed to upload category image", err);
-      setError("Failed to upload category image.");
+      const maybeResponse =
+        err && typeof err === "object" && "response" in err
+          ? (err as { response?: { data?: unknown } }).response
+          : undefined;
+      const responseData = maybeResponse?.data;
+      const backendError =
+        responseData &&
+        typeof responseData === "object" &&
+        "error" in responseData &&
+        typeof (responseData as { error?: unknown }).error === "string"
+          ? (responseData as { error: string }).error
+          : null;
+
+      setError(backendError || "Failed to upload category image.");
     } finally {
       setUploadingImage(false);
     }

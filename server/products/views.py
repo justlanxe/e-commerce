@@ -41,7 +41,7 @@ from ecommerce.serializers import (
 def _configure_cloudinary_if_available():
     cloud_url = config('CLOUDINARY_URL', default='').strip()
     if cloud_url:
-        cloudinary.config(secure=True)
+        cloudinary.config(cloudinary_url=cloud_url, secure=True)
         return True
 
     cloud_name = config('CLOUDINARY_CLOUD_NAME', default='').strip()
