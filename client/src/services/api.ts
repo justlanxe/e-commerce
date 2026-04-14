@@ -21,6 +21,10 @@ const BACKEND_ORIGIN = (() => {
   }
 })();
 
+const DEFAULT_API_TIMEOUT_MS = Number(import.meta.env.VITE_API_TIMEOUT_MS || 30000);
+const UPLOAD_REQUEST_TIMEOUT_MS = Number(import.meta.env.VITE_UPLOAD_TIMEOUT_MS || 90000);
+const UPLOAD_URL_PATTERN = /\/upload-(image|asset)\/?$/;
+
 function resolveBackendAssetUrl(value?: string): string {
   const raw = (value || "").trim();
   if (!raw) return "";
@@ -40,7 +44,7 @@ function resolveBackendAssetUrl(value?: string): string {
 
 const api = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 10000,
+  timeout: DEFAULT_API_TIMEOUT_MS,
   headers: {
     "Content-Type": "application/json",
   },
@@ -49,6 +53,15 @@ const api = axios.create({
 // Request interceptor to add Firebase auth token
 api.interceptors.request.use(
   async (config) => {
+    if (
+      typeof config.url === "string" &&
+      UPLOAD_URL_PATTERN.test(config.url) &&
+      (typeof config.timeout !== "number" || config.timeout < UPLOAD_REQUEST_TIMEOUT_MS)
+    ) {
+      // Cloud uploads can exceed cold-start latency on hosted backends.
+      config.timeout = UPLOAD_REQUEST_TIMEOUT_MS;
+    }
+
     // Let browser set multipart boundaries for FormData requests.
     if (config.data instanceof FormData && config.headers) {
       delete (config.headers as Record<string, unknown>)["Content-Type"];
