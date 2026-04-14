@@ -322,7 +322,20 @@ export default function ProfileInfo() {
       addToast("Avatar uploaded successfully!", "success");
     } catch (error) {
       console.error("Avatar upload failed:", error);
-      addToast("Failed to upload avatar", "error");
+      const maybeResponse =
+        error && typeof error === "object" && "response" in error
+          ? (error as { response?: { data?: unknown } }).response
+          : undefined;
+      const responseData = maybeResponse?.data;
+      const backendError =
+        responseData &&
+        typeof responseData === "object" &&
+        "error" in responseData &&
+        typeof (responseData as { error?: unknown }).error === "string"
+          ? (responseData as { error: string }).error
+          : null;
+
+      addToast(backendError || "Failed to upload avatar", "error");
     } finally {
       setUploadingAvatar(false);
       setAvatarFile(null);

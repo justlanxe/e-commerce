@@ -4,12 +4,14 @@ from django.contrib.auth.models import User
 from django.db import IntegrityError
 from django.conf import settings
 from django.core.files.storage import default_storage
-from django.core.files.base import ContentFile
 from django.core import signing
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
 from rest_framework.response import Response
+from decouple import config
+import cloudinary
+import cloudinary.uploader
 from .serializers import ProductSerializer, CategorySerializer, UserSerializer, UserAddressSerializer
 from .emails import (
     send_welcome_email,
@@ -18,7 +20,6 @@ from .emails import (
 )
 from users.models import UserProfile
 import logging
-import os
 import re
 import uuid
 
@@ -26,6 +27,60 @@ logger = logging.getLogger(__name__)
 
 EMAIL_CHANGE_SALT = 'email-change-verification'
 EMAIL_CHANGE_MAX_AGE_SECONDS = 60 * 60
+
+
+def _configure_cloudinary_if_available() -> bool:
+    cloud_url = config('CLOUDINARY_URL', default='').strip()
+    if cloud_url:
+        cloudinary.config(cloudinary_url=cloud_url, secure=True)
+        return True
+
+    cloud_name = config('CLOUDINARY_CLOUD_NAME', default='').strip()
+    api_key = config('CLOUDINARY_API_KEY', default='').strip()
+    api_secret = config('CLOUDINARY_API_SECRET', default='').strip()
+
+    if not (cloud_name and api_key and api_secret):
+        return False
+
+    cloudinary.config(
+        cloud_name=cloud_name,
+        api_key=api_key,
+        api_secret=api_secret,
+        secure=True,
+    )
+    return True
+
+
+def _upload_avatar_and_get_url(user_id: int, avatar_file):
+    if _configure_cloudinary_if_available():
+        public_id = f"avatars/{user_id}-{uuid.uuid4().hex}"
+        result = cloudinary.uploader.upload(
+            avatar_file,
+            public_id=public_id,
+            overwrite=True,
+            resource_type='image',
+        )
+        secure_url = (result.get('secure_url') or '').strip()
+        if not secure_url:
+            raise ValueError('Cloudinary upload succeeded without secure URL.')
+        return secure_url
+
+    default_local_fallback = bool(getattr(settings, 'DEBUG', False))
+    allow_local_fallback = config(
+        'ALLOW_LOCAL_MEDIA_UPLOADS',
+        cast=bool,
+        default=default_local_fallback,
+    )
+    if not allow_local_fallback:
+        raise RuntimeError(
+            'Cloudinary is not configured for uploads. '
+            'Set CLOUDINARY_URL or CLOUDINARY_CLOUD_NAME/CLOUDINARY_API_KEY/CLOUDINARY_API_SECRET.'
+        )
+
+    file_ext = (str(getattr(avatar_file, 'name', '')).rsplit('.', 1)[-1].lower() if '.' in str(getattr(avatar_file, 'name', '')) else 'jpg')
+    file_name = f"avatars/{user_id}_{uuid.uuid4().hex}.{file_ext}"
+    saved_path = default_storage.save(file_name, avatar_file)
+    return default_storage.url(saved_path)
 
 
 def _resolve_email_action_base_url(request) -> str:
@@ -617,7 +672,7 @@ def check_email_availability(request):
 @permission_classes([IsAuthenticated])
 def upload_profile_avatar(request):
     """
-    Upload a profile avatar to local media storage and update the user's profile photo URL.
+    Upload a profile avatar and update the user's profile photo URL.
     """
     user = request.user
     firebase_user = getattr(request, 'firebase_user', {})
@@ -640,15 +695,13 @@ def upload_profile_avatar(request):
         },
     )
 
-    file_ext = os.path.splitext(avatar.name)[1].lower() or '.jpg'
-    file_name = f"avatars/{user.id}_{uuid.uuid4().hex}{file_ext}"
-    saved_path = default_storage.save(file_name, ContentFile(avatar.read()))
-    avatar_url = request.build_absolute_uri(f"{settings.MEDIA_URL}{saved_path}")
+    try:
+        avatar_url = _upload_avatar_and_get_url(user.id, avatar)
+    except RuntimeError as exc:
+        return Response({'error': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
-    if profile.photo_url.startswith(request.build_absolute_uri(settings.MEDIA_URL)):
-        old_path = profile.photo_url.replace(request.build_absolute_uri(settings.MEDIA_URL), '', 1)
-        if old_path and default_storage.exists(old_path):
-            default_storage.delete(old_path)
+    if not avatar_url.startswith('http://') and not avatar_url.startswith('https://'):
+        avatar_url = request.build_absolute_uri(avatar_url)
 
     profile.photo_url = avatar_url
     profile.save(update_fields=['photo_url', 'updated_at'])
