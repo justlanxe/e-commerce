@@ -62,6 +62,13 @@ body {
   color: hsl(var(--foreground));
 }
 
+html,
+body,
+#root {
+  width: 100%;
+  overflow-x: hidden;
+}
+
 /* Ensure default text in light mode inherits theme color instead of browser defaults */
 * {
   color: inherit;

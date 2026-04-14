@@ -463,16 +463,39 @@ const Product: React.FC = () => {
     loadSelectedDesignDetail();
   }, [selectedSavedDesignId, addToast, designProductType]);
 
-  // Get all images (from images array or fallback to single image)
+  const isUsableImageUrl = (value: string): boolean => {
+    const normalized = String(value || "").trim();
+    if (!normalized) return false;
+    if (normalized === "null" || normalized === "undefined") return false;
+    return true;
+  };
+
+  const sanitizeGallery = (items: string[]): string[] => {
+    const seen = new Set<string>();
+    const cleaned: string[] = [];
+
+    items.forEach((item) => {
+      const normalized = String(item || "").trim();
+      if (!isUsableImageUrl(normalized) || seen.has(normalized)) {
+        return;
+      }
+      seen.add(normalized);
+      cleaned.push(normalized);
+    });
+
+    return cleaned;
+  };
+
+  // Get all images (prefer primary image first, then gallery)
   const getProductImages = (): string[] => {
     if (!product) return [];
-    if (product.images && product.images.length > 0) {
-      return product.images;
-    }
-    if (product.image) {
-      return [product.image];
-    }
-    return [];
+
+    const primary = String(product.image || "").trim();
+    const gallery = Array.isArray(product.images)
+      ? product.images.map((url) => String(url || "").trim())
+      : [];
+
+    return sanitizeGallery([primary, ...gallery]);
   };
 
   const productImages = getProductImages();
@@ -526,16 +549,23 @@ const Product: React.FC = () => {
     ) || matchingVariants[0];
 
   const shouldUseVariantGallery = hasCompleteAttributeSelection && Boolean(selectedVariant);
-  const selectedVariantImage = selectedVariant?.image_url?.trim() || "";
-  const selectedVariantGallery = (selectedVariant?.image_urls || [])
-    .map((url) => String(url || "").trim())
-    .filter(Boolean);
+  const selectedVariantImage = String(selectedVariant?.image_url || "").trim();
+  const selectedVariantGallery = sanitizeGallery(
+    (selectedVariant?.image_urls || []).map((url) => String(url || "").trim()),
+  );
+  const variantImages = sanitizeGallery([
+    ...selectedVariantGallery,
+    selectedVariantImage,
+  ]);
   const activeGallery =
-    shouldUseVariantGallery && selectedVariantGallery.length > 0
-      ? selectedVariantGallery
-      : shouldUseVariantGallery && selectedVariantImage
-        ? [selectedVariantImage]
+    shouldUseVariantGallery && variantImages.length > 0
+      ? variantImages
         : productImages;
+
+  const safeSelectedImageIndex =
+    activeGallery.length > 0
+      ? Math.min(selectedImageIndex, activeGallery.length - 1)
+      : 0;
 
   useEffect(() => {
     setSelectedImageIndex(0);
@@ -850,7 +880,7 @@ const Product: React.FC = () => {
 
               {activeGallery.length > 0 ? (
                 <img
-                  src={activeGallery[selectedImageIndex]}
+                  src={activeGallery[safeSelectedImageIndex]}
                   alt={product.name}
                   className="w-full h-full object-cover"
                   loading="lazy"
@@ -876,7 +906,7 @@ const Product: React.FC = () => {
                         key={i}
                         onClick={() => setSelectedImageIndex(i)}
                         className={`relative aspect-square rounded-lg border overflow-hidden transition-all duration-300 group ${
-                          selectedImageIndex === i
+                          safeSelectedImageIndex === i
                             ? "border-primary ring-2 ring-primary ring-offset-2 shadow-md scale-105"
                             : "border-border hover:border-primary/60 shadow-sm hover:shadow-md hover:scale-105"
                         }`}
