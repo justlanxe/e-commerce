@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.views import APIView
+from django.conf import settings
 from django.shortcuts import get_object_or_404
 from django.db import transaction
 from django.utils import timezone
@@ -76,6 +77,18 @@ def _upload_asset_and_get_url(uploaded_file, folder, asset_type='image'):
         if not secure_url:
             raise ValueError('Cloudinary upload succeeded without secure URL.')
         return secure_url
+
+    default_local_fallback = bool(getattr(settings, 'DEBUG', False))
+    allow_local_fallback = config(
+        'ALLOW_LOCAL_MEDIA_UPLOADS',
+        cast=bool,
+        default=default_local_fallback,
+    )
+    if not allow_local_fallback:
+        raise RuntimeError(
+            'Cloudinary is not configured for uploads. '
+            'Set CLOUDINARY_URL or CLOUDINARY_CLOUD_NAME/CLOUDINARY_API_KEY/CLOUDINARY_API_SECRET.'
+        )
 
     # Keep local development/test flows functional when cloud credentials are absent.
     extension = original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else ('jpg' if asset_type == 'image' else 'bin')
@@ -265,7 +278,10 @@ class CategoryViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        image_url = _upload_asset_and_get_url(image, folder='categories', asset_type='image')
+        try:
+            image_url = _upload_asset_and_get_url(image, folder='categories', asset_type='image')
+        except RuntimeError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         if not image_url.startswith('http://') and not image_url.startswith('https://'):
             image_url = request.build_absolute_uri(image_url)
 
@@ -408,7 +424,10 @@ class ProductViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        image_url = _upload_asset_and_get_url(image, folder='products', asset_type='image')
+        try:
+            image_url = _upload_asset_and_get_url(image, folder='products', asset_type='image')
+        except RuntimeError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         if not image_url.startswith('http://') and not image_url.startswith('https://'):
             image_url = request.build_absolute_uri(image_url)
 
@@ -491,11 +510,14 @@ class ProductViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        asset_url = _upload_asset_and_get_url(
-            uploaded_file,
-            folder=folder,
-            asset_type=asset_type,
-        )
+        try:
+            asset_url = _upload_asset_and_get_url(
+                uploaded_file,
+                folder=folder,
+                asset_type=asset_type,
+            )
+        except RuntimeError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         if not asset_url.startswith('http://') and not asset_url.startswith('https://'):
             asset_url = request.build_absolute_uri(asset_url)
 
@@ -572,7 +594,10 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        image_url = _upload_asset_and_get_url(image, folder='variants', asset_type='image')
+        try:
+            image_url = _upload_asset_and_get_url(image, folder='variants', asset_type='image')
+        except RuntimeError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         if not image_url.startswith('http://') and not image_url.startswith('https://'):
             image_url = request.build_absolute_uri(image_url)
 
