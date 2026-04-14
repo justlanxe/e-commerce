@@ -28,32 +28,137 @@ import SearchResults from "./pages/SearchResults";
 import NotFound from "./pages/NotFound";
 import { AdminLayout } from "./pages/admin/AdminLayout";
 import AdminLogin from "./pages/admin/AdminLogin";
+import { apiService } from "./services/api";
 import boatLogo from "./assets/KST LOGO.png";
 import "./index.css";
 
-function App() {
-  const [showStartupLoader, setShowStartupLoader] = useState(true);
+const STARTUP_MIN_VISIBLE_MS = 900;
+const STARTUP_MAX_WAIT_MS = 9000;
+const STARTUP_IMAGE_TIMEOUT_MS = 3500;
 
-  useEffect(() => {
-    let hideTimer: number | null = null;
+const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
-    const finishStartup = () => {
-      hideTimer = window.setTimeout(() => {
-        setShowStartupLoader(false);
-      }, 900);
+const withTimeout = async <T,>(promise: Promise<T>, timeoutMs: number): Promise<T> => {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) => {
+      window.setTimeout(() => reject(new Error("timeout")), timeoutMs);
+    }),
+  ]);
+};
+
+const preloadImage = (src: string): Promise<void> => {
+  return new Promise((resolve) => {
+    const img = new Image();
+    let settled = false;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
     };
 
-    if (document.readyState === "complete") {
-      finishStartup();
-    } else {
-      window.addEventListener("load", finishStartup, { once: true });
-    }
+    const timer = window.setTimeout(finish, STARTUP_IMAGE_TIMEOUT_MS);
+    img.onload = () => {
+      window.clearTimeout(timer);
+      finish();
+    };
+    img.onerror = () => {
+      window.clearTimeout(timer);
+      finish();
+    };
+    img.src = src;
+  });
+};
+
+const waitForWindowLoad = (): Promise<void> => {
+  if (document.readyState === "complete") {
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve) => {
+    const onLoad = () => {
+      window.removeEventListener("load", onLoad);
+      resolve();
+    };
+    window.addEventListener("load", onLoad);
+  });
+};
+
+const extractPreloadImageUrls = (settings: unknown): string[] => {
+  if (!settings || typeof settings !== "object") {
+    return [];
+  }
+
+  const heroCategories = (settings as { hero_categories?: unknown[] }).hero_categories;
+  if (!Array.isArray(heroCategories)) {
+    return [];
+  }
+
+  return heroCategories
+    .map((item) =>
+      item && typeof item === "object"
+        ? String((item as { image_url?: string }).image_url || "").trim()
+        : "",
+    )
+    .filter((value) => value.startsWith("http://") || value.startsWith("https://"))
+    .slice(0, 4);
+};
+
+function App() {
+  const [showStartupLoader, setShowStartupLoader] = useState(true);
+  const [loaderMessage, setLoaderMessage] = useState("Starting storefront...");
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    const bootstrap = async () => {
+      const startedAt = Date.now();
+
+      try {
+        setLoaderMessage("Loading app shell...");
+        await waitForWindowLoad();
+
+        setLoaderMessage("Connecting to backend...");
+        const storefrontSettingsPromise = apiService.getStorefrontSettings();
+        const bootstrapRequests = Promise.allSettled([
+          apiService.checkHealth(),
+          apiService.getCategories(),
+          apiService.getProductsPaginated({ page: 1, page_size: 12 }),
+          storefrontSettingsPromise,
+        ]);
+
+        const bootstrapResult = await withTimeout(
+          bootstrapRequests,
+          STARTUP_MAX_WAIT_MS,
+        );
+
+        const settingsResult = bootstrapResult[3];
+        if (settingsResult?.status === "fulfilled") {
+          const imageUrls = extractPreloadImageUrls(settingsResult.value);
+          if (imageUrls.length > 0) {
+            setLoaderMessage("Preparing images...");
+            await Promise.allSettled(imageUrls.map((url) => preloadImage(url)));
+          }
+        }
+      } catch {
+        // Never trap users on splash if a host request is slow.
+      }
+
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < STARTUP_MIN_VISIBLE_MS) {
+        await sleep(STARTUP_MIN_VISIBLE_MS - elapsed);
+      }
+
+      if (!isCancelled) {
+        setShowStartupLoader(false);
+      }
+    };
+
+    bootstrap();
 
     return () => {
-      window.removeEventListener("load", finishStartup);
-      if (hideTimer !== null) {
-        window.clearTimeout(hideTimer);
-      }
+      isCancelled = true;
     };
   }, []);
 
@@ -68,6 +173,7 @@ function App() {
             className="kst-loader-logo h-14 w-14 object-contain"
           />
         </div>
+        <p className="mt-5 text-sm text-muted-foreground">{loaderMessage}</p>
       </div>
     );
   }
