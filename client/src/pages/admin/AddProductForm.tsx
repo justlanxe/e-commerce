@@ -27,6 +27,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
     name: "",
     description: "",
     base_price: "",
+    stock_quantity: "",
     category: "",
     is_active: true,
     is_personalized: false,
@@ -37,6 +38,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
   const [imageUrls, setImageUrls] = useState<string[]>([""]);
   const [uploadingImages, setUploadingImages] = useState(false);
   const [deleteImageIndex, setDeleteImageIndex] = useState<number | null>(null);
+  const isCategorySelected = Boolean(formData.category);
 
   // Fetch categories from backend
   useEffect(() => {
@@ -51,17 +53,6 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
           label: cat.name,
         }));
         setCategories(categoryOptions);
-        // Keep a valid selected category value for submit mapping.
-        if (
-          categoryOptions.length > 0 &&
-          (!formData.category ||
-            !categoryOptions.some((option) => option.value === formData.category))
-        ) {
-          setFormData((prev) => ({
-            ...prev,
-            category: categoryOptions[0].value,
-          }));
-        }
       } catch (err) {
         console.error("Failed to fetch categories:", err);
         setCategories([]);
@@ -206,6 +197,13 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
       if (!formData.base_price || parseFloat(formData.base_price) <= 0) {
         throw new Error("Base price must be greater than 0");
       }
+      if (
+        formData.stock_quantity.trim() !== "" &&
+        (!Number.isInteger(Number(formData.stock_quantity)) ||
+          Number(formData.stock_quantity) < 0)
+      ) {
+        throw new Error("Stock must be a whole number greater than or equal to 0");
+      }
 
       // Filter out empty image URLs
       const validImageUrls = imageUrls.filter((url) => url.trim() !== "");
@@ -229,6 +227,9 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
         is_personalized: formData.is_personalized,
         minimum_quantity: parseInt(formData.minimum_quantity),
         maximum_quantity: parseInt(formData.maximum_quantity),
+        ...(formData.stock_quantity.trim() !== ""
+          ? { stock_quantity: parseInt(formData.stock_quantity, 10) }
+          : {}),
       };
 
       console.log("Creating product with data:", productData);
@@ -254,7 +255,8 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
         name: "",
         description: "",
         base_price: "",
-        category: categories[0]?.value || "",
+        stock_quantity: "",
+        category: "",
         is_active: true,
         is_personalized: false,
         minimum_quantity: "1",
@@ -358,47 +360,6 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
           <div className="grid gap-6 px-6 py-6 md:grid-cols-2">
             <div className="space-y-2 md:col-span-2">
               <label className="text-sm font-medium text-foreground">
-                Name *
-              </label>
-              <Input
-                name="name"
-                value={formData.name}
-                onChange={handleInputChange}
-                required
-                placeholder="E.g. Midnight Blue Hoodie"
-              />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <label className="text-sm font-medium text-foreground">
-                Description *
-              </label>
-              <textarea
-                name="description"
-                value={formData.description}
-                onChange={handleInputChange}
-                required
-                rows={4}
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                placeholder="What makes this product great? Materials, fit, use cases..."
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">
-                Base Price *
-              </label>
-              <Input
-                type="number"
-                name="base_price"
-                value={formData.base_price}
-                onChange={handleInputChange}
-                required
-                step="0.01"
-                min="0.01"
-                placeholder="29.99"
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">
                 Category *
               </label>
               {categoriesLoading ? (
@@ -415,9 +376,77 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
                   value={formData.category}
                   onChange={handleInputChange}
                   options={categories}
+                  placeholder="Select a category first"
                   required
                 />
               )}
+              {!isCategorySelected && !categoriesLoading && categories.length > 0 ? (
+                <div className="rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-sm font-medium text-amber-700 dark:text-amber-400">
+                  Select the category where you want to add a product.
+                </div>
+              ) : null}
+            </div>
+            <div className="space-y-2 md:col-span-2">
+              <label className="text-sm font-medium text-foreground">
+                Name *
+              </label>
+              <Input
+                name="name"
+                value={formData.name}
+                onChange={handleInputChange}
+                required
+                disabled={!isCategorySelected}
+                placeholder="E.g. Midnight Blue Hoodie"
+              />
+            </div>
+            <div className="space-y-2 md:col-span-2">
+              <label className="text-sm font-medium text-foreground">
+                Description *
+              </label>
+              <textarea
+                name="description"
+                value={formData.description}
+                onChange={handleInputChange}
+                required
+                disabled={!isCategorySelected}
+                rows={4}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                placeholder="What makes this product great? Materials, fit, use cases..."
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">
+                Base Price *
+              </label>
+              <Input
+                type="number"
+                name="base_price"
+                value={formData.base_price}
+                onChange={handleInputChange}
+                required
+                disabled={!isCategorySelected}
+                step="0.01"
+                min="0.01"
+                placeholder="29.99"
+              />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">
+                Stock (Optional)
+              </label>
+              <Input
+                type="number"
+                name="stock_quantity"
+                value={formData.stock_quantity}
+                onChange={handleInputChange}
+                disabled={!isCategorySelected}
+                min="0"
+                step="1"
+                placeholder="Leave blank if variants will handle stock"
+              />
+              <p className="text-xs text-muted-foreground">
+                Use this when the product has no variants yet.
+              </p>
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">
@@ -428,6 +457,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
                 name="minimum_quantity"
                 value={formData.minimum_quantity}
                 onChange={handleInputChange}
+                disabled={!isCategorySelected}
                 min="1"
                 placeholder="1"
               />
@@ -441,6 +471,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
                 name="maximum_quantity"
                 value={formData.maximum_quantity}
                 onChange={handleInputChange}
+                disabled={!isCategorySelected}
                 min="1"
                 placeholder="100"
               />
@@ -451,6 +482,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
                 name="is_active"
                 checked={formData.is_active}
                 onChange={handleInputChange}
+                disabled={!isCategorySelected}
                 className="h-4 w-4 rounded border-input text-primary focus:ring-primary"
               />
               <div>
@@ -466,6 +498,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
                 name="is_personalized"
                 checked={formData.is_personalized}
                 onChange={handleInputChange}
+                disabled={!isCategorySelected}
                 className="h-4 w-4 rounded border-input text-primary focus:ring-primary"
               />
               <div>
@@ -505,6 +538,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
                       onChange={(e) =>
                         handleImageUrlChange(index, e.target.value)
                       }
+                      disabled={!isCategorySelected || loading}
                       placeholder="https://..."
                       className="md:flex-1"
                     />
@@ -517,7 +551,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
                         onChange={(event) => {
                           void handleImageFileSelection(event, index);
                         }}
-                        disabled={uploadingImages || loading}
+                        disabled={!isCategorySelected || uploadingImages || loading}
                       />
                       <span className="inline-flex h-10 cursor-pointer items-center rounded-md border border-input bg-background px-3 text-sm font-medium text-foreground shadow-sm transition-colors hover:bg-muted whitespace-nowrap">
                         {uploadingImages ? "Uploading..." : "Choose file(s)"}
@@ -526,6 +560,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
                     <button
                       type="button"
                       onClick={() => requestRemoveImageUrl(index)}
+                      disabled={!isCategorySelected || loading}
                       className="inline-flex h-10 w-10 items-center justify-center text-red-500 transition-colors hover:text-red-600"
                       aria-label={`Remove image ${index + 1}`}
                       title="Remove image"
@@ -545,6 +580,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
                 variant="outline"
                 size="sm"
                 onClick={addImageUrl}
+                disabled={!isCategorySelected || loading}
               >
                 + Add Image
               </Button>
@@ -560,7 +596,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={loading} className="w-full sm:w-auto">
+            <Button type="submit" disabled={loading || !isCategorySelected} className="w-full sm:w-auto">
               {loading ? "Creating..." : "Create product"}
             </Button>
           </div>

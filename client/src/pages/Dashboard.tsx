@@ -66,10 +66,9 @@ export default function Dashboard() {
   const location = useLocation();
   const { user, signOut, resetPassword, loading } = useAuth();
   const { addToast } = useToast();
+  type DashboardTab = "profile" | "orders" | "designs" | "account";
   const userId = user?.uid;
-  const [activeTab, setActiveTab] = useState<"profile" | "orders" | "designs" | "account">(
-    "profile",
-  );
+  const [activeTab, setActiveTab] = useState<DashboardTab>("profile");
   const [designs, setDesigns] = useState<SavedDesign[]>([]);
   const [loadingDesigns, setLoadingDesigns] = useState(false);
   const [designsError, setDesignsError] = useState<string | null>(null);
@@ -184,6 +183,14 @@ export default function Dashboard() {
       fetchOrdersNotificationState();
     }
   }, [activeTab, fetchOrdersNotificationState]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const tab = params.get("tab");
+    if (tab === "profile" || tab === "orders" || tab === "designs" || tab === "account") {
+      setActiveTab(tab);
+    }
+  }, [location.search]);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);

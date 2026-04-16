@@ -289,6 +289,7 @@ class ProductCreateSerializer(serializers.ModelSerializer):
     )
     category_slug = serializers.SlugField(write_only=True, required=False)
     variant_attributes = serializers.JSONField(required=False)
+    stock_quantity = serializers.IntegerField(write_only=True, required=False, min_value=0)
 
     def _infer_product_type_from_category(self, category: Category) -> str:
         slug = (category.slug or '').lower()
@@ -305,7 +306,7 @@ class ProductCreateSerializer(serializers.ModelSerializer):
         fields = ['id', 'name', 'slug', 'description', 'base_price', 'category_id', 
                   'category_slug', 'image_url', 'image_urls', 'rating', 'review_count', 'is_personalized',
                   'minimum_quantity', 'maximum_quantity', 'allow_preorder', 'preorder_message',
-                  'is_active', 'variant_attributes',
+                  'is_active', 'variant_attributes', 'stock_quantity',
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
                   'customization_3d_model_url']
@@ -420,6 +421,7 @@ class ProductCreateSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         validated_data.pop('category_slug', None)
         image_urls = validated_data.pop('image_urls', [])
+        stock_quantity = validated_data.pop('stock_quantity', None)
         product = super().create(validated_data)
         
         # Create ProductImage records
@@ -435,6 +437,17 @@ class ProductCreateSerializer(serializers.ModelSerializer):
         if image_urls and not product.image_url:
             product.image_url = image_urls[0]
             product.save()
+
+        # Optional direct stock input for products without variants.
+        # Store it as a default empty-attributes variant so existing
+        # stock calculations continue to work without schema changes.
+        if stock_quantity is not None:
+            ProductVariant.objects.create(
+                product=product,
+                attributes={},
+                stock_quantity=stock_quantity,
+                is_available=stock_quantity > 0,
+            )
         
         return product
     

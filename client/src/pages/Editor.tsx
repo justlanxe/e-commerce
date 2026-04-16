@@ -38,10 +38,11 @@ import {
   EyeOff,
   Lock,
   Unlock,
+  PenLine,
 } from "lucide-react";
 import Header from "../components/Header";
 import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input"; 
+import { Input } from "../components/ui/input";
 import { ScrollArea } from "../components/ui/scroll-area";
 import { useToast } from "../context/ToastContext";
 import { useCart } from "../context/CartContext";
@@ -295,7 +296,8 @@ type EditorTool =
   | "uploads";
 
 type TextSidebarView = "default" | "fonts" | "effects";
-type EditorStage = "selection" | "canvas";
+type CanvasBottomTool = "placement" | EditorTool | "font-combinations";
+type EditorStage = "selection" | "canvas" | "editor";
 
 const createNewLayer = (position: DesignPosition = "center"): DesignLayer => ({
   id: crypto.randomUUID(),
@@ -458,6 +460,24 @@ const getDefaultTransform = (
   };
   const s = sizes[productType];
   return { x: pos.svgX, y: pos.svgY, width: s.w, height: s.h, rotation: 0 };
+};
+
+const IMAGE_LAYOUT_ANCHOR_RATIOS: Record<
+  WoodProductType,
+  Partial<Record<DesignPosition, { x: number; y: number }>>
+> = {
+  "chopping-board": {
+    // Keep engraving anchors on the top face area for perspective board photos.
+    "lower-left": { x: 0.3077, y: 0.61 },
+    center: { x: 0.5, y: 0.48 },
+    "lower-right": { x: 0.6923, y: 0.61 },
+  },
+  "knife-handle": {
+    center: { x: 0.5, y: 0.8 },
+  },
+  "mug-lid": {
+    center: { x: 0.5, y: 0.5 },
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -1009,6 +1029,9 @@ const getDefaultTextYOffset = (
   return 30;
 };
 
+const SECOND_LINE_VERTICAL_OFFSET = 14;
+const FONT_COMBINATION_LINE_GAP = 6;
+
 const POPULAR_FONT_VALUES = [
   "Inter",
   "DM Sans",
@@ -1034,6 +1057,29 @@ const EDITOR_TOOL_ITEMS: Array<{
   { id: "uploads", label: "Uploads", icon: Upload },
 ];
 
+const CANVAS_BOTTOM_TOOLS: Array<{ id: CanvasBottomTool; label: string }> = [
+  { id: "placement", label: "Text Placement" },
+  { id: "text", label: "Text" },
+  { id: "font-combinations", label: "Font Combination" },
+  { id: "elements", label: "Elements" },
+  { id: "uploads", label: "Uploads" },
+  { id: "layers", label: "Layers" },
+  { id: "templates", label: "Templates" },
+];
+
+const CANVAS_NORMAL_FONT_STYLES: Array<{ label: string; stack: string }> = [
+  { label: "Arial", stack: "Arial, Helvetica, sans-serif" },
+  { label: "Calibri", stack: "Calibri, Candara, Segoe, sans-serif" },
+  { label: "Helvetica", stack: "Helvetica, Arial, sans-serif" },
+  { label: "Verdana", stack: "Verdana, Geneva, sans-serif" },
+  { label: "Tahoma", stack: "Tahoma, Geneva, sans-serif" },
+  { label: "Trebuchet MS", stack: "Trebuchet MS, Tahoma, sans-serif" },
+  { label: "Times New Roman", stack: "Times New Roman, Times, serif" },
+  { label: "Georgia", stack: "Georgia, Times, serif" },
+  { label: "Garamond", stack: "Garamond, Georgia, serif" },
+  { label: "Courier New", stack: "Courier New, Courier, monospace" },
+];
+
 const SIDEBAR_WIDTH_CLASSES = [
   "lg:w-[380px]",
   "lg:w-[420px]",
@@ -1044,6 +1090,7 @@ const SIDEBAR_WIDTH_CLASSES = [
 ] as const;
 
 const EDITOR_LOCAL_DRAFT_STORAGE_PREFIX = "editor-local-draft-v1";
+const ENABLE_EDITOR_LOCAL_DRAFT_RESTORE = false;
 const EDITOR_HISTORY_LIMIT = 80;
 const EDITOR_HISTORY_GROUP_WINDOW_MS = 1200;
 
@@ -1538,6 +1585,29 @@ interface WoodProductPreviewProps {
   knifeOrientation: KnifeOrientation;
   layers: DesignLayer[];
   activeLayerIndex: number;
+  showFrame?: boolean;
+  showFloatingShadow?: boolean;
+  presentationMode?: boolean;
+  emphasizePlacementGuides?: boolean;
+  showPlacementHintText?: boolean;
+  visualSelectedPosition?: DesignPosition | null;
+  showActiveDesignOverlay?: boolean;
+  showPlacementInputOverlay?: boolean;
+  showPlacementSecondaryInput?: boolean;
+  placementInputValue?: string;
+  placementInputPlaceholder?: string;
+  placementInputDisabled?: boolean;
+  placementSecondaryInputValue?: string;
+  placementSecondaryInputPlaceholder?: string;
+  placementSecondaryInputDisabled?: boolean;
+  onPlacementInputClear?: () => void;
+  onPlacementInputChange?: (value: string) => void;
+  onPlacementSecondaryInputChange?: (value: string) => void;
+  onPlacementSecondaryInputRemove?: () => void;
+  onPlacementInputSubmit?: () => void;
+  onDeleteActiveDesign?: () => void;
+  onCanvasPointerDown?: () => void;
+  onPlacementZoneSelect?: (position: DesignPosition) => void;
   hideZoneBorders?: boolean;
   onImageTransformChange?: (t: ImageTransform) => void;
   onLayerSelect?: (index: number) => void;
@@ -1549,12 +1619,34 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
   knifeOrientation,
   layers,
   activeLayerIndex,
+  showFrame = true,
+  showFloatingShadow = false,
+  presentationMode = false,
+  emphasizePlacementGuides = false,
+  showPlacementHintText = false,
+  visualSelectedPosition,
+  showActiveDesignOverlay = true,
+  showPlacementInputOverlay = false,
+  showPlacementSecondaryInput = false,
+  placementInputValue = "",
+  placementInputPlaceholder = "Enter Primary Text",
+  placementInputDisabled = false,
+  placementSecondaryInputValue = "",
+  placementSecondaryInputPlaceholder = "Enter Second line",
+  placementSecondaryInputDisabled = false,
+  onPlacementInputClear,
+  onPlacementInputChange,
+  onPlacementSecondaryInputChange,
+  onPlacementSecondaryInputRemove,
+  onPlacementInputSubmit,
+  onDeleteActiveDesign,
+  onCanvasPointerDown,
+  onPlacementZoneSelect,
   hideZoneBorders = false,
   onImageTransformChange,
   onLayerSelect,
 }) => {
-  const config = PRODUCT_SHAPES[productType];
-  const positions = useMemo(
+  const basePositions = useMemo(
     () => getProductPositions(productType, knifeOrientation),
     [productType, knifeOrientation],
   );
@@ -1562,12 +1654,43 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
   // Derive active-layer values for drag / zone display
   const activeLayer = layers[activeLayerIndex] ?? layers[0];
   const designPosition = activeLayer?.designPosition ?? "center";
+  const activeGuidePosition =
+    visualSelectedPosition === undefined ? designPosition : visualSelectedPosition;
   const hasOwnDesign = activeLayer?.hasOwnDesign ?? false;
   const designImageUrl = activeLayer?.designImagePreview ?? null;
   const imageTransform = activeLayer?.designImageTransform ?? null;
 
-  const activePos = positions.find((p) => p.id === designPosition);
   const svgRef = useRef<SVGSVGElement>(null);
+  const [imageIntrinsicSize, setImageIntrinsicSize] = useState<
+    { width: number; height: number } | null
+  >(null);
+
+  useEffect(() => {
+    if (!productImageUrl) {
+      setImageIntrinsicSize(null);
+      return;
+    }
+
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      if (cancelled) return;
+      setImageIntrinsicSize({
+        width: img.naturalWidth || img.width,
+        height: img.naturalHeight || img.height,
+      });
+    };
+    img.onerror = () => {
+      if (cancelled) return;
+      setImageIntrinsicSize(null);
+    };
+    img.src = productImageUrl;
+
+    return () => {
+      cancelled = true;
+    };
+  }, [productImageUrl]);
 
   // --- Interactive drag / resize / rotate state ---
   const [dragState, setDragState] = useState<DragState | null>(null);
@@ -1688,6 +1811,121 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
 
   const imgLayout = getImageLayout();
 
+  const containedImageBounds = useMemo(() => {
+    const fallback = {
+      x: imgLayout.x,
+      y: imgLayout.y,
+      width: imgLayout.width,
+      height: imgLayout.height,
+    };
+
+    if (!imageIntrinsicSize || imgLayout.rotate !== 0) {
+      return fallback;
+    }
+
+    const boxRatio = imgLayout.width / imgLayout.height;
+    const imageRatio = imageIntrinsicSize.width / imageIntrinsicSize.height;
+
+    if (!Number.isFinite(boxRatio) || !Number.isFinite(imageRatio) || imageRatio <= 0) {
+      return fallback;
+    }
+
+    if (imageRatio > boxRatio) {
+      const fittedHeight = imgLayout.width / imageRatio;
+      return {
+        x: imgLayout.x,
+        y: imgLayout.y + (imgLayout.height - fittedHeight) / 2,
+        width: imgLayout.width,
+        height: fittedHeight,
+      };
+    }
+
+    const fittedWidth = imgLayout.height * imageRatio;
+    return {
+      x: imgLayout.x + (imgLayout.width - fittedWidth) / 2,
+      y: imgLayout.y,
+      width: fittedWidth,
+      height: imgLayout.height,
+    };
+  }, [imageIntrinsicSize, imgLayout.height, imgLayout.rotate, imgLayout.width, imgLayout.x, imgLayout.y]);
+
+  const positions = useMemo(() => {
+    if (!productImageUrl || productType === "knife-handle") {
+      return basePositions;
+    }
+
+    const ratios = IMAGE_LAYOUT_ANCHOR_RATIOS[productType];
+    return basePositions.map((position) => {
+      const ratio = ratios[position.id];
+      if (!ratio) return position;
+
+      return {
+        ...position,
+        svgX: containedImageBounds.x + containedImageBounds.width * ratio.x,
+        svgY: containedImageBounds.y + containedImageBounds.height * ratio.y,
+      };
+    });
+  }, [basePositions, containedImageBounds.height, containedImageBounds.width, containedImageBounds.x, containedImageBounds.y, productImageUrl, productType]);
+
+  const activePos = positions.find((position) => position.id === designPosition) ?? positions[0];
+
+  const placementInputOverlayMeta = useMemo(() => {
+    if (activeGuidePosition === null) return null;
+
+    const selectedPosition =
+      positions.find((position) => position.id === activeGuidePosition) ?? null;
+    if (!selectedPosition) return null;
+
+    const bubbleWidth = 292;
+    const bubbleHeight = showPlacementSecondaryInput ? 122 : 74;
+    const side: "left" | "right" =
+      selectedPosition.id === "lower-left" ? "left" : "right";
+    const connectorGapByPosition: Partial<Record<DesignPosition, number>> = {
+      center: 136,
+      "lower-left": 96,
+      "lower-right": 96,
+    };
+    const horizontalNudgeByPosition: Partial<Record<DesignPosition, number>> = {
+      "lower-left": -8,
+      "lower-right": -12,
+    };
+    const verticalOffsetByPosition: Partial<Record<DesignPosition, number>> = {
+      center: -44,
+      "lower-left": 28,
+      "lower-right": 28,
+    };
+    const connectorGap = connectorGapByPosition[selectedPosition.id] ?? 56;
+    const horizontalNudge = horizontalNudgeByPosition[selectedPosition.id] ?? 0;
+
+    const rawBubbleX =
+      side === "right"
+        ? selectedPosition.svgX + connectorGap + horizontalNudge
+        : selectedPosition.svgX - connectorGap - bubbleWidth + horizontalNudge;
+    const bubbleX = Math.max(
+      -170,
+      Math.min(800 - bubbleWidth + 170, rawBubbleX),
+    );
+
+    const rawBubbleY =
+      selectedPosition.svgY - bubbleHeight / 2 + (verticalOffsetByPosition[selectedPosition.id] ?? 10);
+    const bubbleY = Math.max(14, Math.min(660 - bubbleHeight - 14, rawBubbleY));
+
+    const lineStartX = selectedPosition.svgX + (side === "right" ? 16 : -16);
+    const lineStartY = selectedPosition.svgY + 10;
+    const lineEndX = side === "right" ? bubbleX : bubbleX + bubbleWidth;
+    const lineEndY = bubbleY + bubbleHeight / 2;
+
+    return {
+      bubbleLeftPercent: (bubbleX / 800) * 100,
+      bubbleTopPercent: (bubbleY / 660) * 100,
+      bubbleWidth,
+      lineStartX,
+      lineStartY,
+      lineEndX,
+      lineEndY,
+    };
+  }, [activeGuidePosition, positions, showPlacementSecondaryInput]);
+
   const renderShape = () => {
     if (!productImageUrl) {
       return (
@@ -1741,6 +1979,59 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
     );
   };
 
+  const renderFloatingShadow = () => {
+    if (!showFloatingShadow || !productImageUrl) return null;
+
+    if (productType === "chopping-board") {
+      return (
+        <ellipse
+          cx="400"
+          cy="574"
+          rx="210"
+          ry="24"
+          fill="rgba(0,0,0,0.26)"
+          filter="url(#floating-shadow-blur)"
+        />
+      );
+    }
+
+    if (productType === "knife-handle") {
+      if (knifeOrientation === "horizontal") {
+        return (
+          <ellipse
+            cx="400"
+            cy="436"
+            rx="180"
+            ry="18"
+            fill="rgba(0,0,0,0.22)"
+            filter="url(#floating-shadow-blur)"
+          />
+        );
+      }
+      return (
+        <ellipse
+          cx="400"
+          cy="602"
+          rx="112"
+          ry="14"
+          fill="rgba(0,0,0,0.2)"
+          filter="url(#floating-shadow-blur)"
+        />
+      );
+    }
+
+    return (
+      <ellipse
+        cx="400"
+        cy="588"
+        rx="170"
+        ry="20"
+        fill="rgba(0,0,0,0.24)"
+        filter="url(#floating-shadow-blur)"
+      />
+    );
+  };
+
   const renderClipPath = () => {
     switch (productType) {
       case "chopping-board":
@@ -1787,11 +2078,13 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
 
   // --- Render transform handles ---
   const renderTransformOverlay = () => {
-    if (!currentTransform || !hasOwnDesign || !designImageUrl) return null;
+    if (!showActiveDesignOverlay || !currentTransform || !hasOwnDesign || !designImageUrl) return null;
     const t = currentTransform;
     const hw = t.width / 2;
     const hh = t.height / 2;
     const pad = 5;
+    const deleteX = hw + pad + 18;
+    const deleteY = -hh - pad - 18;
 
     const corners: { id: DragType; lx: number; ly: number }[] = [
       { id: "resize-nw", lx: -hw - pad, ly: -hh - pad },
@@ -1872,16 +2165,84 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
             {"\u21BB"}
           </text>
         </g>
+
+        {onDeleteActiveDesign && !presentationMode && (
+          <g
+            style={{ cursor: "pointer" }}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onDeleteActiveDesign();
+            }}
+          >
+            <circle
+              cx={deleteX}
+              cy={deleteY}
+              r={10}
+              fill="#fff5f5"
+              stroke="#ef4444"
+              strokeWidth="1.5"
+            />
+            <line
+              x1={deleteX - 4}
+              y1={deleteY - 2.5}
+              x2={deleteX + 4}
+              y2={deleteY - 2.5}
+              stroke="#ef4444"
+              strokeWidth="1.2"
+              strokeLinecap="round"
+            />
+            <rect
+              x={deleteX - 3.3}
+              y={deleteY - 1.8}
+              width={6.6}
+              height={6.8}
+              rx={1}
+              fill="none"
+              stroke="#ef4444"
+              strokeWidth="1.2"
+            />
+            <line
+              x1={deleteX - 1.3}
+              y1={deleteY - 0.9}
+              x2={deleteX - 1.3}
+              y2={deleteY + 4.2}
+              stroke="#ef4444"
+              strokeWidth="1"
+              strokeLinecap="round"
+            />
+            <line
+              x1={deleteX + 1.3}
+              y1={deleteY - 0.9}
+              x2={deleteX + 1.3}
+              y2={deleteY + 4.2}
+              stroke="#ef4444"
+              strokeWidth="1"
+              strokeLinecap="round"
+            />
+          </g>
+        )}
       </g>
     );
   };
 
   return (
-    <div className="relative rounded-2xl border border-border bg-white dark:bg-card/60 shadow-lg overflow-hidden">
+    <div
+      className={
+        showFrame
+          ? "relative rounded-2xl border border-border bg-white dark:bg-card/60 shadow-lg overflow-hidden"
+          : "relative overflow-visible"
+      }
+    >
       <svg
         ref={svgRef}
         viewBox="0 0 800 660"
         className="w-full"
+        onMouseDown={() => onCanvasPointerDown?.()}
         style={{ display: "block" }}
       >
         <defs>
@@ -1918,18 +2279,23 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
           <filter id="text-engraving-stamped" x="-20%" y="-20%" width="140%" height="140%">
             <feDropShadow dx="0" dy="0.8" stdDeviation="0.5" floodColor="rgba(17,24,39,0.45)" />
           </filter>
+          <filter id="floating-shadow-blur" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="8" />
+          </filter>
           <clipPath id="board-clip">{renderClipPath()}</clipPath>
         </defs>
 
         <rect width="800" height="660" fill="transparent" />
 
+        {renderFloatingShadow()}
+
         {renderShape()}
 
-        {/* Design zones clipped to shape � hidden when image uploaded */}
-        {!hideZoneBorders && (
+        {/* Design zones clipped to shape - hidden when image uploaded or in presentation mode */}
+        {!hideZoneBorders && !presentationMode && (
           <g clipPath="url(#board-clip)">
             {positions.map((pos) => {
-              const isActive = designPosition === pos.id;
+              const isActive = activeGuidePosition !== null && activeGuidePosition === pos.id;
               const textLayersAtPos = layers.filter(
                 (layer) => layer.designPosition === pos.id && layer.text.trim().length > 0,
               );
@@ -1964,10 +2330,29 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
               const x1 = pos.svgX + zoneW / 2;
               const y1 = pos.svgY + zoneH / 2;
               const arm = 14; // corner bracket arm length
+              const canSelectPlacement = Boolean(onPlacementZoneSelect) && !presentationMode;
               return (
-                <g key={pos.id}>
+                <g
+                  key={pos.id}
+                  style={canSelectPlacement ? { cursor: "pointer" } : undefined}
+                  onMouseDown={
+                    canSelectPlacement
+                      ? (event) => {
+                          event.stopPropagation();
+                        }
+                      : undefined
+                  }
+                  onClick={
+                    canSelectPlacement
+                      ? (event) => {
+                          event.stopPropagation();
+                          onPlacementZoneSelect?.(pos.id);
+                        }
+                      : undefined
+                  }
+                >
                   {isActive ? (
-                    // Active zone: subtle fill + clean corner brackets
+                    // Active zone: stronger framing in placement-focused screens.
                     <>
                       <rect
                         x={x0}
@@ -1975,8 +2360,17 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                         width={zoneW}
                         height={zoneH}
                         rx="8"
-                        fill="rgba(255,255,255,0.08)"
-                        stroke="none"
+                        fill={
+                          emphasizePlacementGuides
+                            ? "rgba(255,255,255,0.16)"
+                            : "rgba(255,255,255,0.08)"
+                        }
+                        stroke={
+                          emphasizePlacementGuides
+                            ? "rgba(255,255,255,0.55)"
+                            : "none"
+                        }
+                        strokeWidth={emphasizePlacementGuides ? "1.5" : "0"}
                       />
                       {/* Corner brackets */}
                       {[
@@ -1993,8 +2387,12 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                           key={i}
                           d={d}
                           fill="none"
-                          stroke="rgba(255,255,255,0.9)"
-                          strokeWidth="2"
+                          stroke={
+                            emphasizePlacementGuides
+                              ? "rgba(255,255,255,0.98)"
+                              : "rgba(255,255,255,0.9)"
+                          }
+                          strokeWidth={emphasizePlacementGuides ? "3" : "2"}
                           strokeLinecap="round"
                           strokeLinejoin="round"
                         />
@@ -2009,9 +2407,17 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                         width={zoneW}
                         height={zoneH}
                         rx="8"
-                        fill="rgba(255,255,255,0.03)"
-                        stroke="rgba(255,255,255,0.45)"
-                        strokeWidth="1"
+                        fill={
+                          emphasizePlacementGuides
+                            ? "rgba(255,255,255,0.08)"
+                            : "rgba(255,255,255,0.03)"
+                        }
+                        stroke={
+                          emphasizePlacementGuides
+                            ? "rgba(255,255,255,0.7)"
+                            : "rgba(255,255,255,0.45)"
+                        }
+                        strokeWidth={emphasizePlacementGuides ? "1.4" : "1"}
                         strokeDasharray="3 3"
                       />
                       <text
@@ -2020,9 +2426,13 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                         textAnchor="middle"
                         dominantBaseline="middle"
                         fontSize="10"
-                        fill="rgba(255,255,255,0.65)"
+                        fill={
+                          emphasizePlacementGuides
+                            ? "rgba(255,255,255,0.9)"
+                            : "rgba(255,255,255,0.65)"
+                        }
                         fontFamily="Inter, sans-serif"
-                        fontWeight="400"
+                        fontWeight={emphasizePlacementGuides ? "500" : "400"}
                       >
                         {pos.label}
                       </text>
@@ -2053,9 +2463,9 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
               <g
                 key={layer.id}
                 transform={`translate(${t.x},${t.y}) rotate(${t.rotation})`}
-                style={!isActive ? { cursor: "pointer" } : undefined}
+                style={!presentationMode ? { cursor: "pointer" } : undefined}
                 onClick={
-                  !isActive
+                  !presentationMode
                     ? (e) => {
                         e.stopPropagation();
                         onLayerSelect?.(idx);
@@ -2073,7 +2483,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                   style={{ opacity: isActive ? 1 : 0.85 }}
                 />
                 {/* Hover / selection ring for non-active layers */}
-                {!isActive && (
+                {!isActive && !presentationMode && showActiveDesignOverlay && (
                   <rect
                     x={-hw - 3}
                     y={-hh - 3}
@@ -2089,7 +2499,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                   />
                 )}
                 {/* Layer index badge for non-active layers */}
-                {!isActive && (
+                {!isActive && !presentationMode && showActiveDesignOverlay && (
                   <g pointerEvents="none">
                     <rect
                       x={hw - 18}
@@ -2119,6 +2529,26 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
 
         {/* Transform handles � above all layers, not clipped */}
         {renderTransformOverlay()}
+
+        {activePos &&
+          showPlacementHintText &&
+          !presentationMode &&
+          !activeLayer?.text.trim() &&
+          !(activeLayer?.hasOwnDesign && activeLayer?.designImagePreview) && (
+            <text
+              x={activePos.svgX}
+              y={activePos.svgY}
+              textAnchor="middle"
+              dominantBaseline="middle"
+              fontSize="14"
+              fill="rgba(255,255,255,0.96)"
+              fontFamily="Inter, sans-serif"
+              fontWeight="600"
+              filter="url(#text-shadow)"
+            >
+              {"Your text here"}
+            </text>
+          )}
 
         {/* Text for all layers */}
         {layers.map((layer, idx) => {
@@ -2180,7 +2610,22 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
             if (stackIndex < 0) return 0;
             const count = samePositionTextIndexes.length;
             if (count <= 1) return 0;
-            if (count === 2) return stackIndex === 0 ? -12 : 12;
+            if (count === 2) {
+              const topIndex = samePositionTextIndexes[0];
+              const bottomIndex = samePositionTextIndexes[1];
+              const topLayer = layers[topIndex];
+              const bottomLayer = layers[bottomIndex];
+
+              if (!topLayer || !bottomLayer) {
+                return stackIndex === 0 ? -12 : 12;
+              }
+
+              if (idx === topIndex) {
+                return -(bottomLayer.fontSize / 2 + FONT_COMBINATION_LINE_GAP / 2);
+              }
+
+              return topLayer.fontSize / 2 + FONT_COMBINATION_LINE_GAP / 2;
+            }
             return (stackIndex - (count - 1) / 2) * 18;
           })();
           const textX = layer.textPosition?.x ?? layerPos.svgX;
@@ -2257,15 +2702,19 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                   style={shadowStyle}
                   paintOrder="stroke"
                   className="cursor-text"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onLayerSelect?.(idx);
-                  }}
+                  onClick={
+                    presentationMode
+                      ? undefined
+                      : (e) => {
+                          e.stopPropagation();
+                          onLayerSelect?.(idx);
+                        }
+                  }
                 >
                   {layer.text}
                 </text>
               )}
-              {isActiveText && (
+              {isActiveText && !presentationMode && (
                 <rect
                   x={textX - 110}
                   y={textY - activeBoxHeight / 2}
@@ -2281,49 +2730,126 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
           );
         })}
 
-        {/* Placeholder shown only when active layer has nothing */}
-        {activePos &&
-          !activeLayer?.text &&
-          !(activeLayer?.hasOwnDesign && activeLayer?.designImagePreview) && (
-            <g>
-              <text
-                x={activePos.svgX}
-                y={activePos.svgY - 8}
-                textAnchor="middle"
-                dominantBaseline="middle"
-                fontSize="12"
-                fill="rgba(255,255,255,0.9)"
-                fontFamily="Inter, sans-serif"
-                fontWeight="500"
-              >
-                {"Your design here"}
-              </text>
-              <text
-                x={activePos.svgX}
-                y={activePos.svgY + 9}
-                textAnchor="middle"
-                dominantBaseline="middle"
-                fontSize="9"
-                fill="rgba(255,255,255,0.55)"
-                fontFamily="Inter, sans-serif"
-                fontWeight="400"
-              >
-                {"Add text or upload an image"}
-              </text>
-            </g>
-          )}
-
-        <text
-          x="400"
-          y="645"
-          textAnchor="middle"
-          fontSize="12"
-          fill="#78716c"
-          fontFamily="Inter, sans-serif"
-        >
-          {"Flat preview \u2022 " + config.label}
-        </text>
       </svg>
+
+      {showPlacementInputOverlay &&
+        placementInputOverlayMeta &&
+        !presentationMode && (
+          <div className="pointer-events-none absolute inset-0 z-20 hidden overflow-visible sm:block">
+            <svg
+              viewBox="0 0 800 660"
+              className="absolute inset-0 h-full w-full overflow-visible"
+              aria-hidden="true"
+            >
+              <line
+                x1={placementInputOverlayMeta.lineStartX}
+                y1={placementInputOverlayMeta.lineStartY}
+                x2={placementInputOverlayMeta.lineEndX}
+                y2={placementInputOverlayMeta.lineEndY}
+                stroke="rgba(161,161,170,0.9)"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+            </svg>
+
+            <div
+              className="absolute"
+              style={{
+                left: `${placementInputOverlayMeta.bubbleLeftPercent}%`,
+                top: `${placementInputOverlayMeta.bubbleTopPercent}%`,
+              }}
+            >
+              {onPlacementInputClear && (
+                <div className="pointer-events-auto absolute -top-8 right-1">
+                  <button
+                    type="button"
+                    onClick={onPlacementInputClear}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-600 transition-colors hover:text-zinc-800"
+                    title="Clear text"
+                  >
+                    <span className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-current">
+                      <X className="h-2.5 w-2.5" />
+                    </span>
+                    Clear
+                  </button>
+                </div>
+              )}
+
+              <div
+                className="pointer-events-auto rounded-[24px] border border-zinc-300 bg-white px-4 py-3 shadow-[0_10px_22px_rgba(0,0,0,0.16)]"
+                style={{ width: `${placementInputOverlayMeta.bubbleWidth}px` }}
+              >
+                <div className="space-y-2">
+                  <div className="space-y-1">
+                    <p className="pl-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                      Primary line
+                    </p>
+                    <input
+                      type="text"
+                      value={placementInputValue}
+                      disabled={placementInputDisabled}
+                      placeholder={placementInputPlaceholder}
+                      onChange={(e) => onPlacementInputChange?.(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          onPlacementInputSubmit?.();
+                        }
+                      }}
+                      className="h-8 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-700 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
+                      title="Primary text line"
+                    />
+                  </div>
+
+                  {showPlacementSecondaryInput && (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between pl-1">
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                          Second line
+                        </p>
+                        {onPlacementSecondaryInputRemove && (
+                          <button
+                            type="button"
+                            onClick={onPlacementSecondaryInputRemove}
+                            className="inline-flex h-5 w-5 items-center justify-center rounded-full text-red-600 transition-colors hover:bg-red-50 hover:text-red-700"
+                            title="Remove second line"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        value={placementSecondaryInputValue}
+                        disabled={placementSecondaryInputDisabled}
+                        placeholder={placementSecondaryInputPlaceholder}
+                        onChange={(e) => onPlacementSecondaryInputChange?.(e.target.value)}
+                        className="h-8 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-700 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
+                        title="Second text line"
+                      />
+                    </div>
+                  )}
+
+                  {!showPlacementSecondaryInput && onPlacementSecondaryInputChange && (
+                    <button
+                      type="button"
+                      onClick={() => onPlacementSecondaryInputChange(placementSecondaryInputValue)}
+                      className="inline-flex items-center gap-2 pl-0.5 text-zinc-500 transition-colors hover:text-zinc-700"
+                      title="Add second line"
+                    >
+                      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-zinc-100 text-zinc-500">
+                        <Plus className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">
+                        Second line
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
     </div>
   );
 };
@@ -2360,6 +2886,12 @@ const Editor: React.FC = () => {
   const activeTab = tabs[activeTabIndex];
   const shapeConfig = PRODUCT_SHAPES[activeTab.productType];
   const [previewMode, setPreviewMode] = useState<"flat" | "3d">("flat");
+  const [canvasPlacementSelection, setCanvasPlacementSelection] = useState<DesignPosition | null>(null);
+  const [isCanvasPreviewOpen, setIsCanvasPreviewOpen] = useState(false);
+  const [canvasBottomTool, setCanvasBottomTool] = useState<CanvasBottomTool>("placement");
+  const [showCanvasDesignOverlay, setShowCanvasDesignOverlay] = useState(true);
+  const [canvasElementSearch, setCanvasElementSearch] = useState("");
+  const [canvasLayerSearch, setCanvasLayerSearch] = useState("");
   const [activeTool, setActiveTool] = useState<EditorTool>("text");
   const [textSidebarView, setTextSidebarView] = useState<TextSidebarView>("default");
   const [sidebarWidthStep, setSidebarWidthStep] = useState(0);
@@ -2412,6 +2944,44 @@ const Editor: React.FC = () => {
 
   const availableEditorProducts = useMemo(() => editorProducts, [editorProducts]);
   const hasAvailableEditorProducts = availableEditorProducts.length > 0;
+
+  // Best-effort capture deterrents for the Design Your Own page.
+  useEffect(() => {
+    document.body.classList.add("design-own-print-blocked");
+
+    const handleContextMenu = (event: MouseEvent) => {
+      event.preventDefault();
+    };
+
+    const handleCopy = (event: ClipboardEvent) => {
+      event.preventDefault();
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const key = event.key.toLowerCase();
+      const isPrintShortcut = (event.ctrlKey || event.metaKey) && key === "p";
+      const isPrintScreen = event.key === "PrintScreen";
+
+      if (isPrintShortcut || isPrintScreen) {
+        event.preventDefault();
+        addToast("Capture actions are restricted on this page.", "info", 1800);
+      }
+    };
+
+    document.addEventListener("contextmenu", handleContextMenu);
+    document.addEventListener("copy", handleCopy);
+    document.addEventListener("cut", handleCopy);
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("contextmenu", handleContextMenu);
+      document.removeEventListener("copy", handleCopy);
+      document.removeEventListener("cut", handleCopy);
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.classList.remove("design-own-print-blocked");
+    };
+  }, [addToast]);
+
   const filteredEditorProducts = useMemo(() => {
     const query = productSearch.trim().toLowerCase();
     if (!query) return availableEditorProducts;
@@ -2901,6 +3471,81 @@ const Editor: React.FC = () => {
   const activeLayerDisplayName =
     activeLayer?.name?.trim() || `Layer ${activeTab.activeLayerIndex + 1}`;
 
+  const placementInputLayerIndex = useMemo(() => {
+    if (canvasPlacementSelection === null) return null;
+
+    const textLayerAtPlacementWithText = activeTab.layers.findIndex(
+      (layer) =>
+        !layer.hasOwnDesign &&
+        layer.designPosition === canvasPlacementSelection &&
+        layer.text.trim().length > 0,
+    );
+    if (textLayerAtPlacementWithText >= 0) return textLayerAtPlacementWithText;
+
+    const textLayerAtPlacement = activeTab.layers.findIndex(
+      (layer) =>
+        !layer.hasOwnDesign && layer.designPosition === canvasPlacementSelection,
+    );
+    if (textLayerAtPlacement >= 0) return textLayerAtPlacement;
+
+    if (!activeLayer.hasOwnDesign) return activeTab.activeLayerIndex;
+
+    const fallbackTextLayerWithText = activeTab.layers.findIndex(
+      (layer) => !layer.hasOwnDesign && layer.text.trim().length > 0,
+    );
+    if (fallbackTextLayerWithText >= 0) return fallbackTextLayerWithText;
+
+    const fallbackTextLayer = activeTab.layers.findIndex(
+      (layer) => !layer.hasOwnDesign,
+    );
+    return fallbackTextLayer >= 0 ? fallbackTextLayer : null;
+  }, [
+    activeLayer.hasOwnDesign,
+    activeTab.activeLayerIndex,
+    activeTab.layers,
+    canvasPlacementSelection,
+  ]);
+
+  const placementInputLayer =
+    placementInputLayerIndex !== null ? activeTab.layers[placementInputLayerIndex] : null;
+  const placementInputTextValue = placementInputLayer?.text ?? "";
+  const placementInputLocked = Boolean(placementInputLayer?.isLocked);
+
+  const placementSecondaryInputLayerIndex = useMemo(() => {
+    if (canvasPlacementSelection === null || placementInputLayerIndex === null) return null;
+
+    const siblingLayersAtPlacement = activeTab.layers
+      .map((layer, index) => ({ layer, index }))
+      .filter(
+        ({ layer, index }) =>
+          index !== placementInputLayerIndex &&
+          !layer.hasOwnDesign &&
+          layer.designPosition === canvasPlacementSelection,
+      );
+
+    if (siblingLayersAtPlacement.length === 0) return null;
+
+    const siblingWithText = siblingLayersAtPlacement.find(
+      ({ layer }) => layer.text.trim().length > 0,
+    );
+    return (siblingWithText ?? siblingLayersAtPlacement[0]).index;
+  }, [
+    activeTab.layers,
+    canvasPlacementSelection,
+    placementInputLayerIndex,
+  ]);
+
+  const placementSecondaryInputLayer =
+    placementSecondaryInputLayerIndex !== null
+      ? activeTab.layers[placementSecondaryInputLayerIndex]
+      : null;
+  const showPlacementSecondaryInput = placementSecondaryInputLayerIndex !== null;
+  const placementSecondaryInputValue = placementSecondaryInputLayer?.text ?? "";
+  const placementSecondaryInputLocked = Boolean(placementSecondaryInputLayer?.isLocked);
+  const placementClearVisible =
+    (placementInputTextValue.trim().length > 0 && !placementInputLocked) ||
+    (showPlacementSecondaryInput && !placementSecondaryInputLocked);
+
   const recentHistoryEntries = useMemo(
     () => historyPast.map((entry, index) => ({ entry, index })).reverse().slice(0, 25),
     [historyPast],
@@ -2979,6 +3624,24 @@ const Editor: React.FC = () => {
     () => getProductPositions(activeTab.productType, activeTab.knifeOrientation),
     [activeTab.productType, activeTab.knifeOrientation],
   );
+
+  const canvasPlacementPositions = useMemo(() => {
+    const placementOrder: DesignPosition[] = ["lower-left", "center", "lower-right"];
+    const lookup = new Map(shapePositions.map((position) => [position.id, position]));
+    return placementOrder
+      .map((id) => lookup.get(id))
+      .filter((position): position is PositionConfig => Boolean(position));
+  }, [shapePositions]);
+
+  useEffect(() => {
+    if (editorStage !== "canvas") return;
+    setCanvasPlacementSelection(null);
+    setIsCanvasPreviewOpen(false);
+    setCanvasBottomTool("placement");
+    setShowCanvasDesignOverlay(true);
+    setCanvasElementSearch("");
+    setCanvasLayerSearch("");
+  }, [editorStage]);
 
   const handleEditorProductSelect = useCallback(
     (product: EditorProductOption) => {
@@ -3091,10 +3754,156 @@ const Editor: React.FC = () => {
     [selectedElementCategory],
   );
 
+  const filteredCanvasElementPresets = useMemo(() => {
+    const query = canvasElementSearch.trim().toLowerCase();
+    if (!query) return filteredElementPresets;
+    return filteredElementPresets.filter((item) =>
+      item.label.toLowerCase().includes(query),
+    );
+  }, [canvasElementSearch, filteredElementPresets]);
+
+  const filteredCanvasLayers = useMemo(() => {
+    const query = canvasLayerSearch.trim().toLowerCase();
+    if (!query) return activeTab.layers;
+    return activeTab.layers.filter((layer, index) => {
+      const layerName = layer.name?.trim() || `Layer ${index + 1}`;
+      return (
+        layerName.toLowerCase().includes(query) ||
+        layer.text.toLowerCase().includes(query)
+      );
+    });
+  }, [activeTab.layers, canvasLayerSearch]);
+
   const comboCardsGridClass = useMemo(
     () => (sidebarWidthStep <= 1 ? "grid-cols-1" : "grid-cols-2"),
     [sidebarWidthStep],
   );
+
+  const activeCanvasToolIndex = useMemo(() => {
+    const foundIndex = CANVAS_BOTTOM_TOOLS.findIndex(
+      (tool) => tool.id === canvasBottomTool,
+    );
+    return foundIndex >= 0 ? foundIndex : 0;
+  }, [canvasBottomTool]);
+
+  const activeCanvasToolMeta = CANVAS_BOTTOM_TOOLS[activeCanvasToolIndex];
+
+  const stepCanvasTool = useCallback((direction: -1 | 1) => {
+    setCanvasBottomTool((prev) => {
+      const currentIndex = CANVAS_BOTTOM_TOOLS.findIndex((tool) => tool.id === prev);
+      const safeIndex = currentIndex >= 0 ? currentIndex : 0;
+      const nextIndex =
+        (safeIndex + direction + CANVAS_BOTTOM_TOOLS.length) % CANVAS_BOTTOM_TOOLS.length;
+      const nextTool = CANVAS_BOTTOM_TOOLS[nextIndex].id;
+      if (nextTool === "font-combinations") {
+        setActiveTool("text");
+      } else if (nextTool !== "placement") {
+        setActiveTool(nextTool);
+      }
+      return nextTool;
+    });
+  }, []);
+
+  const handleHorizontalWheelScroll = useCallback(
+    (event: React.WheelEvent<HTMLDivElement>) => {
+      const el = event.currentTarget;
+      if (el.scrollWidth <= el.clientWidth) return;
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+
+      event.preventDefault();
+      el.scrollLeft += event.deltaY;
+    },
+    [],
+  );
+
+  const horizontalDragStateRef = useRef<{
+    element: HTMLDivElement;
+    startX: number;
+    startScrollLeft: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressHorizontalClickRef = useRef(false);
+  const suppressHorizontalClickTimeoutRef = useRef<number | null>(null);
+
+  const handleHorizontalDragMove = useCallback((event: MouseEvent) => {
+    const state = horizontalDragStateRef.current;
+    if (!state) return;
+
+    const deltaX = event.clientX - state.startX;
+    if (!state.moved && Math.abs(deltaX) > 3) {
+      state.moved = true;
+      state.element.classList.add("cursor-grabbing");
+      document.body.classList.add("select-none");
+    }
+
+    if (!state.moved) return;
+    event.preventDefault();
+    state.element.scrollLeft = state.startScrollLeft - deltaX;
+  }, []);
+
+  const stopHorizontalDrag = useCallback(() => {
+    const state = horizontalDragStateRef.current;
+    if (state?.moved) {
+      suppressHorizontalClickRef.current = true;
+      if (suppressHorizontalClickTimeoutRef.current !== null) {
+        window.clearTimeout(suppressHorizontalClickTimeoutRef.current);
+      }
+      suppressHorizontalClickTimeoutRef.current = window.setTimeout(() => {
+        suppressHorizontalClickRef.current = false;
+        suppressHorizontalClickTimeoutRef.current = null;
+      }, 0);
+    }
+
+    if (state?.element) {
+      state.element.classList.remove("cursor-grabbing");
+    }
+    document.body.classList.remove("select-none");
+    horizontalDragStateRef.current = null;
+    document.removeEventListener("mousemove", handleHorizontalDragMove);
+    document.removeEventListener("mouseup", stopHorizontalDrag);
+  }, [handleHorizontalDragMove]);
+
+  const handleHorizontalDragStart = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return;
+
+      const el = event.currentTarget;
+      if (el.scrollWidth <= el.clientWidth) return;
+
+      horizontalDragStateRef.current = {
+        element: el,
+        startX: event.clientX,
+        startScrollLeft: el.scrollLeft,
+        moved: false,
+      };
+
+      document.addEventListener("mousemove", handleHorizontalDragMove);
+      document.addEventListener("mouseup", stopHorizontalDrag);
+    },
+    [handleHorizontalDragMove, stopHorizontalDrag],
+  );
+
+  const handleHorizontalDragClickCapture = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (!suppressHorizontalClickRef.current) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+      suppressHorizontalClickRef.current = false;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (suppressHorizontalClickTimeoutRef.current !== null) {
+        window.clearTimeout(suppressHorizontalClickTimeoutRef.current);
+      }
+      document.removeEventListener("mousemove", handleHorizontalDragMove);
+      document.removeEventListener("mouseup", stopHorizontalDrag);
+      document.body.classList.remove("select-none");
+    };
+  }, [handleHorizontalDragMove, stopHorizontalDrag]);
 
   const updateActiveLayer = useCallback(
     (updates: Partial<DesignLayer>) => {
@@ -3129,51 +3938,73 @@ const Editor: React.FC = () => {
 
   const setPlacementForActiveLayerGroup = useCallback(
     (position: PositionConfig) => {
+      setCanvasPlacementSelection(position.id);
+
       setTabs((prev) =>
         prev.map((tab, tabIndex) => {
           if (tabIndex !== activeTabIndex) return tab;
 
-          const activeLayer = tab.layers[tab.activeLayerIndex];
-          if (!activeLayer) return tab;
-          if (activeLayer.isLocked) return tab;
+          const existingTextLayerWithTextIndex = tab.layers.findIndex(
+            (layer) =>
+              !layer.hasOwnDesign &&
+              layer.designPosition === position.id &&
+              layer.text.trim().length > 0,
+          );
 
-          const activeOldPosition = activeLayer.designPosition;
-          const groupedTextIndexes = tab.layers
-            .map((layer, idx) => ({ layer, idx }))
-            .filter(
-              ({ layer, idx }) =>
-                !layer.hasOwnDesign &&
-                layer.designPosition === activeOldPosition &&
-                (idx === tab.activeLayerIndex || layer.textPosition !== null),
-            )
-            .map(({ idx }) => idx);
-
-          const targetIndexes =
-            groupedTextIndexes.length >= 2
-              ? new Set(groupedTextIndexes)
-              : new Set([tab.activeLayerIndex]);
-
-          const nextLayers = tab.layers.map((layer, idx) => {
-            if (!targetIndexes.has(idx)) return layer;
-
-            const nextLayer: DesignLayer = {
-              ...layer,
-              designPosition: position.id,
-              textPosition: null,
+          if (existingTextLayerWithTextIndex >= 0) {
+            return {
+              ...tab,
+              activeLayerIndex: existingTextLayerWithTextIndex,
             };
+          }
 
-            if (layer.designImageTransform) {
-              nextLayer.designImageTransform = {
-                ...layer.designImageTransform,
-                x: position.svgX,
-                y: position.svgY,
-              };
-            }
+          const existingTextLayerIndex = tab.layers.findIndex(
+            (layer) => !layer.hasOwnDesign && layer.designPosition === position.id,
+          );
 
-            return nextLayer;
-          });
+          if (existingTextLayerIndex >= 0) {
+            return {
+              ...tab,
+              activeLayerIndex: existingTextLayerIndex,
+            };
+          }
 
-          return { ...tab, layers: nextLayers };
+          const activeLayer = tab.layers[tab.activeLayerIndex];
+          const styleSourceLayer =
+            activeLayer && !activeLayer.hasOwnDesign
+              ? activeLayer
+              : tab.layers.find((layer) => !layer.hasOwnDesign && !layer.isLocked) ?? null;
+
+          const baseLayer = createNewLayer(position.id);
+          const newLayer: DesignLayer = {
+            ...baseLayer,
+            ...(styleSourceLayer
+              ? {
+                  font: styleSourceLayer.font,
+                  fontSize: styleSourceLayer.fontSize,
+                  fontStyle: styleSourceLayer.fontStyle,
+                  fontWeight: styleSourceLayer.fontWeight,
+                  textDecoration: styleSourceLayer.textDecoration,
+                  textAlign: styleSourceLayer.textAlign,
+                  textColor: styleSourceLayer.textColor,
+                  textEffect: styleSourceLayer.textEffect,
+                  outlineWidth: styleSourceLayer.outlineWidth,
+                  shadowDepth: styleSourceLayer.shadowDepth,
+                  shadowBlur: styleSourceLayer.shadowBlur,
+                  engravingStyle: styleSourceLayer.engravingStyle,
+                  curveAmount: styleSourceLayer.curveAmount,
+                  letterSpacing: styleSourceLayer.letterSpacing,
+                  premadeFont: styleSourceLayer.premadeFont,
+                }
+              : {}),
+          };
+
+          const nextLayers = [...tab.layers, newLayer];
+          return {
+            ...tab,
+            layers: nextLayers,
+            activeLayerIndex: nextLayers.length - 1,
+          };
         }),
       );
     },
@@ -3272,8 +4103,6 @@ const Editor: React.FC = () => {
 
   const applyElementPreset = useCallback(
     async (preset: ElementPreset) => {
-      if (activeLayer.isLocked) return;
-
       if (preset.iconifyIcon) {
         try {
           const svgUrl = buildIconifySvgUrl(preset.iconifyIcon, activeLayer.textColor || "#ffffff");
@@ -3292,38 +4121,58 @@ const Editor: React.FC = () => {
           setTabs((prev) =>
             prev.map((tab, i) => {
               if (i !== activeTabIndex) return tab;
-              const layerIdx = tab.activeLayerIndex;
-              const newLayers = tab.layers.map((layer, li) => {
-                if (li !== layerIdx) return layer;
-                if (layer.isLocked) return layer;
-                if (layer.designImageSource === "element" && layer.designImagePreview) {
-                  URL.revokeObjectURL(layer.designImagePreview);
-                }
+              let newLayers = [...tab.layers];
+              let layerIdx = tab.activeLayerIndex;
+              const currentLayer = newLayers[layerIdx];
 
-                return {
-                  ...layer,
-                  name: preset.label,
-                  hasOwnDesign: true,
-                  designImageSource: "element" as const,
-                  designImageFile: svgFile,
-                  designImagePreview: previewUrl,
-                  designImageTransform: getDefaultTransform(
-                    tab.productType,
-                    layer.designPosition,
-                    tab.knifeOrientation,
-                  ),
-                  curveAmount: preset.suggestedCurve ?? layer.curveAmount,
-                };
-              });
+              if (!currentLayer) {
+                const fallbackPosition =
+                  (getProductPositions(tab.productType, tab.knifeOrientation)[0]?.id as
+                    | DesignPosition
+                    | undefined) ?? "center";
+                newLayers.push(createNewLayer(fallbackPosition));
+                layerIdx = newLayers.length - 1;
+              } else {
+                const shouldCreateLayer =
+                  currentLayer.isLocked === true ||
+                  currentLayer.hasOwnDesign ||
+                  Boolean(currentLayer.designImagePreview) ||
+                  currentLayer.text.trim().length > 0;
+
+                if (shouldCreateLayer) {
+                  newLayers.push(createNewLayer(currentLayer.designPosition));
+                  layerIdx = newLayers.length - 1;
+                }
+              }
+
+              const targetLayer = newLayers[layerIdx];
+              if (!targetLayer || targetLayer.isLocked) return tab;
+
+              newLayers[layerIdx] = {
+                ...targetLayer,
+                name: preset.label,
+                hasOwnDesign: true,
+                designImageSource: "element" as const,
+                designImageFile: svgFile,
+                designImagePreview: previewUrl,
+                designImageTransform: getDefaultTransform(
+                  tab.productType,
+                  targetLayer.designPosition,
+                  tab.knifeOrientation,
+                ),
+                curveAmount: preset.suggestedCurve ?? targetLayer.curveAmount,
+              };
 
               return {
                 ...tab,
                 layers: newLayers,
+                activeLayerIndex: layerIdx,
               };
             }),
           );
 
           addToast(`${preset.label} graphic added`, "success");
+          setShowCanvasDesignOverlay(true);
           setActiveTool("elements");
           return;
         } catch (error) {
@@ -3373,6 +4222,345 @@ const Editor: React.FC = () => {
     [activeTabIndex],
   );
 
+  const handlePlacementInputChange = useCallback(
+    (value: string) => {
+      if (canvasPlacementSelection === null) return;
+
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+
+          const existingLayerIndex = tab.layers.findIndex(
+            (layer) =>
+              !layer.hasOwnDesign &&
+              layer.designPosition === canvasPlacementSelection,
+          );
+
+          if (existingLayerIndex >= 0) {
+            const existingLayer = tab.layers[existingLayerIndex];
+            if (existingLayer.isLocked) return tab;
+
+            const nextLayers = tab.layers.map((layer, idx) =>
+              idx === existingLayerIndex ? { ...layer, text: value } : layer,
+            );
+
+            return {
+              ...tab,
+              layers: nextLayers,
+              activeLayerIndex: existingLayerIndex,
+            };
+          }
+
+          const styleSource = tab.layers.find(
+            (layer) => !layer.hasOwnDesign && !layer.isLocked,
+          );
+          const baseLayer = createNewLayer(canvasPlacementSelection);
+          const nextLayer: DesignLayer = {
+            ...baseLayer,
+            text: value,
+            ...(styleSource
+              ? {
+                  font: styleSource.font,
+                  fontSize: styleSource.fontSize,
+                  fontStyle: styleSource.fontStyle,
+                  fontWeight: styleSource.fontWeight,
+                  textDecoration: styleSource.textDecoration,
+                  textAlign: styleSource.textAlign,
+                  textColor: styleSource.textColor,
+                  textEffect: styleSource.textEffect,
+                  outlineWidth: styleSource.outlineWidth,
+                  shadowDepth: styleSource.shadowDepth,
+                  shadowBlur: styleSource.shadowBlur,
+                  engravingStyle: styleSource.engravingStyle,
+                  curveAmount: styleSource.curveAmount,
+                  letterSpacing: styleSource.letterSpacing,
+                  premadeFont: styleSource.premadeFont,
+                }
+              : {}),
+          };
+
+          const nextLayers = [...tab.layers, nextLayer];
+          return {
+            ...tab,
+            layers: nextLayers,
+            activeLayerIndex: nextLayers.length - 1,
+          };
+        }),
+      );
+    },
+    [activeTabIndex, canvasPlacementSelection],
+  );
+
+  const handlePlacementSecondaryInputChange = useCallback(
+    (value: string) => {
+      if (canvasPlacementSelection === null) return;
+
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+
+          const textLayersAtPlacement = tab.layers
+            .map((layer, index) => ({ layer, index }))
+            .filter(
+              ({ layer }) =>
+                !layer.hasOwnDesign && layer.designPosition === canvasPlacementSelection,
+            );
+
+          const primaryLayerIndex =
+            textLayersAtPlacement.find(({ layer }) => layer.text.trim().length > 0)?.index ??
+            textLayersAtPlacement[0]?.index ??
+            -1;
+
+          if (primaryLayerIndex < 0) {
+            const styleSource = tab.layers.find(
+              (layer) => !layer.hasOwnDesign && !layer.isLocked,
+            );
+            const anchor = getPlacementAnchor(
+              tab.productType,
+              canvasPlacementSelection,
+              tab.knifeOrientation,
+            );
+            const baseX = anchor?.svgX ?? 0;
+            const baseY =
+              (anchor?.svgY ?? 0) + getDefaultTextYOffset(tab.productType, false);
+
+            const primaryLayer: DesignLayer = {
+              ...createNewLayer(canvasPlacementSelection),
+              ...(styleSource
+                ? {
+                    font: styleSource.font,
+                    fontSize: styleSource.fontSize,
+                    fontStyle: styleSource.fontStyle,
+                    fontWeight: styleSource.fontWeight,
+                    textDecoration: styleSource.textDecoration,
+                    textAlign: styleSource.textAlign,
+                    textColor: styleSource.textColor,
+                    textEffect: styleSource.textEffect,
+                    outlineWidth: styleSource.outlineWidth,
+                    shadowDepth: styleSource.shadowDepth,
+                    shadowBlur: styleSource.shadowBlur,
+                    engravingStyle: styleSource.engravingStyle,
+                    curveAmount: styleSource.curveAmount,
+                    letterSpacing: styleSource.letterSpacing,
+                    premadeFont: styleSource.premadeFont,
+                  }
+                : {}),
+            };
+
+            const secondaryLayer: DesignLayer = {
+              ...createNewLayer(canvasPlacementSelection),
+              text: value,
+              ...(styleSource
+                ? {
+                    font: styleSource.font,
+                    fontSize: styleSource.fontSize,
+                    fontStyle: styleSource.fontStyle,
+                    fontWeight: styleSource.fontWeight,
+                    textDecoration: styleSource.textDecoration,
+                    textAlign: styleSource.textAlign,
+                    textColor: styleSource.textColor,
+                    textEffect: styleSource.textEffect,
+                    outlineWidth: styleSource.outlineWidth,
+                    shadowDepth: styleSource.shadowDepth,
+                    shadowBlur: styleSource.shadowBlur,
+                    engravingStyle: styleSource.engravingStyle,
+                    curveAmount: styleSource.curveAmount,
+                    letterSpacing: styleSource.letterSpacing,
+                    premadeFont: styleSource.premadeFont,
+                  }
+                : {}),
+              textPosition: { x: baseX, y: baseY + SECOND_LINE_VERTICAL_OFFSET },
+            };
+
+            const nextLayers = [...tab.layers, primaryLayer, secondaryLayer];
+            return {
+              ...tab,
+              layers: nextLayers,
+              activeLayerIndex: nextLayers.length - 2,
+            };
+          }
+
+          const secondaryLayerIndex = textLayersAtPlacement.find(
+            ({ index }) => index !== primaryLayerIndex,
+          )?.index;
+
+          if (typeof secondaryLayerIndex === "number") {
+            const secondaryLayer = tab.layers[secondaryLayerIndex];
+            if (!secondaryLayer || secondaryLayer.isLocked) return tab;
+
+            const nextLayers = tab.layers.map((layer, idx) =>
+              idx === secondaryLayerIndex ? { ...layer, text: value } : layer,
+            );
+
+            return {
+              ...tab,
+              layers: nextLayers,
+              activeLayerIndex: primaryLayerIndex,
+            };
+          }
+
+          const primaryLayer = tab.layers[primaryLayerIndex];
+          if (!primaryLayer) return tab;
+
+          const anchor = getPlacementAnchor(
+            tab.productType,
+            canvasPlacementSelection,
+            tab.knifeOrientation,
+          );
+          const baseX = primaryLayer.textPosition?.x ?? anchor?.svgX ?? 0;
+          const baseY =
+            primaryLayer.textPosition?.y ??
+            (anchor?.svgY ?? 0) +
+              getDefaultTextYOffset(
+                tab.productType,
+                Boolean(primaryLayer.hasOwnDesign && primaryLayer.designImagePreview),
+              );
+
+          const nextLayer: DesignLayer = {
+            ...createNewLayer(canvasPlacementSelection),
+            text: value,
+            font: primaryLayer.font,
+            fontSize: primaryLayer.fontSize,
+            fontStyle: primaryLayer.fontStyle,
+            fontWeight: primaryLayer.fontWeight,
+            textDecoration: primaryLayer.textDecoration,
+            textAlign: primaryLayer.textAlign,
+            textColor: primaryLayer.textColor,
+            textEffect: primaryLayer.textEffect,
+            outlineWidth: primaryLayer.outlineWidth,
+            shadowDepth: primaryLayer.shadowDepth,
+            shadowBlur: primaryLayer.shadowBlur,
+            engravingStyle: primaryLayer.engravingStyle,
+            curveAmount: primaryLayer.curveAmount,
+            letterSpacing: primaryLayer.letterSpacing,
+            premadeFont: primaryLayer.premadeFont,
+            textPosition: { x: baseX, y: baseY + SECOND_LINE_VERTICAL_OFFSET },
+          };
+
+          return {
+            ...tab,
+            layers: [...tab.layers, nextLayer],
+            activeLayerIndex: primaryLayerIndex,
+          };
+        }),
+      );
+    },
+    [activeTabIndex, canvasPlacementSelection],
+  );
+
+  const handlePlacementSecondaryInputRemove = useCallback(() => {
+    if (placementSecondaryInputLayerIndex === null) return;
+
+    setTabs((prev) =>
+      prev.map((tab, i) => {
+        if (i !== activeTabIndex) return tab;
+
+        const secondaryLayer = tab.layers[placementSecondaryInputLayerIndex];
+        if (!secondaryLayer || secondaryLayer.isLocked) return tab;
+        if (tab.layers.length <= 1) return tab;
+
+        const nextLayers = tab.layers.filter(
+          (_, index) => index !== placementSecondaryInputLayerIndex,
+        );
+
+        let nextActiveLayerIndex = tab.activeLayerIndex;
+        if (tab.activeLayerIndex === placementSecondaryInputLayerIndex) {
+          const primaryAtSelectionIndex = nextLayers.findIndex(
+            (layer) =>
+              !layer.hasOwnDesign &&
+              layer.designPosition === canvasPlacementSelection,
+          );
+          nextActiveLayerIndex =
+            primaryAtSelectionIndex >= 0
+              ? primaryAtSelectionIndex
+              : Math.max(0, Math.min(tab.activeLayerIndex, nextLayers.length - 1));
+        } else if (placementSecondaryInputLayerIndex < tab.activeLayerIndex) {
+          nextActiveLayerIndex -= 1;
+        }
+
+        return {
+          ...tab,
+          layers: nextLayers,
+          activeLayerIndex: Math.max(
+            0,
+            Math.min(nextActiveLayerIndex, nextLayers.length - 1),
+          ),
+        };
+      }),
+    );
+  }, [
+    activeTabIndex,
+    canvasPlacementSelection,
+    placementSecondaryInputLayerIndex,
+  ]);
+
+  const handlePlacementInputClear = useCallback(() => {
+    if (canvasPlacementSelection === null) return;
+
+    setTabs((prev) =>
+      prev.map((tab, i) => {
+        if (i !== activeTabIndex) return tab;
+
+        const textLayersAtPlacement = tab.layers
+          .map((layer, index) => ({ layer, index }))
+          .filter(
+            ({ layer }) =>
+              !layer.hasOwnDesign && layer.designPosition === canvasPlacementSelection,
+          );
+
+        if (textLayersAtPlacement.length === 0) return tab;
+
+        const primaryLayerIndex =
+          textLayersAtPlacement.find(({ layer }) => layer.text.trim().length > 0)?.index ??
+          textLayersAtPlacement[0].index;
+
+        let nextLayers = [...tab.layers];
+        let nextPrimaryLayerIndex = primaryLayerIndex;
+        let changed = false;
+
+        const primaryLayer = nextLayers[primaryLayerIndex];
+        if (primaryLayer && !primaryLayer.isLocked && primaryLayer.text.length > 0) {
+          nextLayers[primaryLayerIndex] = {
+            ...primaryLayer,
+            text: "",
+          };
+          changed = true;
+        }
+
+        const secondaryLayerIndex =
+          textLayersAtPlacement.find(
+            ({ index, layer }) =>
+              index !== primaryLayerIndex && layer.text.trim().length > 0,
+          )?.index ??
+          textLayersAtPlacement.find(({ index }) => index !== primaryLayerIndex)?.index;
+
+        if (typeof secondaryLayerIndex === "number") {
+          const secondaryLayer = nextLayers[secondaryLayerIndex];
+          if (secondaryLayer && !secondaryLayer.isLocked && nextLayers.length > 1) {
+            nextLayers = nextLayers.filter((_, index) => index !== secondaryLayerIndex);
+            if (secondaryLayerIndex < nextPrimaryLayerIndex) {
+              nextPrimaryLayerIndex -= 1;
+            }
+            changed = true;
+          }
+        }
+
+        if (!changed) return tab;
+
+        const nextActiveLayerIndex =
+          nextLayers[nextPrimaryLayerIndex] !== undefined
+            ? nextPrimaryLayerIndex
+            : Math.max(0, Math.min(tab.activeLayerIndex, nextLayers.length - 1));
+
+        return {
+          ...tab,
+          layers: nextLayers,
+          activeLayerIndex: nextActiveLayerIndex,
+        };
+      }),
+    );
+  }, [activeTabIndex, canvasPlacementSelection]);
+
   const focusOrCreateCompanionLine = useCallback(() => {
     if (companionTextLayerIndex !== null) {
       requestAnimationFrame(() => secondaryTextInputRef.current?.focus());
@@ -3419,7 +4607,7 @@ const Editor: React.FC = () => {
           textColor: currentLayer.textColor,
           textEffect: currentLayer.textEffect,
           letterSpacing: currentLayer.letterSpacing,
-          textPosition: { x: baseX, y: baseY + 18 },
+          textPosition: { x: baseX, y: baseY + SECOND_LINE_VERTICAL_OFFSET },
         };
 
         created = true;
@@ -3434,6 +4622,31 @@ const Editor: React.FC = () => {
       requestAnimationFrame(() => secondaryTextInputRef.current?.focus());
     }
   }, [activeTabIndex, companionTextLayerIndex]);
+
+  const handlePlacementInputSubmit = useCallback(() => {
+    if (canvasPlacementSelection === null) return;
+
+    const targetLayerIndex = activeTab.layers.findIndex(
+      (layer) =>
+        !layer.hasOwnDesign && layer.designPosition === canvasPlacementSelection,
+    );
+
+    if (targetLayerIndex >= 0 && targetLayerIndex !== activeTab.activeLayerIndex) {
+      updateActiveTab({ activeLayerIndex: targetLayerIndex });
+      requestAnimationFrame(() => {
+        focusOrCreateCompanionLine();
+      });
+      return;
+    }
+
+    focusOrCreateCompanionLine();
+  }, [
+    activeTab.activeLayerIndex,
+    activeTab.layers,
+    canvasPlacementSelection,
+    focusOrCreateCompanionLine,
+    updateActiveTab,
+  ]);
 
   const applyFontChoice = useCallback(
     (fontValue: string) => {
@@ -3732,6 +4945,11 @@ const Editor: React.FC = () => {
       return;
     }
 
+    if (!ENABLE_EDITOR_LOCAL_DRAFT_RESTORE) {
+      hasHydratedLocalDraftRef.current = true;
+      return;
+    }
+
     try {
       const raw = window.localStorage.getItem(draftStorageKey);
       if (!raw) {
@@ -3866,103 +5084,108 @@ const Editor: React.FC = () => {
         prev.map((tab, i) => {
           if (i !== activeTabIndex) return tab;
 
-          const activeLayer = tab.layers[tab.activeLayerIndex];
-          const primaryPosition =
-            activeLayer?.designPosition ??
-            (getProductPositions(tab.productType, tab.knifeOrientation)[0]?.id as
-              | DesignPosition
-              | undefined) ??
-            "center";
-
           const nextLayers = [...tab.layers];
-          const headlineText = getCombinationPreviewText(combo.headline, tab.productType);
-          const sublineText = getCombinationPreviewText(combo.subline, tab.productType);
+          const currentLayer = nextLayers[tab.activeLayerIndex];
+          if (!currentLayer) return tab;
 
-          const currentLayer =
-            nextLayers[tab.activeLayerIndex] ?? createNewLayer(primaryPosition);
+          const activeTextLayerIndex = !currentLayer.hasOwnDesign
+            ? tab.activeLayerIndex
+            : (() => {
+                if (canvasPlacementSelection !== null) {
+                  const textAtSelectionWithText = nextLayers.findIndex(
+                    (layer) =>
+                      !layer.hasOwnDesign &&
+                      layer.designPosition === canvasPlacementSelection &&
+                      layer.text.trim().length > 0,
+                  );
+                  if (textAtSelectionWithText >= 0) return textAtSelectionWithText;
+
+                  const textAtSelection = nextLayers.findIndex(
+                    (layer) =>
+                      !layer.hasOwnDesign &&
+                      layer.designPosition === canvasPlacementSelection,
+                  );
+                  if (textAtSelection >= 0) return textAtSelection;
+                }
+
+                return nextLayers.findIndex((layer) => !layer.hasOwnDesign);
+              })();
+
+          if (activeTextLayerIndex < 0) return tab;
+
+          const activeTextLayer = nextLayers[activeTextLayerIndex];
+          const headlinePreview = getCombinationPreviewText(
+            combo.headline,
+            tab.productType,
+          );
+          const sublinePreview = getCombinationPreviewText(
+            combo.subline,
+            tab.productType,
+          );
 
           const secondaryLayerIndex = nextLayers.findIndex(
             (layer, index) =>
-              index !== tab.activeLayerIndex && !layer.hasOwnDesign,
+              index !== activeTextLayerIndex &&
+              !layer.hasOwnDesign &&
+              layer.designPosition === activeTextLayer.designPosition,
           );
-          const secondaryLayer =
-            secondaryLayerIndex >= 0 ? nextLayers[secondaryLayerIndex] : null;
 
-          const hasImageInActive =
-            Boolean(currentLayer.hasOwnDesign && currentLayer.designImagePreview);
-          const placementAnchor = getPlacementAnchor(
-            tab.productType,
-            primaryPosition,
-            tab.knifeOrientation,
-          );
-          const defaultCenterY =
-            (placementAnchor?.svgY ?? 0) +
-            getDefaultTextYOffset(tab.productType, hasImageInActive);
-          const defaultCenterX = placementAnchor?.svgX ?? 0;
-
-          // Keep combo center stable between repeated clicks to avoid vertical drift.
-          const hasPairCoords =
-            Boolean(currentLayer.textPosition) && Boolean(secondaryLayer?.textPosition);
-          const baseTextY = hasPairCoords
-            ? (((currentLayer.textPosition?.y ?? defaultCenterY) +
-                (secondaryLayer?.textPosition?.y ?? defaultCenterY)) /
-              2)
-            : currentLayer.textPosition
-              ? currentLayer.textPosition.y + 12
-              : defaultCenterY;
-          const baseTextX = hasPairCoords
-            ? (((currentLayer.textPosition?.x ?? defaultCenterX) +
-                (secondaryLayer?.textPosition?.x ?? defaultCenterX)) /
-              2)
-            : currentLayer.textPosition?.x ?? defaultCenterX;
-
-          nextLayers[tab.activeLayerIndex] = {
-            ...currentLayer,
-            text: headlineText,
+          nextLayers[activeTextLayerIndex] = {
+            ...activeTextLayer,
+            text:
+              activeTextLayer.text.trim().length > 0
+                ? activeTextLayer.text
+                : headlinePreview,
             font: combo.headline.font,
             fontWeight: combo.headline.fontWeight,
             fontStyle: combo.headline.fontStyle,
             fontSize: combo.headline.fontSize,
             letterSpacing: combo.headline.letterSpacing,
-            textDecoration: "none",
-            textAlign: "center",
-            designPosition: primaryPosition,
-            textPosition: { x: baseTextX, y: baseTextY - 12 },
+            textPosition: null,
           };
 
           if (secondaryLayerIndex >= 0) {
             const existingSecondaryLayer = nextLayers[secondaryLayerIndex];
             nextLayers[secondaryLayerIndex] = {
               ...existingSecondaryLayer,
-              text: sublineText,
+              text:
+                existingSecondaryLayer.text.trim().length > 0
+                  ? existingSecondaryLayer.text
+                  : sublinePreview,
               font: combo.subline.font,
               fontWeight: combo.subline.fontWeight,
               fontStyle: combo.subline.fontStyle,
               fontSize: combo.subline.fontSize,
               letterSpacing: combo.subline.letterSpacing,
-              textDecoration: "none",
-              textAlign: "center",
-              designPosition: primaryPosition,
-              textPosition: { x: baseTextX, y: baseTextY + 12 },
+              textPosition: null,
             };
           } else {
             nextLayers.push({
-              ...createNewLayer(primaryPosition),
-              text: sublineText,
+              ...createNewLayer(activeTextLayer.designPosition),
+              text: sublinePreview,
               font: combo.subline.font,
               fontWeight: combo.subline.fontWeight,
               fontStyle: combo.subline.fontStyle,
               fontSize: combo.subline.fontSize,
               letterSpacing: combo.subline.letterSpacing,
-              textDecoration: "none",
-              textAlign: "center",
-              textPosition: { x: baseTextX, y: baseTextY + 12 },
+              textAlign: activeTextLayer.textAlign,
+              textColor: activeTextLayer.textColor,
+              textEffect: activeTextLayer.textEffect,
+              textDecoration: activeTextLayer.textDecoration,
+              outlineWidth: activeTextLayer.outlineWidth,
+              shadowDepth: activeTextLayer.shadowDepth,
+              shadowBlur: activeTextLayer.shadowBlur,
+              engravingStyle: activeTextLayer.engravingStyle,
+              curveAmount: activeTextLayer.curveAmount,
+              premadeFont: activeTextLayer.premadeFont,
+              textPosition: null,
             });
           }
 
           return {
             ...tab,
             layers: nextLayers,
+            activeLayerIndex: activeTextLayerIndex,
           };
         }),
       );
@@ -3978,7 +5201,7 @@ const Editor: React.FC = () => {
         return next.slice(0, 3);
       });
     },
-    [activeTabIndex],
+    [activeTabIndex, canvasPlacementSelection],
   );
 
   const reorderTabs = useCallback(
@@ -4301,44 +5524,72 @@ const Editor: React.FC = () => {
       setTabs((prev) =>
         prev.map((tab, i) => {
           if (i !== activeTabIndex) return tab;
-          const layerIdx = tab.activeLayerIndex;
-          const newLayers = tab.layers.map((layer, li) => {
-            if (li !== layerIdx) return layer;
-            if (layer.isLocked) return layer;
-            if (layer.designImagePreview)
-              URL.revokeObjectURL(layer.designImagePreview);
-            return {
-              ...layer,
-              hasOwnDesign: true,
-              designImageSource: "upload" as const,
-              designImageFile: file,
-              designImagePreview: url,
-              designImageTransform: getDefaultTransform(
-                tab.productType,
-                layer.designPosition,
-                tab.knifeOrientation,
-              ),
-            };
-          });
-          return { ...tab, layers: newLayers };
+          let newLayers = [...tab.layers];
+          let layerIdx = tab.activeLayerIndex;
+          const currentLayer = newLayers[layerIdx];
+
+          if (!currentLayer) {
+            const fallbackPosition =
+              (getProductPositions(tab.productType, tab.knifeOrientation)[0]?.id as
+                | DesignPosition
+                | undefined) ?? "center";
+            newLayers.push(createNewLayer(fallbackPosition));
+            layerIdx = newLayers.length - 1;
+          } else {
+            const shouldCreateLayer =
+              currentLayer.isLocked === true ||
+              currentLayer.hasOwnDesign ||
+              Boolean(currentLayer.designImagePreview) ||
+              currentLayer.text.trim().length > 0;
+
+            if (shouldCreateLayer) {
+              newLayers.push(createNewLayer(currentLayer.designPosition));
+              layerIdx = newLayers.length - 1;
+            }
+          }
+
+          const targetLayer = newLayers[layerIdx];
+          if (!targetLayer || targetLayer.isLocked) return tab;
+
+          newLayers[layerIdx] = {
+            ...targetLayer,
+            hasOwnDesign: true,
+            designImageSource: "upload" as const,
+            designImageFile: file,
+            designImagePreview: url,
+            designImageTransform: getDefaultTransform(
+              tab.productType,
+              targetLayer.designPosition,
+              tab.knifeOrientation,
+            ),
+          };
+
+          return {
+            ...tab,
+            layers: newLayers,
+            activeLayerIndex: layerIdx,
+          };
         }),
       );
+      setShowCanvasDesignOverlay(true);
     },
     [activeTabIndex],
   );
 
-  const handleRemoveImage = useCallback(() => {
+  const removeActiveLayerDesign = useCallback(() => {
     setTabs((prev) =>
       prev.map((tab, i) => {
         if (i !== activeTabIndex) return tab;
         const layerIdx = tab.activeLayerIndex;
         const newLayers = tab.layers.map((layer, li) => {
           if (li !== layerIdx) return layer;
-            if (layer.isLocked) return layer;
-          if (layer.designImagePreview)
+          if (layer.isLocked) return layer;
+          if (layer.designImagePreview) {
             URL.revokeObjectURL(layer.designImagePreview);
+          }
           return {
             ...layer,
+            hasOwnDesign: false,
             designImageFile: null,
             designImagePreview: null,
             designImageTransform: null,
@@ -4348,8 +5599,12 @@ const Editor: React.FC = () => {
         return { ...tab, layers: newLayers };
       }),
     );
-    if (fileInputRef.current) fileInputRef.current.value = "";
   }, [activeTabIndex]);
+
+  const handleRemoveImage = useCallback(() => {
+    removeActiveLayerDesign();
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }, [removeActiveLayerDesign]);
 
   const handleImageTransformChange = useCallback(
     (transform: ImageTransform) => {
@@ -4519,14 +5774,14 @@ const Editor: React.FC = () => {
         preview_url: (firstLayerWithImage?.designImage as string | undefined) || "",
         thumbnail_url: (firstLayerWithImage?.designImage as string | undefined) || "",
         is_draft: true,
+        is_public: false,
       });
 
       addToast(`Design "${designName}" saved successfully!`, "success");
       setShowSaveDialog(false);
       setDesignName("");
-      
-      // Optionally navigate to dashboard
-      // navigate("/dashboard?tab=designs");
+      window.localStorage.removeItem(draftStorageKey);
+      navigate("/dashboard?tab=designs");
     } catch (error: unknown) {
       console.error("Failed to save design:", error);
 
@@ -4538,12 +5793,39 @@ const Editor: React.FC = () => {
       if (statusCode === 401) {
         addToast("Your session expired. Log in again to save designs.", "info");
       } else {
-        addToast("Failed to save design. Please try again.", "error");
+        const backendErrorMessage = (() => {
+          if (!error || typeof error !== "object") return null;
+          const response = (error as { response?: { data?: unknown } }).response;
+          const data = response?.data;
+          if (!data || typeof data !== "object") return null;
+
+          if (
+            "detail" in (data as Record<string, unknown>) &&
+            typeof (data as { detail?: unknown }).detail === "string"
+          ) {
+            return (data as { detail: string }).detail;
+          }
+
+          const entries = Object.entries(data as Record<string, unknown>);
+          for (const [, value] of entries) {
+            if (typeof value === "string") return value;
+            if (Array.isArray(value) && value.length > 0 && typeof value[0] === "string") {
+              return value[0];
+            }
+          }
+
+          return null;
+        })();
+
+        addToast(
+          backendErrorMessage || "Failed to save design. Please try again.",
+          "error",
+        );
       }
     } finally {
       setIsSavingDesign(false);
     }
-  }, [designName, tabs, activeTab.productType, addToast, user]);
+  }, [designName, tabs, activeTab.productType, addToast, user, navigate, draftStorageKey]);
   const handleSave = useCallback(async () => {
     if (!isValid) return;
     let resolvedProductId: number | null = null;
@@ -4770,29 +6052,51 @@ const Editor: React.FC = () => {
     setShowSaveDialog(true);
   }, [user, isValid, designName, activeEditorProduct?.label, shapeConfig.label, addToast]);
 
+  useEffect(() => {
+    if (editorStage !== "canvas") return;
+
+    const onSaveShortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      if (event.key.toLowerCase() !== "s") return;
+
+      event.preventDefault();
+      openSaveDialog();
+    };
+
+    window.addEventListener("keydown", onSaveShortcut);
+    return () => window.removeEventListener("keydown", onSaveShortcut);
+  }, [editorStage, openSaveDialog]);
+
   const closeMobileTools = () => setIsMobileToolsOpen(false);
 
   if (editorStage === "selection") {
     return (
-      <div className="min-h-screen bg-[#f5f5f5] text-zinc-900">
+      <div className="min-h-screen bg-background text-foreground">
         <Header />
-        <main className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12">
-          <section className="px-1 py-2">
-            <p className="text-sm text-zinc-500">
-              Home <span className="mx-1">/</span>
-              <span className="font-semibold text-zinc-900">Design Your Own</span>
+        <main className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12 animate-fadeIn">
+          <section className="px-1 py-2 animate-slideInUp">
+            <p className="text-sm text-muted-foreground">
+              <button
+                type="button"
+                onClick={() => navigate("/")}
+                className="font-medium text-foreground transition-colors hover:text-primary"
+              >
+                Home
+              </button>
+              <span className="mx-1">/</span>
+              <span className="font-semibold text-foreground">Design Your Own</span>
             </p>
-            <h1 className="mt-3 text-4xl font-semibold tracking-tight text-zinc-900">Create a design</h1>
-            <p className="mt-2 text-lg text-zinc-500">Select product that you want to edit</p>
+            <h1 className="mt-3 text-4xl font-semibold tracking-tight text-foreground">Customizable Items</h1>
+            <p className="mt-2 text-lg text-muted-foreground">Select product that you want to edit</p>
           </section>
 
-          <section className="mt-6 border-t border-zinc-200 pt-5">
+          <section className="mt-6 border-t border-border pt-5">
             <div className="mb-6 flex items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
                 Showing 1-{availableEditorProducts.length} of {availableEditorProducts.length} products
               </p>
               <select
-                className="h-11 rounded-xl border border-zinc-200 bg-white px-4 text-sm font-semibold text-zinc-700 shadow-[0_8px_20px_rgba(15,23,42,0.06)] outline-none"
+                className="h-11 rounded-xl border border-border bg-background px-4 text-sm font-semibold text-foreground shadow-[0_8px_20px_rgba(15,23,42,0.06)] outline-none dark:shadow-[0_8px_20px_rgba(0,0,0,0.24)]"
                 title="Sort products"
                 defaultValue="popular"
               >
@@ -4801,15 +6105,15 @@ const Editor: React.FC = () => {
             </div>
 
             {availableEditorProducts.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-zinc-300 bg-zinc-50 px-6 py-12 text-center">
-                <p className="text-lg font-semibold text-zinc-800">No personalized products available</p>
-                <p className="mt-2 text-sm text-zinc-500">
+              <div className="rounded-2xl border border-dashed border-border bg-muted/30 px-6 py-12 text-center">
+                <p className="text-lg font-semibold text-foreground">No personalized products available</p>
+                <p className="mt-2 text-sm text-muted-foreground">
                   Enable customizable products in admin to show them here.
                 </p>
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
-                {availableEditorProducts.map((item) => (
+                {availableEditorProducts.map((item, idx) => (
                   <button
                     key={item.id}
                     type="button"
@@ -4817,21 +6121,23 @@ const Editor: React.FC = () => {
                       handleEditorProductSelect(item);
                       setEditorStage("canvas");
                     }}
-                    className="group rounded-2xl bg-transparent p-0 text-left transition-transform duration-300 hover:-translate-y-1"
+                    className="group h-full rounded-2xl bg-transparent p-0 text-left animate-slideInUp transition-transform duration-300 hover:-translate-y-1"
+                    style={{ animationDelay: `${Math.min(idx * 90, 450)}ms`, animationFillMode: "both" }}
                     title={`Customize ${item.label}`}
                   >
-                    <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-[0_10px_24px_rgba(15,23,42,0.1)] transition-all duration-300 group-hover:shadow-[0_16px_34px_rgba(15,23,42,0.16)]">
-                      <div className="relative flex h-[250px] items-center justify-center overflow-hidden bg-[#f7f7f7]">
-                        {item.inStock === false && (
-                          <span className="absolute left-3 top-3 rounded-full bg-red-600 px-3 py-1 text-[11px] font-semibold text-white">
-                            Out of stock
+                    <div className="group bg-card rounded-2xl overflow-hidden border border-border hover:border-primary/50 hover:shadow-xl hover:-translate-y-1 transform transition-all duration-300">
+                      <div className="relative aspect-square bg-gradient-to-br from-primary/5 via-primary/10 to-transparent dark:from-primary/10 dark:via-primary/5 dark:to-transparent overflow-hidden flex items-center justify-center">
+                        <span className="absolute left-3 top-3 inline-flex items-center gap-2 rounded-full border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground shadow-[0_8px_20px_rgba(15,23,42,0.08)] transition-all duration-200 group-hover:bg-black group-hover:text-white dark:group-hover:bg-white dark:group-hover:text-zinc-900">
+                          <PenLine className="size-4 shrink-0" aria-hidden="true" />
+                          <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-200 group-hover:max-w-[120px] group-hover:opacity-100">
+                            Customize
                           </span>
-                        )}
+                        </span>
                         {item.previewImageUrl ? (
                           <img
                             src={item.previewImageUrl}
                             alt={item.label}
-                            className="h-full w-full object-contain"
+                            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                             loading="lazy"
                           />
                         ) : (
@@ -4839,29 +6145,24 @@ const Editor: React.FC = () => {
                         )}
                       </div>
 
-                      <div className="space-y-2 p-5">
-                        <h3 className="line-clamp-1 text-lg font-bold text-zinc-900 group-hover:text-primary transition-colors">
+                      <div className="p-5">
+                        <h3 className="min-h-[28px] line-clamp-1 text-lg font-bold text-foreground transition-colors group-hover:text-primary">
                           {item.label}
                         </h3>
-                        <p className="line-clamp-2 text-sm text-zinc-500">
+                        <p className="mt-2 min-h-[40px] line-clamp-2 text-sm text-muted-foreground">
                           {item.description || "Personalized product ready for custom engraving."}
                         </p>
 
-                        <div className="flex items-center justify-between gap-3 pt-1">
-                          <div>
-                            <p className="text-2xl font-bold text-zinc-900">
-                              ₱{Number(item.price || 0).toLocaleString(undefined, {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              })}
-                            </p>
-                            <p className="text-xs text-zinc-500">
-                              {item.inStock === false ? "Currently unavailable" : "Personalization available"}
-                            </p>
-                          </div>
-                          <span className="inline-flex h-9 items-center rounded-full bg-zinc-900 px-4 text-xs font-semibold text-white group-hover:bg-black">
-                            Customize
-                          </span>
+                        <div className="mt-4 min-h-[58px]">
+                          <p className="text-2xl font-bold text-foreground">
+                            ₱{Number(item.price || 0).toLocaleString(undefined, {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </p>
+                          <p className="line-clamp-1 text-xs text-muted-foreground">
+                            Personalization available
+                          </p>
                         </div>
                       </div>
                     </div>
@@ -4870,6 +6171,826 @@ const Editor: React.FC = () => {
               </div>
             )}
           </section>
+        </main>
+      </div>
+    );
+  }
+
+  if (editorStage === "canvas") {
+    return (
+      <div className="flex h-screen flex-col bg-background text-foreground overflow-hidden">
+        <div
+          className={[
+            "shrink-0 transition-all duration-500 ease-in-out",
+            isCanvasPreviewOpen
+              ? "max-h-0 -translate-y-10 opacity-0 pointer-events-none overflow-hidden"
+              : "max-h-24 translate-y-0 opacity-100 overflow-visible z-50",
+          ].join(" ")}
+        >
+          <Header />
+        </div>
+        <main className="relative flex flex-1 min-h-0 flex-col overflow-hidden bg-zinc-200 dark:bg-zinc-900/35">
+          {isCanvasPreviewOpen && (
+            <button
+              type="button"
+              onClick={() => setIsCanvasPreviewOpen(false)}
+              className="animate-slideInRight absolute right-4 top-4 z-40 inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-background/90 text-foreground shadow-md backdrop-blur-sm transition-colors hover:bg-zinc-100 sm:right-8 sm:top-6"
+              aria-label="Close preview"
+              title="Close preview"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+
+          <section className="relative flex-1 min-h-0 overflow-hidden pb-[286px] pt-6">
+            <div className="relative mx-auto h-full w-full max-w-7xl px-4 md:px-10">
+            <button
+              type="button"
+              onClick={() => setEditorStage("selection")}
+              className={[
+                "animate-slideInLeft absolute left-0 top-4 z-20 inline-flex h-11 min-w-[124px] items-center justify-center gap-1.5 rounded-full border border-zinc-900 bg-transparent px-4 text-base text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.12)] transition-all duration-500 ease-in-out hover:bg-black/5 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-white/10 sm:top-6",
+                isCanvasPreviewOpen ? "-translate-x-20 opacity-0 pointer-events-none" : "translate-x-0 opacity-100",
+              ].join(" ")}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back
+            </button>
+
+            <div
+              className={[
+                "animate-slideInLeft absolute left-0 top-24 z-10 transition-all duration-500 ease-in-out sm:top-20",
+                isCanvasPreviewOpen ? "-translate-x-20 opacity-0 pointer-events-none" : "translate-x-0 opacity-100",
+              ].join(" ")}
+              style={{ animationDelay: "90ms", animationFillMode: "backwards" }}
+            >
+              <p className="text-lg font-bold text-foreground sm:text-2xl">
+                {activeEditorProduct?.label || "Product name"}
+              </p>
+              <p className="mt-1 text-base text-foreground sm:text-2xl sm:font-light">
+                ₱{Number(activeEditorProduct?.price || 0).toLocaleString(undefined, {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+              </p>
+            </div>
+
+            <div
+              className={[
+                "animate-slideInRight absolute right-0 top-6 z-20 flex flex-col gap-3 transition-all duration-500 ease-in-out",
+                isCanvasPreviewOpen ? "translate-x-20 opacity-0 pointer-events-none" : "translate-x-0 opacity-100",
+              ].join(" ")}
+              style={{ animationDelay: "120ms", animationFillMode: "backwards" }}
+            >
+              <Button
+                onClick={handleSave}
+                disabled={
+                  !isValid ||
+                  isLoadingDesign ||
+                  editorOutOfStock ||
+                  editorReachedCartLimit
+                }
+                className="h-11 min-w-[124px] rounded-full bg-zinc-900 text-white shadow-[0_2px_6px_rgba(0,0,0,0.25)] hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Checkout
+              </Button>
+
+              <Button
+                onClick={openSaveDialog}
+                disabled={!hasAvailableEditorProducts || isLoadingDesign || authLoading}
+                className="h-11 min-w-[124px] rounded-full border border-zinc-900 bg-transparent text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.12)] hover:bg-black/5 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Save My Design
+              </Button>
+
+              <Button
+                onClick={() => setIsCanvasPreviewOpen(true)}
+                disabled={!hasAvailableEditorProducts}
+                className="h-11 min-w-[124px] rounded-full border border-zinc-900 bg-transparent text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.12)] hover:bg-black/5 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Preview
+              </Button>
+            </div>
+
+            <div className="relative z-0 flex h-full items-center justify-center pb-14 pt-12 sm:pb-10 sm:pt-10">
+              {!hasAvailableEditorProducts ? (
+                <div className="rounded-2xl border border-dashed border-border bg-background/70 p-10 text-center">
+                  <h3 className="text-base font-semibold text-foreground">
+                    No customizable products available
+                  </h3>
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    Enable at least one customizable product in admin to use Design Your Own.
+                  </p>
+                </div>
+              ) : previewMode === "3d" && activeTab.productType === "chopping-board" ? (
+                <div
+                  className="animate-slideInDown w-full max-w-[41rem] xl:max-w-[43rem]"
+                  style={{ animationDelay: "160ms", animationFillMode: "backwards" }}
+                >
+                  <ChoppingBoard3DPreview layers={visibleLayers} />
+                </div>
+              ) : (
+                <div
+                  className="animate-slideInDown w-full max-w-[41rem] xl:max-w-[43rem]"
+                  style={{ animationDelay: "160ms", animationFillMode: "backwards" }}
+                >
+                  <WoodProductPreview
+                    productType={activeTab.productType}
+                    productImageUrl={activeEditorProduct?.previewImageUrl}
+                    knifeOrientation={activeTab.knifeOrientation}
+                    layers={visibleLayers}
+                    activeLayerIndex={activeVisibleLayerIndex}
+                    showFrame={false}
+                    showFloatingShadow
+                    presentationMode={isCanvasPreviewOpen}
+                    emphasizePlacementGuides
+                    showActiveDesignOverlay={showCanvasDesignOverlay}
+                    showPlacementInputOverlay={
+                      canvasPlacementSelection !== null &&
+                      canvasBottomTool !== "elements" &&
+                      canvasBottomTool !== "uploads"
+                    }
+                    placementInputValue={placementInputTextValue}
+                    placementInputPlaceholder={
+                      placementInputLocked ? "Layer is locked" : "Enter Primary Text"
+                    }
+                    placementInputDisabled={placementInputLocked}
+                    showPlacementSecondaryInput={showPlacementSecondaryInput}
+                    placementSecondaryInputValue={placementSecondaryInputValue}
+                    placementSecondaryInputPlaceholder={
+                      placementSecondaryInputLocked
+                        ? "Second line is locked"
+                        : "Enter Second line"
+                    }
+                    placementSecondaryInputDisabled={placementSecondaryInputLocked}
+                    onPlacementInputClear={
+                      placementClearVisible ? handlePlacementInputClear : undefined
+                    }
+                    onPlacementInputChange={handlePlacementInputChange}
+                    onPlacementSecondaryInputChange={handlePlacementSecondaryInputChange}
+                    onPlacementSecondaryInputRemove={handlePlacementSecondaryInputRemove}
+                    onPlacementInputSubmit={handlePlacementInputSubmit}
+                    onDeleteActiveDesign={removeActiveLayerDesign}
+                    showPlacementHintText={canvasPlacementSelection !== null}
+                    visualSelectedPosition={canvasPlacementSelection}
+                    hideZoneBorders={isCanvasPreviewOpen}
+                    onImageTransformChange={handleImageTransformChange}
+                    onCanvasPointerDown={() => setShowCanvasDesignOverlay(false)}
+                    onPlacementZoneSelect={(positionId) => {
+                      const position = shapePositions.find((item) => item.id === positionId);
+                      if (!position) return;
+                      setPlacementForActiveLayerGroup(position);
+                    }}
+                    onLayerSelect={(idx) => {
+                      const selected = visibleLayers[idx];
+                      if (!selected) return;
+                      setShowCanvasDesignOverlay(true);
+                      const originalIndex = activeTab.layers.findIndex(
+                        (layer) => layer.id === selected.id,
+                      );
+                      if (originalIndex >= 0) {
+                        updateActiveTab({ activeLayerIndex: originalIndex });
+                      }
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div
+              className={[
+                "animate-slideInRight absolute bottom-4 right-0 z-20 transition-all duration-500 ease-in-out sm:bottom-5",
+                isCanvasPreviewOpen ? "translate-x-20 opacity-0 pointer-events-none" : "translate-x-0 opacity-100",
+              ].join(" ")}
+              style={{ animationDelay: "220ms", animationFillMode: "backwards" }}
+            >
+              <div className="inline-flex rounded-lg border border-border bg-background/90 p-1 shadow-sm backdrop-blur-sm">
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode("flat")}
+                  className={[
+                    "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                    previewMode === "flat"
+                      ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
+                      : "text-muted-foreground hover:text-foreground",
+                  ].join(" ")}
+                >
+                  Flat
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPreviewMode(activeEditorProduct?.supports3d ? "3d" : "flat")
+                  }
+                  disabled={!activeEditorProduct?.supports3d}
+                  className={[
+                    "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+                    previewMode === "3d"
+                      ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
+                      : "text-muted-foreground hover:text-foreground",
+                    !activeEditorProduct?.supports3d ? "opacity-40 cursor-not-allowed" : "",
+                  ].join(" ")}
+                  title={
+                    !activeEditorProduct?.supports3d
+                      ? "3D preview is disabled for this product"
+                      : "Switch to 3D preview"
+                  }
+                >
+                  3D
+                </button>
+              </div>
+            </div>
+            </div>
+          </section>
+
+          {hasAvailableEditorProducts && (
+            <section
+              className={[
+                "animate-slideInUp absolute inset-x-0 bottom-0 z-30 h-[260px] border-t border-border bg-background/95 px-4 py-3 backdrop-blur-md transition-all duration-500 ease-in-out sm:px-6 sm:py-4",
+                isCanvasPreviewOpen ? "translate-y-16 opacity-0 pointer-events-none" : "translate-y-0 opacity-100",
+              ].join(" ")}
+              style={{ animationDelay: "120ms", animationFillMode: "backwards" }}
+            >
+              <div className="mx-auto flex h-full w-full max-w-[68rem] flex-col gap-4">
+                <input
+                  ref={fontUploadInputRef}
+                  type="file"
+                  accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
+                  className="hidden"
+                  onClick={(e) => {
+                    (e.currentTarget as HTMLInputElement).value = "";
+                  }}
+                  onChange={(e) => {
+                    void handleUploadFont(e.target.files?.[0] ?? null);
+                  }}
+                />
+
+                <div className="grid grid-cols-1 items-center gap-3 md:grid-cols-[220px_1fr_220px]">
+                  <div className="w-full">
+                    {(canvasBottomTool === "text" ||
+                      canvasBottomTool === "font-combinations") && (
+                      <Input
+                        value={fontSearch}
+                        onChange={(e) => setFontSearch(e.target.value)}
+                        placeholder="Search Fonts"
+                        className="h-10"
+                      />
+                    )}
+                    {canvasBottomTool === "elements" && (
+                      <Input
+                        value={canvasElementSearch}
+                        onChange={(e) => setCanvasElementSearch(e.target.value)}
+                        placeholder="Search Elements"
+                        className="h-10"
+                      />
+                    )}
+                    {canvasBottomTool === "layers" && (
+                      <Input
+                        value={canvasLayerSearch}
+                        onChange={(e) => setCanvasLayerSearch(e.target.value)}
+                        placeholder="Search Layers"
+                        className="h-10"
+                      />
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => stepCanvasTool(-1)}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border text-foreground transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                      aria-label="Previous tool"
+                      title="Previous tool"
+                    >
+                      <ChevronRight className="h-4 w-4 rotate-180" />
+                    </button>
+                    <div className="w-[280px] text-center">
+                      <p className="truncate text-2xl font-semibold tracking-tight text-foreground">
+                        {activeCanvasToolMeta.label}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => stepCanvasTool(1)}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border text-foreground transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                      aria-label="Next tool"
+                      title="Next tool"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  <div className="flex justify-start md:justify-end">
+                    {(canvasBottomTool === "text" ||
+                      canvasBottomTool === "font-combinations") && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => fontUploadInputRef.current?.click()}
+                        className="h-10 rounded-full px-5"
+                      >
+                        Upload Fonts
+                      </Button>
+                    )}
+                    {canvasBottomTool === "uploads" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="h-10 rounded-full px-5"
+                      >
+                        Upload Image
+                      </Button>
+                    )}
+                    {canvasBottomTool === "layers" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-10 rounded-full px-5"
+                        onClick={addLayer}
+                      >
+                        Add Layer
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  className={[
+                    "min-h-0 flex-1 pr-1",
+                    "overflow-hidden",
+                  ].join(" ")}
+                >
+
+                {canvasBottomTool === "placement" && (
+                  <div className="flex h-full min-h-[150px] flex-col justify-center gap-4">
+                    <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-center gap-3 sm:flex-nowrap sm:gap-5">
+                      {canvasPlacementPositions.map((pos) => {
+                        const isSelected = canvasPlacementSelection === pos.id;
+                        return (
+                          <button
+                            key={`canvas-text-placement-${pos.id}`}
+                            type="button"
+                            onClick={() => setPlacementForActiveLayerGroup(pos)}
+                            className={[
+                              "min-w-[120px] rounded-full border px-5 py-2 text-lg font-normal transition-all",
+                              isSelected
+                                ? "font-semibold border-zinc-900 bg-white text-zinc-900 shadow-[inset_0_0_0_1px_rgb(24,24,27)] dark:border-white dark:bg-zinc-900 dark:text-white"
+                                : "border-zinc-300 bg-white text-zinc-700 hover:border-zinc-500 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-400",
+                            ].join(" ")}
+                          >
+                            {pos.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="mx-auto w-full max-w-[440px] px-2 sm:hidden">
+                      {canvasPlacementSelection !== null && (
+                      <div className="relative space-y-3 rounded-2xl border border-zinc-300 bg-white px-4 py-3 shadow-sm">
+                        {placementClearVisible && (
+                          <div className="absolute -top-8 right-1">
+                            <button
+                              type="button"
+                              onClick={handlePlacementInputClear}
+                              className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-600 transition-colors hover:text-zinc-800"
+                              title="Clear text"
+                            >
+                              <span className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-current">
+                                <X className="h-2.5 w-2.5" />
+                              </span>
+                              Clear
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="space-y-1">
+                          <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                            Primary line
+                          </p>
+                          <input
+                            type="text"
+                            value={placementInputTextValue}
+                            disabled={placementInputLocked}
+                            placeholder={placementInputLocked ? "Layer is locked" : "Enter Primary Text"}
+                            onChange={(e) => handlePlacementInputChange(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                handlePlacementInputSubmit();
+                              }
+                            }}
+                            className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-base text-zinc-700 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
+                            title="Primary text line"
+                          />
+                        </div>
+
+                        {showPlacementSecondaryInput && (
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between">
+                              <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                                Second line
+                              </p>
+                              <button
+                                type="button"
+                                onClick={handlePlacementSecondaryInputRemove}
+                                className="inline-flex h-5 w-5 items-center justify-center rounded-full text-red-600 transition-colors hover:bg-red-50 hover:text-red-700"
+                                title="Remove second line"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                            <input
+                              type="text"
+                              value={placementSecondaryInputValue}
+                              disabled={placementSecondaryInputLocked}
+                              placeholder={
+                                placementSecondaryInputLocked
+                                  ? "Second line is locked"
+                                  : "Enter Second line"
+                              }
+                              onChange={(e) =>
+                                handlePlacementSecondaryInputChange(e.target.value)
+                              }
+                              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-base text-zinc-700 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
+                              title="Second text line"
+                            />
+                          </div>
+                        )}
+
+                        {!showPlacementSecondaryInput && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handlePlacementSecondaryInputChange(
+                                placementSecondaryInputValue,
+                              )
+                            }
+                            className="inline-flex items-center gap-2 pl-0.5 text-zinc-500 transition-colors hover:text-zinc-700"
+                            title="Add second line"
+                          >
+                            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-zinc-100 text-zinc-500">
+                              <Plus className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">
+                              Second line
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {canvasBottomTool === "text" && (
+                  <div className="flex h-full min-h-0 flex-col gap-3 rounded-2xl border border-border bg-background/70 p-4">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <p className="text-sm font-semibold text-foreground">Text Style</p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateActiveLayer({
+                              fontWeight: activeLayer.fontWeight === "700" ? "500" : "700",
+                            })
+                          }
+                          className={[
+                            "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                            activeLayer.fontWeight === "700"
+                              ? "border-zinc-900 bg-zinc-900 text-white"
+                              : "border-border text-muted-foreground hover:border-zinc-400 hover:text-foreground",
+                          ].join(" ")}
+                        >
+                          Bold
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateActiveLayer({
+                              fontStyle: activeLayer.fontStyle === "italic" ? "normal" : "italic",
+                            })
+                          }
+                          className={[
+                            "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                            activeLayer.fontStyle === "italic"
+                              ? "border-zinc-900 bg-zinc-900 text-white"
+                              : "border-border text-muted-foreground hover:border-zinc-400 hover:text-foreground",
+                          ].join(" ")}
+                        >
+                          Italic
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateActiveLayer({
+                              textDecoration:
+                                activeLayer.textDecoration === "underline" ? "none" : "underline",
+                            })
+                          }
+                          className={[
+                            "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                            activeLayer.textDecoration === "underline"
+                              ? "border-zinc-900 bg-zinc-900 text-white"
+                              : "border-border text-muted-foreground hover:border-zinc-400 hover:text-foreground",
+                          ].join(" ")}
+                        >
+                          Underline
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex min-h-0 flex-1 flex-col justify-end">
+                      <div
+                        className="flex cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-2 pr-1"
+                        onWheel={handleHorizontalWheelScroll}
+                        onMouseDown={handleHorizontalDragStart}
+                        onClickCapture={handleHorizontalDragClickCapture}
+                      >
+                        {CANVAS_NORMAL_FONT_STYLES.map((font) => (
+                          <button
+                            key={`canvas-normal-font-${font.label}`}
+                            type="button"
+                            onClick={() => applyFontChoice(font.label)}
+                            className="flex min-w-[260px] flex-col items-start justify-start rounded-xl border border-border bg-background p-3 text-left transition-colors hover:border-zinc-400"
+                            title={`Use ${font.label}`}
+                          >
+                            <p
+                              className="leading-tight text-2xl font-semibold text-foreground"
+                              style={{ fontFamily: font.stack }}
+                            >
+                              {activeLayer.text.trim().slice(0, 18) || font.label}
+                            </p>
+                            <p
+                              className="mt-1 text-sm text-muted-foreground"
+                              style={{ fontFamily: font.stack }}
+                            >
+                              Custom Engraving
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {canvasBottomTool === "font-combinations" && (
+                  <div
+                    className="flex cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-1"
+                    onWheel={handleHorizontalWheelScroll}
+                    onMouseDown={handleHorizontalDragStart}
+                    onClickCapture={handleHorizontalDragClickCapture}
+                  >
+                    {filteredFontCombinations.map((combo) => {
+                      const headlineText = getCombinationPreviewText(combo.headline, activeTab.productType);
+                      const sublineText = getCombinationPreviewText(combo.subline, activeTab.productType);
+                      return (
+                        <button
+                          key={`canvas-combo-${combo.id}`}
+                          type="button"
+                          onClick={() => applyFontCombination(combo)}
+                          className="min-w-[190px] rounded-xl border border-border bg-background p-3 text-left transition-colors hover:border-zinc-400"
+                          title={`Apply ${combo.label}`}
+                        >
+                          <p
+                            className="leading-tight text-2xl font-semibold text-foreground"
+                            style={{
+                              fontFamily: getFontStack(combo.headline.font),
+                              fontWeight: combo.headline.fontWeight,
+                              fontStyle: combo.headline.fontStyle,
+                            }}
+                          >
+                            {headlineText}
+                          </p>
+                          <p
+                            className="mt-1 text-sm text-muted-foreground"
+                            style={{
+                              fontFamily: getFontStack(combo.subline.font),
+                              fontWeight: combo.subline.fontWeight,
+                              fontStyle: combo.subline.fontStyle,
+                            }}
+                          >
+                            {sublineText}
+                          </p>
+                          <p className="mt-3 text-xs font-semibold text-foreground">{combo.label}</p>
+                          <p className="text-[11px] text-muted-foreground">{combo.vibe}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {canvasBottomTool === "elements" && (
+                  <div className="space-y-3 rounded-2xl border border-border bg-background/70 p-4">
+                    <div className="flex flex-wrap gap-2">
+                      {(Object.keys(ELEMENT_CATEGORY_LABELS) as ElementCategory[]).map((category) => (
+                        <button
+                          key={`canvas-element-category-${category}`}
+                          type="button"
+                          onClick={() => setSelectedElementCategory(category)}
+                          className={[
+                            "rounded-full border px-3 py-1.5 text-xs font-medium",
+                            selectedElementCategory === category
+                              ? "border-zinc-900 bg-zinc-900 text-white"
+                              : "border-border text-muted-foreground",
+                          ].join(" ")}
+                        >
+                          {ELEMENT_CATEGORY_LABELS[category]}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div
+                      className="flex cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-1"
+                      onWheel={handleHorizontalWheelScroll}
+                      onMouseDown={handleHorizontalDragStart}
+                      onClickCapture={handleHorizontalDragClickCapture}
+                    >
+                      {filteredCanvasElementPresets.map((preset) => (
+                        <button
+                          key={`canvas-element-${preset.id}`}
+                          type="button"
+                          onClick={() => {
+                            void applyElementPreset(preset);
+                          }}
+                          disabled={activeLayerLocked}
+                          className="min-w-[140px] rounded-xl border border-border bg-background px-3 py-3 transition-colors hover:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-50"
+                          title={`Insert ${preset.label}`}
+                        >
+                          {preset.iconifyIcon ? (
+                            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-border bg-zinc-50 dark:bg-zinc-900/50">
+                              <img
+                                src={buildIconifySvgUrl(preset.iconifyIcon, "#d4d4d8")}
+                                alt={preset.label}
+                                className="h-7 w-7 object-contain"
+                              />
+                            </div>
+                          ) : (
+                            <p className="text-sm font-semibold text-foreground">{preset.value}</p>
+                          )}
+                          <p className="mt-2 truncate text-[11px] text-muted-foreground">{preset.label}</p>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {canvasBottomTool === "uploads" && (
+                  <div className="space-y-3 rounded-2xl border border-border bg-background/70 p-4">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/svg+xml"
+                      className="hidden"
+                      onClick={(e) => {
+                        (e.currentTarget as HTMLInputElement).value = "";
+                      }}
+                      onChange={(e) => handleImageUpload(e.target.files?.[0] ?? null)}
+                    />
+
+                    {activeLayer.designImagePreview && activeLayer.designImageSource === "upload" ? (
+                      <div className="space-y-2">
+                        <div className="relative overflow-hidden rounded-xl border border-border">
+                          <img
+                            src={activeLayer.designImagePreview}
+                            alt="Uploaded design"
+                            className="h-36 w-full object-contain bg-zinc-50 dark:bg-zinc-900/40"
+                          />
+                        </div>
+                        <div className="flex gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="h-9 w-full"
+                            onClick={() => fileInputRef.current?.click()}
+                          >
+                            Replace
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="flex w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border py-8 text-sm text-muted-foreground transition-colors hover:border-zinc-400 hover:text-foreground"
+                      >
+                        <Upload className="h-5 w-5" />
+                        Upload PNG, JPG, or SVG
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {canvasBottomTool === "layers" && (
+                  <div className="space-y-3 rounded-2xl border border-border bg-background/70 p-4">
+                    <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
+                      {filteredCanvasLayers.map((layer) => {
+                        const li = activeTab.layers.findIndex((item) => item.id === layer.id);
+                        if (li < 0) return null;
+                        const isActiveLayer = li === activeTab.activeLayerIndex;
+                        const isLayerLocked = layer.isLocked === true;
+                        const isLayerVisible = layer.isVisible !== false;
+                        const layerName = layer.name?.trim() || `Layer ${li + 1}`;
+
+                        return (
+                          <div
+                            key={`canvas-layer-${layer.id}`}
+                            className={[
+                              "flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2",
+                              isActiveLayer
+                                ? "border-zinc-900 bg-zinc-900 text-white"
+                                : "border-border",
+                            ].join(" ")}
+                            onClick={() => {
+                              updateActiveTab({ activeLayerIndex: li });
+                              setShowCanvasDesignOverlay(true);
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => updateActiveTab({ activeLayerIndex: li })}
+                              className="truncate text-left text-xs font-medium"
+                              title={`Select ${layerName}`}
+                            >
+                              {layerName}
+                            </button>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleLayerVisibility(li);
+                                }}
+                                className="inline-flex h-6 w-6 items-center justify-center rounded border border-current/30"
+                                title={isLayerVisible ? "Hide layer" : "Show layer"}
+                              >
+                                {isLayerVisible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleLayerLock(li);
+                                }}
+                                className="inline-flex h-6 w-6 items-center justify-center rounded border border-current/30"
+                                title={isLayerLocked ? "Unlock layer" : "Lock layer"}
+                              >
+                                {isLayerLocked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  moveLayer(li, li - 1);
+                                }}
+                                disabled={li === 0}
+                                className="inline-flex h-6 w-6 items-center justify-center rounded border border-current/30 disabled:opacity-40"
+                                title="Move layer up"
+                              >
+                                <ChevronUp className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  moveLayer(li, li + 1);
+                                }}
+                                disabled={li === activeTab.layers.length - 1}
+                                className="inline-flex h-6 w-6 items-center justify-center rounded border border-current/30 disabled:opacity-40"
+                                title="Move layer down"
+                              >
+                                <ChevronDown className="h-3 w-3" />
+                              </button>
+                              {activeTab.layers.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    removeLayer(li);
+                                  }}
+                                  className="inline-flex h-6 w-6 items-center justify-center rounded border border-current/30"
+                                  title="Delete layer"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {canvasBottomTool === "templates" && (
+                  <div className="rounded-2xl border border-dashed border-border bg-background/70 p-4 text-sm text-muted-foreground">
+                    Template library is on hold. We can add template cards here once the final assets are available.
+                  </div>
+                )}
+
+                </div>
+              </div>
+            </section>
+          )}
         </main>
       </div>
     );
@@ -4995,7 +7116,9 @@ const Editor: React.FC = () => {
             <div className="flex items-center gap-1.5 min-w-0">
               <div
                 ref={tabBarScrollRef}
-                className="flex-1 min-w-0 overflow-x-auto overflow-y-hidden scrollbar-hide"
+                className="flex-1 min-w-0 cursor-grab overflow-x-auto overflow-y-hidden scrollbar-hide"
+                onMouseDown={handleHorizontalDragStart}
+                onClickCapture={handleHorizontalDragClickCapture}
               >
                 <div className="flex items-center gap-1 w-max pr-1">
                   {tabs.map((tab, index) => (
@@ -5192,12 +7315,16 @@ const Editor: React.FC = () => {
                       <div
                         key={layer.id}
                         className={[
-                          "group flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left text-[11px] font-medium transition-all",
+                          "group flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left text-[11px] font-medium transition-all",
                           isActiveLayer
                             ? "bg-violet-600 border-violet-600 text-white"
                             : "border-border text-foreground hover:border-violet-400 hover:text-foreground",
                           !isLayerVisible ? "opacity-60" : "",
                         ].join(" ")}
+                        onClick={() => {
+                          updateActiveTab({ activeLayerIndex: li });
+                          setShowCanvasDesignOverlay(true);
+                        }}
                       >
                         <button
                           type="button"
@@ -5611,33 +7738,35 @@ const Editor: React.FC = () => {
                           </div>
                         )}
 
-                        <div>
-                          <p className="px-3 pt-3 pb-2 text-xs font-semibold text-foreground">Popular fonts</p>
-                          <div className="divide-y divide-border">
-                            {popularFonts.map((font) => (
-                              <button
-                                key={`popular-${font.value}`}
-                                type="button"
-                                onClick={() => applyFontChoice(font.value)}
-                                className="w-full text-left px-3 py-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-800/50"
-                                title={`Select ${font.label}`}
-                              >
-                                <p
-                                  className="text-lg font-semibold text-foreground"
-                                  style={{ fontFamily: getFontStack(font.value) }}
+                        {popularFonts.length > 0 && (
+                          <div>
+                            <p className="px-3 pt-3 pb-2 text-xs font-semibold text-foreground">Popular fonts</p>
+                            <div className="divide-y divide-border">
+                              {popularFonts.map((font) => (
+                                <button
+                                  key={`popular-${font.value}`}
+                                  type="button"
+                                  onClick={() => applyFontChoice(font.value)}
+                                  className="w-full text-left px-3 py-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-800/50"
+                                  title={`Select ${font.label}`}
                                 >
-                                  {font.label}
-                                </p>
-                                <p
-                                  className="text-sm text-muted-foreground"
-                                  style={{ fontFamily: getFontStack(font.value) }}
-                                >
-                                  {fontPanelPreviewText}
-                                </p>
-                              </button>
-                            ))}
+                                  <p
+                                    className="text-lg font-semibold text-foreground"
+                                    style={{ fontFamily: getFontStack(font.value) }}
+                                  >
+                                    {font.label}
+                                  </p>
+                                  <p
+                                    className="text-sm text-muted-foreground"
+                                    style={{ fontFamily: getFontStack(font.value) }}
+                                  >
+                                    {fontPanelPreviewText}
+                                  </p>
+                                </button>
+                              ))}
+                            </div>
                           </div>
-                        </div>
+                        )}
 
                         {recentlyUsedFonts.length === 0 && popularFonts.length === 0 && (
                           <p className="px-3 py-4 text-xs text-muted-foreground">No fonts found for this filter.</p>
@@ -5753,10 +7882,12 @@ const Editor: React.FC = () => {
 
                       {activeLayer.textEffect === "shadow" && (
                         <div className="rounded-md border border-border px-2 py-1 space-y-1.5">
-                          <div>
-                            <label htmlFor="shadow-depth" className="block text-[9px] text-muted-foreground">
-                              Shadow depth: {activeLayer.shadowDepth.toFixed(1)}
-                            </label>
+                          <div
+                            className="flex cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-1"
+                            onWheel={handleHorizontalWheelScroll}
+                            onMouseDown={handleHorizontalDragStart}
+                            onClickCapture={handleHorizontalDragClickCapture}
+                          >
                             <input
                               id="shadow-depth"
                               type="range"
@@ -5769,10 +7900,12 @@ const Editor: React.FC = () => {
                               title="Shadow depth"
                             />
                           </div>
-                          <div>
-                            <label htmlFor="shadow-blur" className="block text-[9px] text-muted-foreground">
-                              Shadow blur: {activeLayer.shadowBlur.toFixed(1)}
-                            </label>
+                          <div
+                            className="flex cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-1"
+                            onWheel={handleHorizontalWheelScroll}
+                            onMouseDown={handleHorizontalDragStart}
+                            onClickCapture={handleHorizontalDragClickCapture}
+                          >
                             <input
                               id="shadow-blur"
                               type="range"
@@ -6128,7 +8261,7 @@ const Editor: React.FC = () => {
               className="w-full h-10 rounded-lg bg-zinc-900 dark:bg-white hover:bg-zinc-800 dark:hover:bg-zinc-100 text-white dark:text-zinc-900 text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed gap-2"
             >
               <ShoppingCart className="h-4 w-4" />
-              Continue to Checkout
+              Checkout
               <ChevronRight className="h-4 w-4" />
             </Button>
             {!isValid && (
@@ -6451,18 +8584,16 @@ const Editor: React.FC = () => {
                                         </p>
                                       </div>
                                       <div className="flex items-center gap-2">
-                                        {item.inStock === false && (
-                                          <span
-                                            className={[
-                                              "rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                                              isSelected
-                                                ? "bg-zinc-700 text-zinc-100 dark:bg-zinc-300 dark:text-zinc-900"
-                                                : "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300",
-                                            ].join(" ")}
-                                          >
-                                            Out of stock
-                                          </span>
-                                        )}
+                                        <span
+                                          className={[
+                                            "rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                                            isSelected
+                                              ? "bg-zinc-700 text-zinc-100 dark:bg-zinc-300 dark:text-zinc-900"
+                                              : "bg-black text-white dark:bg-white dark:text-zinc-900",
+                                          ].join(" ")}
+                                        >
+                                          Customize
+                                        </span>
                                         {isSelected && <Check className="h-3.5 w-3.5" />}
                                       </div>
                                     </div>
@@ -6566,9 +8697,7 @@ const Editor: React.FC = () => {
                     knifeOrientation={activeTab.knifeOrientation}
                     layers={visibleLayers}
                     activeLayerIndex={activeVisibleLayerIndex}
-                    hideZoneBorders={visibleLayers.some(
-                      (l) => l.hasOwnDesign && !!l.designImagePreview,
-                    )}
+                    hideZoneBorders={false}
                     onImageTransformChange={handleImageTransformChange}
                     onLayerSelect={(idx) => {
                       const selected = visibleLayers[idx];
@@ -6584,6 +8713,7 @@ const Editor: React.FC = () => {
                 )}
               </div>
             </div>
+
           </main>
         </section>
       </div>
