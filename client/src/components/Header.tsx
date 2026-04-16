@@ -536,7 +536,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
               </button>
 
               <div
-                className={`absolute left-0 top-full z-40 w-screen bg-white shadow-[0_20px_40px_rgba(15,23,42,0.12)] transition-all duration-300 ${
+                className={`absolute left-0 top-full z-40 w-screen bg-background/80 backdrop-blur-md shadow-[0_20px_40px_rgba(15,23,42,0.12)] transition-all duration-300 dark:shadow-[0_20px_40px_rgba(0,0,0,0.45)] ${
                   itemsDropdownOpen
                     ? "pointer-events-auto translate-y-0 opacity-100"
                     : "pointer-events-none -translate-y-1 opacity-0"
@@ -545,26 +545,26 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                 onMouseLeave={scheduleItemsDropdownClose}
               >
                 <div className="mx-auto w-full max-w-7xl px-4 md:px-10 py-5">
-                  <div className="rounded-lg bg-white p-6 text-slate-900">
+                  <div className="rounded-lg border border-border bg-background/80 backdrop-blur-md p-6 text-foreground">
                     <div className="grid grid-cols-4 gap-8">
-                      <div className="border-r border-slate-200 pr-6">
+                      <div className="border-r border-border pr-6">
                         <p className="text-lg font-semibold tracking-tight">New & Trending</p>
                         <div className="mt-4 space-y-2.5">
                           <Link
                             to="/category/all?sort=popular"
-                            className="block text-slate-600 transition-colors hover:text-slate-900"
+                            className="block text-muted-foreground transition-colors hover:text-foreground"
                           >
                             Most Popular
                           </Link>
                           <Link
                             to="/category/all?sort=newest"
-                            className="block text-slate-600 transition-colors hover:text-slate-900"
+                            className="block text-muted-foreground transition-colors hover:text-foreground"
                           >
                             New Arrivals
                           </Link>
                           <Link
                             to="/category/all"
-                            className="block text-slate-600 transition-colors hover:text-slate-900"
+                            className="block text-muted-foreground transition-colors hover:text-foreground"
                           >
                             All Products
                           </Link>
@@ -582,7 +582,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                                 className={`flex items-center gap-2.5 transition-colors ${
                                   activeNav === cat.slug
                                     ? "text-primary"
-                                    : "text-slate-600 hover:text-slate-900"
+                                    : "text-muted-foreground hover:text-foreground"
                                 }`}
                               >
                                 <img

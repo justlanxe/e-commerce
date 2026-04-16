@@ -88,6 +88,17 @@ body {
   }
 }
 
+@keyframes slideInDown {
+  from {
+    opacity: 0;
+    transform: translateY(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @keyframes slideInLeft {
   from {
     opacity: 0;
@@ -137,6 +148,10 @@ body {
 
 .animate-slideInUp {
   animation: slideInUp 0.6s ease-out;
+}
+
+.animate-slideInDown {
+  animation: slideInDown 0.6s ease-out;
 }
 
 .animate-slideInLeft {
@@ -382,5 +397,20 @@ body {
     width: 100% !important;
     height: auto !important;
     background: hsl(var(--background)) !important;
+  }
+
+  body.design-own-print-blocked > * {
+    display: none !important;
+  }
+
+  body.design-own-print-blocked::before {
+    content: "Printing is disabled for this design page.";
+    display: block;
+    margin: 24mm auto;
+    max-width: 640px;
+    text-align: center;
+    font-size: 18px;
+    font-weight: 600;
+    color: #111827;
   }
 }

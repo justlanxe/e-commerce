@@ -1984,7 +1984,9 @@ export const apiService = {
       is_draft?: boolean;
       is_public?: boolean;
     }): Promise<any> => {
-      const response = await api.post("/designs/", data);
+      const response = await api.post("/designs/", data, {
+        timeout: 60000,
+      });
       return response.data;
     },
 
