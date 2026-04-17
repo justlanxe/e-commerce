@@ -33,6 +33,7 @@ import type { Product } from "../services/api";
 
 interface HeaderProps {
   activeNav?: string;
+  onNavigateAttempt?: (targetPath: string, proceed: () => void) => void;
 }
 
 const getOrderNotificationKeys = (uid: string) => ({
@@ -60,7 +61,7 @@ const buildOrderSignature = (
     .sort()
     .join("|");
 
-const Header: React.FC<HeaderProps> = ({ activeNav }) => {
+const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
   const {
     cartItems,
     selectedCartItemIds,
@@ -248,6 +249,30 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     setIsDark(!isDark);
   };
 
+  const runNavigationAction = (targetPath: string, action: () => void) => {
+    if (onNavigateAttempt) {
+      onNavigateAttempt(targetPath, action);
+      return;
+    }
+    action();
+  };
+
+  const guardedNavigate = (targetPath: string) => {
+    runNavigationAction(targetPath, () => navigate(targetPath));
+  };
+
+  const handleGuardedLinkClick = (
+    event: React.MouseEvent<HTMLAnchorElement>,
+    targetPath: string,
+    beforeNavigate?: () => void,
+  ) => {
+    event.preventDefault();
+    runNavigationAction(targetPath, () => {
+      beforeNavigate?.();
+      navigate(targetPath);
+    });
+  };
+
   const openItemsDropdown = () => {
     if (itemsDropdownCloseTimeoutRef.current !== null) {
       window.clearTimeout(itemsDropdownCloseTimeoutRef.current);
@@ -306,7 +331,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     navigate(product.slug ? `/product/${product.slug}` : `/search?q=${encodeURIComponent(product.name)}`);
   };
 
-  const handleLogout = async () => {
+  const performLogout = async () => {
     try {
       await signOut();
       setUserMenuOpen(false);
@@ -315,6 +340,12 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     } catch {
       addToast("Failed to logout", "error");
     }
+  };
+
+  const handleLogout = () => {
+    runNavigationAction("/logout", () => {
+      void performLogout();
+    });
   };
 
   const handleVerifyEmail = async () => {
@@ -504,7 +535,14 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
       <div className="px-4 md:px-10 py-3 flex items-center justify-between max-w-7xl mx-auto w-full">
         <div className="flex items-center gap-8">
           {/* Logo */}
-          <Link to="/" className="flex items-center gap-2 md:gap-4 shrink-0">
+          <Link
+            to="/"
+            className="flex items-center gap-2 md:gap-4 shrink-0"
+            onClick={(event) => {
+              event.preventDefault();
+              guardedNavigate("/");
+            }}
+          >
             <img
               src={boatLogo}
               alt="KST Merchandising logo"
@@ -553,18 +591,27 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                           <Link
                             to="/category/all?sort=popular"
                             className="block text-muted-foreground transition-colors hover:text-foreground"
+                            onClick={(event) =>
+                              handleGuardedLinkClick(event, "/category/all?sort=popular")
+                            }
                           >
                             Most Popular
                           </Link>
                           <Link
                             to="/category/all?sort=newest"
                             className="block text-muted-foreground transition-colors hover:text-foreground"
+                            onClick={(event) =>
+                              handleGuardedLinkClick(event, "/category/all?sort=newest")
+                            }
                           >
                             New Arrivals
                           </Link>
                           <Link
                             to="/category/all"
                             className="block text-muted-foreground transition-colors hover:text-foreground"
+                            onClick={(event) =>
+                              handleGuardedLinkClick(event, "/category/all")
+                            }
                           >
                             All Products
                           </Link>
@@ -584,6 +631,9 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                                     ? "text-primary"
                                     : "text-muted-foreground hover:text-foreground"
                                 }`}
+                                onClick={(event) =>
+                                  handleGuardedLinkClick(event, `/category/${cat.slug}`)
+                                }
                               >
                                 <img
                                   src={getCategoryIcon(cat)}
@@ -606,6 +656,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
             <Link
               to="/design"
               className="text-sm font-medium text-foreground hover:text-primary transition-colors"
+              onClick={(event) => handleGuardedLinkClick(event, "/design")}
             >
               Design Your Own
             </Link>
@@ -709,6 +760,10 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
             className="relative flex items-center justify-center size-10 rounded-full bg-card hover:bg-accent transition-all hover:scale-105"
             aria-label={`View wishlist (${wishlistItems.length} items)`}
             title={`${wishlistItems.length} items in wishlist`}
+            onClick={(event) => {
+              event.preventDefault();
+              guardedNavigate("/wishlist");
+            }}
           >
             <Heart className="size-5" />
             {wishlistItems.length > 0 && (
@@ -744,7 +799,13 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                     <Link
                       to="/dashboard"
                       className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-muted transition-colors"
-                      onClick={() => setUserMenuOpen(false)}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        runNavigationAction("/dashboard", () => {
+                          setUserMenuOpen(false);
+                          navigate("/dashboard");
+                        });
+                      }}
                     >
                       <User className="size-4" />
                       <span className="text-sm font-medium">Dashboard</span>
@@ -764,7 +825,13 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                     <Link
                       to="/admin"
                       className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-muted transition-colors"
-                      onClick={() => setUserMenuOpen(false)}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        runNavigationAction("/admin", () => {
+                          setUserMenuOpen(false);
+                          navigate("/admin");
+                        });
+                      }}
                     >
                       <Shield className="size-4" />
                       <span className="text-sm font-medium">Admin Panel</span>
@@ -880,6 +947,11 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                   key={category.slug}
                   to={`/category/${category.slug}`}
                   className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
+                  onClick={(event) =>
+                    handleGuardedLinkClick(event, `/category/${category.slug}`, () => {
+                      setMobileMenuOpen(false);
+                    })
+                  }
                 >
                   {category.name}
                 </Link>
@@ -887,12 +959,22 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
               <Link
                 to="/category/all"
                 className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
+                onClick={(event) =>
+                  handleGuardedLinkClick(event, "/category/all", () => {
+                    setMobileMenuOpen(false);
+                  })
+                }
               >
                 All Products
               </Link>
               <Link
                 to="/design"
                 className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
+                onClick={(event) =>
+                  handleGuardedLinkClick(event, "/design", () => {
+                    setMobileMenuOpen(false);
+                  })
+                }
               >
                 Design Your Own
               </Link>
@@ -909,6 +991,13 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                   <Link
                     to="/dashboard"
                     className="relative flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-card border border-border text-sm font-medium hover:bg-primary/10 transition-colors"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      runNavigationAction("/dashboard", () => {
+                        setMobileMenuOpen(false);
+                        navigate("/dashboard");
+                      });
+                    }}
                   >
                     <User className="size-4" />
                     Dashboard
@@ -928,6 +1017,13 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                   <Link
                     to="/admin"
                     className="flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-card border border-border text-sm font-medium hover:bg-primary/10 transition-colors"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      runNavigationAction("/admin", () => {
+                        setMobileMenuOpen(false);
+                        navigate("/admin");
+                      });
+                    }}
                   >
                     <Shield className="size-4" />
                     Admin
