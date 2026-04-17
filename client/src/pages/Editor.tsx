@@ -388,6 +388,35 @@ const fileToDataUrl = (file: File): Promise<string> =>
     reader.readAsDataURL(file);
   });
 
+const isPersistableImageUrl = (value: string): boolean => {
+  const normalized = value.trim().toLowerCase();
+  return (
+    normalized.startsWith("data:") ||
+    normalized.startsWith("http://") ||
+    normalized.startsWith("https://") ||
+    normalized.startsWith("/")
+  );
+};
+
+const resolveLayerImageForSave = async (
+  layer: DesignLayer,
+): Promise<string | null> => {
+  if (!layer.hasOwnDesign) {
+    return null;
+  }
+
+  if (layer.designImageFile) {
+    return fileToDataUrl(layer.designImageFile);
+  }
+
+  const preview = (layer.designImagePreview || "").trim();
+  if (!preview || preview.startsWith("blob:")) {
+    return null;
+  }
+
+  return isPersistableImageUrl(preview) ? preview : null;
+};
+
 const dataUrlToFile = (dataUrl: string, fallbackName: string): File | null => {
   try {
     const [meta, base64] = dataUrl.split(",", 2);
@@ -1029,7 +1058,6 @@ const getDefaultTextYOffset = (
   return 30;
 };
 
-const SECOND_LINE_VERTICAL_OFFSET = 14;
 const FONT_COMBINATION_LINE_GAP = 6;
 
 const POPULAR_FONT_VALUES = [
@@ -1058,13 +1086,13 @@ const EDITOR_TOOL_ITEMS: Array<{
 ];
 
 const CANVAS_BOTTOM_TOOLS: Array<{ id: CanvasBottomTool; label: string }> = [
+  { id: "font-combinations", label: "Font Combinations" },
+  { id: "text", label: "Fonts" },
   { id: "placement", label: "Text Placement" },
-  { id: "text", label: "Text" },
-  { id: "font-combinations", label: "Font Combination" },
   { id: "elements", label: "Elements" },
-  { id: "uploads", label: "Uploads" },
-  { id: "layers", label: "Layers" },
+  { id: "uploads", label: "Upload Image" },
   { id: "templates", label: "Templates" },
+  { id: "layers", label: "Layers" },
 ];
 
 const CANVAS_NORMAL_FONT_STYLES: Array<{ label: string; stack: string }> = [
@@ -1090,6 +1118,7 @@ const SIDEBAR_WIDTH_CLASSES = [
 ] as const;
 
 const EDITOR_LOCAL_DRAFT_STORAGE_PREFIX = "editor-local-draft-v1";
+const EDITOR_UPLOADED_FONTS_STORAGE_PREFIX = "editor-uploaded-fonts-v1";
 const ENABLE_EDITOR_LOCAL_DRAFT_RESTORE = false;
 const EDITOR_HISTORY_LIMIT = 80;
 const EDITOR_HISTORY_GROUP_WINDOW_MS = 1200;
@@ -1439,6 +1468,285 @@ const getFontStack = (fontValue: string): string => {
   return `"${escapedFont}", Inter, system-ui, sans-serif`;
 };
 
+const PREVIEW_CANVAS_WIDTH = 800;
+const PREVIEW_CANVAS_HEIGHT = 660;
+
+const loadCanvasImage = (src: string): Promise<HTMLImageElement> =>
+  new Promise((resolve, reject) => {
+    const img = new Image();
+
+    if (!src.startsWith("data:") && !src.startsWith("blob:")) {
+      img.crossOrigin = "anonymous";
+    }
+
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Failed to load preview image"));
+    img.src = src;
+  });
+
+const getPreviewImageLayout = (
+  productType: WoodProductType,
+  knifeOrientation: KnifeOrientation,
+) => {
+  switch (productType) {
+    case "chopping-board":
+      return { x: 10, y: 0, width: 780, height: 640, rotate: 0 };
+    case "knife-handle":
+      if (knifeOrientation === "horizontal") {
+        return { x: 200, y: -30, width: 400, height: 720, rotate: 90 };
+      }
+      return { x: 200, y: -30, width: 400, height: 720, rotate: 0 };
+    case "mug-lid":
+      return { x: 150, y: 30, width: 500, height: 600, rotate: 0 };
+  }
+};
+
+const getContainedPreviewBounds = (
+  image: HTMLImageElement,
+  layout: { x: number; y: number; width: number; height: number; rotate: number },
+) => {
+  const fallback = {
+    x: layout.x,
+    y: layout.y,
+    width: layout.width,
+    height: layout.height,
+  };
+
+  if (layout.rotate !== 0) {
+    return fallback;
+  }
+
+  const boxRatio = layout.width / layout.height;
+  const imageRatio = image.width / image.height;
+  if (!Number.isFinite(boxRatio) || !Number.isFinite(imageRatio) || imageRatio <= 0) {
+    return fallback;
+  }
+
+  if (imageRatio > boxRatio) {
+    const fittedHeight = layout.width / imageRatio;
+    return {
+      x: layout.x,
+      y: layout.y + (layout.height - fittedHeight) / 2,
+      width: layout.width,
+      height: fittedHeight,
+    };
+  }
+
+  const fittedWidth = layout.height * imageRatio;
+  return {
+    x: layout.x + (layout.width - fittedWidth) / 2,
+    y: layout.y,
+    width: fittedWidth,
+    height: layout.height,
+  };
+};
+
+const resolveLayerPreviewSource = async (layer: DesignLayer): Promise<string | null> => {
+  if (!layer.hasOwnDesign) {
+    return null;
+  }
+
+  if (layer.designImageFile) {
+    return fileToDataUrl(layer.designImageFile);
+  }
+
+  const preview = (layer.designImagePreview || "").trim();
+  return preview.length > 0 ? preview : null;
+};
+
+const generateDesignPreviewDataUrl = async (
+  tab: DesignTab,
+  productImageUrl?: string,
+): Promise<string> => {
+  const canvas = document.createElement("canvas");
+  canvas.width = PREVIEW_CANVAS_WIDTH;
+  canvas.height = PREVIEW_CANVAS_HEIGHT;
+
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    return "";
+  }
+
+  ctx.fillStyle = "#eef2f7";
+  ctx.fillRect(0, 0, PREVIEW_CANVAS_WIDTH, PREVIEW_CANVAS_HEIGHT);
+
+  const previewLayout = getPreviewImageLayout(tab.productType, tab.knifeOrientation);
+  let containedBounds = {
+    x: previewLayout.x,
+    y: previewLayout.y,
+    width: previewLayout.width,
+    height: previewLayout.height,
+  };
+
+  if (productImageUrl) {
+    try {
+      const productImage = await loadCanvasImage(productImageUrl);
+
+      if (previewLayout.rotate !== 0) {
+        ctx.save();
+        ctx.translate(
+          previewLayout.x + previewLayout.width / 2,
+          previewLayout.y + previewLayout.height / 2,
+        );
+        ctx.rotate((previewLayout.rotate * Math.PI) / 180);
+        ctx.drawImage(
+          productImage,
+          -previewLayout.width / 2,
+          -previewLayout.height / 2,
+          previewLayout.width,
+          previewLayout.height,
+        );
+        ctx.restore();
+      } else {
+        containedBounds = getContainedPreviewBounds(productImage, previewLayout);
+        ctx.drawImage(
+          productImage,
+          containedBounds.x,
+          containedBounds.y,
+          containedBounds.width,
+          containedBounds.height,
+        );
+      }
+    } catch {
+      // Keep neutral fallback background when product image cannot be loaded.
+    }
+  }
+
+  const basePositions = getProductPositions(tab.productType, tab.knifeOrientation);
+  const positionedAnchors =
+    productImageUrl && tab.productType !== "knife-handle"
+      ? basePositions.map((position) => {
+          const ratio = IMAGE_LAYOUT_ANCHOR_RATIOS[tab.productType][position.id];
+          if (!ratio) {
+            return position;
+          }
+
+          return {
+            ...position,
+            svgX: containedBounds.x + containedBounds.width * ratio.x,
+            svgY: containedBounds.y + containedBounds.height * ratio.y,
+          };
+        })
+      : basePositions;
+
+  for (const layer of tab.layers) {
+    if (!layer.hasOwnDesign) continue;
+
+    const previewSource = await resolveLayerPreviewSource(layer);
+    if (!previewSource) continue;
+
+    const anchor =
+      positionedAnchors.find((position) => position.id === layer.designPosition) ??
+      positionedAnchors[0];
+    const transform =
+      layer.designImageTransform ??
+      getDefaultTransform(tab.productType, layer.designPosition, tab.knifeOrientation);
+    const centerX = transform.x || anchor.svgX;
+    const centerY = transform.y || anchor.svgY;
+
+    try {
+      const designImage = await loadCanvasImage(previewSource);
+      ctx.save();
+      ctx.translate(centerX, centerY);
+      ctx.rotate((transform.rotation * Math.PI) / 180);
+      ctx.drawImage(
+        designImage,
+        -transform.width / 2,
+        -transform.height / 2,
+        transform.width,
+        transform.height,
+      );
+      ctx.restore();
+    } catch {
+      // Skip invalid layer image and keep rendering other layers.
+    }
+  }
+
+  const stackOffsets = new Map<string, number>();
+  const groupedLayerIdsByPosition = new Map<DesignPosition, string[]>();
+
+  tab.layers.forEach((layer) => {
+    if (!layer.text.trim()) return;
+    if (layer.textPosition) return;
+
+    const group = groupedLayerIdsByPosition.get(layer.designPosition) ?? [];
+    group.push(layer.id);
+    groupedLayerIdsByPosition.set(layer.designPosition, group);
+  });
+
+  groupedLayerIdsByPosition.forEach((layerIds) => {
+    if (layerIds.length <= 1) {
+      layerIds.forEach((id) => stackOffsets.set(id, 0));
+      return;
+    }
+
+    if (layerIds.length === 2) {
+      const [topId, bottomId] = layerIds;
+      const topLayer = tab.layers.find((layer) => layer.id === topId);
+      const bottomLayer = tab.layers.find((layer) => layer.id === bottomId);
+
+      if (topLayer && bottomLayer) {
+        stackOffsets.set(
+          topId,
+          -(bottomLayer.fontSize / 2 + FONT_COMBINATION_LINE_GAP / 2),
+        );
+        stackOffsets.set(
+          bottomId,
+          topLayer.fontSize / 2 + FONT_COMBINATION_LINE_GAP / 2,
+        );
+        return;
+      }
+    }
+
+    layerIds.forEach((id, stackIndex) => {
+      stackOffsets.set(id, (stackIndex - (layerIds.length - 1) / 2) * 18);
+    });
+  });
+
+  for (const layer of tab.layers) {
+    const textValue = layer.text.trim();
+    if (!textValue) continue;
+
+    const anchor =
+      positionedAnchors.find((position) => position.id === layer.designPosition) ??
+      positionedAnchors[0];
+    const hasImage = Boolean(layer.hasOwnDesign && layer.designImagePreview);
+    const baseY = anchor.svgY + getDefaultTextYOffset(tab.productType, hasImage);
+    const stackOffset = layer.textPosition ? 0 : stackOffsets.get(layer.id) ?? 0;
+    const x = layer.textPosition?.x ?? anchor.svgX;
+    const y = layer.textPosition?.y ?? baseY + stackOffset;
+
+    ctx.save();
+    ctx.font = `${layer.fontStyle} ${layer.fontWeight} ${Math.max(10, Math.min(120, layer.fontSize))}px ${getFontStack(layer.font)}`;
+    ctx.textBaseline = "middle";
+    ctx.textAlign =
+      layer.textAlign === "left"
+        ? "right"
+        : layer.textAlign === "right"
+          ? "left"
+          : "center";
+
+    if (layer.textEffect === "shadow") {
+      ctx.shadowColor = "rgba(0,0,0,0.45)";
+      ctx.shadowBlur = Math.max(0, layer.shadowBlur);
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = Math.max(0, layer.shadowDepth);
+    }
+
+    if (layer.textEffect === "outline") {
+      ctx.strokeStyle = "rgba(17,24,39,0.85)";
+      ctx.lineWidth = Math.max(0.4, layer.outlineWidth);
+      ctx.strokeText(textValue, x, y);
+    }
+
+    ctx.fillStyle = layer.textColor || "#ffffff";
+    ctx.fillText(textValue, x, y);
+    ctx.restore();
+  }
+
+  return canvas.toDataURL("image/jpeg", 0.9);
+};
+
 const PRODUCT_SHAPES: Record<WoodProductType, ProductShapeConfig> = {
   "chopping-board": {
     id: "chopping-board",
@@ -1605,6 +1913,20 @@ interface WoodProductPreviewProps {
   onPlacementSecondaryInputChange?: (value: string) => void;
   onPlacementSecondaryInputRemove?: () => void;
   onPlacementInputSubmit?: () => void;
+  showPlacementTextControls?: boolean;
+  placementStyleFontSizeInput?: string;
+  placementStyleColor?: string;
+  placementStyleFontWeight?: "400" | "500" | "600" | "700";
+  placementStyleFontStyle?: "normal" | "italic";
+  placementStyleTextDecoration?: "none" | "underline";
+  onPlacementStyleFontSizeInputChange?: (value: string) => void;
+  onPlacementStyleFontSizeCommit?: () => void;
+  onPlacementStyleFontSizeDecrement?: () => void;
+  onPlacementStyleFontSizeIncrement?: () => void;
+  onPlacementStyleColorChange?: (value: string) => void;
+  onPlacementStyleToggleBold?: () => void;
+  onPlacementStyleToggleItalic?: () => void;
+  onPlacementStyleToggleUnderline?: () => void;
   onDeleteActiveDesign?: () => void;
   onCanvasPointerDown?: () => void;
   onPlacementZoneSelect?: (position: DesignPosition) => void;
@@ -1639,6 +1961,20 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
   onPlacementSecondaryInputChange,
   onPlacementSecondaryInputRemove,
   onPlacementInputSubmit,
+  showPlacementTextControls = false,
+  placementStyleFontSizeInput = "16",
+  placementStyleColor = "#ffffff",
+  placementStyleFontWeight = "600",
+  placementStyleFontStyle = "normal",
+  placementStyleTextDecoration = "none",
+  onPlacementStyleFontSizeInputChange,
+  onPlacementStyleFontSizeCommit,
+  onPlacementStyleFontSizeDecrement,
+  onPlacementStyleFontSizeIncrement,
+  onPlacementStyleColorChange,
+  onPlacementStyleToggleBold,
+  onPlacementStyleToggleItalic,
+  onPlacementStyleToggleUnderline,
   onDeleteActiveDesign,
   onCanvasPointerDown,
   onPlacementZoneSelect,
@@ -1877,7 +2213,8 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
     if (!selectedPosition) return null;
 
     const bubbleWidth = 292;
-    const bubbleHeight = showPlacementSecondaryInput ? 122 : 74;
+    const baseBubbleHeight = showPlacementSecondaryInput ? 122 : 74;
+    const bubbleHeight = baseBubbleHeight + (showPlacementTextControls ? 56 : 0);
     const side: "left" | "right" =
       selectedPosition.id === "lower-left" ? "left" : "right";
     const connectorGapByPosition: Partial<Record<DesignPosition, number>> = {
@@ -1924,7 +2261,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
       lineEndX,
       lineEndY,
     };
-  }, [activeGuidePosition, positions, showPlacementSecondaryInput]);
+  }, [activeGuidePosition, positions, showPlacementSecondaryInput, showPlacementTextControls]);
 
   const renderShape = () => {
     if (!productImageUrl) {
@@ -2845,6 +3182,100 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                       </span>
                     </button>
                   )}
+
+                  {showPlacementTextControls && (
+                    <div className="pt-1">
+                      <div className="flex items-center gap-1 overflow-x-auto scrollbar-hide">
+                        <div className="flex items-center gap-1 rounded-xl border border-zinc-300 bg-zinc-50 px-1">
+                          <button
+                            type="button"
+                            onClick={onPlacementStyleFontSizeDecrement}
+                            className="h-7 w-6 rounded-lg text-sm text-zinc-700 hover:bg-zinc-200"
+                            title="Decrease size"
+                          >
+                            -
+                          </button>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={placementStyleFontSizeInput}
+                            onChange={(e) => onPlacementStyleFontSizeInputChange?.(e.target.value)}
+                            onBlur={onPlacementStyleFontSizeCommit}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                onPlacementStyleFontSizeCommit?.();
+                              }
+                            }}
+                            className="h-7 w-10 border-x border-zinc-300 bg-transparent px-1 text-center text-xs [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                            title="Font size"
+                          />
+                          <button
+                            type="button"
+                            onClick={onPlacementStyleFontSizeIncrement}
+                            className="h-7 w-6 rounded-lg text-sm text-zinc-700 hover:bg-zinc-200"
+                            title="Increase size"
+                          >
+                            +
+                          </button>
+                        </div>
+
+                        <label
+                          className="relative h-7 w-8 rounded-xl border border-zinc-300 bg-zinc-50 text-zinc-800 hover:bg-zinc-100 flex items-center justify-center cursor-pointer"
+                          title="Text color"
+                        >
+                          <Palette className="h-3.5 w-3.5" />
+                          <input
+                            type="color"
+                            value={placementStyleColor}
+                            onChange={(e) => onPlacementStyleColorChange?.(e.target.value)}
+                            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                            title="Choose text color"
+                          />
+                        </label>
+
+                        <button
+                          type="button"
+                          onClick={onPlacementStyleToggleBold}
+                          className={[
+                            "h-7 w-7 rounded-xl border transition-colors flex items-center justify-center",
+                            placementStyleFontWeight === "700"
+                              ? "border-zinc-900 bg-zinc-900 text-white"
+                              : "border-zinc-300 text-zinc-700 hover:bg-zinc-100",
+                          ].join(" ")}
+                          title="Bold"
+                        >
+                          <Bold className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onPlacementStyleToggleItalic}
+                          className={[
+                            "h-7 w-7 rounded-xl border transition-colors flex items-center justify-center",
+                            placementStyleFontStyle === "italic"
+                              ? "border-zinc-900 bg-zinc-900 text-white"
+                              : "border-zinc-300 text-zinc-700 hover:bg-zinc-100",
+                          ].join(" ")}
+                          title="Italic"
+                        >
+                          <Italic className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onPlacementStyleToggleUnderline}
+                          className={[
+                            "h-7 w-7 rounded-xl border transition-colors flex items-center justify-center",
+                            placementStyleTextDecoration === "underline"
+                              ? "border-zinc-900 bg-zinc-900 text-white"
+                              : "border-zinc-300 text-zinc-700 hover:bg-zinc-100",
+                          ].join(" ")}
+                          title="Underline"
+                        >
+                          <Underline className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -2928,6 +3359,7 @@ const Editor: React.FC = () => {
   const { addToCart, cartItems } = useCart();
   const [quantity, setQuantity] = useState(1);
   const [fontSearch, setFontSearch] = useState("");
+  const [canvasTextFontFilter, setCanvasTextFontFilter] = useState<"all" | "downloaded">("all");
   const [recentFontValues, setRecentFontValues] = useState<string[]>([]);
   const [uploadedFonts, setUploadedFonts] = useState<UploadedFontItem[]>([]);
   const [hasHydratedAccountFonts, setHasHydratedAccountFonts] = useState(false);
@@ -2942,16 +3374,17 @@ const Editor: React.FC = () => {
     return `${EDITOR_LOCAL_DRAFT_STORAGE_PREFIX}:${owner}:${categorySeed}`;
   }, [productCategory, selectedProductCategory, user?.uid]);
 
+  const uploadedFontsStorageKey = useMemo(
+    () => (user?.uid ? `${EDITOR_UPLOADED_FONTS_STORAGE_PREFIX}:${user.uid}` : null),
+    [user?.uid],
+  );
+
   const availableEditorProducts = useMemo(() => editorProducts, [editorProducts]);
   const hasAvailableEditorProducts = availableEditorProducts.length > 0;
 
   // Best-effort capture deterrents for the Design Your Own page.
   useEffect(() => {
     document.body.classList.add("design-own-print-blocked");
-
-    const handleContextMenu = (event: MouseEvent) => {
-      event.preventDefault();
-    };
 
     const handleCopy = (event: ClipboardEvent) => {
       event.preventDefault();
@@ -2968,13 +3401,11 @@ const Editor: React.FC = () => {
       }
     };
 
-    document.addEventListener("contextmenu", handleContextMenu);
     document.addEventListener("copy", handleCopy);
     document.addEventListener("cut", handleCopy);
     document.addEventListener("keydown", handleKeyDown);
 
     return () => {
-      document.removeEventListener("contextmenu", handleContextMenu);
       document.removeEventListener("copy", handleCopy);
       document.removeEventListener("cut", handleCopy);
       document.removeEventListener("keydown", handleKeyDown);
@@ -3546,6 +3977,56 @@ const Editor: React.FC = () => {
     (placementInputTextValue.trim().length > 0 && !placementInputLocked) ||
     (showPlacementSecondaryInput && !placementSecondaryInputLocked);
 
+  const hasPlacementInputText =
+    placementInputTextValue.trim().length > 0 ||
+    placementSecondaryInputValue.trim().length > 0;
+
+  const placementControlLayerIndex =
+    placementInputLayerIndex ?? activeTab.activeLayerIndex;
+  const placementControlLayer =
+    activeTab.layers[placementControlLayerIndex] ?? activeLayer;
+
+  const updatePlacementControlLayer = useCallback(
+    (updates: Partial<DesignLayer>) => {
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+
+          const layer = tab.layers[placementControlLayerIndex];
+          if (!layer || layer.isLocked) return tab;
+
+          const nextLayers = tab.layers.map((item, li) =>
+            li === placementControlLayerIndex ? { ...item, ...updates } : item,
+          );
+
+          return {
+            ...tab,
+            layers: nextLayers,
+          };
+        }),
+      );
+    },
+    [activeTabIndex, placementControlLayerIndex],
+  );
+
+  const commitPlacementFontSizeInput = useCallback(() => {
+    const parsed = Number(fontSizeInput);
+    const next = Number.isFinite(parsed)
+      ? Math.max(10, Math.min(64, Math.round(parsed)))
+      : placementControlLayer.fontSize;
+
+    updatePlacementControlLayer({ fontSize: next });
+    setFontSizeInput(String(next));
+  }, [fontSizeInput, placementControlLayer.fontSize, updatePlacementControlLayer]);
+
+  useEffect(() => {
+    if (canvasBottomTool !== "placement") {
+      return;
+    }
+
+    setFontSizeInput(String(placementControlLayer.fontSize));
+  }, [canvasBottomTool, placementControlLayer.fontSize, placementControlLayer.id]);
+
   const recentHistoryEntries = useMemo(
     () => historyPast.map((entry, index) => ({ entry, index })).reverse().slice(0, 25),
     [historyPast],
@@ -3635,9 +4116,9 @@ const Editor: React.FC = () => {
 
   useEffect(() => {
     if (editorStage !== "canvas") return;
-    setCanvasPlacementSelection(null);
+    setCanvasPlacementSelection("center");
     setIsCanvasPreviewOpen(false);
-    setCanvasBottomTool("placement");
+    setCanvasBottomTool("font-combinations");
     setShowCanvasDesignOverlay(true);
     setCanvasElementSearch("");
     setCanvasLayerSearch("");
@@ -3682,6 +4163,31 @@ const Editor: React.FC = () => {
       !query ? true : font.name.toLowerCase().includes(query),
     );
   }, [fontSearch, uploadedFonts]);
+
+  const canvasTextStyleFonts = useMemo(() => {
+    const query = fontSearch.trim().toLowerCase();
+    const uploadedFontCards = uploadedFonts.map((font) => ({
+      label: font.name,
+      stack: getFontStack(font.name),
+    }));
+
+    const sourceFonts =
+      canvasTextFontFilter === "downloaded"
+        ? uploadedFontCards
+        : [...uploadedFontCards, ...CANVAS_NORMAL_FONT_STYLES];
+
+    const seen = new Set<string>();
+    const unique = sourceFonts.filter((font) => {
+      const key = font.label.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+
+    if (!query) return unique;
+
+    return unique.filter((font) => font.label.toLowerCase().includes(query));
+  }, [canvasTextFontFilter, fontSearch, uploadedFonts]);
 
   const uploadedFontPreviewPrimaryText = useMemo(() => {
     const current = activeLayer?.text?.trim() || "";
@@ -3748,6 +4254,45 @@ const Editor: React.FC = () => {
       return haystack.includes(query);
     });
   }, [activeTab.productType, fontSearch]);
+
+  const usedFontsByPlacement = useMemo(() => {
+    const byPlacement = new Map<DesignPosition, Set<string>>();
+
+    activeTab.layers.forEach((layer) => {
+      if (layer.hasOwnDesign || layer.text.trim().length === 0) {
+        return;
+      }
+
+      const atPlacement = byPlacement.get(layer.designPosition) ?? new Set<string>();
+      atPlacement.add(layer.font);
+      byPlacement.set(layer.designPosition, atPlacement);
+    });
+
+    return byPlacement;
+  }, [activeTab.layers]);
+
+  const usedFontValues = useMemo(() => {
+    const used = new Set<string>();
+    usedFontsByPlacement.forEach((fontsAtPlacement) => {
+      fontsAtPlacement.forEach((font) => used.add(font));
+    });
+    return used;
+  }, [usedFontsByPlacement]);
+
+  const isFontCombinationUsed = useCallback(
+    (combo: FontCombination): boolean => {
+      for (const fontsAtPlacement of usedFontsByPlacement.values()) {
+        if (
+          fontsAtPlacement.has(combo.headline.font) &&
+          fontsAtPlacement.has(combo.subline.font)
+        ) {
+          return true;
+        }
+      }
+      return false;
+    },
+    [usedFontsByPlacement],
+  );
 
   const filteredElementPresets = useMemo(
     () => ELEMENT_PRESETS.filter((item) => item.category === selectedElementCategory),
@@ -4042,6 +4587,13 @@ const Editor: React.FC = () => {
 
   const companionTextLayer =
     companionTextLayerIndex !== null ? activeTab.layers[companionTextLayerIndex] : null;
+
+  const hasTextInputValue = useMemo(
+    () =>
+      activeLayer.text.trim().length > 0 ||
+      Boolean(companionTextLayer?.text.trim().length),
+    [activeLayer.text, companionTextLayer?.text],
+  );
   
   const setElementPlacementForActiveLayer = useCallback(
     (position: PositionConfig) => {
@@ -4315,15 +4867,6 @@ const Editor: React.FC = () => {
             const styleSource = tab.layers.find(
               (layer) => !layer.hasOwnDesign && !layer.isLocked,
             );
-            const anchor = getPlacementAnchor(
-              tab.productType,
-              canvasPlacementSelection,
-              tab.knifeOrientation,
-            );
-            const baseX = anchor?.svgX ?? 0;
-            const baseY =
-              (anchor?.svgY ?? 0) + getDefaultTextYOffset(tab.productType, false);
-
             const primaryLayer: DesignLayer = {
               ...createNewLayer(canvasPlacementSelection),
               ...(styleSource
@@ -4369,7 +4912,7 @@ const Editor: React.FC = () => {
                     premadeFont: styleSource.premadeFont,
                   }
                 : {}),
-              textPosition: { x: baseX, y: baseY + SECOND_LINE_VERTICAL_OFFSET },
+              textPosition: null,
             };
 
             const nextLayers = [...tab.layers, primaryLayer, secondaryLayer];
@@ -4389,7 +4932,9 @@ const Editor: React.FC = () => {
             if (!secondaryLayer || secondaryLayer.isLocked) return tab;
 
             const nextLayers = tab.layers.map((layer, idx) =>
-              idx === secondaryLayerIndex ? { ...layer, text: value } : layer,
+              idx === secondaryLayerIndex
+                ? { ...layer, text: value, textPosition: null }
+                : layer,
             );
 
             return {
@@ -4401,20 +4946,6 @@ const Editor: React.FC = () => {
 
           const primaryLayer = tab.layers[primaryLayerIndex];
           if (!primaryLayer) return tab;
-
-          const anchor = getPlacementAnchor(
-            tab.productType,
-            canvasPlacementSelection,
-            tab.knifeOrientation,
-          );
-          const baseX = primaryLayer.textPosition?.x ?? anchor?.svgX ?? 0;
-          const baseY =
-            primaryLayer.textPosition?.y ??
-            (anchor?.svgY ?? 0) +
-              getDefaultTextYOffset(
-                tab.productType,
-                Boolean(primaryLayer.hasOwnDesign && primaryLayer.designImagePreview),
-              );
 
           const nextLayer: DesignLayer = {
             ...createNewLayer(canvasPlacementSelection),
@@ -4434,7 +4965,7 @@ const Editor: React.FC = () => {
             curveAmount: primaryLayer.curveAmount,
             letterSpacing: primaryLayer.letterSpacing,
             premadeFont: primaryLayer.premadeFont,
-            textPosition: { x: baseX, y: baseY + SECOND_LINE_VERTICAL_OFFSET },
+            textPosition: null,
           };
 
           return {
@@ -4583,20 +5114,6 @@ const Editor: React.FC = () => {
         );
         if (alreadyHasCompanion) return tab;
 
-        const anchor = getPlacementAnchor(
-          tab.productType,
-          currentLayer.designPosition,
-          tab.knifeOrientation,
-        );
-        const baseX = currentLayer.textPosition?.x ?? anchor?.svgX ?? 0;
-        const baseY =
-          currentLayer.textPosition?.y ??
-          (anchor?.svgY ?? 0) +
-            getDefaultTextYOffset(
-              tab.productType,
-              Boolean(currentLayer.hasOwnDesign && currentLayer.designImagePreview),
-            );
-
         const newLayer: DesignLayer = {
           ...createNewLayer(currentLayer.designPosition),
           text: "",
@@ -4607,7 +5124,7 @@ const Editor: React.FC = () => {
           textColor: currentLayer.textColor,
           textEffect: currentLayer.textEffect,
           letterSpacing: currentLayer.letterSpacing,
-          textPosition: { x: baseX, y: baseY + SECOND_LINE_VERTICAL_OFFSET },
+          textPosition: null,
         };
 
         created = true;
@@ -4651,6 +5168,12 @@ const Editor: React.FC = () => {
   const applyFontChoice = useCallback(
     (fontValue: string) => {
       const font = FONT_LIBRARY.find((item) => item.value === fontValue);
+
+      setRecentFontValues((prev) => {
+        const next = [fontValue, ...prev.filter((value) => value !== fontValue)];
+        return next.slice(0, 3);
+      });
+
       if (!font) {
         updateActiveLayer({ font: fontValue });
         return;
@@ -4667,10 +5190,6 @@ const Editor: React.FC = () => {
         font: fontValue,
         fontStyle: nextStyle,
         fontWeight: nextWeight,
-      });
-      setRecentFontValues((prev) => {
-        const next = [fontValue, ...prev.filter((value) => value !== fontValue)];
-        return next.slice(0, 3);
       });
     },
     [activeLayer.fontStyle, activeLayer.fontWeight, updateActiveLayer],
@@ -4728,6 +5247,26 @@ const Editor: React.FC = () => {
   useEffect(() => {
     let mounted = true;
 
+    const restoreFromAccountCache = async (): Promise<UploadedFontItem[]> => {
+      if (!uploadedFontsStorageKey) {
+        return [];
+      }
+
+      try {
+        const raw = window.localStorage.getItem(uploadedFontsStorageKey);
+        if (!raw) return [];
+
+        const cached = normalizeUploadedFonts(JSON.parse(raw));
+        for (const item of cached) {
+          await registerUploadedFont(item.name, item.source);
+        }
+        return cached;
+      } catch (error) {
+        console.warn("Failed to restore uploaded fonts from local cache", error);
+        return [];
+      }
+    };
+
     const restoreUploadedFonts = async () => {
       if (!user) {
         setUploadedFonts([]);
@@ -4738,12 +5277,18 @@ const Editor: React.FC = () => {
       setHasHydratedAccountFonts(false);
       setUploadedFonts([]);
 
+      const cached = await restoreFromAccountCache();
+      if (mounted && cached.length > 0) {
+        setUploadedFonts(cached);
+      }
+
       try {
         const profile = (await apiService.getUserProfile()) as {
           uploaded_fonts?: unknown;
         };
 
-        const restored = normalizeUploadedFonts(profile?.uploaded_fonts);
+        const restoredFromProfile = normalizeUploadedFonts(profile?.uploaded_fonts);
+        const restored = restoredFromProfile.length > 0 ? restoredFromProfile : cached;
         for (const item of restored) {
           await registerUploadedFont(item.name, item.source);
         }
@@ -4755,7 +5300,7 @@ const Editor: React.FC = () => {
       } catch (error) {
         console.warn("Failed to restore account uploaded fonts", error);
         if (mounted) {
-          setUploadedFonts([]);
+          setUploadedFonts(cached);
           setHasHydratedAccountFonts(true);
         }
       }
@@ -4766,7 +5311,19 @@ const Editor: React.FC = () => {
     return () => {
       mounted = false;
     };
-  }, [normalizeUploadedFonts, registerUploadedFont, user]);
+  }, [normalizeUploadedFonts, registerUploadedFont, uploadedFontsStorageKey, user]);
+
+  useEffect(() => {
+    if (!uploadedFontsStorageKey || !hasHydratedAccountFonts) {
+      return;
+    }
+
+    try {
+      window.localStorage.setItem(uploadedFontsStorageKey, JSON.stringify(uploadedFonts));
+    } catch (error) {
+      console.warn("Failed to persist uploaded fonts locally", error);
+    }
+  }, [hasHydratedAccountFonts, uploadedFonts, uploadedFontsStorageKey]);
 
   useEffect(() => {
     if (!user || !hasHydratedAccountFonts) {
@@ -5513,7 +6070,10 @@ const Editor: React.FC = () => {
   const isValid = useMemo(() => {
     // At least one layer in the active tab must have text or an image
     return activeTab.layers.some(
-      (l) => l.text.trim().length > 0 || l.designImageFile !== null,
+      (l) =>
+        l.text.trim().length > 0 ||
+        (l.hasOwnDesign &&
+          (l.designImageFile !== null || Boolean(l.designImagePreview))),
     );
   }, [activeTab.layers]);
 
@@ -5605,6 +6165,37 @@ const Editor: React.FC = () => {
     removeActiveLayerDesign();
     if (fileInputRef.current) fileInputRef.current.value = "";
   }, [removeActiveLayerDesign]);
+
+  useEffect(() => {
+    const onDeleteShortcut = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tagName = target?.tagName?.toLowerCase();
+      const isTypingContext =
+        tagName === "input" ||
+        tagName === "textarea" ||
+        Boolean(target?.closest("[contenteditable='true']"));
+
+      if (isTypingContext) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key !== "Backspace" && event.key !== "Delete") return;
+
+      const currentLayer = activeTab.layers[activeTab.activeLayerIndex];
+      if (!currentLayer || currentLayer.isLocked) return;
+
+      const canRemoveGraphic =
+        currentLayer.hasOwnDesign || Boolean(currentLayer.designImagePreview);
+      if (!canRemoveGraphic) return;
+
+      event.preventDefault();
+      removeActiveLayerDesign();
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    };
+
+    window.addEventListener("keydown", onDeleteShortcut);
+    return () => window.removeEventListener("keydown", onDeleteShortcut);
+  }, [activeTab.activeLayerIndex, activeTab.layers, removeActiveLayerDesign]);
 
   const handleImageTransformChange = useCallback(
     (transform: ImageTransform) => {
@@ -5712,13 +6303,24 @@ const Editor: React.FC = () => {
 
 
   // Function to save design to user's design library
-  const handleSaveDesign = useCallback(async () => {
+  const handleSaveDesign = useCallback(async (nameOverride?: string) => {
+    if (authLoading) {
+      addToast("Checking your account. Please try again in a moment.", "info");
+      return;
+    }
+
     if (!user) {
       addToast("Log in first to use Save to My Designs.", "info");
       return;
     }
 
-    if (!designName.trim()) {
+    if (!isValid) {
+      addToast("Add text or upload a design before saving.", "warning");
+      return;
+    }
+
+    const resolvedDesignName = (nameOverride ?? designName).trim();
+    if (!resolvedDesignName) {
       addToast("Please enter a design name", "error");
       return;
     }
@@ -5731,28 +6333,28 @@ const Editor: React.FC = () => {
           productType: tab.productType,
           knifeOrientation: tab.knifeOrientation,
           layers: await Promise.all(
-            tab.layers.map(async (layer) => ({
-              text: layer.text,
-              font: layer.font,
-              fontSize: layer.fontSize,
-              fontStyle: layer.fontStyle,
-              fontWeight: layer.fontWeight,
-              textDecoration: layer.textDecoration,
-              textAlign: layer.textAlign,
-              textColor: layer.textColor,
-              textEffect: layer.textEffect,
-              letterSpacing: layer.letterSpacing,
-              designPosition: layer.designPosition,
-              textPosition: layer.textPosition,
-              designImage:
-                layer.designImageFile && layer.hasOwnDesign
-                  ? await fileToDataUrl(layer.designImageFile)
-                  : null,
-              hasOwnDesign: layer.hasOwnDesign,
-              designImageSource: layer.designImageSource ?? null,
-              premadeFont: layer.premadeFont,
-              imageTransform: layer.designImageTransform,
-            })),
+            tab.layers.map(async (layer) => {
+              const designImage = await resolveLayerImageForSave(layer);
+              return {
+                text: layer.text,
+                font: layer.font,
+                fontSize: layer.fontSize,
+                fontStyle: layer.fontStyle,
+                fontWeight: layer.fontWeight,
+                textDecoration: layer.textDecoration,
+                textAlign: layer.textAlign,
+                textColor: layer.textColor,
+                textEffect: layer.textEffect,
+                letterSpacing: layer.letterSpacing,
+                designPosition: layer.designPosition,
+                textPosition: layer.textPosition,
+                designImage,
+                hasOwnDesign: layer.hasOwnDesign,
+                designImageSource: layer.designImageSource ?? null,
+                premadeFont: layer.premadeFont,
+                imageTransform: layer.designImageTransform,
+              };
+            }),
           ),
         })),
       );
@@ -5761,9 +6363,18 @@ const Editor: React.FC = () => {
         .flatMap((tab) => tab.layers)
         .find((layer) => typeof layer.designImage === "string");
 
-      // Save to backend
-      await apiService.designs.create({
-        name: designName.trim(),
+      const activeTabSnapshot = tabs[activeTabIndex] ?? activeTab;
+      const generatedPreviewUrl = await generateDesignPreviewDataUrl(
+        activeTabSnapshot,
+        activeEditorProduct?.previewImageUrl,
+      );
+      const savedPreviewUrl =
+        generatedPreviewUrl ||
+        (firstLayerWithImage?.designImage as string | undefined) ||
+        "";
+
+      const savePayload = {
+        name: resolvedDesignName,
         description: "",
         product_type: activeTab.productType,
         design_payload: {
@@ -5771,17 +6382,28 @@ const Editor: React.FC = () => {
           tabs: allDesigns,
           createdAt: new Date().toISOString(),
         },
-        preview_url: (firstLayerWithImage?.designImage as string | undefined) || "",
-        thumbnail_url: (firstLayerWithImage?.designImage as string | undefined) || "",
+        preview_url: savedPreviewUrl,
+        thumbnail_url: savedPreviewUrl,
         is_draft: true,
         is_public: false,
-      });
+      };
 
-      addToast(`Design "${designName}" saved successfully!`, "success");
+      // If user opened an existing design, overwrite that same record.
+      if (designId) {
+        await apiService.designs.update(designId, savePayload);
+      } else {
+        await apiService.designs.create(savePayload);
+      }
+
+      addToast(
+        designId
+          ? `Design "${resolvedDesignName}" updated successfully!`
+          : `Design "${resolvedDesignName}" saved successfully!`,
+        "success",
+      );
       setShowSaveDialog(false);
-      setDesignName("");
+      setDesignName(designId ? resolvedDesignName : "");
       window.localStorage.removeItem(draftStorageKey);
-      navigate("/dashboard?tab=designs");
     } catch (error: unknown) {
       console.error("Failed to save design:", error);
 
@@ -5825,7 +6447,20 @@ const Editor: React.FC = () => {
     } finally {
       setIsSavingDesign(false);
     }
-  }, [designName, tabs, activeTab.productType, addToast, user, navigate, draftStorageKey]);
+  }, [
+    authLoading,
+    user,
+    isValid,
+    designName,
+    tabs,
+    activeTabIndex,
+    activeTab,
+    activeEditorProduct?.previewImageUrl,
+    activeTab.productType,
+    designId,
+    addToast,
+    draftStorageKey,
+  ]);
   const handleSave = useCallback(async () => {
     if (!isValid) return;
     let resolvedProductId: number | null = null;
@@ -6037,20 +6672,20 @@ const Editor: React.FC = () => {
   ]);
 
   const openSaveDialog = useCallback(() => {
-    if (!user) {
-      addToast("Log in first to save designs to My Designs.", "info");
-      return;
+    const fallbackName =
+      designName.trim() || `${activeEditorProduct?.label || shapeConfig.label} Design`;
+
+    if (!designName.trim()) {
+      setDesignName(fallbackName);
     }
 
-    if (!isValid) {
-      addToast("Add text or upload a design before saving.", "warning");
-      return;
-    }
-    if (!designName.trim()) {
-      setDesignName(`${activeEditorProduct?.label || shapeConfig.label} Design`);
-    }
-    setShowSaveDialog(true);
-  }, [user, isValid, designName, activeEditorProduct?.label, shapeConfig.label, addToast]);
+    void handleSaveDesign(fallbackName);
+  }, [
+    designName,
+    activeEditorProduct?.label,
+    shapeConfig.label,
+    handleSaveDesign,
+  ]);
 
   useEffect(() => {
     if (editorStage !== "canvas") return;
@@ -6256,10 +6891,10 @@ const Editor: React.FC = () => {
 
               <Button
                 onClick={openSaveDialog}
-                disabled={!hasAvailableEditorProducts || isLoadingDesign || authLoading}
+                disabled={!hasAvailableEditorProducts || isLoadingDesign || isSavingDesign}
                 className="h-11 min-w-[124px] rounded-full border border-zinc-900 bg-transparent text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.12)] hover:bg-black/5 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                Save My Design
+                {isSavingDesign ? "Saving..." : "Save My Design"}
               </Button>
 
               <Button
@@ -6329,6 +6964,46 @@ const Editor: React.FC = () => {
                     onPlacementSecondaryInputChange={handlePlacementSecondaryInputChange}
                     onPlacementSecondaryInputRemove={handlePlacementSecondaryInputRemove}
                     onPlacementInputSubmit={handlePlacementInputSubmit}
+                    showPlacementTextControls={hasPlacementInputText}
+                    placementStyleFontSizeInput={fontSizeInput}
+                    placementStyleColor={placementControlLayer.textColor}
+                    placementStyleFontWeight={placementControlLayer.fontWeight}
+                    placementStyleFontStyle={placementControlLayer.fontStyle}
+                    placementStyleTextDecoration={placementControlLayer.textDecoration}
+                    onPlacementStyleFontSizeInputChange={setFontSizeInput}
+                    onPlacementStyleFontSizeCommit={commitPlacementFontSizeInput}
+                    onPlacementStyleFontSizeDecrement={() => {
+                      const next = Math.max(10, placementControlLayer.fontSize - 1);
+                      updatePlacementControlLayer({ fontSize: next });
+                      setFontSizeInput(String(next));
+                    }}
+                    onPlacementStyleFontSizeIncrement={() => {
+                      const next = Math.min(64, placementControlLayer.fontSize + 1);
+                      updatePlacementControlLayer({ fontSize: next });
+                      setFontSizeInput(String(next));
+                    }}
+                    onPlacementStyleColorChange={(value) =>
+                      updatePlacementControlLayer({ textColor: value })
+                    }
+                    onPlacementStyleToggleBold={() =>
+                      updatePlacementControlLayer({
+                        fontWeight: placementControlLayer.fontWeight === "700" ? "500" : "700",
+                      })
+                    }
+                    onPlacementStyleToggleItalic={() =>
+                      updatePlacementControlLayer({
+                        fontStyle:
+                          placementControlLayer.fontStyle === "italic" ? "normal" : "italic",
+                      })
+                    }
+                    onPlacementStyleToggleUnderline={() =>
+                      updatePlacementControlLayer({
+                        textDecoration:
+                          placementControlLayer.textDecoration === "underline"
+                            ? "none"
+                            : "underline",
+                      })
+                    }
                     onDeleteActiveDesign={removeActiveLayerDesign}
                     showPlacementHintText={canvasPlacementSelection !== null}
                     visualSelectedPosition={canvasPlacementSelection}
@@ -6480,25 +7155,15 @@ const Editor: React.FC = () => {
                   </div>
 
                   <div className="flex justify-start md:justify-end">
-                    {(canvasBottomTool === "text" ||
-                      canvasBottomTool === "font-combinations") && (
+                    {canvasBottomTool === "text" && (
                       <Button
                         type="button"
                         variant="outline"
                         onClick={() => fontUploadInputRef.current?.click()}
                         className="h-10 rounded-full px-5"
                       >
+                        <Upload className="mr-2 h-4 w-4" />
                         Upload Fonts
-                      </Button>
-                    )}
-                    {canvasBottomTool === "uploads" && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="h-10 rounded-full px-5"
-                      >
-                        Upload Image
                       </Button>
                     )}
                     {canvasBottomTool === "layers" && (
@@ -6644,91 +7309,80 @@ const Editor: React.FC = () => {
 
                 {canvasBottomTool === "text" && (
                   <div className="flex h-full min-h-0 flex-col gap-3 rounded-2xl border border-border bg-background/70 p-4">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <p className="text-sm font-semibold text-foreground">Text Style</p>
-                      <div className="flex flex-wrap gap-2">
+                    <div className="flex min-h-0 flex-1 flex-col gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={() =>
-                            updateActiveLayer({
-                              fontWeight: activeLayer.fontWeight === "700" ? "500" : "700",
-                            })
-                          }
+                          onClick={() => setCanvasTextFontFilter("all")}
                           className={[
                             "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
-                            activeLayer.fontWeight === "700"
+                            canvasTextFontFilter === "all"
                               ? "border-zinc-900 bg-zinc-900 text-white"
                               : "border-border text-muted-foreground hover:border-zinc-400 hover:text-foreground",
                           ].join(" ")}
                         >
-                          Bold
+                          All Fonts
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            updateActiveLayer({
-                              fontStyle: activeLayer.fontStyle === "italic" ? "normal" : "italic",
-                            })
-                          }
+                          onClick={() => setCanvasTextFontFilter("downloaded")}
                           className={[
                             "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
-                            activeLayer.fontStyle === "italic"
+                            canvasTextFontFilter === "downloaded"
                               ? "border-zinc-900 bg-zinc-900 text-white"
                               : "border-border text-muted-foreground hover:border-zinc-400 hover:text-foreground",
                           ].join(" ")}
                         >
-                          Italic
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateActiveLayer({
-                              textDecoration:
-                                activeLayer.textDecoration === "underline" ? "none" : "underline",
-                            })
-                          }
-                          className={[
-                            "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
-                            activeLayer.textDecoration === "underline"
-                              ? "border-zinc-900 bg-zinc-900 text-white"
-                              : "border-border text-muted-foreground hover:border-zinc-400 hover:text-foreground",
-                          ].join(" ")}
-                        >
-                          Underline
+                          Downloaded Fonts
                         </button>
                       </div>
-                    </div>
 
-                    <div className="flex min-h-0 flex-1 flex-col justify-end">
+                      <div className="flex min-h-0 flex-1 flex-col">
                       <div
                         className="flex cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-2 pr-1"
                         onWheel={handleHorizontalWheelScroll}
                         onMouseDown={handleHorizontalDragStart}
                         onClickCapture={handleHorizontalDragClickCapture}
                       >
-                        {CANVAS_NORMAL_FONT_STYLES.map((font) => (
-                          <button
-                            key={`canvas-normal-font-${font.label}`}
-                            type="button"
-                            onClick={() => applyFontChoice(font.label)}
-                            className="flex min-w-[260px] flex-col items-start justify-start rounded-xl border border-border bg-background p-3 text-left transition-colors hover:border-zinc-400"
-                            title={`Use ${font.label}`}
-                          >
-                            <p
-                              className="leading-tight text-2xl font-semibold text-foreground"
-                              style={{ fontFamily: font.stack }}
+                        {canvasTextStyleFonts.map((font) => {
+                          const isUsedFont = usedFontValues.has(font.label);
+                          return (
+                            <button
+                              key={`canvas-normal-font-${font.label}`}
+                              type="button"
+                              onClick={() => applyFontChoice(font.label)}
+                              className={[
+                                "flex min-w-[260px] flex-col items-start justify-start rounded-xl border bg-background p-3 text-left transition-colors",
+                                isUsedFont
+                                  ? "border-zinc-900 ring-2 ring-zinc-900/15 dark:border-white dark:ring-white/20"
+                                  : "border-border hover:border-zinc-400",
+                              ].join(" ")}
+                              title={`Use ${font.label}`}
                             >
-                              {activeLayer.text.trim().slice(0, 18) || font.label}
-                            </p>
-                            <p
-                              className="mt-1 text-sm text-muted-foreground"
-                              style={{ fontFamily: font.stack }}
-                            >
-                              Custom Engraving
-                            </p>
-                          </button>
-                        ))}
+                              <p
+                                className="leading-tight text-2xl font-semibold text-foreground"
+                                style={{ fontFamily: font.stack }}
+                              >
+                                {font.label}
+                              </p>
+                              <p
+                                className="mt-1 text-sm text-muted-foreground"
+                                style={{ fontFamily: font.stack }}
+                              >
+                                {activeLayer.text.trim().slice(0, 24) || "Custom Engraving"}
+                              </p>
+                            </button>
+                          );
+                        })}
+                        {canvasTextStyleFonts.length === 0 && (
+                          <p className="rounded-xl border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
+                            {canvasTextFontFilter === "downloaded"
+                              ? "No downloaded fonts yet. Upload a font to see it here."
+                              : "No fonts matched your search."}
+                          </p>
+                        )}
                       </div>
+                    </div>
                     </div>
                   </div>
                 )}
@@ -6743,12 +7397,18 @@ const Editor: React.FC = () => {
                     {filteredFontCombinations.map((combo) => {
                       const headlineText = getCombinationPreviewText(combo.headline, activeTab.productType);
                       const sublineText = getCombinationPreviewText(combo.subline, activeTab.productType);
+                      const isUsedCombo = isFontCombinationUsed(combo);
                       return (
                         <button
                           key={`canvas-combo-${combo.id}`}
                           type="button"
                           onClick={() => applyFontCombination(combo)}
-                          className="min-w-[190px] rounded-xl border border-border bg-background p-3 text-left transition-colors hover:border-zinc-400"
+                          className={[
+                            "min-w-[190px] rounded-xl border bg-background p-3 text-left transition-colors",
+                            isUsedCombo
+                              ? "border-zinc-900 ring-2 ring-zinc-900/15 dark:border-white dark:ring-white/20"
+                              : "border-border hover:border-zinc-400",
+                          ].join(" ")}
                           title={`Apply ${combo.label}`}
                         >
                           <p
@@ -7499,6 +8159,169 @@ const Editor: React.FC = () => {
                           Add second line (press Enter)
                         </button>
                       )}
+
+                      {hasTextInputValue && (
+                        <div className="pt-1">
+                          <div className="rounded-xl border border-zinc-300/90 bg-white px-2 py-1.5 shadow-sm dark:border-zinc-700 dark:bg-zinc-900">
+                            <div className="flex items-center gap-1 overflow-x-auto scrollbar-hide">
+                              <div className="flex items-center gap-1 rounded-xl border border-zinc-300 bg-zinc-50 px-1 dark:border-zinc-700 dark:bg-zinc-800">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = Math.max(10, activeLayer.fontSize - 1);
+                                    updateActiveLayer({ fontSize: next });
+                                    setFontSizeInput(String(next));
+                                  }}
+                                  className="h-8 w-7 rounded-lg text-sm text-zinc-700 hover:bg-zinc-200 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                                  title="Decrease size"
+                                >
+                                  -
+                                </button>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={fontSizeInput}
+                                  onChange={(e) => setFontSizeInput(e.target.value)}
+                                  onBlur={commitFontSizeInput}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      e.preventDefault();
+                                      commitFontSizeInput();
+                                    }
+                                    if (e.key === "Escape") {
+                                      e.preventDefault();
+                                      setFontSizeInput(String(activeLayer.fontSize));
+                                    }
+                                  }}
+                                  className="h-8 w-12 border-x border-zinc-300 bg-transparent px-1 text-center text-sm [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none dark:border-zinc-700"
+                                  title="Font size"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = Math.min(64, activeLayer.fontSize + 1);
+                                    updateActiveLayer({ fontSize: next });
+                                    setFontSizeInput(String(next));
+                                  }}
+                                  className="h-8 w-7 rounded-lg text-sm text-zinc-700 hover:bg-zinc-200 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                                  title="Increase size"
+                                >
+                                  +
+                                </button>
+                              </div>
+
+                              <label
+                                className="relative h-9 w-10 rounded-xl border border-zinc-300 bg-zinc-50 text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 flex items-center justify-center cursor-pointer"
+                                title="Text color"
+                              >
+                                <Palette className="h-4 w-4" />
+                                <input
+                                  type="color"
+                                  value={activeLayer.textColor}
+                                  onChange={(e) => updateActiveLayer({ textColor: e.target.value })}
+                                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                                  title="Choose text color"
+                                />
+                              </label>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateActiveLayer({
+                                    fontWeight: activeLayer.fontWeight === "700" ? "500" : "700",
+                                  })
+                                }
+                                className={[
+                                  "h-9 w-9 rounded-xl border transition-colors flex items-center justify-center",
+                                  activeLayer.fontWeight === "700"
+                                    ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
+                                    : "border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800",
+                                ].join(" ")}
+                                title="Bold"
+                              >
+                                <Bold className="h-4 w-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateActiveLayer({
+                                    fontStyle: activeLayer.fontStyle === "italic" ? "normal" : "italic",
+                                  })
+                                }
+                                className={[
+                                  "h-9 w-9 rounded-xl border transition-colors flex items-center justify-center",
+                                  activeLayer.fontStyle === "italic"
+                                    ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
+                                    : "border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800",
+                                ].join(" ")}
+                                title="Italic"
+                              >
+                                <Italic className="h-4 w-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateActiveLayer({
+                                    textDecoration:
+                                      activeLayer.textDecoration === "underline" ? "none" : "underline",
+                                  })
+                                }
+                                className={[
+                                  "h-9 w-9 rounded-xl border transition-colors flex items-center justify-center",
+                                  activeLayer.textDecoration === "underline"
+                                    ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
+                                    : "border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800",
+                                ].join(" ")}
+                                title="Underline"
+                              >
+                                <Underline className="h-4 w-4" />
+                              </button>
+
+                              <span className="mx-1 h-6 w-px bg-zinc-300 dark:bg-zinc-700" />
+
+                              <button
+                                type="button"
+                                onClick={() => updateActiveLayer({ textAlign: "left" })}
+                                className={[
+                                  "h-9 w-9 rounded-xl border transition-colors flex items-center justify-center",
+                                  activeLayer.textAlign === "left"
+                                    ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
+                                    : "border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800",
+                                ].join(" ")}
+                                title="Align left"
+                              >
+                                <AlignLeft className="h-4 w-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateActiveLayer({ textAlign: "center" })}
+                                className={[
+                                  "h-9 w-9 rounded-xl border transition-colors flex items-center justify-center",
+                                  activeLayer.textAlign === "center"
+                                    ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
+                                    : "border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800",
+                                ].join(" ")}
+                                title="Align center"
+                              >
+                                <AlignCenter className="h-4 w-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateActiveLayer({ textAlign: "right" })}
+                                className={[
+                                  "h-9 w-9 rounded-xl border transition-colors flex items-center justify-center",
+                                  activeLayer.textAlign === "right"
+                                    ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
+                                    : "border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800",
+                                ].join(" ")}
+                                title="Align right"
+                              >
+                                <AlignRight className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </>
                   )}
 
@@ -7562,7 +8385,12 @@ const Editor: React.FC = () => {
                                 key={`uploaded-preview-${font.name}`}
                                 type="button"
                                 onClick={() => applyFontChoice(font.name)}
-                                className="rounded-lg border border-border px-3 py-2.5 text-left hover:border-zinc-400 hover:bg-zinc-50/70 dark:hover:bg-zinc-900/35 transition-colors"
+                                className={[
+                                  "rounded-lg border px-3 py-2.5 text-left transition-colors",
+                                  usedFontValues.has(font.name)
+                                    ? "border-zinc-900 ring-2 ring-zinc-900/15 dark:border-white dark:ring-white/20"
+                                    : "border-border hover:border-zinc-400 hover:bg-zinc-50/70 dark:hover:bg-zinc-900/35",
+                                ].join(" ")}
                                 title={`Apply ${font.name}`}
                               >
                                 <div className="rounded-md border border-border/70 bg-white dark:bg-zinc-900/50 px-2.5 py-2">
@@ -7597,12 +8425,18 @@ const Editor: React.FC = () => {
                           {filteredFontCombinations.map((combo) => {
                             const headlineText = getCombinationPreviewText(combo.headline, activeTab.productType);
                             const sublineText = getCombinationPreviewText(combo.subline, activeTab.productType);
+                            const isUsedCombo = isFontCombinationUsed(combo);
                             return (
                             <button
                               key={combo.id}
                               type="button"
                               onClick={() => applyFontCombination(combo)}
-                              className="rounded-lg border border-border px-3 py-2.5 text-left hover:border-zinc-400 hover:bg-zinc-50/70 dark:hover:bg-zinc-900/35 transition-colors"
+                              className={[
+                                "rounded-lg border px-3 py-2.5 text-left transition-colors",
+                                isUsedCombo
+                                  ? "border-zinc-900 ring-2 ring-zinc-900/15 dark:border-white dark:ring-white/20"
+                                  : "border-border hover:border-zinc-400 hover:bg-zinc-50/70 dark:hover:bg-zinc-900/35",
+                              ].join(" ")}
                               title={`Apply ${combo.label} pairing`}
                             >
                               <div className="rounded-md border border-border/70 bg-white dark:bg-zinc-900/50 px-2.5 py-2">
@@ -7687,23 +8521,31 @@ const Editor: React.FC = () => {
                           <div className="border-b border-border">
                             <p className="px-3 pt-3 pb-2 text-xs font-semibold text-foreground">Uploaded fonts</p>
                             <div className="divide-y divide-border">
-                              {filteredUploadedFonts.map((font) => (
-                                <button
-                                  key={`uploaded-${font.name}`}
-                                  type="button"
-                                  onClick={() => applyFontChoice(font.name)}
-                                  className="w-full text-left px-3 py-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-800/50"
-                                  title={`Select ${font.name}`}
-                                >
-                                  <p
-                                    className="text-base font-medium text-foreground"
-                                    style={{ fontFamily: getFontStack(font.name) }}
+                              {filteredUploadedFonts.map((font) => {
+                                const isUsedFont = usedFontValues.has(font.name);
+                                return (
+                                  <button
+                                    key={`uploaded-${font.name}`}
+                                    type="button"
+                                    onClick={() => applyFontChoice(font.name)}
+                                    className={[
+                                      "w-full text-left px-3 py-2.5",
+                                      isUsedFont
+                                        ? "bg-zinc-100 ring-1 ring-zinc-900/20 dark:bg-zinc-800/40 dark:ring-white/25"
+                                        : "hover:bg-zinc-100 dark:hover:bg-zinc-800/50",
+                                    ].join(" ")}
+                                    title={`Select ${font.name}`}
                                   >
-                                    {font.name}
-                                  </p>
-                                  <p className="text-xs text-muted-foreground">Custom upload</p>
-                                </button>
-                              ))}
+                                    <p
+                                      className="text-base font-medium text-foreground"
+                                      style={{ fontFamily: getFontStack(font.name) }}
+                                    >
+                                      {font.name}
+                                    </p>
+                                    <p className="text-xs text-muted-foreground">Custom upload</p>
+                                  </button>
+                                );
+                              })}
                             </div>
                           </div>
                         )}
@@ -7712,28 +8554,36 @@ const Editor: React.FC = () => {
                           <div className="border-b border-border">
                             <p className="px-3 pt-3 pb-2 text-xs font-semibold text-foreground">Recently used</p>
                             <div className="divide-y divide-border">
-                              {recentlyUsedFonts.map((font) => (
-                                <button
-                                  key={`recent-${font.value}`}
-                                  type="button"
-                                  onClick={() => applyFontChoice(font.value)}
-                                  className="w-full text-left px-3 py-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-800/50"
-                                  title={`Select ${font.label}`}
-                                >
-                                  <p
-                                    className="text-lg font-semibold text-foreground"
-                                    style={{ fontFamily: getFontStack(font.value) }}
+                              {recentlyUsedFonts.map((font) => {
+                                const isUsedFont = usedFontValues.has(font.value);
+                                return (
+                                  <button
+                                    key={`recent-${font.value}`}
+                                    type="button"
+                                    onClick={() => applyFontChoice(font.value)}
+                                    className={[
+                                      "w-full text-left px-3 py-2.5",
+                                      isUsedFont
+                                        ? "bg-zinc-100 ring-1 ring-zinc-900/20 dark:bg-zinc-800/40 dark:ring-white/25"
+                                        : "hover:bg-zinc-100 dark:hover:bg-zinc-800/50",
+                                    ].join(" ")}
+                                    title={`Select ${font.label}`}
                                   >
-                                    {font.label}
-                                  </p>
-                                  <p
-                                    className="text-sm text-muted-foreground"
-                                    style={{ fontFamily: getFontStack(font.value) }}
-                                  >
-                                    {fontPanelPreviewText}
-                                  </p>
-                                </button>
-                              ))}
+                                    <p
+                                      className="text-lg font-semibold text-foreground"
+                                      style={{ fontFamily: getFontStack(font.value) }}
+                                    >
+                                      {font.label}
+                                    </p>
+                                    <p
+                                      className="text-sm text-muted-foreground"
+                                      style={{ fontFamily: getFontStack(font.value) }}
+                                    >
+                                      {fontPanelPreviewText}
+                                    </p>
+                                  </button>
+                                );
+                              })}
                             </div>
                           </div>
                         )}
@@ -7742,28 +8592,36 @@ const Editor: React.FC = () => {
                           <div>
                             <p className="px-3 pt-3 pb-2 text-xs font-semibold text-foreground">Popular fonts</p>
                             <div className="divide-y divide-border">
-                              {popularFonts.map((font) => (
-                                <button
-                                  key={`popular-${font.value}`}
-                                  type="button"
-                                  onClick={() => applyFontChoice(font.value)}
-                                  className="w-full text-left px-3 py-2.5 hover:bg-zinc-100 dark:hover:bg-zinc-800/50"
-                                  title={`Select ${font.label}`}
-                                >
-                                  <p
-                                    className="text-lg font-semibold text-foreground"
-                                    style={{ fontFamily: getFontStack(font.value) }}
+                              {popularFonts.map((font) => {
+                                const isUsedFont = usedFontValues.has(font.value);
+                                return (
+                                  <button
+                                    key={`popular-${font.value}`}
+                                    type="button"
+                                    onClick={() => applyFontChoice(font.value)}
+                                    className={[
+                                      "w-full text-left px-3 py-2.5",
+                                      isUsedFont
+                                        ? "bg-zinc-100 ring-1 ring-zinc-900/20 dark:bg-zinc-800/40 dark:ring-white/25"
+                                        : "hover:bg-zinc-100 dark:hover:bg-zinc-800/50",
+                                    ].join(" ")}
+                                    title={`Select ${font.label}`}
                                   >
-                                    {font.label}
-                                  </p>
-                                  <p
-                                    className="text-sm text-muted-foreground"
-                                    style={{ fontFamily: getFontStack(font.value) }}
-                                  >
-                                    {fontPanelPreviewText}
-                                  </p>
-                                </button>
-                              ))}
+                                    <p
+                                      className="text-lg font-semibold text-foreground"
+                                      style={{ fontFamily: getFontStack(font.value) }}
+                                    >
+                                      {font.label}
+                                    </p>
+                                    <p
+                                      className="text-sm text-muted-foreground"
+                                      style={{ fontFamily: getFontStack(font.value) }}
+                                    >
+                                      {fontPanelPreviewText}
+                                    </p>
+                                  </button>
+                                );
+                              })}
                             </div>
                           </div>
                         )}
@@ -8240,11 +9098,13 @@ const Editor: React.FC = () => {
             </p>
             <Button
               onClick={openSaveDialog}
-              disabled={!isValid || isLoadingDesign || authLoading}
+              disabled={isLoadingDesign || isSavingDesign}
               variant="outline"
               className="w-full h-10 rounded-lg text-sm font-semibold"
             >
-              {authLoading
+              {isSavingDesign
+                ? "Saving..."
+                : authLoading
                 ? "Checking account..."
                 : user
                   ? "Save to My Designs"
@@ -8289,208 +9149,6 @@ const Editor: React.FC = () => {
         {/* MAIN CONTENT - Product Preview */}
         <section className="flex flex-1 flex-col min-w-0 bg-zinc-50 dark:bg-zinc-900/30">
           <main className="flex flex-1 flex-col overflow-hidden">
-            {activeTool === "text" && (
-              <div className="sticky top-0 z-10 px-6 pt-4 pb-2">
-                <div className="mx-auto flex w-auto justify-center">
-                  <div className="inline-flex items-center gap-1 rounded-2xl border border-zinc-300/90 bg-white px-2 py-1.5 shadow-sm dark:border-zinc-700 dark:bg-zinc-900 overflow-x-auto scrollbar-hide">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveTool("text");
-                        setTextSidebarView((prev) =>
-                          prev === "fonts" ? "default" : "fonts",
-                        );
-                      }}
-                      className={[
-                        "h-9 min-w-[128px] rounded-xl border px-3 text-left text-sm font-medium transition-colors",
-                        textSidebarView === "fonts"
-                          ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                          : "border-zinc-300 bg-zinc-50 text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700",
-                      ].join(" ")}
-                      title="Open font panel"
-                    >
-                      {activeLayer.font}
-                    </button>
-
-                    <div className="flex items-center gap-1 rounded-xl border border-zinc-300 bg-zinc-50 px-1 dark:border-zinc-700 dark:bg-zinc-800">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = Math.max(10, activeLayer.fontSize - 1);
-                          updateActiveLayer({ fontSize: next });
-                          setFontSizeInput(String(next));
-                        }}
-                        className="h-8 w-7 rounded-lg text-sm text-zinc-700 hover:bg-zinc-200 dark:text-zinc-200 dark:hover:bg-zinc-700"
-                        title="Decrease size"
-                      >
-                        -
-                      </button>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={fontSizeInput}
-                        onChange={(e) => setFontSizeInput(e.target.value)}
-                        onBlur={commitFontSizeInput}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            commitFontSizeInput();
-                          }
-                          if (e.key === "Escape") {
-                            e.preventDefault();
-                            setFontSizeInput(String(activeLayer.fontSize));
-                          }
-                        }}
-                        className="h-8 w-12 border-x border-zinc-300 bg-transparent px-1 text-center text-sm [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none dark:border-zinc-700"
-                        title="Font size"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = Math.min(64, activeLayer.fontSize + 1);
-                          updateActiveLayer({ fontSize: next });
-                          setFontSizeInput(String(next));
-                        }}
-                        className="h-8 w-7 rounded-lg text-sm text-zinc-700 hover:bg-zinc-200 dark:text-zinc-200 dark:hover:bg-zinc-700"
-                        title="Increase size"
-                      >
-                        +
-                      </button>
-                    </div>
-
-                    <label
-                      className="relative h-9 w-10 rounded-xl border border-zinc-300 bg-zinc-50 text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 flex items-center justify-center cursor-pointer"
-                      title="Text color"
-                    >
-                      <Palette className="h-4 w-4" />
-                      <input
-                        type="color"
-                        value={activeLayer.textColor}
-                        onChange={(e) => updateActiveLayer({ textColor: e.target.value })}
-                        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                        title="Choose text color"
-                      />
-                    </label>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateActiveLayer({
-                          fontWeight: activeLayer.fontWeight === "700" ? "500" : "700",
-                        })
-                      }
-                      className={[
-                        "h-9 w-9 rounded-xl border transition-colors flex items-center justify-center",
-                        activeLayer.fontWeight === "700"
-                          ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                          : "border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800",
-                      ].join(" ")}
-                      title="Bold"
-                    >
-                      <Bold className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateActiveLayer({
-                          fontStyle: activeLayer.fontStyle === "italic" ? "normal" : "italic",
-                        })
-                      }
-                      className={[
-                        "h-9 w-9 rounded-xl border transition-colors flex items-center justify-center",
-                        activeLayer.fontStyle === "italic"
-                          ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                          : "border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800",
-                      ].join(" ")}
-                      title="Italic"
-                    >
-                      <Italic className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateActiveLayer({
-                          textDecoration:
-                            activeLayer.textDecoration === "underline" ? "none" : "underline",
-                        })
-                      }
-                      className={[
-                        "h-9 w-9 rounded-xl border transition-colors flex items-center justify-center",
-                        activeLayer.textDecoration === "underline"
-                          ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                          : "border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800",
-                      ].join(" ")}
-                      title="Underline"
-                    >
-                      <Underline className="h-4 w-4" />
-                    </button>
-
-                    <span className="mx-1 h-6 w-px bg-zinc-300 dark:bg-zinc-700" />
-
-                    <button
-                      type="button"
-                      onClick={() => updateActiveLayer({ textAlign: "left" })}
-                      className={[
-                        "h-9 w-9 rounded-xl border transition-colors flex items-center justify-center",
-                        activeLayer.textAlign === "left"
-                          ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                          : "border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800",
-                      ].join(" ")}
-                      title="Align left"
-                    >
-                      <AlignLeft className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => updateActiveLayer({ textAlign: "center" })}
-                      className={[
-                        "h-9 w-9 rounded-xl border transition-colors flex items-center justify-center",
-                        activeLayer.textAlign === "center"
-                          ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                          : "border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800",
-                      ].join(" ")}
-                      title="Align center"
-                    >
-                      <AlignCenter className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => updateActiveLayer({ textAlign: "right" })}
-                      className={[
-                        "h-9 w-9 rounded-xl border transition-colors flex items-center justify-center",
-                        activeLayer.textAlign === "right"
-                          ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                          : "border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800",
-                      ].join(" ")}
-                      title="Align right"
-                    >
-                      <AlignRight className="h-4 w-4" />
-                    </button>
-
-                    <span className="mx-1 h-6 w-px bg-zinc-300 dark:bg-zinc-700" />
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTextSidebarView((prev) =>
-                          prev === "effects" ? "default" : "effects",
-                        )
-                      }
-                      className={[
-                        "h-9 rounded-xl border px-3 text-sm font-medium transition-colors",
-                        textSidebarView === "effects"
-                          ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                          : "border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800",
-                      ].join(" ")}
-                      title="Open effects panel"
-                    >
-                      Effects
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
             <div className="flex flex-1 items-center justify-center p-4 sm:p-6 lg:p-8 pt-4">
               <div className="relative w-full max-w-2xl pt-11 sm:pt-12">
                 <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2">
@@ -8740,7 +9398,7 @@ const Editor: React.FC = () => {
               >
                 Cancel
               </Button>
-              <Button onClick={handleSaveDesign} disabled={isSavingDesign}>
+              <Button onClick={() => void handleSaveDesign()} disabled={isSavingDesign}>
                 {isSavingDesign ? "Saving..." : "Save Design"}
               </Button>
             </div>
