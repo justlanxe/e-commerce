@@ -1908,7 +1908,6 @@ interface WoodProductPreviewProps {
   placementSecondaryInputValue?: string;
   placementSecondaryInputPlaceholder?: string;
   placementSecondaryInputDisabled?: boolean;
-  onPlacementInputClear?: () => void;
   onPlacementInputChange?: (value: string) => void;
   onPlacementSecondaryInputChange?: (value: string) => void;
   onPlacementSecondaryInputRemove?: () => void;
@@ -1956,7 +1955,6 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
   placementSecondaryInputValue = "",
   placementSecondaryInputPlaceholder = "Enter Second line",
   placementSecondaryInputDisabled = false,
-  onPlacementInputClear,
   onPlacementInputChange,
   onPlacementSecondaryInputChange,
   onPlacementSecondaryInputRemove,
@@ -2204,6 +2202,17 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
   }, [basePositions, containedImageBounds.height, containedImageBounds.width, containedImageBounds.x, containedImageBounds.y, productImageUrl, productType]);
 
   const activePos = positions.find((position) => position.id === designPosition) ?? positions[0];
+
+  const hasPlacementContentAtActivePos = useMemo(() => {
+    if (!activePos) return false;
+
+    return layers.some(
+      (layer) =>
+        layer.designPosition === activePos.id &&
+        (layer.text.trim().length > 0 ||
+          (layer.hasOwnDesign && Boolean(layer.designImagePreview))),
+    );
+  }, [activePos, layers]);
 
   const placementInputOverlayMeta = useMemo(() => {
     if (activeGuidePosition === null) return null;
@@ -2870,8 +2879,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
         {activePos &&
           showPlacementHintText &&
           !presentationMode &&
-          !activeLayer?.text.trim() &&
-          !(activeLayer?.hasOwnDesign && activeLayer?.designImagePreview) && (
+          !hasPlacementContentAtActivePos && (
             <text
               x={activePos.svgX}
               y={activePos.svgY}
@@ -3096,22 +3104,6 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                 top: `${placementInputOverlayMeta.bubbleTopPercent}%`,
               }}
             >
-              {onPlacementInputClear && (
-                <div className="pointer-events-auto absolute -top-8 right-1">
-                  <button
-                    type="button"
-                    onClick={onPlacementInputClear}
-                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-600 transition-colors hover:text-zinc-800"
-                    title="Clear text"
-                  >
-                    <span className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-current">
-                      <X className="h-2.5 w-2.5" />
-                    </span>
-                    Clear
-                  </button>
-                </div>
-              )}
-
               <div
                 className="pointer-events-auto rounded-[24px] border border-zinc-300 bg-white px-4 py-3 shadow-[0_10px_22px_rgba(0,0,0,0.16)]"
                 style={{ width: `${placementInputOverlayMeta.bubbleWidth}px` }}
@@ -3207,7 +3199,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                                 onPlacementStyleFontSizeCommit?.();
                               }
                             }}
-                            className="h-7 w-10 border-x border-zinc-300 bg-transparent px-1 text-center text-xs [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                            className="h-7 w-10 border-x border-zinc-300 bg-transparent px-1 text-center text-xs text-black dark:text-black caret-black selection:text-black [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                             title="Font size"
                           />
                           <button
@@ -3367,6 +3359,8 @@ const Editor: React.FC = () => {
   const [isLoadingDesign, setIsLoadingDesign] = useState(false);
   const [selectedElementCategory, setSelectedElementCategory] =
     useState<ElementCategory>("icons");
+  const [showUnsavedLeaveDialog, setShowUnsavedLeaveDialog] = useState(false);
+  const pendingLeaveActionRef = useRef<(() => void) | null>(null);
 
   const draftStorageKey = useMemo(() => {
     const owner = user?.uid || "guest";
@@ -3894,6 +3888,42 @@ const Editor: React.FC = () => {
     (layer) => layer.isVisible !== false,
   );
 
+  const hasExistingEditing = useMemo(
+    () =>
+      tabs.some((tab) =>
+        tab.layers.some(
+          (layer) =>
+            layer.text.trim().length > 0 ||
+            Boolean(layer.designImagePreview) ||
+            layer.designImageFile !== null ||
+            layer.hasOwnDesign,
+        ),
+      ),
+    [tabs],
+  );
+
+  const uploadedImageLayers = useMemo(
+    () =>
+      activeTab.layers
+        .map((layer, index) => ({
+          id: layer.id,
+          layerIndex: index,
+          preview: layer.designImagePreview,
+          isLocked: layer.isLocked === true,
+          isActive: index === activeTab.activeLayerIndex,
+        }))
+        .filter(
+          (item) =>
+            Boolean(item.preview) &&
+            activeTab.layers[item.layerIndex]?.designImageSource === "upload",
+        )
+        .map((item, order) => ({
+          ...item,
+          label: `Image ${order + 1}`,
+        })),
+    [activeTab.activeLayerIndex, activeTab.layers],
+  );
+
   const activeVisibleLayerIndex = Math.max(
     0,
     visibleLayers.findIndex((layer) => layer.id === activeLayer?.id),
@@ -3904,14 +3934,6 @@ const Editor: React.FC = () => {
 
   const placementInputLayerIndex = useMemo(() => {
     if (canvasPlacementSelection === null) return null;
-
-    const textLayerAtPlacementWithText = activeTab.layers.findIndex(
-      (layer) =>
-        !layer.hasOwnDesign &&
-        layer.designPosition === canvasPlacementSelection &&
-        layer.text.trim().length > 0,
-    );
-    if (textLayerAtPlacementWithText >= 0) return textLayerAtPlacementWithText;
 
     const textLayerAtPlacement = activeTab.layers.findIndex(
       (layer) =>
@@ -3956,10 +3978,7 @@ const Editor: React.FC = () => {
 
     if (siblingLayersAtPlacement.length === 0) return null;
 
-    const siblingWithText = siblingLayersAtPlacement.find(
-      ({ layer }) => layer.text.trim().length > 0,
-    );
-    return (siblingWithText ?? siblingLayersAtPlacement[0]).index;
+    return siblingLayersAtPlacement[0].index;
   }, [
     activeTab.layers,
     canvasPlacementSelection,
@@ -3973,9 +3992,6 @@ const Editor: React.FC = () => {
   const showPlacementSecondaryInput = placementSecondaryInputLayerIndex !== null;
   const placementSecondaryInputValue = placementSecondaryInputLayer?.text ?? "";
   const placementSecondaryInputLocked = Boolean(placementSecondaryInputLayer?.isLocked);
-  const placementClearVisible =
-    (placementInputTextValue.trim().length > 0 && !placementInputLocked) ||
-    (showPlacementSecondaryInput && !placementSecondaryInputLocked);
 
   const hasPlacementInputText =
     placementInputTextValue.trim().length > 0 ||
@@ -4859,7 +4875,6 @@ const Editor: React.FC = () => {
             );
 
           const primaryLayerIndex =
-            textLayersAtPlacement.find(({ layer }) => layer.text.trim().length > 0)?.index ??
             textLayersAtPlacement[0]?.index ??
             -1;
 
@@ -5024,73 +5039,6 @@ const Editor: React.FC = () => {
     canvasPlacementSelection,
     placementSecondaryInputLayerIndex,
   ]);
-
-  const handlePlacementInputClear = useCallback(() => {
-    if (canvasPlacementSelection === null) return;
-
-    setTabs((prev) =>
-      prev.map((tab, i) => {
-        if (i !== activeTabIndex) return tab;
-
-        const textLayersAtPlacement = tab.layers
-          .map((layer, index) => ({ layer, index }))
-          .filter(
-            ({ layer }) =>
-              !layer.hasOwnDesign && layer.designPosition === canvasPlacementSelection,
-          );
-
-        if (textLayersAtPlacement.length === 0) return tab;
-
-        const primaryLayerIndex =
-          textLayersAtPlacement.find(({ layer }) => layer.text.trim().length > 0)?.index ??
-          textLayersAtPlacement[0].index;
-
-        let nextLayers = [...tab.layers];
-        let nextPrimaryLayerIndex = primaryLayerIndex;
-        let changed = false;
-
-        const primaryLayer = nextLayers[primaryLayerIndex];
-        if (primaryLayer && !primaryLayer.isLocked && primaryLayer.text.length > 0) {
-          nextLayers[primaryLayerIndex] = {
-            ...primaryLayer,
-            text: "",
-          };
-          changed = true;
-        }
-
-        const secondaryLayerIndex =
-          textLayersAtPlacement.find(
-            ({ index, layer }) =>
-              index !== primaryLayerIndex && layer.text.trim().length > 0,
-          )?.index ??
-          textLayersAtPlacement.find(({ index }) => index !== primaryLayerIndex)?.index;
-
-        if (typeof secondaryLayerIndex === "number") {
-          const secondaryLayer = nextLayers[secondaryLayerIndex];
-          if (secondaryLayer && !secondaryLayer.isLocked && nextLayers.length > 1) {
-            nextLayers = nextLayers.filter((_, index) => index !== secondaryLayerIndex);
-            if (secondaryLayerIndex < nextPrimaryLayerIndex) {
-              nextPrimaryLayerIndex -= 1;
-            }
-            changed = true;
-          }
-        }
-
-        if (!changed) return tab;
-
-        const nextActiveLayerIndex =
-          nextLayers[nextPrimaryLayerIndex] !== undefined
-            ? nextPrimaryLayerIndex
-            : Math.max(0, Math.min(tab.activeLayerIndex, nextLayers.length - 1));
-
-        return {
-          ...tab,
-          layers: nextLayers,
-          activeLayerIndex: nextActiveLayerIndex,
-        };
-      }),
-    );
-  }, [activeTabIndex, canvasPlacementSelection]);
 
   const focusOrCreateCompanionLine = useCallback(() => {
     if (companionTextLayerIndex !== null) {
@@ -6136,6 +6084,19 @@ const Editor: React.FC = () => {
     [activeTabIndex],
   );
 
+  const handleImageUploadFiles = useCallback(
+    (files: FileList | null) => {
+      if (!files || files.length === 0) return;
+      Array.from(files).forEach((file) => {
+        handleImageUpload(file);
+      });
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    },
+    [handleImageUpload],
+  );
+
   const removeActiveLayerDesign = useCallback(() => {
     setTabs((prev) =>
       prev.map((tab, i) => {
@@ -6161,10 +6122,61 @@ const Editor: React.FC = () => {
     );
   }, [activeTabIndex]);
 
-  const handleRemoveImage = useCallback(() => {
-    removeActiveLayerDesign();
-    if (fileInputRef.current) fileInputRef.current.value = "";
-  }, [removeActiveLayerDesign]);
+  const handleSelectUploadedImageLayer = useCallback(
+    (layerIndex: number) => {
+      updateActiveTab({ activeLayerIndex: layerIndex });
+      setShowCanvasDesignOverlay(true);
+    },
+    [updateActiveTab],
+  );
+
+  const handleRemoveUploadedImageLayer = useCallback(
+    (layerIndex: number) => {
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+          const targetLayer = tab.layers[layerIndex];
+          if (!targetLayer || targetLayer.isLocked) return tab;
+
+          if (targetLayer.designImagePreview) {
+            URL.revokeObjectURL(targetLayer.designImagePreview);
+          }
+
+          const nextLayers = tab.layers.map((layer, li) =>
+            li === layerIndex
+              ? {
+                  ...layer,
+                  hasOwnDesign: false,
+                  designImageSource: null,
+                  designImageFile: null,
+                  designImagePreview: null,
+                  designImageTransform: null,
+                }
+              : layer,
+          );
+
+          const nextActiveIndex =
+            tab.activeLayerIndex === layerIndex
+              ? Math.max(
+                  0,
+                  nextLayers.findIndex((layer) => layer.isVisible !== false),
+                )
+              : tab.activeLayerIndex;
+
+          return {
+            ...tab,
+            layers: nextLayers,
+            activeLayerIndex: nextActiveIndex,
+          };
+        }),
+      );
+
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    },
+    [activeTabIndex],
+  );
 
   useEffect(() => {
     const onDeleteShortcut = (event: KeyboardEvent) => {
@@ -6565,6 +6577,16 @@ const Editor: React.FC = () => {
         .flatMap((tab) => tab.layers)
         .find((layer) => typeof layer.designImage === "string");
 
+      const activeTabSnapshot = tabs[activeTabIndex] ?? activeTab;
+      const generatedCartPreviewUrl = await generateDesignPreviewDataUrl(
+        activeTabSnapshot,
+        activeEditorProduct?.previewImageUrl || product.image,
+      );
+      const cartDesignPreviewUrl =
+        generatedCartPreviewUrl ||
+        (firstLayerWithImage?.designImage as string | undefined) ||
+        product.image;
+
       const productMinQuantity = Math.max(product.minimumQuantity ?? 1, 1);
       const productMaxBusinessQuantity = Math.max(product.maximumQuantity ?? 100, 1);
       const productStockLimit =
@@ -6624,11 +6646,10 @@ const Editor: React.FC = () => {
         name: `${product.name} (Custom Design)`,
         price: product.price,
         quantity: quantityToSubmit,
-        image: (firstLayerWithImage?.designImage as string | undefined) || product.image,
+        image: cartDesignPreviewUrl,
         isPersonalized: true,
         designName: `${product.name} Custom`,
-        designPreviewUrl:
-          (firstLayerWithImage?.designImage as string | undefined) || "",
+        designPreviewUrl: cartDesignPreviewUrl,
         designPayload: {
           source: "editor",
           productId: resolvedProductId,
@@ -6663,6 +6684,9 @@ const Editor: React.FC = () => {
     selectedProductCategory,
     activeTab.productType,
     tabs,
+    activeTabIndex,
+    activeTab,
+    activeEditorProduct?.previewImageUrl,
     quantity,
     cartItems,
     addToCart,
@@ -6704,10 +6728,109 @@ const Editor: React.FC = () => {
 
   const closeMobileTools = () => setIsMobileToolsOpen(false);
 
+  const hasUnsavedDesign = hasExistingEditing;
+
+  const handleDesignTabSwitch = useCallback(
+    (nextIndex: number) => {
+      if (nextIndex === activeTabIndex) return;
+      setActiveTabIndex(nextIndex);
+    },
+    [activeTabIndex],
+  );
+
+  const handleEditorToolSwitch = useCallback(
+    (toolId: EditorTool) => {
+      if (toolId === activeTool) return;
+      setActiveTool(toolId);
+      if (toolId === "text") {
+        setTextSidebarView("default");
+      }
+    },
+    [activeTool],
+  );
+
+  const requestLeaveAction = useCallback(
+    (action: () => void) => {
+      if (!hasUnsavedDesign) {
+        action();
+        return;
+      }
+      pendingLeaveActionRef.current = action;
+      setShowUnsavedLeaveDialog(true);
+    },
+    [hasUnsavedDesign],
+  );
+
+  const handleLeaveDesignEditor = useCallback(() => {
+    requestLeaveAction(() => {
+      setEditorStage("selection");
+    });
+  }, [requestLeaveAction]);
+
+  const handleBackToHome = useCallback(() => {
+    requestLeaveAction(() => {
+      navigate("/");
+    });
+  }, [navigate, requestLeaveAction]);
+
+  const handleHeaderNavigateAttempt = useCallback(
+    (_targetPath: string, proceed: () => void) => {
+      requestLeaveAction(proceed);
+    },
+    [requestLeaveAction],
+  );
+
+  const cancelUnsavedLeaveDialog = useCallback(() => {
+    setShowUnsavedLeaveDialog(false);
+    pendingLeaveActionRef.current = null;
+  }, []);
+
+  const confirmUnsavedLeaveDialog = useCallback(() => {
+    const action = pendingLeaveActionRef.current;
+    setShowUnsavedLeaveDialog(false);
+    pendingLeaveActionRef.current = null;
+    if (!action) return;
+    action();
+  }, []);
+
+  useEffect(() => {
+    if (!hasUnsavedDesign) return;
+
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasUnsavedDesign]);
+
+  const unsavedLeaveDialog = showUnsavedLeaveDialog ? (
+    <div className="fixed inset-0 !m-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="w-full max-w-md rounded-xl border border-border bg-background p-6 space-y-4">
+        <h3 className="text-xl font-semibold text-foreground">Leave without saving?</h3>
+        <p className="text-sm text-muted-foreground">
+          Unsaved design will be deleted if you don't save it.
+        </p>
+        <div className="flex gap-2 justify-end">
+          <Button variant="outline" onClick={cancelUnsavedLeaveDialog}>
+            Cancel
+          </Button>
+          <Button
+            onClick={confirmUnsavedLeaveDialog}
+            className="bg-red-600 text-white hover:bg-red-700"
+          >
+            Leave
+          </Button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   if (editorStage === "selection") {
     return (
       <div className="min-h-screen bg-background text-foreground">
-        <Header />
+        <Header onNavigateAttempt={handleHeaderNavigateAttempt} />
         <main className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12 animate-fadeIn">
           <section className="px-1 py-2 animate-slideInUp">
             <p className="text-sm text-muted-foreground">
@@ -6762,7 +6885,7 @@ const Editor: React.FC = () => {
                   >
                     <div className="group bg-card rounded-2xl overflow-hidden border border-border hover:border-primary/50 hover:shadow-xl hover:-translate-y-1 transform transition-all duration-300">
                       <div className="relative aspect-square bg-gradient-to-br from-primary/5 via-primary/10 to-transparent dark:from-primary/10 dark:via-primary/5 dark:to-transparent overflow-hidden flex items-center justify-center">
-                        <span className="absolute left-3 top-3 inline-flex items-center gap-2 rounded-full border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground shadow-[0_8px_20px_rgba(15,23,42,0.08)] transition-all duration-200 group-hover:bg-black group-hover:text-white dark:group-hover:bg-white dark:group-hover:text-zinc-900">
+                        <span className="absolute left-3 top-3 inline-flex items-center gap-2 rounded-full border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground shadow-[0_8px_20px_rgba(15,23,42,0.08)] transition-all duration-200 group-hover:border-zinc-900 group-hover:bg-white group-hover:text-zinc-900">
                           <PenLine className="size-4 shrink-0" aria-hidden="true" />
                           <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-200 group-hover:max-w-[120px] group-hover:opacity-100">
                             Customize
@@ -6807,6 +6930,7 @@ const Editor: React.FC = () => {
             )}
           </section>
         </main>
+        {unsavedLeaveDialog}
       </div>
     );
   }
@@ -6822,7 +6946,7 @@ const Editor: React.FC = () => {
               : "max-h-24 translate-y-0 opacity-100 overflow-visible z-50",
           ].join(" ")}
         >
-          <Header />
+          <Header onNavigateAttempt={handleHeaderNavigateAttempt} />
         </div>
         <main className="relative flex flex-1 min-h-0 flex-col overflow-hidden bg-zinc-200 dark:bg-zinc-900/35">
           {isCanvasPreviewOpen && (
@@ -6841,7 +6965,7 @@ const Editor: React.FC = () => {
             <div className="relative mx-auto h-full w-full max-w-7xl px-4 md:px-10">
             <button
               type="button"
-              onClick={() => setEditorStage("selection")}
+              onClick={handleLeaveDesignEditor}
               className={[
                 "animate-slideInLeft absolute left-0 top-4 z-20 inline-flex h-11 min-w-[124px] items-center justify-center gap-1.5 rounded-full border border-zinc-900 bg-transparent px-4 text-base text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.12)] transition-all duration-500 ease-in-out hover:bg-black/5 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-white/10 sm:top-6",
                 isCanvasPreviewOpen ? "-translate-x-20 opacity-0 pointer-events-none" : "translate-x-0 opacity-100",
@@ -6957,9 +7081,6 @@ const Editor: React.FC = () => {
                         : "Enter Second line"
                     }
                     placementSecondaryInputDisabled={placementSecondaryInputLocked}
-                    onPlacementInputClear={
-                      placementClearVisible ? handlePlacementInputClear : undefined
-                    }
                     onPlacementInputChange={handlePlacementInputChange}
                     onPlacementSecondaryInputChange={handlePlacementSecondaryInputChange}
                     onPlacementSecondaryInputRemove={handlePlacementSecondaryInputRemove}
@@ -7166,6 +7287,17 @@ const Editor: React.FC = () => {
                         Upload Fonts
                       </Button>
                     )}
+                    {canvasBottomTool === "uploads" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="h-10 rounded-full px-5"
+                      >
+                        <Upload className="mr-2 h-4 w-4" />
+                        Upload Image
+                      </Button>
+                    )}
                     {canvasBottomTool === "layers" && (
                       <Button
                         type="button"
@@ -7212,22 +7344,6 @@ const Editor: React.FC = () => {
                     <div className="mx-auto w-full max-w-[440px] px-2 sm:hidden">
                       {canvasPlacementSelection !== null && (
                       <div className="relative space-y-3 rounded-2xl border border-zinc-300 bg-white px-4 py-3 shadow-sm">
-                        {placementClearVisible && (
-                          <div className="absolute -top-8 right-1">
-                            <button
-                              type="button"
-                              onClick={handlePlacementInputClear}
-                              className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-600 transition-colors hover:text-zinc-800"
-                              title="Clear text"
-                            >
-                              <span className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-current">
-                                <X className="h-2.5 w-2.5" />
-                              </span>
-                              Clear
-                            </button>
-                          </div>
-                        )}
-
                         <div className="space-y-1">
                           <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
                             Primary line
@@ -7499,43 +7615,67 @@ const Editor: React.FC = () => {
                     <input
                       ref={fileInputRef}
                       type="file"
+                      multiple
                       accept="image/png,image/jpeg,image/svg+xml"
                       className="hidden"
                       onClick={(e) => {
                         (e.currentTarget as HTMLInputElement).value = "";
                       }}
-                      onChange={(e) => handleImageUpload(e.target.files?.[0] ?? null)}
+                      onChange={(e) => handleImageUploadFiles(e.target.files)}
                     />
 
-                    {activeLayer.designImagePreview && activeLayer.designImageSource === "upload" ? (
-                      <div className="space-y-2">
-                        <div className="relative overflow-hidden rounded-xl border border-border">
-                          <img
-                            src={activeLayer.designImagePreview}
-                            alt="Uploaded design"
-                            className="h-36 w-full object-contain bg-zinc-50 dark:bg-zinc-900/40"
-                          />
-                        </div>
-                        <div className="flex gap-2">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="h-9 w-full"
-                            onClick={() => fileInputRef.current?.click()}
-                          >
-                            Replace
-                          </Button>
+                    {uploadedImageLayers.length > 0 ? (
+                      <div
+                        className={
+                          uploadedImageLayers.length > 2
+                            ? "max-h-28 overflow-y-auto pr-1"
+                            : ""
+                        }
+                      >
+                        <div className="grid grid-cols-2 gap-2">
+                          {uploadedImageLayers.map((item) => (
+                            <div
+                              key={`upload-card-${item.id}`}
+                              className={[
+                                "relative overflow-hidden rounded-xl border bg-zinc-50/80 dark:bg-zinc-900/40",
+                                item.isActive ? "border-primary" : "border-border",
+                              ].join(" ")}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => handleSelectUploadedImageLayer(item.layerIndex)}
+                                className="w-full"
+                                title={`Use ${item.label}`}
+                              >
+                                <img
+                                  src={item.preview ?? ""}
+                                  alt={item.label}
+                                  className="h-24 w-full object-contain"
+                                />
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleRemoveUploadedImageLayer(item.layerIndex);
+                                }}
+                                disabled={item.isLocked}
+                                className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-red-500 shadow-sm transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-900/90 dark:hover:bg-zinc-900"
+                                title={item.isLocked ? "Layer is locked" : "Delete image"}
+                                aria-label={`Delete ${item.label}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="flex w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border py-8 text-sm text-muted-foreground transition-colors hover:border-zinc-400 hover:text-foreground"
-                      >
-                        <Upload className="h-5 w-5" />
-                        Upload PNG, JPG, or SVG
-                      </button>
+                      <div className="flex h-28 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground">
+                        <ImageIcon className="h-4 w-4" />
+                        <p>No images yet</p>
+                      </div>
                     )}
                   </div>
                 )}
@@ -7652,13 +7792,14 @@ const Editor: React.FC = () => {
             </section>
           )}
         </main>
+        {unsavedLeaveDialog}
       </div>
     );
   }
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground overflow-hidden">
-      <Header />
+      <Header onNavigateAttempt={handleHeaderNavigateAttempt} />
       <div className="relative flex flex-1 min-h-0">
         {isMobileToolsOpen && (
           <button
@@ -7682,7 +7823,7 @@ const Editor: React.FC = () => {
             <div className="flex h-full items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => navigate("/")}
+                onClick={handleBackToHome}
                 className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors group"
               >
                 <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
@@ -7819,7 +7960,7 @@ const Editor: React.FC = () => {
                         setDraggingTabId(null);
                         setDragOverTabId(null);
                       }}
-                      onClick={() => setActiveTabIndex(index)}
+                      onClick={() => handleDesignTabSwitch(index)}
                       onDoubleClick={() => startTabRename(tab)}
                       title="Double-click to rename. Drag to reorder."
                     >
@@ -7894,12 +8035,7 @@ const Editor: React.FC = () => {
                     <button
                       key={tool.id}
                       type="button"
-                      onClick={() => {
-                        setActiveTool(tool.id);
-                        if (tool.id === "text") {
-                          setTextSidebarView("default");
-                        }
-                      }}
+                      onClick={() => handleEditorToolSwitch(tool.id)}
                       title={tool.label}
                       className={[
                         "w-full flex flex-col items-center justify-center py-2 rounded-lg transition-all border group",
@@ -8193,7 +8329,7 @@ const Editor: React.FC = () => {
                                       setFontSizeInput(String(activeLayer.fontSize));
                                     }
                                   }}
-                                  className="h-8 w-12 border-x border-zinc-300 bg-transparent px-1 text-center text-sm [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none dark:border-zinc-700"
+                                  className="h-8 w-12 border-x border-zinc-300 bg-transparent px-1 text-center text-sm text-black dark:text-black caret-black selection:text-black [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none dark:border-zinc-700"
                                   title="Font size"
                                 />
                                 <button
@@ -8950,69 +9086,82 @@ const Editor: React.FC = () => {
                     <input
                       ref={fileInputRef}
                       type="file"
+                      multiple
                       accept="image/png,image/jpeg,image/svg+xml"
                       className="hidden"
                       onClick={(e) => {
                         // Allow re-selecting the same file and still trigger onChange.
                         (e.currentTarget as HTMLInputElement).value = "";
                       }}
-                      onChange={(e) =>
-                        handleImageUpload(e.target.files?.[0] ?? null)
-                      }
+                      onChange={(e) => handleImageUploadFiles(e.target.files)}
                     />
-                    {activeLayer.designImagePreview && activeLayer.designImageSource === "upload" ? (
-                      <div className="space-y-2">
-                        <div className="relative rounded-lg overflow-hidden border border-border">
-                          <img
-                            src={activeLayer.designImagePreview}
-                            alt="Uploaded design"
-                            className="w-full h-28 object-contain bg-zinc-50 dark:bg-muted/30"
-                          />
-                          <div className="absolute top-1.5 right-1.5 flex gap-1">
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              className="h-6 px-2 rounded text-[11px]"
-                              onClick={() => fileInputRef.current?.click()}
-                            >
-                              Replace
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              className="h-6 w-6 p-0 rounded text-red-500"
-                              onClick={handleRemoveImage}
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </Button>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-end">
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="h-9 rounded-lg border border-dashed border-border px-3 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:border-zinc-400 transition-colors"
+                          title="Upload image"
+                        >
+                          Upload Image
+                        </button>
+                      </div>
+
+                      {uploadedImageLayers.length > 0 ? (
+                        <div
+                          className={
+                            uploadedImageLayers.length > 2
+                              ? "max-h-28 overflow-y-auto pr-1"
+                              : ""
+                          }
+                        >
+                          <div className="grid grid-cols-2 gap-2">
+                            {uploadedImageLayers.map((item) => (
+                              <div
+                                key={`sidebar-upload-${item.id}`}
+                                className={[
+                                  "relative overflow-hidden rounded-lg border",
+                                  item.isActive ? "border-primary" : "border-border",
+                                ].join(" ")}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => handleSelectUploadedImageLayer(item.layerIndex)}
+                                  className="w-full"
+                                  title={`Use ${item.label}`}
+                                >
+                                  <img
+                                    src={item.preview ?? ""}
+                                    alt={item.label}
+                                    className="h-20 w-full object-contain bg-zinc-50 dark:bg-muted/30"
+                                  />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleRemoveUploadedImageLayer(item.layerIndex);
+                                  }}
+                                  disabled={item.isLocked}
+                                  className="absolute right-1.5 top-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-white/90 text-red-500 shadow-sm transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-900/90 dark:hover:bg-zinc-900"
+                                  title={item.isLocked ? "Layer is locked" : "Delete image"}
+                                  aria-label={`Delete ${item.label}`}
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            ))}
                           </div>
                         </div>
-                        <p className="text-[10px] text-muted-foreground text-center">
-                          Placed at{" "}
-                          <strong>
-                            {
-                              shapePositions.find(
-                                (p) => p.id === activeLayer.designPosition,
-                              )?.label
-                            }
-                          </strong>
-                        </p>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-zinc-300 dark:border-zinc-600 bg-zinc-50/50 dark:bg-zinc-800/20 py-4 transition-all hover:border-zinc-400"
-                      >
-                        <Upload className="h-5 w-5 text-zinc-400" />
-                        <span className="text-xs font-medium text-foreground">
-                          Upload image
-                        </span>
-                        <span className="text-[10px] text-muted-foreground">
-                          PNG, JPG, SVG
-                        </span>
-                      </button>
-                    )}
+                      ) : (
+                        <div className="flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-zinc-300 dark:border-zinc-600 bg-zinc-50/50 dark:bg-zinc-800/20 py-4 text-xs text-muted-foreground">
+                          <ImageIcon className="h-4 w-4 text-zinc-400" />
+                          <span>No images yet</span>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               </Section>
@@ -9062,7 +9211,7 @@ const Editor: React.FC = () => {
                       ),
                     );
                   }}
-                  className="h-7 w-14 rounded-md border border-border bg-transparent px-1 text-center text-sm font-semibold tabular-nums outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary focus:ring-1 focus:ring-primary/60 disabled:opacity-60"
+                  className="h-7 w-14 rounded-md border border-border bg-transparent px-1 text-center text-sm font-semibold text-foreground tabular-nums outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary focus:ring-1 focus:ring-primary/60 disabled:opacity-60"
                   aria-label="Quantity"
                   title="Quantity"
                 />
@@ -9375,6 +9524,8 @@ const Editor: React.FC = () => {
           </main>
         </section>
       </div>
+
+      {unsavedLeaveDialog}
 
       {showSaveDialog && (
         <div className="fixed inset-0 !m-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">

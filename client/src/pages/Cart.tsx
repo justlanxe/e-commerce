@@ -135,6 +135,14 @@ const Cart: React.FC = () => {
     return null;
   };
 
+  const getCartItemImage = (item: (typeof cartItems)[number]) => {
+    const personalizedPreview = (item.designPreviewUrl || "").trim();
+    if (item.isPersonalized && personalizedPreview) {
+      return personalizedPreview;
+    }
+    return item.image;
+  };
+
   const clearQuantityDraft = (id: string) => {
     setQuantityDrafts((prev) => {
       if (!(id in prev)) return prev;
@@ -312,6 +320,7 @@ const Cart: React.FC = () => {
                     {cartItems.map((item, idx) => {
                       if (!item) return null; // Safety check
                       const itemPrice = Number(item.price) || 0;
+                      const displayImage = getCartItemImage(item);
                       return (
                         <div
                           key={item.id}
@@ -337,9 +346,9 @@ const Cart: React.FC = () => {
                             </button>
                             {/* Product Image */}
                             <div className="relative w-32 h-32 rounded-xl bg-gradient-to-br from-primary/20 to-primary/5 flex-shrink-0 overflow-hidden group">
-                              {item.image ? (
+                              {displayImage ? (
                                 <img
-                                  src={item.image}
+                                  src={displayImage}
                                   alt={item.name}
                                   className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
                                 />
@@ -502,6 +511,7 @@ const Cart: React.FC = () => {
                     {cartItems.map((item, idx) => {
                       if (!item) return null; // Safety check
                       const itemPrice = Number(item.price) || 0;
+                      const displayImage = getCartItemImage(item);
                       return (
                         <div
                           key={item.id}
@@ -526,9 +536,9 @@ const Cart: React.FC = () => {
                           </button>
                           {/* Product Image */}
                           <div className="relative w-full aspect-square rounded-xl bg-gradient-to-br from-primary/20 to-primary/5 overflow-hidden mb-4 group">
-                            {item.image ? (
+                            {displayImage ? (
                               <img
-                                src={item.image}
+                                src={displayImage}
                                 alt={item.name}
                                 className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-300"
                               />
