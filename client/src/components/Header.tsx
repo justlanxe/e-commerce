@@ -41,7 +41,12 @@ const getOrderNotificationKeys = (uid: string) => ({
   unreadFlagKey: `dashboard:ordersUnread:${uid}`,
 });
 
+const getDesignNotificationKeys = (uid: string) => ({
+  unreadFlagKey: `dashboard:designsUnread:${uid}`,
+});
+
 const ORDERS_NOTIFICATION_EVENT = "orders-notification-updated";
+const DESIGNS_NOTIFICATION_EVENT = "designs-notification-updated";
 
 const buildOrderSignature = (
   orders: Array<{
@@ -88,6 +93,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [hasUnseenOrders, setHasUnseenOrders] = useState(false);
+  const [hasUnseenDesigns, setHasUnseenDesigns] = useState(false);
   const [updatingCartItems, setUpdatingCartItems] = useState<Set<string>>(new Set());
   const [drawerQuantityDrafts, setDrawerQuantityDrafts] = useState<Record<string, string>>({});
   const [isDark, setIsDark] = useState(() => {
@@ -147,6 +153,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
     const uid = user?.uid;
     if (!uid) {
       setHasUnseenOrders(false);
+      setHasUnseenDesigns(false);
       return;
     }
 
@@ -182,7 +189,14 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
       }
     };
 
+    const syncUnreadDesigns = () => {
+      if (cancelled) return;
+      const { unreadFlagKey } = getDesignNotificationKeys(uid);
+      setHasUnseenDesigns(window.localStorage.getItem(unreadFlagKey) === "1");
+    };
+
     syncUnreadOrders();
+    syncUnreadDesigns();
 
     const intervalId = window.setInterval(syncUnreadOrders, 15000);
     const handleWindowFocus = () => {
@@ -196,10 +210,14 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
     const handleOrdersNotificationUpdated = () => {
       syncUnreadOrders();
     };
+    const handleDesignsNotificationUpdated = () => {
+      syncUnreadDesigns();
+    };
 
     window.addEventListener("focus", handleWindowFocus);
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener(ORDERS_NOTIFICATION_EVENT, handleOrdersNotificationUpdated);
+    window.addEventListener(DESIGNS_NOTIFICATION_EVENT, handleDesignsNotificationUpdated);
 
     return () => {
       cancelled = true;
@@ -207,8 +225,11 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
       window.removeEventListener("focus", handleWindowFocus);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener(ORDERS_NOTIFICATION_EVENT, handleOrdersNotificationUpdated);
+      window.removeEventListener(DESIGNS_NOTIFICATION_EVENT, handleDesignsNotificationUpdated);
     };
   }, [user?.uid, authLoading]);
+
+  const hasUnseenDashboardActivity = hasUnseenOrders || hasUnseenDesigns;
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -300,10 +321,14 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (searchQuery.trim()) {
-      navigate(`/search?q=${encodeURIComponent(searchQuery)}`);
+    const query = searchQuery.trim();
+    if (!query) return;
+
+    const targetPath = `/search?q=${encodeURIComponent(query)}`;
+    runNavigationAction(targetPath, () => {
       setSearchDropdownOpen(false);
-    }
+      navigate(targetPath);
+    });
   };
 
   const normalizedSearchQuery = searchQuery.trim().toLowerCase();
@@ -325,10 +350,20 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
     setSearchDropdownOpen(value.trim().length > 0);
   };
 
-  const handleSuggestionSelect = (product: Product) => {
-    setSearchQuery(product.name);
-    setSearchDropdownOpen(false);
-    navigate(product.slug ? `/product/${product.slug}` : `/search?q=${encodeURIComponent(product.name)}`);
+  const handleSuggestionSelect = (
+    product: Product,
+    beforeNavigate?: () => void,
+  ) => {
+    const targetPath = product.slug
+      ? `/product/${product.slug}`
+      : `/search?q=${encodeURIComponent(product.name)}`;
+
+    runNavigationAction(targetPath, () => {
+      beforeNavigate?.();
+      setSearchQuery(product.name);
+      setSearchDropdownOpen(false);
+      navigate(targetPath);
+    });
   };
 
   const performLogout = async () => {
@@ -456,12 +491,16 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
   const unavailableCount = cartItems.length - checkoutEligibleItems.length;
 
   const handleDrawerCheckoutClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+
     if (selectedCount > 0) {
-      closeCart();
+      runNavigationAction("/checkout", () => {
+        closeCart();
+        navigate("/checkout");
+      });
       return;
     }
 
-    e.preventDefault();
     addToast("Select at least one checkout-eligible item", "info");
   };
 
@@ -809,7 +848,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                     >
                       <User className="size-4" />
                       <span className="text-sm font-medium">Dashboard</span>
-                      {hasUnseenOrders && (
+                      {hasUnseenDashboardActivity && (
                         <span className="ml-auto size-2 rounded-full bg-red-500" />
                       )}
                     </Link>
@@ -905,8 +944,9 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                           key={product.id}
                           type="button"
                           onClick={() => {
-                            setMobileMenuOpen(false);
-                            handleSuggestionSelect(product);
+                            handleSuggestionSelect(product, () => {
+                              setMobileMenuOpen(false);
+                            });
                           }}
                           className="w-full px-4 py-3 text-left hover:bg-muted transition-colors flex items-center gap-3"
                         >
@@ -1001,7 +1041,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                   >
                     <User className="size-4" />
                     Dashboard
-                    {hasUnseenOrders && (
+                    {hasUnseenDashboardActivity && (
                       <span className="absolute top-1.5 right-2 size-2 rounded-full bg-red-500" />
                     )}
                   </Link>
@@ -1097,7 +1137,9 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                 </div>
                 <Link
                   to="/category/all"
-                  onClick={closeCart}
+                  onClick={(event) =>
+                    handleGuardedLinkClick(event, "/category/all", closeCart)
+                  }
                   className="h-9 px-5 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:brightness-95 transition-all"
                 >
                   Browse Products
@@ -1303,7 +1345,9 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                     <Link
                       to="/cart"
                       className="h-10 rounded-full border-2 border-border text-center text-sm font-semibold text-foreground flex items-center justify-center gap-2 hover:border-primary hover:bg-primary/5 transition-all"
-                      onClick={closeCart}
+                      onClick={(event) =>
+                        handleGuardedLinkClick(event, "/cart", closeCart)
+                      }
                     >
                       <ShoppingBag className="w-4 h-4" />
                       View Cart
