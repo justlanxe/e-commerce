@@ -147,6 +147,8 @@ interface DragState {
   startTransform: ImageTransform;
 }
 
+type TextLineRole = "primary" | "secondary";
+
 interface DesignLayer {
   id: string;
   name?: string;
@@ -169,6 +171,7 @@ interface DesignLayer {
   letterSpacing: number;
   designPosition: DesignPosition;
   textPosition: { x: number; y: number } | null;
+  textLineRole?: TextLineRole | null;
   hasOwnDesign: boolean;
   designImageSource?: "upload" | "element" | null;
   designImageFile: File | null;
@@ -239,6 +242,7 @@ interface EditorDraftLayer {
   letterSpacing: number;
   designPosition: DesignPosition;
   textPosition: { x: number; y: number } | null;
+  textLineRole?: TextLineRole | null;
   hasOwnDesign: boolean;
   designImageSource?: "upload" | "element" | null;
   designImagePreview: string | null;
@@ -321,6 +325,7 @@ const createNewLayer = (position: DesignPosition = "center"): DesignLayer => ({
   letterSpacing: 0,
   designPosition: position,
   textPosition: null,
+  textLineRole: null,
   hasOwnDesign: false,
   designImageSource: null,
   designImageFile: null,
@@ -474,6 +479,96 @@ const getPlacementAnchor = (
 ): PositionConfig => {
   const positions = getProductPositions(productType, knifeOrientation);
   return positions.find((p) => p.id === position) ?? positions[0];
+};
+
+const getTextLineRoleRank = (layer: DesignLayer): number => {
+  if (layer.textLineRole === "primary") return 0;
+  if (layer.textLineRole === "secondary") return 1;
+  return 2;
+};
+
+const getPlacementTextLayerIndexes = (
+  layers: DesignLayer[],
+  position: DesignPosition,
+): { primaryIndex: number | null; secondaryIndex: number | null } => {
+  const entries = layers
+    .map((layer, index) => ({ layer, index }))
+    .filter(
+      ({ layer }) => !layer.hasOwnDesign && layer.designPosition === position,
+    );
+
+  if (entries.length === 0) {
+    return { primaryIndex: null, secondaryIndex: null };
+  }
+
+  const primaryByRole = entries.find(
+    ({ layer }) => layer.textLineRole === "primary",
+  );
+  const primaryIndex = primaryByRole?.index ?? entries[0].index;
+
+  const secondaryByRole = entries.find(
+    ({ layer, index }) =>
+      index !== primaryIndex && layer.textLineRole === "secondary",
+  );
+  const secondaryFallback = entries.find(({ index }) => index !== primaryIndex);
+  const secondaryIndex = secondaryByRole?.index ?? secondaryFallback?.index ?? null;
+
+  return { primaryIndex, secondaryIndex };
+};
+
+const applyPlacementTextLineRoles = (
+  layers: DesignLayer[],
+  position: DesignPosition,
+  preferredPrimaryIndex: number | null,
+  preferredSecondaryIndex: number | null,
+): DesignLayer[] => {
+  const entries = layers
+    .map((layer, index) => ({ layer, index }))
+    .filter(
+      ({ layer }) => !layer.hasOwnDesign && layer.designPosition === position,
+    );
+
+  if (entries.length === 0) {
+    return layers;
+  }
+
+  const entryIndexes = new Set(entries.map(({ index }) => index));
+  const primaryIndex =
+    preferredPrimaryIndex !== null && entryIndexes.has(preferredPrimaryIndex)
+      ? preferredPrimaryIndex
+      : entries.find(({ layer }) => layer.textLineRole === "primary")?.index ?? entries[0].index;
+
+  const secondaryIndex =
+    preferredSecondaryIndex !== null &&
+    preferredSecondaryIndex !== primaryIndex &&
+    entryIndexes.has(preferredSecondaryIndex)
+      ? preferredSecondaryIndex
+      : entries.find(
+          ({ layer, index }) =>
+            index !== primaryIndex && layer.textLineRole === "secondary",
+        )?.index ?? entries.find(({ index }) => index !== primaryIndex)?.index ?? null;
+
+  let changed = false;
+  const nextLayers = [...layers];
+
+  entries.forEach(({ layer, index }) => {
+    const nextRole: TextLineRole | null =
+      index === primaryIndex
+        ? "primary"
+        : index === secondaryIndex
+          ? "secondary"
+          : null;
+
+    if ((layer.textLineRole ?? null) !== nextRole) {
+      nextLayers[index] = {
+        ...nextLayers[index],
+        textLineRole: nextRole,
+      };
+      changed = true;
+    }
+  });
+
+  return changed ? nextLayers : layers;
 };
 
 const getDefaultTransform = (
@@ -1119,6 +1214,7 @@ const SIDEBAR_WIDTH_CLASSES = [
 
 const EDITOR_LOCAL_DRAFT_STORAGE_PREFIX = "editor-local-draft-v1";
 const EDITOR_UPLOADED_FONTS_STORAGE_PREFIX = "editor-uploaded-fonts-v1";
+const DESIGNS_NOTIFICATION_EVENT = "designs-notification-updated";
 const ENABLE_EDITOR_LOCAL_DRAFT_RESTORE = false;
 const EDITOR_HISTORY_LIMIT = 80;
 const EDITOR_HISTORY_GROUP_WINDOW_MS = 1200;
@@ -1170,6 +1266,8 @@ const ELEMENT_PRESETS: ElementPreset[] = [
   { id: "graphic-crown", label: "Crown", category: "graphics", iconifyIcon: "mdi:crown-outline" },
   { id: "graphic-heart", label: "Heart", category: "graphics", iconifyIcon: "mdi:heart-outline" },
 ];
+
+const ELEMENT_PRESET_DRAG_MIME = "application/x-kst-element-preset";
 
 const buildIconifySvgUrl = (iconifyIcon: string, colorHex: string): string => {
   const normalized = iconifyIcon.replace(":", "/");
@@ -1663,43 +1761,47 @@ const generateDesignPreviewDataUrl = async (
   }
 
   const stackOffsets = new Map<string, number>();
-  const groupedLayerIdsByPosition = new Map<DesignPosition, string[]>();
+  const groupedLayersByPosition = new Map<
+    DesignPosition,
+    Array<{ layer: DesignLayer; index: number }>
+  >();
 
-  tab.layers.forEach((layer) => {
+  tab.layers.forEach((layer, index) => {
     if (!layer.text.trim()) return;
     if (layer.textPosition) return;
 
-    const group = groupedLayerIdsByPosition.get(layer.designPosition) ?? [];
-    group.push(layer.id);
-    groupedLayerIdsByPosition.set(layer.designPosition, group);
+    const group = groupedLayersByPosition.get(layer.designPosition) ?? [];
+    group.push({ layer, index });
+    groupedLayersByPosition.set(layer.designPosition, group);
   });
 
-  groupedLayerIdsByPosition.forEach((layerIds) => {
-    if (layerIds.length <= 1) {
-      layerIds.forEach((id) => stackOffsets.set(id, 0));
+  groupedLayersByPosition.forEach((groupedLayers) => {
+    const orderedLayers = [...groupedLayers].sort((a, b) => {
+      const rankDiff = getTextLineRoleRank(a.layer) - getTextLineRoleRank(b.layer);
+      if (rankDiff !== 0) return rankDiff;
+      return a.index - b.index;
+    });
+
+    if (orderedLayers.length <= 1) {
+      orderedLayers.forEach(({ layer }) => stackOffsets.set(layer.id, 0));
       return;
     }
 
-    if (layerIds.length === 2) {
-      const [topId, bottomId] = layerIds;
-      const topLayer = tab.layers.find((layer) => layer.id === topId);
-      const bottomLayer = tab.layers.find((layer) => layer.id === bottomId);
-
-      if (topLayer && bottomLayer) {
-        stackOffsets.set(
-          topId,
-          -(bottomLayer.fontSize / 2 + FONT_COMBINATION_LINE_GAP / 2),
-        );
-        stackOffsets.set(
-          bottomId,
-          topLayer.fontSize / 2 + FONT_COMBINATION_LINE_GAP / 2,
-        );
-        return;
-      }
+    if (orderedLayers.length === 2) {
+      const [topEntry, bottomEntry] = orderedLayers;
+      stackOffsets.set(
+        topEntry.layer.id,
+        -(bottomEntry.layer.fontSize / 2 + FONT_COMBINATION_LINE_GAP / 2),
+      );
+      stackOffsets.set(
+        bottomEntry.layer.id,
+        topEntry.layer.fontSize / 2 + FONT_COMBINATION_LINE_GAP / 2,
+      );
+      return;
     }
 
-    layerIds.forEach((id, stackIndex) => {
-      stackOffsets.set(id, (stackIndex - (layerIds.length - 1) / 2) * 18);
+    orderedLayers.forEach(({ layer }, stackIndex) => {
+      stackOffsets.set(layer.id, (stackIndex - (orderedLayers.length - 1) / 2) * 18);
     });
   });
 
@@ -1908,6 +2010,8 @@ interface WoodProductPreviewProps {
   placementSecondaryInputValue?: string;
   placementSecondaryInputPlaceholder?: string;
   placementSecondaryInputDisabled?: boolean;
+  onPlacementInputFocus?: () => void;
+  onPlacementSecondaryInputFocus?: () => void;
   onPlacementInputChange?: (value: string) => void;
   onPlacementSecondaryInputChange?: (value: string) => void;
   onPlacementSecondaryInputRemove?: () => void;
@@ -1932,6 +2036,15 @@ interface WoodProductPreviewProps {
   hideZoneBorders?: boolean;
   onImageTransformChange?: (t: ImageTransform) => void;
   onLayerSelect?: (index: number) => void;
+  onLayerContextMenu?: (
+    index: number,
+    clientX: number,
+    clientY: number,
+  ) => void;
+  onElementPresetDrop?: (
+    presetId: string,
+    position: DesignPosition | null,
+  ) => void;
 }
 
 const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
@@ -1955,6 +2068,8 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
   placementSecondaryInputValue = "",
   placementSecondaryInputPlaceholder = "Enter Second line",
   placementSecondaryInputDisabled = false,
+  onPlacementInputFocus,
+  onPlacementSecondaryInputFocus,
   onPlacementInputChange,
   onPlacementSecondaryInputChange,
   onPlacementSecondaryInputRemove,
@@ -1979,6 +2094,8 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
   hideZoneBorders = false,
   onImageTransformChange,
   onLayerSelect,
+  onLayerContextMenu,
+  onElementPresetDrop,
 }) => {
   const basePositions = useMemo(
     () => getProductPositions(productType, knifeOrientation),
@@ -1995,6 +2112,8 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
   const imageTransform = activeLayer?.designImageTransform ?? null;
 
   const svgRef = useRef<SVGSVGElement>(null);
+  const placementPrimaryInputRef = useRef<HTMLInputElement | null>(null);
+  const [isElementDragOver, setIsElementDragOver] = useState(false);
   const [imageIntrinsicSize, setImageIntrinsicSize] = useState<
     { width: number; height: number } | null
   >(null);
@@ -2035,6 +2154,37 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
 
   const currentTransform = liveTransform ?? imageTransform ?? null;
 
+  useEffect(() => {
+    if (presentationMode) return;
+    if (!showPlacementInputOverlay) return;
+    if (activeGuidePosition === null) return;
+    if (placementInputDisabled) return;
+
+    const frame = window.requestAnimationFrame(() => {
+      placementPrimaryInputRef.current?.focus();
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [
+    activeGuidePosition,
+    placementInputDisabled,
+    presentationMode,
+    showPlacementInputOverlay,
+  ]);
+
+  const handleTextLayerClick = useCallback(
+    (event: React.MouseEvent<SVGTextElement>, layerIndex: number, position: DesignPosition) => {
+      if (presentationMode) {
+        return;
+      }
+
+      event.stopPropagation();
+      onLayerSelect?.(layerIndex);
+      onPlacementZoneSelect?.(position);
+    },
+    [onLayerSelect, onPlacementZoneSelect, presentationMode],
+  );
+
   const toSVGCoords = useCallback((clientX: number, clientY: number) => {
     const svg = svgRef.current;
     if (!svg) return { x: 0, y: 0 };
@@ -2044,6 +2194,94 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
     const svgPt = pt.matrixTransform(svg.getScreenCTM()!.inverse());
     return { x: svgPt.x, y: svgPt.y };
   }, []);
+
+  const getClosestPositionForDrop = useCallback(
+    (clientX: number, clientY: number): DesignPosition | null => {
+      if (basePositions.length === 0) return null;
+      const point = toSVGCoords(clientX, clientY);
+
+      const closest = basePositions.reduce(
+        (best, pos) => {
+          const dx = pos.svgX - point.x;
+          const dy = pos.svgY - point.y;
+          const distanceSq = dx * dx + dy * dy;
+          if (distanceSq < best.distanceSq) {
+            return { id: pos.id, distanceSq };
+          }
+          return best;
+        },
+        {
+          id: basePositions[0].id,
+          distanceSq: Number.POSITIVE_INFINITY,
+        },
+      );
+
+      return closest.id;
+    },
+    [basePositions, toSVGCoords],
+  );
+
+  const previewCanAcceptElementDrop =
+    !presentationMode && Boolean(onElementPresetDrop);
+
+  const handleElementDragOver = useCallback(
+    (event: React.DragEvent<HTMLDivElement>) => {
+      if (!previewCanAcceptElementDrop) return;
+      const types = Array.from(event.dataTransfer.types);
+      if (!types.includes(ELEMENT_PRESET_DRAG_MIME)) return;
+
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      setIsElementDragOver(true);
+    },
+    [previewCanAcceptElementDrop],
+  );
+
+  const handleElementDragLeave = useCallback(
+    (event: React.DragEvent<HTMLDivElement>) => {
+      const nextTarget = event.relatedTarget;
+      if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) {
+        return;
+      }
+      setIsElementDragOver(false);
+    },
+    [],
+  );
+
+  const handleElementDrop = useCallback(
+    (event: React.DragEvent<HTMLDivElement>) => {
+      if (!previewCanAcceptElementDrop) return;
+
+      const types = Array.from(event.dataTransfer.types);
+      if (!types.includes(ELEMENT_PRESET_DRAG_MIME)) {
+        setIsElementDragOver(false);
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      const presetId = event.dataTransfer.getData(ELEMENT_PRESET_DRAG_MIME);
+      if (!presetId) {
+        setIsElementDragOver(false);
+        return;
+      }
+
+      const nearestPosition = getClosestPositionForDrop(event.clientX, event.clientY);
+      onElementPresetDrop?.(presetId, nearestPosition);
+      if (nearestPosition) {
+        onPlacementZoneSelect?.(nearestPosition);
+      }
+      setIsElementDragOver(false);
+    },
+    [getClosestPositionForDrop, onElementPresetDrop, onPlacementZoneSelect, previewCanAcceptElementDrop],
+  );
+
+  useEffect(() => {
+    if (!previewCanAcceptElementDrop && isElementDragOver) {
+      setIsElementDragOver(false);
+    }
+  }, [isElementDragOver, previewCanAcceptElementDrop]);
 
   const handleDragStart = useCallback(
     (type: DragType, e: React.MouseEvent) => {
@@ -2578,11 +2816,17 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
 
   return (
     <div
-      className={
+      className={[
         showFrame
           ? "relative rounded-2xl border border-border bg-white dark:bg-card/60 shadow-lg overflow-hidden"
-          : "relative overflow-visible"
-      }
+          : "relative overflow-visible",
+        isElementDragOver
+          ? "ring-2 ring-zinc-900/30 ring-offset-2 ring-offset-background dark:ring-white/40"
+          : "",
+      ].join(" ")}
+      onDragOver={handleElementDragOver}
+      onDragLeave={handleElementDragLeave}
+      onDrop={handleElementDrop}
     >
       <svg
         ref={svgRef}
@@ -2644,6 +2888,12 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
               const isActive = activeGuidePosition !== null && activeGuidePosition === pos.id;
               const textLayersAtPos = layers.filter(
                 (layer) => layer.designPosition === pos.id && layer.text.trim().length > 0,
+              );
+              const hasPlacementContentAtPos = layers.some(
+                (layer) =>
+                  layer.designPosition === pos.id &&
+                  (layer.text.trim().length > 0 ||
+                    (layer.hasOwnDesign && Boolean(layer.designImagePreview))),
               );
               const maxFontSizeAtPos = textLayersAtPos.reduce(
                 (largest, layer) => Math.max(largest, layer.fontSize),
@@ -2766,22 +3016,24 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                         strokeWidth={emphasizePlacementGuides ? "1.4" : "1"}
                         strokeDasharray="3 3"
                       />
-                      <text
-                        x={pos.svgX}
-                        y={pos.svgY}
-                        textAnchor="middle"
-                        dominantBaseline="middle"
-                        fontSize="10"
-                        fill={
-                          emphasizePlacementGuides
-                            ? "rgba(255,255,255,0.9)"
-                            : "rgba(255,255,255,0.65)"
-                        }
-                        fontFamily="Inter, sans-serif"
-                        fontWeight={emphasizePlacementGuides ? "500" : "400"}
-                      >
-                        {pos.label}
-                      </text>
+                      {!hasPlacementContentAtPos && (
+                        <text
+                          x={pos.svgX}
+                          y={pos.svgY}
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          fontSize="10"
+                          fill={
+                            emphasizePlacementGuides
+                              ? "rgba(255,255,255,0.9)"
+                              : "rgba(255,255,255,0.65)"
+                          }
+                          fontFamily="Inter, sans-serif"
+                          fontWeight={emphasizePlacementGuides ? "500" : "400"}
+                        >
+                          {pos.label}
+                        </text>
+                      )}
                     </>
                   )}
                 </g>
@@ -2789,92 +3041,6 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
             })}
           </g>
         )}
-
-        {/* All design images � clipped to product shape, rendered bottom to top */}
-        <g clipPath="url(#board-clip)">
-          {layers.map((layer, idx) => {
-            const layerPos = positions.find(
-              (p) => p.id === layer.designPosition,
-            );
-            if (!layerPos || !layer.hasOwnDesign || !layer.designImagePreview)
-              return null;
-            const isActive = idx === activeLayerIndex;
-            const t = isActive
-              ? (liveTransform ?? layer.designImageTransform)
-              : layer.designImageTransform;
-            if (!t) return null;
-            const hw = t.width / 2;
-            const hh = t.height / 2;
-            return (
-              <g
-                key={layer.id}
-                transform={`translate(${t.x},${t.y}) rotate(${t.rotation})`}
-                style={!presentationMode ? { cursor: "pointer" } : undefined}
-                onClick={
-                  !presentationMode
-                    ? (e) => {
-                        e.stopPropagation();
-                        onLayerSelect?.(idx);
-                      }
-                    : undefined
-                }
-              >
-                <image
-                  href={layer.designImagePreview}
-                  x={-hw}
-                  y={-hh}
-                  width={t.width}
-                  height={t.height}
-                  preserveAspectRatio="xMidYMid meet"
-                  style={{ opacity: isActive ? 1 : 0.85 }}
-                />
-                {/* Hover / selection ring for non-active layers */}
-                {!isActive && !presentationMode && showActiveDesignOverlay && (
-                  <rect
-                    x={-hw - 3}
-                    y={-hh - 3}
-                    width={t.width + 6}
-                    height={t.height + 6}
-                    rx="4"
-                    fill="none"
-                    stroke="rgba(139,92,246,0.55)"
-                    strokeWidth="1.5"
-                    strokeDasharray="5 3"
-                    strokeLinecap="round"
-                    pointerEvents="none"
-                  />
-                )}
-                {/* Layer index badge for non-active layers */}
-                {!isActive && !presentationMode && showActiveDesignOverlay && (
-                  <g pointerEvents="none">
-                    <rect
-                      x={hw - 18}
-                      y={-hh}
-                      width={18}
-                      height={16}
-                      rx="3"
-                      fill="rgba(139,92,246,0.85)"
-                    />
-                    <text
-                      x={hw - 9}
-                      y={-hh + 11}
-                      textAnchor="middle"
-                      fontSize="9"
-                      fontFamily="Inter, sans-serif"
-                      fontWeight="600"
-                      fill="white"
-                    >
-                      L{idx + 1}
-                    </text>
-                  </g>
-                )}
-              </g>
-            );
-          })}
-        </g>
-
-        {/* Transform handles � above all layers, not clipped */}
-        {renderTransformOverlay()}
 
         {activePos &&
           showPlacementHintText &&
@@ -2895,13 +3061,22 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
             </text>
           )}
 
-        {/* Text for all layers */}
+        {/* Layer content rendered in true stack order (bottom to top). */}
         {layers.map((layer, idx) => {
           const layerPos = positions.find(
             (p) => p.id === layer.designPosition,
           );
-          if (!layerPos || !layer.text) return null;
+          if (!layerPos) return null;
           const isActiveText = idx === activeLayerIndex;
+          const hasOwnImage = layer.hasOwnDesign && Boolean(layer.designImagePreview);
+          const t =
+            idx === activeLayerIndex
+              ? (liveTransform ?? layer.designImageTransform)
+              : layer.designImageTransform;
+          const showLayerImage = hasOwnImage && Boolean(t);
+          const hw = t ? t.width / 2 : 0;
+          const hh = t ? t.height / 2 : 0;
+
           const textAnchorValue =
             layer.textAlign === "left"
               ? "end"
@@ -2934,38 +3109,38 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
               : layer.textEffect === "engraving" && layer.engravingStyle === "deep"
                 ? 0.8
                 : 0.45;
-          const t =
-            idx === activeLayerIndex
-              ? (liveTransform ?? layer.designImageTransform)
-              : layer.designImageTransform;
-          const hasImage = layer.hasOwnDesign && layer.designImagePreview;
+          const hasImage = hasOwnImage;
           const baseTextY =
             layerPos.svgY + getDefaultTextYOffset(productType, Boolean(hasImage && t));
-          const samePositionTextIndexes = layers
+          const samePositionTextEntries = layers
             .map((entry, entryIdx) => ({ entry, entryIdx }))
             .filter(
               ({ entry }) =>
                 Boolean(entry.text) &&
                 entry.designPosition === layer.designPosition &&
                 entry.textPosition === null,
-            )
-            .map(({ entryIdx }) => entryIdx);
-          const stackIndex = samePositionTextIndexes.indexOf(idx);
+            );
+          const orderedSamePositionTextEntries = [...samePositionTextEntries].sort((a, b) => {
+            const roleDiff = getTextLineRoleRank(a.entry) - getTextLineRoleRank(b.entry);
+            if (roleDiff !== 0) return roleDiff;
+            return a.entryIdx - b.entryIdx;
+          });
+          const stackIndex = orderedSamePositionTextEntries.findIndex(
+            ({ entryIdx }) => entryIdx === idx,
+          );
           const stackOffset = (() => {
             if (stackIndex < 0) return 0;
-            const count = samePositionTextIndexes.length;
+            const count = orderedSamePositionTextEntries.length;
             if (count <= 1) return 0;
             if (count === 2) {
-              const topIndex = samePositionTextIndexes[0];
-              const bottomIndex = samePositionTextIndexes[1];
-              const topLayer = layers[topIndex];
-              const bottomLayer = layers[bottomIndex];
+              const topLayer = orderedSamePositionTextEntries[0]?.entry;
+              const bottomLayer = orderedSamePositionTextEntries[1]?.entry;
 
               if (!topLayer || !bottomLayer) {
                 return stackIndex === 0 ? -12 : 12;
               }
 
-              if (idx === topIndex) {
+              if (stackIndex === 0) {
                 return -(bottomLayer.fontSize / 2 + FONT_COMBINATION_LINE_GAP / 2);
               }
 
@@ -2994,86 +3169,164 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                 }
               : undefined;
           return (
-            <g key={layer.id}>
-              {hasCurve ? (
-                <>
-                  <defs>
-                    <path
-                      id={curvePathId}
-                      d={`M ${curveStartX} ${textY} Q ${textX} ${curveControlY} ${curveEndX} ${textY}`}
-                    />
-                  </defs>
-                  <text
-                    dominantBaseline="middle"
-                    fontSize={layer.fontSize}
-                    fontFamily={getFontStack(layer.font)}
-                    fontStyle={layer.fontStyle}
-                    fill={layer.textColor}
-                    fontWeight={layer.fontWeight}
-                    letterSpacing={`${layer.letterSpacing}px`}
-                    textDecoration={layer.textDecoration}
-                    stroke={strokeColor}
-                    strokeWidth={strokeW}
-                    filter={effectFilter}
-                    style={shadowStyle}
-                    paintOrder="stroke"
-                    className="cursor-text"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onLayerSelect?.(idx);
-                    }}
+            <React.Fragment key={layer.id}>
+              {showLayerImage && layer.designImagePreview && t && (
+                <g clipPath="url(#board-clip)">
+                  <g
+                    transform={`translate(${t.x},${t.y}) rotate(${t.rotation})`}
+                    style={!presentationMode ? { cursor: "pointer" } : undefined}
+                    onClick={
+                      !presentationMode
+                        ? (e) => {
+                            e.stopPropagation();
+                            onLayerSelect?.(idx);
+                          }
+                        : undefined
+                    }
+                    onContextMenu={
+                      !presentationMode
+                        ? (e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onLayerSelect?.(idx);
+                            onLayerContextMenu?.(idx, e.clientX, e.clientY);
+                          }
+                        : undefined
+                    }
                   >
-                    <textPath href={`#${curvePathId}`} startOffset={curveStartOffset} textAnchor="middle">
+                    <image
+                      href={layer.designImagePreview}
+                      x={-hw}
+                      y={-hh}
+                      width={t.width}
+                      height={t.height}
+                      preserveAspectRatio="xMidYMid meet"
+                      style={{ opacity: isActiveText ? 1 : 0.85 }}
+                    />
+
+                    {!isActiveText && !presentationMode && showActiveDesignOverlay && (
+                      <rect
+                        x={-hw - 3}
+                        y={-hh - 3}
+                        width={t.width + 6}
+                        height={t.height + 6}
+                        rx="4"
+                        fill="none"
+                        stroke="rgba(139,92,246,0.55)"
+                        strokeWidth="1.5"
+                        strokeDasharray="5 3"
+                        strokeLinecap="round"
+                        pointerEvents="none"
+                      />
+                    )}
+
+                    {!isActiveText && !presentationMode && showActiveDesignOverlay && (
+                      <g pointerEvents="none">
+                        <rect
+                          x={hw - 18}
+                          y={-hh}
+                          width={18}
+                          height={16}
+                          rx="3"
+                          fill="rgba(139,92,246,0.85)"
+                        />
+                        <text
+                          x={hw - 9}
+                          y={-hh + 11}
+                          textAnchor="middle"
+                          fontSize="9"
+                          fontFamily="Inter, sans-serif"
+                          fontWeight="600"
+                          fill="white"
+                        >
+                          L{idx + 1}
+                        </text>
+                      </g>
+                    )}
+                  </g>
+                </g>
+              )}
+
+              {layer.text && (
+                <g>
+                  {hasCurve ? (
+                    <>
+                      <defs>
+                        <path
+                          id={curvePathId}
+                          d={`M ${curveStartX} ${textY} Q ${textX} ${curveControlY} ${curveEndX} ${textY}`}
+                        />
+                      </defs>
+                      <text
+                        dominantBaseline="middle"
+                        fontSize={layer.fontSize}
+                        fontFamily={getFontStack(layer.font)}
+                        fontStyle={layer.fontStyle}
+                        fill={layer.textColor}
+                        fontWeight={layer.fontWeight}
+                        letterSpacing={`${layer.letterSpacing}px`}
+                        textDecoration={layer.textDecoration}
+                        stroke={strokeColor}
+                        strokeWidth={strokeW}
+                        filter={effectFilter}
+                        style={shadowStyle}
+                        paintOrder="stroke"
+                        className="cursor-text"
+                        onClick={(e) => handleTextLayerClick(e, idx, layer.designPosition)}
+                      >
+                        <textPath href={`#${curvePathId}`} startOffset={curveStartOffset} textAnchor="middle">
+                          {layer.text}
+                        </textPath>
+                      </text>
+                    </>
+                  ) : (
+                    <text
+                      x={textX}
+                      y={textY}
+                      textAnchor={textAnchorValue}
+                      dominantBaseline="middle"
+                      fontSize={layer.fontSize}
+                      fontFamily={getFontStack(layer.font)}
+                      fontStyle={layer.fontStyle}
+                      fill={layer.textColor}
+                      fontWeight={layer.fontWeight}
+                      letterSpacing={`${layer.letterSpacing}px`}
+                      textDecoration={layer.textDecoration}
+                      stroke={strokeColor}
+                      strokeWidth={strokeW}
+                      filter={effectFilter}
+                      style={shadowStyle}
+                      paintOrder="stroke"
+                      className="cursor-text"
+                      onClick={
+                        presentationMode
+                          ? undefined
+                          : (e) => handleTextLayerClick(e, idx, layer.designPosition)
+                      }
+                    >
                       {layer.text}
-                    </textPath>
-                  </text>
-                </>
-              ) : (
-                <text
-                  x={textX}
-                  y={textY}
-                  textAnchor={textAnchorValue}
-                  dominantBaseline="middle"
-                  fontSize={layer.fontSize}
-                  fontFamily={getFontStack(layer.font)}
-                  fontStyle={layer.fontStyle}
-                  fill={layer.textColor}
-                  fontWeight={layer.fontWeight}
-                  letterSpacing={`${layer.letterSpacing}px`}
-                  textDecoration={layer.textDecoration}
-                  stroke={strokeColor}
-                  strokeWidth={strokeW}
-                  filter={effectFilter}
-                  style={shadowStyle}
-                  paintOrder="stroke"
-                  className="cursor-text"
-                  onClick={
-                    presentationMode
-                      ? undefined
-                      : (e) => {
-                          e.stopPropagation();
-                          onLayerSelect?.(idx);
-                        }
-                  }
-                >
-                  {layer.text}
-                </text>
+                    </text>
+                  )}
+                  {isActiveText && !presentationMode && (
+                    <rect
+                      x={textX - 110}
+                      y={textY - activeBoxHeight / 2}
+                      width={220}
+                      height={activeBoxHeight}
+                      fill="transparent"
+                      stroke="rgba(148,163,184,0.55)"
+                      strokeDasharray="4 3"
+                      pointerEvents="none"
+                    />
+                  )}
+                </g>
               )}
-              {isActiveText && !presentationMode && (
-                <rect
-                  x={textX - 110}
-                  y={textY - activeBoxHeight / 2}
-                  width={220}
-                  height={activeBoxHeight}
-                  fill="transparent"
-                  stroke="rgba(148,163,184,0.55)"
-                  strokeDasharray="4 3"
-                  pointerEvents="none"
-                />
-              )}
-            </g>
+            </React.Fragment>
           );
         })}
+
+        {/* Transform handles � above all layers, not clipped */}
+        {renderTransformOverlay()}
 
       </svg>
 
@@ -3114,10 +3367,13 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                       Primary line
                     </p>
                     <input
+                      ref={placementPrimaryInputRef}
                       type="text"
                       value={placementInputValue}
                       disabled={placementInputDisabled}
                       placeholder={placementInputPlaceholder}
+                      onFocus={onPlacementInputFocus}
+                      onClick={onPlacementInputFocus}
                       onChange={(e) => onPlacementInputChange?.(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") {
@@ -3152,6 +3408,8 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                         value={placementSecondaryInputValue}
                         disabled={placementSecondaryInputDisabled}
                         placeholder={placementSecondaryInputPlaceholder}
+                        onFocus={onPlacementSecondaryInputFocus}
+                        onClick={onPlacementSecondaryInputFocus}
                         onChange={(e) => onPlacementSecondaryInputChange?.(e.target.value)}
                         className="h-8 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-700 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
                         title="Second text line"
@@ -3213,10 +3471,24 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                         </div>
 
                         <label
-                          className="relative h-7 w-8 rounded-xl border border-zinc-300 bg-zinc-50 text-zinc-800 hover:bg-zinc-100 flex items-center justify-center cursor-pointer"
+                          className="relative h-7 w-8 rounded-xl border hover:bg-zinc-100 flex items-center justify-center cursor-pointer"
+                          style={{
+                            color: placementStyleColor,
+                            borderColor:
+                              placementStyleColor.toLowerCase() === "#ffffff"
+                                ? "rgb(212 212 216)"
+                                : `${placementStyleColor}88`,
+                            backgroundColor: `${placementStyleColor}1f`,
+                          }}
                           title="Text color"
                         >
-                          <Palette className="h-3.5 w-3.5" />
+                          <Palette
+                            className="h-3.5 w-3.5"
+                            style={{
+                              filter:
+                                "drop-shadow(0 0 1px rgba(0,0,0,0.5)) drop-shadow(0 0 1px rgba(255,255,255,0.35))",
+                            }}
+                          />
                           <input
                             type="color"
                             value={placementStyleColor}
@@ -3329,6 +3601,8 @@ const Editor: React.FC = () => {
   const [editingTabLabel, setEditingTabLabel] = useState("");
   const [draggingTabId, setDraggingTabId] = useState<string | null>(null);
   const [dragOverTabId, setDragOverTabId] = useState<string | null>(null);
+  const [draggingLayerId, setDraggingLayerId] = useState<string | null>(null);
+  const [dragOverLayerId, setDragOverLayerId] = useState<string | null>(null);
   const tabBarScrollRef = useRef<HTMLDivElement | null>(null);
   const productPickerRef = useRef<HTMLDivElement | null>(null);
   const historyToggleRef = useRef<HTMLButtonElement | null>(null);
@@ -3361,6 +3635,13 @@ const Editor: React.FC = () => {
     useState<ElementCategory>("icons");
   const [showUnsavedLeaveDialog, setShowUnsavedLeaveDialog] = useState(false);
   const pendingLeaveActionRef = useRef<(() => void) | null>(null);
+  const [layerContextMenu, setLayerContextMenu] = useState<{
+    x: number;
+    y: number;
+    layerIndex: number;
+  } | null>(null);
+  const [savedDesignSignature, setSavedDesignSignature] = useState<string | null>(null);
+  const [savedDesignId, setSavedDesignId] = useState<number | string | null>(designId);
 
   const draftStorageKey = useMemo(() => {
     const owner = user?.uid || "guest";
@@ -3476,6 +3757,23 @@ const Editor: React.FC = () => {
   const editorOutOfStock =
     activeEditorProduct?.inStock === false ||
     (typeof editorStockLimit === "number" && editorStockLimit < 1);
+
+  const currentDesignSignature = useMemo(
+    () => JSON.stringify({ tabs, activeTabIndex }),
+    [activeTabIndex, tabs],
+  );
+
+  useEffect(() => {
+    if (savedDesignSignature !== null || isLoadingDesign) {
+      return;
+    }
+
+    setSavedDesignSignature(currentDesignSignature);
+  }, [currentDesignSignature, isLoadingDesign, savedDesignSignature]);
+
+  useEffect(() => {
+    setSavedDesignId(designId);
+  }, [designId]);
 
   useEffect(() => {
     const currentSnapshot: EditorHistorySnapshot = {
@@ -3888,7 +4186,7 @@ const Editor: React.FC = () => {
     (layer) => layer.isVisible !== false,
   );
 
-  const hasExistingEditing = useMemo(
+  const hasEditedContent = useMemo(
     () =>
       tabs.some((tab) =>
         tab.layers.some(
@@ -3935,26 +4233,12 @@ const Editor: React.FC = () => {
   const placementInputLayerIndex = useMemo(() => {
     if (canvasPlacementSelection === null) return null;
 
-    const textLayerAtPlacement = activeTab.layers.findIndex(
-      (layer) =>
-        !layer.hasOwnDesign && layer.designPosition === canvasPlacementSelection,
+    const { primaryIndex } = getPlacementTextLayerIndexes(
+      activeTab.layers,
+      canvasPlacementSelection,
     );
-    if (textLayerAtPlacement >= 0) return textLayerAtPlacement;
-
-    if (!activeLayer.hasOwnDesign) return activeTab.activeLayerIndex;
-
-    const fallbackTextLayerWithText = activeTab.layers.findIndex(
-      (layer) => !layer.hasOwnDesign && layer.text.trim().length > 0,
-    );
-    if (fallbackTextLayerWithText >= 0) return fallbackTextLayerWithText;
-
-    const fallbackTextLayer = activeTab.layers.findIndex(
-      (layer) => !layer.hasOwnDesign,
-    );
-    return fallbackTextLayer >= 0 ? fallbackTextLayer : null;
+    return primaryIndex;
   }, [
-    activeLayer.hasOwnDesign,
-    activeTab.activeLayerIndex,
     activeTab.layers,
     canvasPlacementSelection,
   ]);
@@ -3967,18 +4251,12 @@ const Editor: React.FC = () => {
   const placementSecondaryInputLayerIndex = useMemo(() => {
     if (canvasPlacementSelection === null || placementInputLayerIndex === null) return null;
 
-    const siblingLayersAtPlacement = activeTab.layers
-      .map((layer, index) => ({ layer, index }))
-      .filter(
-        ({ layer, index }) =>
-          index !== placementInputLayerIndex &&
-          !layer.hasOwnDesign &&
-          layer.designPosition === canvasPlacementSelection,
-      );
+    const { secondaryIndex } = getPlacementTextLayerIndexes(
+      activeTab.layers,
+      canvasPlacementSelection,
+    );
 
-    if (siblingLayersAtPlacement.length === 0) return null;
-
-    return siblingLayersAtPlacement[0].index;
+    return secondaryIndex;
   }, [
     activeTab.layers,
     canvasPlacementSelection,
@@ -3998,9 +4276,33 @@ const Editor: React.FC = () => {
     placementSecondaryInputValue.trim().length > 0;
 
   const placementControlLayerIndex =
-    placementInputLayerIndex ?? activeTab.activeLayerIndex;
+    activeTab.layers[activeTab.activeLayerIndex] &&
+    !activeTab.layers[activeTab.activeLayerIndex].hasOwnDesign &&
+    activeTab.layers[activeTab.activeLayerIndex].designPosition === canvasPlacementSelection
+      ? activeTab.activeLayerIndex
+      : placementInputLayerIndex ?? activeTab.activeLayerIndex;
   const placementControlLayer =
     activeTab.layers[placementControlLayerIndex] ?? activeLayer;
+
+  const focusPlacementPrimaryLine = useCallback(() => {
+    if (placementInputLayerIndex === null) return;
+    if (activeTab.activeLayerIndex === placementInputLayerIndex) return;
+    updateActiveTab({ activeLayerIndex: placementInputLayerIndex });
+  }, [
+    activeTab.activeLayerIndex,
+    placementInputLayerIndex,
+    updateActiveTab,
+  ]);
+
+  const focusPlacementSecondaryLine = useCallback(() => {
+    if (placementSecondaryInputLayerIndex === null) return;
+    if (activeTab.activeLayerIndex === placementSecondaryInputLayerIndex) return;
+    updateActiveTab({ activeLayerIndex: placementSecondaryInputLayerIndex });
+  }, [
+    activeTab.activeLayerIndex,
+    placementSecondaryInputLayerIndex,
+    updateActiveTab,
+  ]);
 
   const updatePlacementControlLayer = useCallback(
     (updates: Partial<DesignLayer>) => {
@@ -4323,17 +4625,49 @@ const Editor: React.FC = () => {
     );
   }, [canvasElementSearch, filteredElementPresets]);
 
+  const layerDisplayItems = useMemo(
+    () =>
+      [...activeTab.layers]
+        .map((layer, layerIndex) => ({ layer, layerIndex }))
+        .reverse()
+        .map((item, displayIndex) => ({ ...item, displayIndex })),
+    [activeTab.layers],
+  );
+
   const filteredCanvasLayers = useMemo(() => {
     const query = canvasLayerSearch.trim().toLowerCase();
-    if (!query) return activeTab.layers;
-    return activeTab.layers.filter((layer, index) => {
-      const layerName = layer.name?.trim() || `Layer ${index + 1}`;
+    if (!query) return layerDisplayItems;
+    return layerDisplayItems.filter(({ layer, displayIndex }) => {
+      const layerName = layer.name?.trim() || `Layer ${displayIndex + 1}`;
       return (
         layerName.toLowerCase().includes(query) ||
         layer.text.toLowerCase().includes(query)
       );
     });
-  }, [activeTab.layers, canvasLayerSearch]);
+  }, [canvasLayerSearch, layerDisplayItems]);
+
+  const getLayerPreviewSummary = useCallback((layer: DesignLayer): string => {
+    const text = layer.text.trim();
+    if (text) return text;
+    if (layer.hasOwnDesign && layer.designImagePreview) {
+      return layer.designImageSource === "element" ? "Element" : "Image";
+    }
+    return "Empty layer";
+  }, []);
+
+  const openLayerContextMenu = useCallback(
+    (event: React.MouseEvent, layerIndex: number) => {
+      event.preventDefault();
+      event.stopPropagation();
+      updateActiveTab({ activeLayerIndex: layerIndex });
+      setLayerContextMenu({
+        x: event.clientX,
+        y: event.clientY,
+        layerIndex,
+      });
+    },
+    [updateActiveTab],
+  );
 
   const comboCardsGridClass = useMemo(
     () => (sidebarWidthStep <= 1 ? "grid-cols-1" : "grid-cols-2"),
@@ -4530,42 +4864,9 @@ const Editor: React.FC = () => {
             };
           }
 
-          const activeLayer = tab.layers[tab.activeLayerIndex];
-          const styleSourceLayer =
-            activeLayer && !activeLayer.hasOwnDesign
-              ? activeLayer
-              : tab.layers.find((layer) => !layer.hasOwnDesign && !layer.isLocked) ?? null;
-
-          const baseLayer = createNewLayer(position.id);
-          const newLayer: DesignLayer = {
-            ...baseLayer,
-            ...(styleSourceLayer
-              ? {
-                  font: styleSourceLayer.font,
-                  fontSize: styleSourceLayer.fontSize,
-                  fontStyle: styleSourceLayer.fontStyle,
-                  fontWeight: styleSourceLayer.fontWeight,
-                  textDecoration: styleSourceLayer.textDecoration,
-                  textAlign: styleSourceLayer.textAlign,
-                  textColor: styleSourceLayer.textColor,
-                  textEffect: styleSourceLayer.textEffect,
-                  outlineWidth: styleSourceLayer.outlineWidth,
-                  shadowDepth: styleSourceLayer.shadowDepth,
-                  shadowBlur: styleSourceLayer.shadowBlur,
-                  engravingStyle: styleSourceLayer.engravingStyle,
-                  curveAmount: styleSourceLayer.curveAmount,
-                  letterSpacing: styleSourceLayer.letterSpacing,
-                  premadeFont: styleSourceLayer.premadeFont,
-                }
-              : {}),
-          };
-
-          const nextLayers = [...tab.layers, newLayer];
-          return {
-            ...tab,
-            layers: nextLayers,
-            activeLayerIndex: nextLayers.length - 1,
-          };
+          // Do not create a new layer just by clicking a placement zone.
+          // New layers are created only when user provides content (text/image/element).
+          return tab;
         }),
       );
     },
@@ -4586,6 +4887,21 @@ const Editor: React.FC = () => {
       );
 
     if (candidates.length === 0) return null;
+
+    if (currentLayer.textLineRole === "primary") {
+      const secondary = candidates.find(
+        ({ layer }) => layer.textLineRole === "secondary",
+      );
+      if (secondary) return secondary.index;
+    }
+
+    if (currentLayer.textLineRole === "secondary") {
+      const primary = candidates.find(
+        ({ layer }) => layer.textLineRole === "primary",
+      );
+      if (primary) return primary.index;
+    }
+
     if (currentLayer.textPosition?.y === undefined || currentLayer.textPosition?.y === null) {
       return candidates[0].index;
     }
@@ -4670,7 +4986,7 @@ const Editor: React.FC = () => {
   }, [activeTabIndex]);
 
   const applyElementPreset = useCallback(
-    async (preset: ElementPreset) => {
+    async (preset: ElementPreset, dropPosition?: DesignPosition) => {
       if (preset.iconifyIcon) {
         try {
           const svgUrl = buildIconifySvgUrl(preset.iconifyIcon, activeLayer.textColor || "#ffffff");
@@ -4695,7 +5011,8 @@ const Editor: React.FC = () => {
 
               if (!currentLayer) {
                 const fallbackPosition =
-                  (getProductPositions(tab.productType, tab.knifeOrientation)[0]?.id as
+                  (dropPosition ??
+                    getProductPositions(tab.productType, tab.knifeOrientation)[0]?.id as
                     | DesignPosition
                     | undefined) ?? "center";
                 newLayers.push(createNewLayer(fallbackPosition));
@@ -4708,24 +5025,29 @@ const Editor: React.FC = () => {
                   currentLayer.text.trim().length > 0;
 
                 if (shouldCreateLayer) {
-                  newLayers.push(createNewLayer(currentLayer.designPosition));
+                  newLayers.push(
+                    createNewLayer(dropPosition ?? currentLayer.designPosition),
+                  );
                   layerIdx = newLayers.length - 1;
                 }
               }
 
               const targetLayer = newLayers[layerIdx];
               if (!targetLayer || targetLayer.isLocked) return tab;
+              const targetPosition = dropPosition ?? targetLayer.designPosition;
 
               newLayers[layerIdx] = {
                 ...targetLayer,
                 name: preset.label,
+                designPosition: targetPosition,
+                textPosition: null,
                 hasOwnDesign: true,
                 designImageSource: "element" as const,
                 designImageFile: svgFile,
                 designImagePreview: previewUrl,
                 designImageTransform: getDefaultTransform(
                   tab.productType,
-                  targetLayer.designPosition,
+                  targetPosition,
                   tab.knifeOrientation,
                 ),
                 curveAmount: preset.suggestedCurve ?? targetLayer.curveAmount,
@@ -4769,6 +5091,34 @@ const Editor: React.FC = () => {
     ],
   );
 
+  const handleElementPresetDragStart = useCallback(
+    (event: React.DragEvent<HTMLButtonElement>, preset: ElementPreset) => {
+      if (activeLayerLocked) {
+        event.preventDefault();
+        return;
+      }
+      event.dataTransfer.effectAllowed = "copy";
+      event.dataTransfer.setData(ELEMENT_PRESET_DRAG_MIME, preset.id);
+      event.dataTransfer.setData("text/plain", preset.label);
+      setShowCanvasDesignOverlay(true);
+    },
+    [activeLayerLocked],
+  );
+
+  const handleElementPresetDrop = useCallback(
+    (presetId: string, dropPosition: DesignPosition | null) => {
+      const preset = ELEMENT_PRESETS.find((item) => item.id === presetId);
+      if (!preset) return;
+
+      if (dropPosition) {
+        setCanvasPlacementSelection(dropPosition);
+      }
+
+      void applyElementPreset(preset, dropPosition ?? undefined);
+    },
+    [applyElementPreset],
+  );
+
   const updateLayerText = useCallback(
     (layerIndex: number, text: string) => {
       setTabs((prev) =>
@@ -4798,18 +5148,28 @@ const Editor: React.FC = () => {
         prev.map((tab, i) => {
           if (i !== activeTabIndex) return tab;
 
-          const existingLayerIndex = tab.layers.findIndex(
-            (layer) =>
-              !layer.hasOwnDesign &&
-              layer.designPosition === canvasPlacementSelection,
-          );
+          const {
+            primaryIndex: placementPrimaryIndex,
+            secondaryIndex: placementSecondaryIndex,
+          } = getPlacementTextLayerIndexes(tab.layers, canvasPlacementSelection);
+
+          const existingLayerIndex = placementPrimaryIndex ?? -1;
 
           if (existingLayerIndex >= 0) {
             const existingLayer = tab.layers[existingLayerIndex];
             if (existingLayer.isLocked) return tab;
 
-            const nextLayers = tab.layers.map((layer, idx) =>
-              idx === existingLayerIndex ? { ...layer, text: value } : layer,
+            const updatedLayers = tab.layers.map((layer, idx) =>
+              idx === existingLayerIndex
+                ? { ...layer, text: value, textLineRole: "primary" as const }
+                : layer,
+            );
+
+            const nextLayers = applyPlacementTextLineRoles(
+              updatedLayers,
+              canvasPlacementSelection,
+              existingLayerIndex,
+              placementSecondaryIndex,
             );
 
             return {
@@ -4826,6 +5186,7 @@ const Editor: React.FC = () => {
           const nextLayer: DesignLayer = {
             ...baseLayer,
             text: value,
+            textLineRole: "primary" as const,
             ...(styleSource
               ? {
                   font: styleSource.font,
@@ -4847,7 +5208,12 @@ const Editor: React.FC = () => {
               : {}),
           };
 
-          const nextLayers = [...tab.layers, nextLayer];
+          const nextLayers = applyPlacementTextLineRoles(
+            [...tab.layers, nextLayer],
+            canvasPlacementSelection,
+            tab.layers.length,
+            null,
+          );
           return {
             ...tab,
             layers: nextLayers,
@@ -4874,9 +5240,12 @@ const Editor: React.FC = () => {
                 !layer.hasOwnDesign && layer.designPosition === canvasPlacementSelection,
             );
 
-          const primaryLayerIndex =
-            textLayersAtPlacement[0]?.index ??
-            -1;
+          const { primaryIndex, secondaryIndex } = getPlacementTextLayerIndexes(
+            tab.layers,
+            canvasPlacementSelection,
+          );
+
+          const primaryLayerIndex = primaryIndex ?? -1;
 
           if (primaryLayerIndex < 0) {
             const styleSource = tab.layers.find(
@@ -4884,6 +5253,7 @@ const Editor: React.FC = () => {
             );
             const primaryLayer: DesignLayer = {
               ...createNewLayer(canvasPlacementSelection),
+              textLineRole: "primary" as const,
               ...(styleSource
                 ? {
                     font: styleSource.font,
@@ -4908,6 +5278,7 @@ const Editor: React.FC = () => {
             const secondaryLayer: DesignLayer = {
               ...createNewLayer(canvasPlacementSelection),
               text: value,
+              textLineRole: "secondary" as const,
               ...(styleSource
                 ? {
                     font: styleSource.font,
@@ -4930,32 +5301,49 @@ const Editor: React.FC = () => {
               textPosition: null,
             };
 
-            const nextLayers = [...tab.layers, primaryLayer, secondaryLayer];
+            const nextLayers = applyPlacementTextLineRoles(
+              [...tab.layers, primaryLayer, secondaryLayer],
+              canvasPlacementSelection,
+              tab.layers.length,
+              tab.layers.length + 1,
+            );
             return {
               ...tab,
               layers: nextLayers,
-              activeLayerIndex: nextLayers.length - 2,
+              activeLayerIndex: nextLayers.length - 1,
             };
           }
 
-          const secondaryLayerIndex = textLayersAtPlacement.find(
-            ({ index }) => index !== primaryLayerIndex,
-          )?.index;
+          const secondaryLayerIndex =
+            secondaryIndex ??
+            textLayersAtPlacement.find(({ index }) => index !== primaryLayerIndex)?.index;
 
           if (typeof secondaryLayerIndex === "number") {
             const secondaryLayer = tab.layers[secondaryLayerIndex];
             if (!secondaryLayer || secondaryLayer.isLocked) return tab;
 
-            const nextLayers = tab.layers.map((layer, idx) =>
+            const updatedLayers = tab.layers.map((layer, idx) =>
               idx === secondaryLayerIndex
-                ? { ...layer, text: value, textPosition: null }
+                ? {
+                    ...layer,
+                    text: value,
+                    textPosition: null,
+                    textLineRole: "secondary" as const,
+                  }
                 : layer,
+            );
+
+            const nextLayers = applyPlacementTextLineRoles(
+              updatedLayers,
+              canvasPlacementSelection,
+              primaryLayerIndex,
+              secondaryLayerIndex,
             );
 
             return {
               ...tab,
               layers: nextLayers,
-              activeLayerIndex: primaryLayerIndex,
+              activeLayerIndex: secondaryLayerIndex,
             };
           }
 
@@ -4965,6 +5353,7 @@ const Editor: React.FC = () => {
           const nextLayer: DesignLayer = {
             ...createNewLayer(canvasPlacementSelection),
             text: value,
+            textLineRole: "secondary" as const,
             font: primaryLayer.font,
             fontSize: primaryLayer.fontSize,
             fontStyle: primaryLayer.fontStyle,
@@ -4983,10 +5372,17 @@ const Editor: React.FC = () => {
             textPosition: null,
           };
 
+          const nextLayers = applyPlacementTextLineRoles(
+            [...tab.layers, nextLayer],
+            canvasPlacementSelection,
+            primaryLayerIndex,
+            tab.layers.length,
+          );
+
           return {
             ...tab,
-            layers: [...tab.layers, nextLayer],
-            activeLayerIndex: primaryLayerIndex,
+            layers: nextLayers,
+            activeLayerIndex: nextLayers.length - 1,
           };
         }),
       );
@@ -5009,27 +5405,45 @@ const Editor: React.FC = () => {
           (_, index) => index !== placementSecondaryInputLayerIndex,
         );
 
+        const normalizedLayers =
+          canvasPlacementSelection !== null
+            ? (() => {
+                const { primaryIndex } = getPlacementTextLayerIndexes(
+                  nextLayers,
+                  canvasPlacementSelection,
+                );
+                return applyPlacementTextLineRoles(
+                  nextLayers,
+                  canvasPlacementSelection,
+                  primaryIndex,
+                  null,
+                );
+              })()
+            : nextLayers;
+
         let nextActiveLayerIndex = tab.activeLayerIndex;
         if (tab.activeLayerIndex === placementSecondaryInputLayerIndex) {
-          const primaryAtSelectionIndex = nextLayers.findIndex(
-            (layer) =>
-              !layer.hasOwnDesign &&
-              layer.designPosition === canvasPlacementSelection,
-          );
+          const primaryAtSelectionIndex =
+            canvasPlacementSelection !== null
+              ? (getPlacementTextLayerIndexes(
+                  normalizedLayers,
+                  canvasPlacementSelection,
+                ).primaryIndex ?? -1)
+              : -1;
           nextActiveLayerIndex =
             primaryAtSelectionIndex >= 0
               ? primaryAtSelectionIndex
-              : Math.max(0, Math.min(tab.activeLayerIndex, nextLayers.length - 1));
+              : Math.max(0, Math.min(tab.activeLayerIndex, normalizedLayers.length - 1));
         } else if (placementSecondaryInputLayerIndex < tab.activeLayerIndex) {
           nextActiveLayerIndex -= 1;
         }
 
         return {
           ...tab,
-          layers: nextLayers,
+          layers: normalizedLayers,
           activeLayerIndex: Math.max(
             0,
-            Math.min(nextActiveLayerIndex, nextLayers.length - 1),
+            Math.min(nextActiveLayerIndex, normalizedLayers.length - 1),
           ),
         };
       }),
@@ -5062,9 +5476,13 @@ const Editor: React.FC = () => {
         );
         if (alreadyHasCompanion) return tab;
 
+        const companionRole: TextLineRole =
+          currentLayer.textLineRole === "primary" ? "secondary" : "primary";
+
         const newLayer: DesignLayer = {
           ...createNewLayer(currentLayer.designPosition),
           text: "",
+          textLineRole: companionRole,
           font: currentLayer.font,
           fontStyle: currentLayer.fontStyle,
           fontWeight: currentLayer.fontWeight,
@@ -5076,9 +5494,20 @@ const Editor: React.FC = () => {
         };
 
         created = true;
+        const nextLayers = applyPlacementTextLineRoles(
+          [...tab.layers, newLayer],
+          currentLayer.designPosition,
+          currentLayer.textLineRole === "primary"
+            ? tab.activeLayerIndex
+            : tab.layers.length,
+          currentLayer.textLineRole === "primary"
+            ? tab.layers.length
+            : tab.activeLayerIndex,
+        );
+
         return {
           ...tab,
-          layers: [...tab.layers, newLayer],
+          layers: nextLayers,
         };
       }),
     );
@@ -5091,10 +5520,11 @@ const Editor: React.FC = () => {
   const handlePlacementInputSubmit = useCallback(() => {
     if (canvasPlacementSelection === null) return;
 
-    const targetLayerIndex = activeTab.layers.findIndex(
-      (layer) =>
-        !layer.hasOwnDesign && layer.designPosition === canvasPlacementSelection,
+    const { primaryIndex } = getPlacementTextLayerIndexes(
+      activeTab.layers,
+      canvasPlacementSelection,
     );
+    const targetLayerIndex = primaryIndex ?? -1;
 
     if (targetLayerIndex >= 0 && targetLayerIndex !== activeTab.activeLayerIndex) {
       updateActiveTab({ activeLayerIndex: targetLayerIndex });
@@ -5628,18 +6058,30 @@ const Editor: React.FC = () => {
             tab.productType,
           );
 
-          const secondaryLayerIndex = nextLayers.findIndex(
-            (layer, index) =>
-              index !== activeTextLayerIndex &&
-              !layer.hasOwnDesign &&
-              layer.designPosition === activeTextLayer.designPosition,
-          );
+          const textLayerIndexesAtPosition = nextLayers
+            .map((layer, index) => ({ layer, index }))
+            .filter(
+              ({ layer }) =>
+                !layer.hasOwnDesign &&
+                layer.designPosition === activeTextLayer.designPosition,
+            )
+            .map(({ index }) => index);
 
-          nextLayers[activeTextLayerIndex] = {
-            ...activeTextLayer,
+          const primaryLayerIndex =
+            textLayerIndexesAtPosition[0] ?? activeTextLayerIndex;
+
+          const secondaryLayerIndex =
+            textLayerIndexesAtPosition.find(
+              (index) => index !== primaryLayerIndex,
+            ) ?? -1;
+
+          const primaryLayer = nextLayers[primaryLayerIndex] ?? activeTextLayer;
+
+          nextLayers[primaryLayerIndex] = {
+            ...primaryLayer,
             text:
-              activeTextLayer.text.trim().length > 0
-                ? activeTextLayer.text
+              primaryLayer.text.trim().length > 0
+                ? primaryLayer.text
                 : headlinePreview,
             font: combo.headline.font,
             fontWeight: combo.headline.fontWeight,
@@ -5666,23 +6108,23 @@ const Editor: React.FC = () => {
             };
           } else {
             nextLayers.push({
-              ...createNewLayer(activeTextLayer.designPosition),
+              ...createNewLayer(primaryLayer.designPosition),
               text: sublinePreview,
               font: combo.subline.font,
               fontWeight: combo.subline.fontWeight,
               fontStyle: combo.subline.fontStyle,
               fontSize: combo.subline.fontSize,
               letterSpacing: combo.subline.letterSpacing,
-              textAlign: activeTextLayer.textAlign,
-              textColor: activeTextLayer.textColor,
-              textEffect: activeTextLayer.textEffect,
-              textDecoration: activeTextLayer.textDecoration,
-              outlineWidth: activeTextLayer.outlineWidth,
-              shadowDepth: activeTextLayer.shadowDepth,
-              shadowBlur: activeTextLayer.shadowBlur,
-              engravingStyle: activeTextLayer.engravingStyle,
-              curveAmount: activeTextLayer.curveAmount,
-              premadeFont: activeTextLayer.premadeFont,
+              textAlign: primaryLayer.textAlign,
+              textColor: primaryLayer.textColor,
+              textEffect: primaryLayer.textEffect,
+              textDecoration: primaryLayer.textDecoration,
+              outlineWidth: primaryLayer.outlineWidth,
+              shadowDepth: primaryLayer.shadowDepth,
+              shadowBlur: primaryLayer.shadowBlur,
+              engravingStyle: primaryLayer.engravingStyle,
+              curveAmount: primaryLayer.curveAmount,
+              premadeFont: primaryLayer.premadeFont,
               textPosition: null,
             });
           }
@@ -5862,25 +6304,6 @@ const Editor: React.FC = () => {
 
   // ---- Layer management ----
 
-  const addLayer = useCallback(() => {
-    setTabs((prev) =>
-      prev.map((tab, i) => {
-        if (i !== activeTabIndex) return tab;
-        // Restriction: only allow adding another layer if it shares the same design signature (same type)
-        // We allow adding a blank layer � the user fills it in; mismatch is caught at save/checkout
-        const pos =
-          getProductPositions(tab.productType, tab.knifeOrientation)[0]?.id ?? "center";
-        const newLayer = createNewLayer(pos as DesignPosition);
-        const newLayers = [...tab.layers, newLayer];
-        return {
-          ...tab,
-          layers: newLayers,
-          activeLayerIndex: newLayers.length - 1,
-        };
-      }),
-    );
-  }, [activeTabIndex]);
-
   const removeLayer = useCallback(
     (layerIndex: number) => {
       setTabs((prev) =>
@@ -5914,7 +6337,28 @@ const Editor: React.FC = () => {
           if (i !== activeTabIndex) return tab;
           if (toIndex < 0 || toIndex >= tab.layers.length) return tab;
 
-          const nextLayers = [...tab.layers];
+          const placementIds = Array.from(
+            new Set(
+              tab.layers
+                .filter((layer) => !layer.hasOwnDesign)
+                .map((layer) => layer.designPosition),
+            ),
+          );
+
+          const normalizedLayers = placementIds.reduce((layersWithRoles, position) => {
+            const { primaryIndex, secondaryIndex } = getPlacementTextLayerIndexes(
+              layersWithRoles,
+              position,
+            );
+            return applyPlacementTextLineRoles(
+              layersWithRoles,
+              position,
+              primaryIndex,
+              secondaryIndex,
+            );
+          }, tab.layers);
+
+          const nextLayers = [...normalizedLayers];
           const [moved] = nextLayers.splice(fromIndex, 1);
           nextLayers.splice(toIndex, 0, moved);
 
@@ -5936,6 +6380,85 @@ const Editor: React.FC = () => {
       );
     },
     [activeTabIndex],
+  );
+
+  const reorderLayersByIds = useCallback(
+    (draggedLayerId: string, targetLayerId: string) => {
+      if (draggedLayerId === targetLayerId) return;
+
+      const draggedLayerIndex = activeTab.layers.findIndex(
+        (layer) => layer.id === draggedLayerId,
+      );
+      const targetDisplayIndex = layerDisplayItems.findIndex(
+        (item) => item.layer.id === targetLayerId,
+      );
+
+      if (draggedLayerIndex < 0 || targetDisplayIndex < 0) return;
+
+      const targetLayerIndex = activeTab.layers.length - 1 - targetDisplayIndex;
+      moveLayer(draggedLayerIndex, targetLayerIndex);
+    },
+    [activeTab.layers, layerDisplayItems, moveLayer],
+  );
+
+  const handleLayerDragStart = useCallback(
+    (event: React.DragEvent<HTMLDivElement>, layerId: string) => {
+      setDraggingLayerId(layerId);
+      setDragOverLayerId(null);
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", layerId);
+    },
+    [],
+  );
+
+  const handleLayerDragOver = useCallback(
+    (event: React.DragEvent<HTMLDivElement>, layerId: string) => {
+      if (!draggingLayerId || draggingLayerId === layerId) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      if (dragOverLayerId !== layerId) {
+        setDragOverLayerId(layerId);
+      }
+    },
+    [dragOverLayerId, draggingLayerId],
+  );
+
+  const handleLayerDrop = useCallback(
+    (event: React.DragEvent<HTMLDivElement>, targetLayerId: string) => {
+      event.preventDefault();
+      const draggedLayerId =
+        draggingLayerId || event.dataTransfer.getData("text/plain");
+
+      if (draggedLayerId && draggedLayerId !== targetLayerId) {
+        reorderLayersByIds(draggedLayerId, targetLayerId);
+      }
+
+      setDraggingLayerId(null);
+      setDragOverLayerId(null);
+    },
+    [draggingLayerId, reorderLayersByIds],
+  );
+
+  const handleLayerDragEnd = useCallback(() => {
+    setDraggingLayerId(null);
+    setDragOverLayerId(null);
+  }, []);
+
+  const bringLayerToFront = useCallback(
+    (layerIndex: number) => {
+      const topIndex = activeTab.layers.length - 1;
+      if (layerIndex >= topIndex) return;
+      moveLayer(layerIndex, topIndex);
+    },
+    [activeTab.layers.length, moveLayer],
+  );
+
+  const sendLayerToBack = useCallback(
+    (layerIndex: number) => {
+      if (layerIndex <= 0) return;
+      moveLayer(layerIndex, 0);
+    },
+    [moveLayer],
   );
 
   const renameLayer = useCallback(
@@ -6011,6 +6534,21 @@ const Editor: React.FC = () => {
       );
     },
     [activeTabIndex],
+  );
+
+  const handleLayerContextMenuAction = useCallback(
+    (action: "front" | "back") => {
+      if (!layerContextMenu) return;
+
+      if (action === "front") {
+        bringLayerToFront(layerContextMenu.layerIndex);
+      } else {
+        sendLayerToBack(layerContextMenu.layerIndex);
+      }
+
+      setLayerContextMenu(null);
+    },
+    [bringLayerToFront, layerContextMenu, sendLayerToBack],
   );
 
   // ---- /Layer management ----
@@ -6209,6 +6747,36 @@ const Editor: React.FC = () => {
     return () => window.removeEventListener("keydown", onDeleteShortcut);
   }, [activeTab.activeLayerIndex, activeTab.layers, removeActiveLayerDesign]);
 
+  useEffect(() => {
+    if (!layerContextMenu) return;
+
+    const handlePointerDown = () => {
+      setLayerContextMenu(null);
+    };
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setLayerContextMenu(null);
+      }
+    };
+
+    window.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleEscape);
+    window.addEventListener("resize", handlePointerDown);
+
+    return () => {
+      window.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleEscape);
+      window.removeEventListener("resize", handlePointerDown);
+    };
+  }, [layerContextMenu]);
+
+  useEffect(() => {
+    setLayerContextMenu(null);
+    setDraggingLayerId(null);
+    setDragOverLayerId(null);
+  }, [activeTabIndex]);
+
   const handleImageTransformChange = useCallback(
     (transform: ImageTransform) => {
       updateActiveLayer({ designImageTransform: transform });
@@ -6225,9 +6793,13 @@ const Editor: React.FC = () => {
     const loadDesign = async () => {
       if (!designId) return;
 
+      setSavedDesignSignature(null);
       setIsLoadingDesign(true);
       try {
         const savedDesign = await apiService.designs.get(designId);
+        if (savedDesign?.id !== undefined && savedDesign?.id !== null) {
+          setSavedDesignId(savedDesign.id as number | string);
+        }
         setDesignName(savedDesign.name || "");
 
         const payload = savedDesign.design_payload as {
@@ -6301,6 +6873,12 @@ const Editor: React.FC = () => {
           }));
           setTabs(hydratedTabs);
           setActiveTabIndex(0);
+          setSavedDesignSignature(
+            JSON.stringify({
+              tabs: hydratedTabs,
+              activeTabIndex: 0,
+            }),
+          );
         }
       } catch (error) {
         console.error("Failed to load saved design:", error);
@@ -6334,6 +6912,15 @@ const Editor: React.FC = () => {
     const resolvedDesignName = (nameOverride ?? designName).trim();
     if (!resolvedDesignName) {
       addToast("Please enter a design name", "error");
+      return;
+    }
+
+    if (
+      savedDesignSignature !== null &&
+      currentDesignSignature === savedDesignSignature
+    ) {
+      addToast("This design is already saved. Make a change before saving again.", "info");
+      setShowSaveDialog(false);
       return;
     }
 
@@ -6400,21 +6987,57 @@ const Editor: React.FC = () => {
         is_public: false,
       };
 
-      // If user opened an existing design, overwrite that same record.
-      if (designId) {
-        await apiService.designs.update(designId, savePayload);
+      const targetDesignId = savedDesignId ?? designId;
+      let nextSavedDesignId: number | string | null = targetDesignId;
+
+      // If user opened an existing design or already saved once in-session, overwrite that record.
+      if (targetDesignId) {
+        await apiService.designs.update(targetDesignId, savePayload);
       } else {
-        await apiService.designs.create(savePayload);
+        const createdDesign = await apiService.designs.create(savePayload);
+        const createdId =
+          createdDesign && typeof createdDesign === "object"
+            ? (
+                (createdDesign as {
+                  id?: number | string;
+                  design_id?: number | string;
+                  pk?: number | string;
+                }).id ??
+                (createdDesign as {
+                  id?: number | string;
+                  design_id?: number | string;
+                  pk?: number | string;
+                }).design_id ??
+                (createdDesign as {
+                  id?: number | string;
+                  design_id?: number | string;
+                  pk?: number | string;
+                }).pk
+              )
+            : undefined;
+        if (createdId !== undefined && createdId !== null) {
+          nextSavedDesignId = createdId;
+        }
       }
 
+      setSavedDesignId(nextSavedDesignId);
+
       addToast(
-        designId
+        targetDesignId
           ? `Design "${resolvedDesignName}" updated successfully!`
           : `Design "${resolvedDesignName}" saved successfully!`,
         "success",
       );
+
+      if (user?.uid) {
+        const unreadFlagKey = `dashboard:designsUnread:${user.uid}`;
+        window.localStorage.setItem(unreadFlagKey, "1");
+        window.dispatchEvent(new Event(DESIGNS_NOTIFICATION_EVENT));
+      }
+
+      setSavedDesignSignature(currentDesignSignature);
       setShowSaveDialog(false);
-      setDesignName(designId ? resolvedDesignName : "");
+      setDesignName(resolvedDesignName);
       window.localStorage.removeItem(draftStorageKey);
     } catch (error: unknown) {
       console.error("Failed to save design:", error);
@@ -6470,6 +7093,9 @@ const Editor: React.FC = () => {
     activeEditorProduct?.previewImageUrl,
     activeTab.productType,
     designId,
+    savedDesignId,
+    savedDesignSignature,
+    currentDesignSignature,
     addToast,
     draftStorageKey,
   ]);
@@ -6728,7 +7354,10 @@ const Editor: React.FC = () => {
 
   const closeMobileTools = () => setIsMobileToolsOpen(false);
 
-  const hasUnsavedDesign = hasExistingEditing;
+  const hasUnsavedDesign =
+    hasEditedContent &&
+    savedDesignSignature !== null &&
+    currentDesignSignature !== savedDesignSignature;
 
   const handleDesignTabSwitch = useCallback(
     (nextIndex: number) => {
@@ -6761,11 +7390,28 @@ const Editor: React.FC = () => {
     [hasUnsavedDesign],
   );
 
+  const resetEditorToSelection = useCallback(() => {
+    setTabs([createNewTab("Design 1", initialProductType)]);
+    setActiveTabIndex(0);
+    setEditorStage("selection");
+    setCanvasPlacementSelection(null);
+    setIsCanvasPreviewOpen(false);
+    setCanvasBottomTool("placement");
+    setShowCanvasDesignOverlay(true);
+    setPreviewMode("flat");
+    setActiveTool("text");
+    setTextSidebarView("default");
+    setFontSizeInput("16");
+    setShowSaveDialog(false);
+    setDesignName("");
+    setSavedDesignId(designId);
+    setSavedDesignSignature(null);
+    window.localStorage.removeItem(draftStorageKey);
+  }, [designId, draftStorageKey, initialProductType]);
+
   const handleLeaveDesignEditor = useCallback(() => {
-    requestLeaveAction(() => {
-      setEditorStage("selection");
-    });
-  }, [requestLeaveAction]);
+    requestLeaveAction(resetEditorToSelection);
+  }, [requestLeaveAction, resetEditorToSelection]);
 
   const handleBackToHome = useCallback(() => {
     requestLeaveAction(() => {
@@ -6931,6 +7577,42 @@ const Editor: React.FC = () => {
           </section>
         </main>
         {unsavedLeaveDialog}
+        {layerContextMenu && (
+          <div
+            className="fixed z-[90] w-44 rounded-lg border border-border bg-background p-1 shadow-xl"
+            style={{
+              left: Math.max(
+                8,
+                Math.min(layerContextMenu.x - 4, window.innerWidth - 188),
+              ),
+              top: Math.max(
+                8,
+                Math.min(layerContextMenu.y - 4, window.innerHeight - 108),
+              ),
+            }}
+            onMouseDown={(event) => event.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => handleLayerContextMenuAction("front")}
+              disabled={layerContextMenu.layerIndex === activeTab.layers.length - 1}
+              className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              Bring to Front
+              <ChevronUp className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleLayerContextMenuAction("back")}
+              disabled={layerContextMenu.layerIndex === 0}
+              className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              Send to Back
+              <ChevronDown className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -7073,6 +7755,7 @@ const Editor: React.FC = () => {
                       placementInputLocked ? "Layer is locked" : "Enter Primary Text"
                     }
                     placementInputDisabled={placementInputLocked}
+                    onPlacementInputFocus={focusPlacementPrimaryLine}
                     showPlacementSecondaryInput={showPlacementSecondaryInput}
                     placementSecondaryInputValue={placementSecondaryInputValue}
                     placementSecondaryInputPlaceholder={
@@ -7081,6 +7764,7 @@ const Editor: React.FC = () => {
                         : "Enter Second line"
                     }
                     placementSecondaryInputDisabled={placementSecondaryInputLocked}
+                    onPlacementSecondaryInputFocus={focusPlacementSecondaryLine}
                     onPlacementInputChange={handlePlacementInputChange}
                     onPlacementSecondaryInputChange={handlePlacementSecondaryInputChange}
                     onPlacementSecondaryInputRemove={handlePlacementSecondaryInputRemove}
@@ -7147,6 +7831,22 @@ const Editor: React.FC = () => {
                         updateActiveTab({ activeLayerIndex: originalIndex });
                       }
                     }}
+                    onLayerContextMenu={(idx, clientX, clientY) => {
+                      const selected = visibleLayers[idx];
+                      if (!selected) return;
+                      const originalIndex = activeTab.layers.findIndex(
+                        (layer) => layer.id === selected.id,
+                      );
+                      if (originalIndex < 0) return;
+                      setShowCanvasDesignOverlay(true);
+                      updateActiveTab({ activeLayerIndex: originalIndex });
+                      setLayerContextMenu({
+                        x: clientX,
+                        y: clientY,
+                        layerIndex: originalIndex,
+                      });
+                    }}
+                    onElementPresetDrop={handleElementPresetDrop}
                   />
                 </div>
               )}
@@ -7298,16 +7998,6 @@ const Editor: React.FC = () => {
                         Upload Image
                       </Button>
                     )}
-                    {canvasBottomTool === "layers" && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-10 rounded-full px-5"
-                        onClick={addLayer}
-                      >
-                        Add Layer
-                      </Button>
-                    )}
                   </div>
                 </div>
 
@@ -7353,6 +8043,8 @@ const Editor: React.FC = () => {
                             value={placementInputTextValue}
                             disabled={placementInputLocked}
                             placeholder={placementInputLocked ? "Layer is locked" : "Enter Primary Text"}
+                            onFocus={focusPlacementPrimaryLine}
+                            onClick={focusPlacementPrimaryLine}
                             onChange={(e) => handlePlacementInputChange(e.target.value)}
                             onKeyDown={(e) => {
                               if (e.key === "Enter") {
@@ -7389,6 +8081,8 @@ const Editor: React.FC = () => {
                                   ? "Second line is locked"
                                   : "Enter Second line"
                               }
+                              onFocus={focusPlacementSecondaryLine}
+                              onClick={focusPlacementSecondaryLine}
                               onChange={(e) =>
                                 handlePlacementSecondaryInputChange(e.target.value)
                               }
@@ -7585,12 +8279,14 @@ const Editor: React.FC = () => {
                         <button
                           key={`canvas-element-${preset.id}`}
                           type="button"
+                          draggable={!activeLayerLocked}
+                          onDragStart={(event) => handleElementPresetDragStart(event, preset)}
                           onClick={() => {
                             void applyElementPreset(preset);
                           }}
                           disabled={activeLayerLocked}
                           className="min-w-[140px] rounded-xl border border-border bg-background px-3 py-3 transition-colors hover:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-50"
-                          title={`Insert ${preset.label}`}
+                          title={`Drag ${preset.label} to canvas or click to insert`}
                         >
                           {preset.iconifyIcon ? (
                             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-border bg-zinc-50 dark:bg-zinc-900/50">
@@ -7681,15 +8377,16 @@ const Editor: React.FC = () => {
                 )}
 
                 {canvasBottomTool === "layers" && (
-                  <div className="space-y-3 rounded-2xl border border-border bg-background/70 p-4">
-                    <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
-                      {filteredCanvasLayers.map((layer) => {
-                        const li = activeTab.layers.findIndex((item) => item.id === layer.id);
-                        if (li < 0) return null;
+                  <div className="flex h-full min-h-0 flex-col space-y-3 rounded-2xl border border-border bg-background/70 p-4">
+                    <div className="min-h-0 flex-1 overflow-y-auto pr-1 scrollbar-modern overscroll-contain">
+                      <div className="space-y-2 pb-3">
+                      {filteredCanvasLayers.map(({ layer, layerIndex: li, displayIndex }) => {
                         const isActiveLayer = li === activeTab.activeLayerIndex;
                         const isLayerLocked = layer.isLocked === true;
                         const isLayerVisible = layer.isVisible !== false;
-                        const layerName = layer.name?.trim() || `Layer ${li + 1}`;
+                        const layerName = layer.name?.trim() || `Layer ${displayIndex + 1}`;
+                        const isDragOverLayer =
+                          dragOverLayerId === layer.id && draggingLayerId !== layer.id;
 
                         return (
                           <div
@@ -7699,20 +8396,51 @@ const Editor: React.FC = () => {
                               isActiveLayer
                                 ? "border-zinc-900 bg-zinc-900 text-white"
                                 : "border-border",
+                              isDragOverLayer ? "ring-2 ring-zinc-400 ring-inset" : "",
                             ].join(" ")}
+                            draggable
+                            onDragStart={(event) => handleLayerDragStart(event, layer.id)}
+                            onDragOver={(event) => handleLayerDragOver(event, layer.id)}
+                            onDrop={(event) => handleLayerDrop(event, layer.id)}
+                            onDragEnd={handleLayerDragEnd}
                             onClick={() => {
                               updateActiveTab({ activeLayerIndex: li });
                               setShowCanvasDesignOverlay(true);
                             }}
+                            onContextMenu={(event) => openLayerContextMenu(event, li)}
                           >
-                            <button
-                              type="button"
-                              onClick={() => updateActiveTab({ activeLayerIndex: li })}
-                              className="truncate text-left text-xs font-medium"
-                              title={`Select ${layerName}`}
-                            >
-                              {layerName}
-                            </button>
+                            <div className="flex min-w-0 flex-1 items-center gap-2">
+                              <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-md border border-current/30 bg-black/5">
+                                {layer.designImagePreview ? (
+                                  <img
+                                    src={layer.designImagePreview}
+                                    alt={layerName}
+                                    className="h-full w-full object-cover"
+                                    loading="lazy"
+                                  />
+                                ) : (
+                                  <div
+                                    className="flex h-full w-full items-center justify-center px-1 text-center text-[9px] font-semibold uppercase leading-tight"
+                                    style={{ color: layer.textColor || "currentColor" }}
+                                  >
+                                    {(layer.text.trim() || "T").slice(0, 2)}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <button
+                                  type="button"
+                                  onClick={() => updateActiveTab({ activeLayerIndex: li })}
+                                  className="block w-full truncate text-left text-xs font-medium"
+                                  title={`Select ${layerName}`}
+                                >
+                                  {layerName}
+                                </button>
+                                <p className="truncate text-[10px] opacity-75">
+                                  {getLayerPreviewSummary(layer)}
+                                </p>
+                              </div>
+                            </div>
                             <div className="flex items-center gap-1">
                               <button
                                 type="button"
@@ -7740,11 +8468,11 @@ const Editor: React.FC = () => {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  moveLayer(li, li - 1);
+                                  moveLayer(li, li + 1);
                                 }}
-                                disabled={li === 0}
+                                disabled={li === activeTab.layers.length - 1}
                                 className="inline-flex h-6 w-6 items-center justify-center rounded border border-current/30 disabled:opacity-40"
-                                title="Move layer up"
+                                title="Bring layer forward"
                               >
                                 <ChevronUp className="h-3 w-3" />
                               </button>
@@ -7752,11 +8480,11 @@ const Editor: React.FC = () => {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  moveLayer(li, li + 1);
+                                  moveLayer(li, li - 1);
                                 }}
-                                disabled={li === activeTab.layers.length - 1}
+                                disabled={li === 0}
                                 className="inline-flex h-6 w-6 items-center justify-center rounded border border-current/30 disabled:opacity-40"
-                                title="Move layer down"
+                                title="Send layer backward"
                               >
                                 <ChevronDown className="h-3 w-3" />
                               </button>
@@ -7777,6 +8505,7 @@ const Editor: React.FC = () => {
                           </div>
                         );
                       })}
+                      </div>
                     </div>
                   </div>
                 )}
@@ -8078,35 +8807,17 @@ const Editor: React.FC = () => {
                     <Copy className="h-3.5 w-3.5" />
                     Design Layers
                   </h4>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      // Warn if existing layers have content (so user knows they'll overlay)
-                      const hasContent = activeTab.layers.some(
-                        (l) => l.text.trim() || l.designImagePreview,
-                      );
-                      if (hasContent) {
-                        addToast(
-                          "New layer will overlay on the same product. For a completely different design, use a new tab instead.",
-                          "info",
-                          4000,
-                        );
-                      }
-                      addLayer();
-                    }}
-                    className="flex items-center gap-1 text-[11px] font-medium text-violet-600 dark:text-violet-400 hover:text-violet-700 dark:hover:text-violet-300 transition-colors"
-                  >
-                    <Plus className="h-3 w-3" />
-                    Add Layer
-                  </button>
                 </div>
 
-                <div className="space-y-1.5">
-                  {activeTab.layers.map((layer, li) => {
+                <div className="max-h-[60vh] overflow-y-auto pr-1 scrollbar-modern overscroll-contain">
+                  <div className="space-y-1.5 pb-3">
+                  {layerDisplayItems.map(({ layer, layerIndex: li, displayIndex }) => {
                     const isActiveLayer = li === activeTab.activeLayerIndex;
-                    const layerName = layer.name?.trim() || `Layer ${li + 1}`;
+                    const layerName = layer.name?.trim() || `Layer ${displayIndex + 1}`;
                     const isLayerLocked = layer.isLocked === true;
                     const isLayerVisible = layer.isVisible !== false;
+                    const isDragOverLayer =
+                      dragOverLayerId === layer.id && draggingLayerId !== layer.id;
                     return (
                       <div
                         key={layer.id}
@@ -8116,21 +8827,52 @@ const Editor: React.FC = () => {
                             ? "bg-violet-600 border-violet-600 text-white"
                             : "border-border text-foreground hover:border-violet-400 hover:text-foreground",
                           !isLayerVisible ? "opacity-60" : "",
+                          isDragOverLayer ? "ring-2 ring-violet-300 ring-inset" : "",
                         ].join(" ")}
+                        draggable
+                        onDragStart={(event) => handleLayerDragStart(event, layer.id)}
+                        onDragOver={(event) => handleLayerDragOver(event, layer.id)}
+                        onDrop={(event) => handleLayerDrop(event, layer.id)}
+                        onDragEnd={handleLayerDragEnd}
                         onClick={() => {
                           updateActiveTab({ activeLayerIndex: li });
                           setShowCanvasDesignOverlay(true);
                         }}
+                        onContextMenu={(event) => openLayerContextMenu(event, li)}
                       >
-                        <button
-                          type="button"
-                          className="flex-1 truncate text-left"
-                          onClick={() => updateActiveTab({ activeLayerIndex: li })}
-                          title={`Select ${layerName}`}
-                          aria-label={`Select ${layerName}`}
-                        >
-                          {layerName}
-                        </button>
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-md border border-current/30 bg-black/5">
+                            {layer.designImagePreview ? (
+                              <img
+                                src={layer.designImagePreview}
+                                alt={layerName}
+                                className="h-full w-full object-cover"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <div
+                                className="flex h-full w-full items-center justify-center px-1 text-center text-[9px] font-semibold uppercase leading-tight"
+                                style={{ color: layer.textColor || "currentColor" }}
+                              >
+                                {(layer.text.trim() || "T").slice(0, 2)}
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <button
+                              type="button"
+                              className="block w-full truncate text-left"
+                              onClick={() => updateActiveTab({ activeLayerIndex: li })}
+                              title={`Select ${layerName}`}
+                              aria-label={`Select ${layerName}`}
+                            >
+                              {layerName}
+                            </button>
+                            <p className="truncate text-[10px] opacity-75">
+                              {getLayerPreviewSummary(layer)}
+                            </p>
+                          </div>
+                        </div>
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
@@ -8158,11 +8900,11 @@ const Editor: React.FC = () => {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              moveLayer(li, li - 1);
+                              moveLayer(li, li + 1);
                             }}
-                            disabled={li === 0}
+                            disabled={li === activeTab.layers.length - 1}
                             className="inline-flex h-5 w-5 items-center justify-center rounded border border-current/20 disabled:opacity-40 disabled:cursor-not-allowed"
-                            title="Move layer up"
+                            title="Bring layer forward"
                           >
                             <ChevronUp className="h-3 w-3" />
                           </button>
@@ -8170,11 +8912,11 @@ const Editor: React.FC = () => {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              moveLayer(li, li + 1);
+                              moveLayer(li, li - 1);
                             }}
-                            disabled={li === activeTab.layers.length - 1}
+                            disabled={li === 0}
                             className="inline-flex h-5 w-5 items-center justify-center rounded border border-current/20 disabled:opacity-40 disabled:cursor-not-allowed"
-                            title="Move layer down"
+                            title="Send layer backward"
                           >
                             <ChevronDown className="h-3 w-3" />
                           </button>
@@ -8195,6 +8937,7 @@ const Editor: React.FC = () => {
                       </div>
                     );
                   })}
+                  </div>
                 </div>
 
                 <div className="space-y-1 pt-1">
@@ -8347,10 +9090,24 @@ const Editor: React.FC = () => {
                               </div>
 
                               <label
-                                className="relative h-9 w-10 rounded-xl border border-zinc-300 bg-zinc-50 text-zinc-800 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 flex items-center justify-center cursor-pointer"
+                                className="relative h-9 w-10 rounded-xl border hover:bg-zinc-100 dark:hover:bg-zinc-700 flex items-center justify-center cursor-pointer"
+                                style={{
+                                  color: activeLayer.textColor,
+                                  borderColor:
+                                    activeLayer.textColor.toLowerCase() === "#ffffff"
+                                      ? "rgb(212 212 216)"
+                                      : `${activeLayer.textColor}88`,
+                                  backgroundColor: `${activeLayer.textColor}1f`,
+                                }}
                                 title="Text color"
                               >
-                                <Palette className="h-4 w-4" />
+                                <Palette
+                                  className="h-4 w-4"
+                                  style={{
+                                    filter:
+                                      "drop-shadow(0 0 1px rgba(0,0,0,0.5)) drop-shadow(0 0 1px rgba(255,255,255,0.35))",
+                                  }}
+                                />
                                 <input
                                   type="color"
                                   value={activeLayer.textColor}
@@ -9043,12 +9800,14 @@ const Editor: React.FC = () => {
                         <button
                           key={preset.id}
                           type="button"
+                          draggable={!activeLayerLocked}
+                          onDragStart={(event) => handleElementPresetDragStart(event, preset)}
                           onClick={() => {
                             void applyElementPreset(preset);
                           }}
                           disabled={activeLayerLocked}
                           className="rounded-lg border border-border px-2 py-2 transition-all hover:border-zinc-400 disabled:opacity-50 disabled:cursor-not-allowed"
-                          title={`Insert ${preset.label}`}
+                          title={`Drag ${preset.label} to canvas or click to insert`}
                         >
                           {preset.iconifyIcon ? (
                             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-border/80 bg-zinc-50 dark:bg-zinc-900/50">
@@ -9516,6 +10275,21 @@ const Editor: React.FC = () => {
                         updateActiveTab({ activeLayerIndex: originalIndex });
                       }
                     }}
+                    onLayerContextMenu={(idx, clientX, clientY) => {
+                      const selected = visibleLayers[idx];
+                      if (!selected) return;
+                      const originalIndex = activeTab.layers.findIndex(
+                        (layer) => layer.id === selected.id,
+                      );
+                      if (originalIndex < 0) return;
+                      updateActiveTab({ activeLayerIndex: originalIndex });
+                      setLayerContextMenu({
+                        x: clientX,
+                        y: clientY,
+                        layerIndex: originalIndex,
+                      });
+                    }}
+                    onElementPresetDrop={handleElementPresetDrop}
                   />
                 )}
               </div>
@@ -9526,6 +10300,43 @@ const Editor: React.FC = () => {
       </div>
 
       {unsavedLeaveDialog}
+
+      {layerContextMenu && (
+        <div
+          className="fixed z-[90] w-44 rounded-lg border border-border bg-background p-1 shadow-xl"
+          style={{
+            left: Math.max(
+              8,
+              Math.min(layerContextMenu.x - 4, window.innerWidth - 188),
+            ),
+            top: Math.max(
+              8,
+              Math.min(layerContextMenu.y - 4, window.innerHeight - 108),
+            ),
+          }}
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => handleLayerContextMenuAction("front")}
+            disabled={layerContextMenu.layerIndex === activeTab.layers.length - 1}
+            className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            Bring to Front
+            <ChevronUp className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleLayerContextMenuAction("back")}
+            disabled={layerContextMenu.layerIndex === 0}
+            className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            Send to Back
+            <ChevronDown className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {showSaveDialog && (
         <div className="fixed inset-0 !m-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">

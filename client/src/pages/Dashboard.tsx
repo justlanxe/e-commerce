@@ -41,7 +41,12 @@ const getOrderNotificationKeys = (uid: string) => ({
   unreadFlagKey: `dashboard:ordersUnread:${uid}`,
 });
 
+const getDesignNotificationKeys = (uid: string) => ({
+  unreadFlagKey: `dashboard:designsUnread:${uid}`,
+});
+
 const ORDERS_NOTIFICATION_EVENT = "orders-notification-updated";
+const DESIGNS_NOTIFICATION_EVENT = "designs-notification-updated";
 
 const buildOrderSignature = (
   orders: Array<{
@@ -73,6 +78,7 @@ export default function Dashboard() {
   const [loadingDesigns, setLoadingDesigns] = useState(false);
   const [designsError, setDesignsError] = useState<string | null>(null);
   const [hasUnseenOrders, setHasUnseenOrders] = useState(false);
+  const [hasUnseenDesigns, setHasUnseenDesigns] = useState(false);
   const [deletingDesignId, setDeletingDesignId] = useState<number | null>(null);
   const [deletingDesignLoading, setDeletingDesignLoading] = useState(false);
   const [sendingPasswordReset, setSendingPasswordReset] = useState(false);
@@ -183,6 +189,35 @@ export default function Dashboard() {
       fetchOrdersNotificationState();
     }
   }, [activeTab, fetchOrdersNotificationState]);
+
+  const fetchDesignsNotificationState = useCallback(() => {
+    if (loading || !userId) {
+      setHasUnseenDesigns(false);
+      return;
+    }
+
+    const { unreadFlagKey } = getDesignNotificationKeys(userId);
+
+    if (activeTab === "designs") {
+      window.localStorage.removeItem(unreadFlagKey);
+      setHasUnseenDesigns(false);
+      window.dispatchEvent(new Event(DESIGNS_NOTIFICATION_EVENT));
+      return;
+    }
+
+    setHasUnseenDesigns(window.localStorage.getItem(unreadFlagKey) === "1");
+  }, [activeTab, loading, userId]);
+
+  useEffect(() => {
+    fetchDesignsNotificationState();
+  }, [fetchDesignsNotificationState]);
+
+  useEffect(() => {
+    if (activeTab === "designs") {
+      setHasUnseenDesigns(false);
+      fetchDesignsNotificationState();
+    }
+  }, [activeTab, fetchDesignsNotificationState]);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -350,6 +385,12 @@ export default function Dashboard() {
                     <span
                       className="absolute top-3 right-2 size-2 rounded-full bg-red-500"
                       aria-label="New orders"
+                    />
+                  )}
+                  {tab.id === "designs" && hasUnseenDesigns && (
+                    <span
+                      className="absolute top-3 right-2 size-2 rounded-full bg-red-500"
+                      aria-label="New saved designs"
                     />
                   )}
                 </button>
