@@ -3,6 +3,18 @@ from django.contrib.auth.models import User
 from django.utils.text import slugify
 
 
+PRODUCT_TYPE_CHOICES = [
+	('chopping-board', 'Chopping Board'),
+	('knife-handle', 'Knife Handle'),
+	('mug-lid', 'Mug Lid'),
+]
+
+TEMPLATE_KIND_CHOICES = [
+	('kst-design', 'KST Design'),
+	('kst-pre-design', 'KST Pre-Design'),
+]
+
+
 class SavedDesign(models.Model):
 	"""Model for user-created and saved designs"""
     
@@ -33,11 +45,7 @@ class SavedDesign(models.Model):
 	# Design content
 	product_type = models.CharField(
 		max_length=50,
-		choices=[
-			('chopping-board', 'Chopping Board'),
-			('knife-handle', 'Knife Handle'),
-			('mug-lid', 'Mug Lid'),
-		],
+		choices=PRODUCT_TYPE_CHOICES,
 		help_text="Type of product this design is for"
 	)
     
@@ -99,4 +107,104 @@ class SavedDesign(models.Model):
 			).exclude(pk=self.pk).exists():
 				self.slug = f'{original_slug}-{counter}'
 				counter += 1
+		super().save(*args, **kwargs)
+
+
+class DesignTemplate(models.Model):
+	"""Admin-managed template library for the Design Your Own editor."""
+
+	name = models.CharField(
+		max_length=255,
+		help_text='Template display name'
+	)
+
+	slug = models.SlugField(
+		max_length=255,
+		blank=True,
+		help_text='Auto-generated slug from template name'
+	)
+
+	description = models.TextField(
+		blank=True,
+		default='',
+		help_text='Optional template description'
+	)
+
+	product_type = models.CharField(
+		max_length=50,
+		choices=PRODUCT_TYPE_CHOICES,
+		help_text='Product type this template is built for'
+	)
+
+	template_kind = models.CharField(
+		max_length=32,
+		choices=TEMPLATE_KIND_CHOICES,
+		default='kst-pre-design',
+		help_text='Template source type used for customer filtering'
+	)
+
+	is_editable = models.BooleanField(
+		default=False,
+		help_text='Whether customers can load and edit this template in the canvas editor'
+	)
+
+	design_payload = models.JSONField(
+		default=dict,
+		blank=True,
+		help_text='Serialized editor payload with tabs/layers'
+	)
+
+	preview_url = models.TextField(
+		blank=True,
+		default='',
+		help_text='Preview image URL/DataURL shown in template cards'
+	)
+
+	thumbnail_url = models.TextField(
+		blank=True,
+		default='',
+		help_text='Optional compact thumbnail URL/DataURL'
+	)
+
+	is_active = models.BooleanField(
+		default=True,
+		help_text='Inactive templates are hidden from the public editor'
+	)
+
+	created_by = models.ForeignKey(
+		User,
+		on_delete=models.SET_NULL,
+		related_name='created_design_templates',
+		null=True,
+		blank=True,
+		help_text='Admin who created this template'
+	)
+
+	created_at = models.DateTimeField(auto_now_add=True)
+	updated_at = models.DateTimeField(auto_now=True)
+
+	class Meta:
+		ordering = ['-updated_at']
+		indexes = [
+			models.Index(fields=['is_active']),
+			models.Index(fields=['product_type', 'is_active']),
+			models.Index(fields=['slug']),
+		]
+		verbose_name = 'Design Template'
+		verbose_name_plural = 'Design Templates'
+
+	def __str__(self):
+		return f"{self.name} ({self.get_template_kind_display()})"
+
+	def save(self, *args, **kwargs):
+		if not self.slug:
+			base_slug = slugify(self.name)[:220] or 'template'
+			self.slug = base_slug
+			counter = 1
+			while DesignTemplate.objects.filter(slug=self.slug).exclude(pk=self.pk).exists():
+				suffix = f'-{counter}'
+				self.slug = f"{base_slug[: max(1, 255 - len(suffix))]}{suffix}"
+				counter += 1
+
+		self.is_editable = self.template_kind == 'kst-design'
 		super().save(*args, **kwargs)
