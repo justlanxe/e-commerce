@@ -713,6 +713,37 @@ export interface ReviewUpdateInput {
   image_urls?: string[];
 }
 
+export type DesignTemplateKind = "kst-design" | "kst-pre-design";
+
+export interface DesignTemplateResponse {
+  id: number;
+  name: string;
+  slug: string;
+  description: string;
+  product_type: "chopping-board" | "knife-handle" | "mug-lid";
+  template_kind: DesignTemplateKind;
+  is_editable: boolean;
+  design_payload: Record<string, unknown>;
+  preview_url: string;
+  thumbnail_url: string;
+  is_active: boolean;
+  created_by?: number | null;
+  created_by_username?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DesignTemplateCreateInput {
+  name: string;
+  description?: string;
+  product_type: "chopping-board" | "knife-handle" | "mug-lid";
+  template_kind: DesignTemplateKind;
+  design_payload?: Record<string, unknown>;
+  preview_url?: string;
+  thumbnail_url?: string;
+  is_active?: boolean;
+}
+
 // Wishlist types
 export interface WishlistItem {
   id: number;
@@ -2035,6 +2066,52 @@ export const apiService = {
     unpublish: async (id: number | string): Promise<any> => {
       const response = await api.post(`/designs/${id}/unpublish/`);
       return response.data;
+    },
+  },
+
+  // Public templates API + admin template management
+  designTemplates: {
+    list: async (params?: {
+      page?: number;
+      page_size?: number;
+      product_type?: "chopping-board" | "knife-handle" | "mug-lid";
+      template_kind?: DesignTemplateKind;
+      include_inactive?: 0 | 1;
+    }): Promise<DesignTemplateResponse[]> => {
+      const response = await api.get("/design-templates/", { params });
+      const data = response.data;
+
+      if (Array.isArray(data?.results)) {
+        return data.results;
+      }
+
+      return Array.isArray(data) ? data : [];
+    },
+
+    get: async (id: number | string): Promise<DesignTemplateResponse> => {
+      const response = await api.get(`/design-templates/${id}/`);
+      return response.data;
+    },
+
+    create: async (
+      payload: DesignTemplateCreateInput,
+    ): Promise<DesignTemplateResponse> => {
+      const response = await api.post("/design-templates/", payload, {
+        timeout: 60000,
+      });
+      return response.data;
+    },
+
+    update: async (
+      id: number | string,
+      payload: Partial<DesignTemplateCreateInput>,
+    ): Promise<DesignTemplateResponse> => {
+      const response = await api.patch(`/design-templates/${id}/`, payload);
+      return response.data;
+    },
+
+    delete: async (id: number | string): Promise<void> => {
+      await api.delete(`/design-templates/${id}/`);
     },
   },
 };

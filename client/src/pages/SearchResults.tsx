@@ -117,7 +117,7 @@ const SearchResults: React.FC = () => {
           </div>
         </div>
 
-        <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12">
+        <div className="max-w-7xl mx-auto px-3 md:px-10 py-8 md:py-12">
           {loading ? (
             <div className="flex flex-col items-center justify-center py-20">
               <Loader2 className="w-8 h-8 text-primary animate-spin mb-4" />
@@ -149,7 +149,7 @@ const SearchResults: React.FC = () => {
                 Found {results.length}{" "}
                 {results.length === 1 ? "product" : "products"}
               </p>
-              <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
                 {results.map((product) => (
                   <Link
                     key={product.id}
@@ -171,12 +171,12 @@ const SearchResults: React.FC = () => {
                         </div>
                       )}
                       {!product.inStock && (
-                        <div className="absolute top-3 right-3 px-3 py-1 rounded-full bg-red-500 text-white text-xs font-bold shadow-lg">
+                        <div className="absolute top-3 right-3 z-30 px-3 py-1 rounded-full bg-red-500 text-white text-xs font-bold shadow-lg">
                           Out of Stock
                         </div>
                       )}
                     </div>
-                    <div className="p-5">
+                    <div className="p-3 sm:p-5">
                       <h3 className="font-bold text-base mb-1 text-foreground group-hover:text-primary transition-colors duration-300 line-clamp-1">
                         {product.name}
                       </h3>

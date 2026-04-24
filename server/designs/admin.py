@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import SavedDesign
+from .models import SavedDesign, DesignTemplate
 
 
 @admin.register(SavedDesign)
@@ -17,6 +17,36 @@ class SavedDesignAdmin(admin.ModelAdmin):
 		}),
 		('Status', {
 			'fields': ('is_draft', 'is_public')
+		}),
+		('Timestamps', {
+			'fields': ('created_at', 'updated_at'),
+			'classes': ('collapse',)
+		}),
+	)
+
+
+@admin.register(DesignTemplate)
+class DesignTemplateAdmin(admin.ModelAdmin):
+	list_display = (
+		'name',
+		'template_kind',
+		'product_type',
+		'is_editable',
+		'is_active',
+		'updated_at',
+	)
+	list_filter = ('template_kind', 'product_type', 'is_active', 'created_at')
+	search_fields = ('name', 'slug', 'description', 'created_by__username')
+	readonly_fields = ('slug', 'is_editable', 'created_at', 'updated_at')
+	fieldsets = (
+		('Template Info', {
+			'fields': ('name', 'slug', 'description', 'product_type', 'template_kind')
+		}),
+		('Content', {
+			'fields': ('preview_url', 'thumbnail_url', 'design_payload')
+		}),
+		('Visibility', {
+			'fields': ('is_active', 'is_editable', 'created_by')
 		}),
 		('Timestamps', {
 			'fields': ('created_at', 'updated_at'),
