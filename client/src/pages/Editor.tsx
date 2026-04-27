@@ -183,6 +183,7 @@ interface DesignLayer {
   textLineRole?: TextLineRole | null;
   hasOwnDesign: boolean;
   designImageSource?: "upload" | "element" | null;
+  elementPresetId?: string | null;
   designImageFile: File | null;
   designImagePreview: string | null;
   designImageTransform: ImageTransform | null;
@@ -254,6 +255,7 @@ interface EditorDraftLayer {
   textLineRole?: TextLineRole | null;
   hasOwnDesign: boolean;
   designImageSource?: "upload" | "element" | null;
+  elementPresetId?: string | null;
   designImagePreview: string | null;
   designImageTransform: ImageTransform | null;
   premadeFont: string;
@@ -337,6 +339,7 @@ const createNewLayer = (position: DesignPosition = "center"): DesignLayer => ({
   textLineRole: null,
   hasOwnDesign: false,
   designImageSource: null,
+  elementPresetId: null,
   designImageFile: null,
   designImagePreview: null,
   designImageTransform: null,
@@ -385,6 +388,7 @@ const hydrateTabsFromPayload = (rawPayload: unknown): DesignTab[] | null => {
         designImage?: string | null;
         hasOwnDesign?: boolean;
         designImageSource?: "upload" | "element" | null;
+        elementPresetId?: string | null;
         premadeFont?: string;
         imageTransform?: ImageTransform | null;
       }>;
@@ -426,6 +430,7 @@ const hydrateTabsFromPayload = (rawPayload: unknown): DesignTab[] | null => {
         textPosition: layer.textPosition ?? null,
         hasOwnDesign: layer.hasOwnDesign ?? false,
         designImageSource: layer.designImageSource ?? null,
+        elementPresetId: layer.elementPresetId ?? null,
         designImageFile: null,
         designImagePreview: layer.designImage ?? null,
         designImageTransform: layer.imageTransform ?? null,
@@ -3692,6 +3697,7 @@ const Editor: React.FC = () => {
   const [zoomScale, setZoomScale] = useState(1);
   const [zoomTranslate, setZoomTranslate] = useState({ x: 0, y: 0 });
   const [isCanvasActionMenuOpen, setIsCanvasActionMenuOpen] = useState(false);
+  const [isCanvasStyleMenuOpen, setIsCanvasStyleMenuOpen] = useState(false);
   const [canvasBottomTool, setCanvasBottomTool] = useState<CanvasBottomTool>("placement");
   const [showCanvasDesignOverlay, setShowCanvasDesignOverlay] = useState(true);
   const [canvasElementSearch, setCanvasElementSearch] = useState("");
@@ -3716,6 +3722,11 @@ const Editor: React.FC = () => {
   const productPickerRef = useRef<HTMLDivElement | null>(null);
   const historyToggleRef = useRef<HTMLButtonElement | null>(null);
   const historyPopoverRef = useRef<HTMLDivElement | null>(null);
+  const canvasActionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const canvasActionMenuRef = useRef<HTMLDivElement | null>(null);
+  const canvasStyleMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const canvasStyleMenuRef = useRef<HTMLDivElement | null>(null);
+  const mobilePlacementPrimaryInputRef = useRef<HTMLInputElement | null>(null);
   const secondaryTextInputRef = useRef<HTMLInputElement | null>(null);
   const sidebarDragStartXRef = useRef(0);
   const sidebarDragStartStepRef = useRef(0);
@@ -3761,8 +3772,48 @@ const Editor: React.FC = () => {
   useEffect(() => {
     if (editorStage !== "canvas" || isCanvasPreviewOpen) {
       setIsCanvasActionMenuOpen(false);
+      setIsCanvasStyleMenuOpen(false);
     }
   }, [editorStage, isCanvasPreviewOpen]);
+
+  useEffect(() => {
+    if (!isCanvasActionMenuOpen && !isCanvasStyleMenuOpen) {
+      return;
+    }
+
+    const handleDocumentPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) {
+        return;
+      }
+
+      const clickedActionTrigger =
+        canvasActionMenuTriggerRef.current?.contains(target) ?? false;
+      const clickedStyleTrigger =
+        canvasStyleMenuTriggerRef.current?.contains(target) ?? false;
+
+      if (isCanvasActionMenuOpen) {
+        const clickedActionMenu =
+          canvasActionMenuRef.current?.contains(target) ?? false;
+        if (!clickedActionMenu && !clickedActionTrigger) {
+          setIsCanvasActionMenuOpen(false);
+        }
+      }
+
+      if (isCanvasStyleMenuOpen) {
+        const clickedStyleMenu =
+          canvasStyleMenuRef.current?.contains(target) ?? false;
+        if (!clickedStyleMenu && !clickedStyleTrigger) {
+          setIsCanvasStyleMenuOpen(false);
+        }
+      }
+    };
+
+    document.addEventListener("pointerdown", handleDocumentPointerDown);
+    return () => {
+      document.removeEventListener("pointerdown", handleDocumentPointerDown);
+    };
+  }, [isCanvasActionMenuOpen, isCanvasStyleMenuOpen]);
 
   const draftStorageKey = useMemo(() => {
     const owner = user?.uid || "guest";
@@ -4321,6 +4372,12 @@ const Editor: React.FC = () => {
     [tabs],
   );
 
+  useEffect(() => {
+    if (!hasEditedContent) {
+      setIsCanvasStyleMenuOpen(false);
+    }
+  }, [hasEditedContent]);
+
   const uploadedImageLayers = useMemo(
     () =>
       activeTab.layers
@@ -4404,6 +4461,15 @@ const Editor: React.FC = () => {
       : placementInputLayerIndex ?? activeTab.activeLayerIndex;
   const placementControlLayer =
     activeTab.layers[placementControlLayerIndex] ?? activeLayer;
+  const canAdjustPlacementTextStyle =
+    canvasPlacementSelection !== null &&
+    hasPlacementInputText &&
+    !placementControlLayer.hasOwnDesign;
+  const canAdjustPlacementElementColor =
+    placementControlLayer.hasOwnDesign &&
+    placementControlLayer.designImageSource === "element";
+  const canShowMobileStyleControls =
+    canAdjustPlacementTextStyle || canAdjustPlacementElementColor;
 
   const focusPlacementPrimaryLine = useCallback(() => {
     if (placementInputLayerIndex === null) return;
@@ -5011,6 +5077,152 @@ const Editor: React.FC = () => {
     setFontSizeInput(String(activeLayer.fontSize));
   }, [activeLayer.id, activeLayer.fontSize]);
 
+  const getElementPresetForLayer = useCallback((layer: DesignLayer) => {
+    const directPresetId = layer.elementPresetId?.trim();
+    if (directPresetId) {
+      const directMatch = ELEMENT_PRESETS.find(
+        (preset) => preset.id === directPresetId && Boolean(preset.iconifyIcon),
+      );
+      if (directMatch) {
+        return directMatch;
+      }
+    }
+
+    const fileName = layer.designImageFile?.name?.trim() ?? "";
+    if (fileName) {
+      const inferredId = fileName.replace(/\.svg$/i, "");
+      const fileMatch = ELEMENT_PRESETS.find(
+        (preset) => preset.id === inferredId && Boolean(preset.iconifyIcon),
+      );
+      if (fileMatch) {
+        return fileMatch;
+      }
+    }
+
+    const normalizedName = layer.name?.trim().toLowerCase() ?? "";
+    if (normalizedName) {
+      const nameMatch = ELEMENT_PRESETS.find(
+        (preset) =>
+          preset.label.toLowerCase() === normalizedName && Boolean(preset.iconifyIcon),
+      );
+      if (nameMatch) {
+        return nameMatch;
+      }
+    }
+
+    return null;
+  }, []);
+
+  const updateLayerColor = useCallback(
+    async (layerIndex: number, nextColor: string) => {
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+
+          const targetLayer = tab.layers[layerIndex];
+          if (!targetLayer || targetLayer.isLocked) return tab;
+
+          const nextLayers = tab.layers.map((layer, li) =>
+            li === layerIndex ? { ...layer, textColor: nextColor } : layer,
+          );
+
+          return {
+            ...tab,
+            layers: nextLayers,
+          };
+        }),
+      );
+
+      const sourceLayer = activeTab.layers[layerIndex];
+      if (
+        !sourceLayer ||
+        sourceLayer.isLocked ||
+        !sourceLayer.hasOwnDesign ||
+        sourceLayer.designImageSource !== "element"
+      ) {
+        return;
+      }
+
+      const preset = getElementPresetForLayer(sourceLayer);
+      if (!preset?.iconifyIcon) {
+        return;
+      }
+
+      try {
+        const svgUrl = buildIconifySvgUrl(preset.iconifyIcon, nextColor);
+        const response = await fetch(svgUrl);
+        if (!response.ok) {
+          throw new Error(`Icon request failed (${response.status})`);
+        }
+
+        const svgMarkup = await response.text();
+        const svgBlob = new Blob([svgMarkup], { type: "image/svg+xml" });
+        const svgFile = new File([svgBlob], `${preset.id}.svg`, {
+          type: "image/svg+xml",
+        });
+        const previewUrl = URL.createObjectURL(svgFile);
+
+        setTabs((prev) =>
+          prev.map((tab, i) => {
+            if (i !== activeTabIndex) return tab;
+
+            const targetLayer = tab.layers[layerIndex];
+            if (
+              !targetLayer ||
+              targetLayer.isLocked ||
+              targetLayer.designImageSource !== "element" ||
+              targetLayer.textColor !== nextColor
+            ) {
+              return tab;
+            }
+
+            if (
+              targetLayer.designImagePreview &&
+              targetLayer.designImagePreview.startsWith("blob:")
+            ) {
+              URL.revokeObjectURL(targetLayer.designImagePreview);
+            }
+
+            const nextLayers = tab.layers.map((layer, li) =>
+              li === layerIndex
+                ? {
+                    ...layer,
+                    textColor: nextColor,
+                    elementPresetId: preset.id,
+                    designImageFile: svgFile,
+                    designImagePreview: previewUrl,
+                  }
+                : layer,
+            );
+
+            return {
+              ...tab,
+              layers: nextLayers,
+            };
+          }),
+        );
+      } catch (error) {
+        console.error("Failed to recolor element graphic", error);
+        addToast("Could not update element color right now.", "error");
+      }
+    },
+    [activeTab.layers, activeTabIndex, addToast, getElementPresetForLayer],
+  );
+
+  const handleActiveLayerColorChange = useCallback(
+    (nextColor: string) => {
+      void updateLayerColor(activeTab.activeLayerIndex, nextColor);
+    },
+    [activeTab.activeLayerIndex, updateLayerColor],
+  );
+
+  const handlePlacementControlColorChange = useCallback(
+    (nextColor: string) => {
+      void updateLayerColor(placementControlLayerIndex, nextColor);
+    },
+    [placementControlLayerIndex, updateLayerColor],
+  );
+
   const setPlacementForActiveLayerGroup = useCallback(
     (position: PositionConfig) => {
       setCanvasPlacementSelection(position.id);
@@ -5051,6 +5263,33 @@ const Editor: React.FC = () => {
       );
     },
     [activeTabIndex],
+  );
+
+  const focusMobilePlacementPrimaryInput = useCallback(() => {
+    if (typeof window === "undefined" || window.innerWidth >= 640) {
+      return;
+    }
+
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        mobilePlacementPrimaryInputRef.current?.focus();
+      });
+    });
+  }, []);
+
+  const handleCanvasPlacementZoneSelect = useCallback(
+    (positionId: DesignPosition) => {
+      const position = shapePositions.find((item) => item.id === positionId);
+      if (!position) return;
+
+      setPlacementForActiveLayerGroup(position);
+
+      if (typeof window !== "undefined" && window.innerWidth < 640) {
+        setCanvasBottomTool("placement");
+        focusMobilePlacementPrimaryInput();
+      }
+    },
+    [focusMobilePlacementPrimaryInput, setPlacementForActiveLayerGroup, shapePositions],
   );
 
   const companionTextLayerIndex = useMemo(() => {
@@ -5155,6 +5394,7 @@ const Editor: React.FC = () => {
             textPosition: null,
             hasOwnDesign: false,
             designImageSource: null,
+            elementPresetId: null,
             designImageFile: null,
             designImagePreview: null,
             designImageTransform: null,
@@ -5223,6 +5463,7 @@ const Editor: React.FC = () => {
                 textPosition: null,
                 hasOwnDesign: true,
                 designImageSource: "element" as const,
+                elementPresetId: preset.id,
                 designImageFile: svgFile,
                 designImagePreview: previewUrl,
                 designImageTransform: getDefaultTransform(
@@ -6010,6 +6251,7 @@ const Editor: React.FC = () => {
               textPosition: layer.textPosition,
               hasOwnDesign: layer.hasOwnDesign,
               designImageSource: layer.designImageSource ?? null,
+              elementPresetId: layer.elementPresetId ?? null,
               designImagePreview: preview,
               designImageTransform: layer.designImageTransform,
               premadeFont: layer.premadeFont,
@@ -6121,6 +6363,7 @@ const Editor: React.FC = () => {
                   textPosition: layer.textPosition,
                   hasOwnDesign: layer.hasOwnDesign,
                   designImageSource: layer.designImageSource ?? null,
+                  elementPresetId: layer.elementPresetId ?? null,
                   designImageFile: reconstructedFile,
                   designImagePreview: reconstructedFile
                     ? URL.createObjectURL(reconstructedFile)
@@ -6796,6 +7039,7 @@ const Editor: React.FC = () => {
             ...targetLayer,
             hasOwnDesign: true,
             designImageSource: "upload" as const,
+            elementPresetId: null,
             designImageFile: file,
             designImagePreview: url,
             designImageTransform: getDefaultTransform(
@@ -6848,6 +7092,7 @@ const Editor: React.FC = () => {
             designImagePreview: null,
             designImageTransform: null,
             designImageSource: null,
+            elementPresetId: null,
           };
         });
         return { ...tab, layers: newLayers };
@@ -6881,6 +7126,7 @@ const Editor: React.FC = () => {
                   ...layer,
                   hasOwnDesign: false,
                   designImageSource: null,
+                  elementPresetId: null,
                   designImageFile: null,
                   designImagePreview: null,
                   designImageTransform: null,
@@ -7050,6 +7296,7 @@ const Editor: React.FC = () => {
                   ...createNewLayer("center"),
                   hasOwnDesign: true,
                   designImageSource: "upload",
+                  elementPresetId: null,
                   designImagePreview: templateImage,
                 },
               ],
@@ -7322,6 +7569,7 @@ const Editor: React.FC = () => {
                 designImage,
                 hasOwnDesign: layer.hasOwnDesign,
                 designImageSource: layer.designImageSource ?? null,
+                elementPresetId: layer.elementPresetId ?? null,
                 premadeFont: layer.premadeFont,
                 imageTransform: layer.designImageTransform,
               };
@@ -7517,6 +7765,7 @@ const Editor: React.FC = () => {
                 designImage,
                 hasOwnDesign: layer.hasOwnDesign,
                 designImageSource: layer.designImageSource ?? null,
+                elementPresetId: layer.elementPresetId ?? null,
                 premadeFont: layer.premadeFont,
                 imageTransform: layer.designImageTransform,
               };
@@ -7733,6 +7982,7 @@ const Editor: React.FC = () => {
                 : null,
             hasOwnDesign: layer.hasOwnDesign,
             designImageSource: layer.designImageSource ?? null,
+            elementPresetId: layer.elementPresetId ?? null,
             premadeFont: layer.premadeFont,
             imageTransform: layer.designImageTransform,
           })),
@@ -8227,103 +8477,234 @@ const Editor: React.FC = () => {
               ].join(" ")}
               style={{ animationDelay: "120ms", animationFillMode: "backwards" }}
             >
-              <div className="relative sm:hidden">
-                <Button
-                  type="button"
-                  onClick={() => setIsCanvasActionMenuOpen((prev) => !prev)}
-                  className="h-10 w-10 rounded-full border border-zinc-900 bg-background/90 p-0 text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.12)] backdrop-blur-sm hover:bg-zinc-100 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-zinc-900"
-                  aria-label="Open actions"
-                  title="Actions"
-                >
-                  <MoreHorizontal className="h-4 w-4" />
-                </Button>
+              <div className="flex flex-col items-end gap-2 sm:hidden">
+                <div className="relative">
+                  <Button
+                    ref={canvasActionMenuTriggerRef}
+                    type="button"
+                    onClick={() => {
+                      setIsCanvasStyleMenuOpen(false);
+                      setIsCanvasActionMenuOpen((prev) => !prev);
+                    }}
+                    className="h-10 w-10 rounded-full border border-zinc-900 bg-background/90 p-0 text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.12)] backdrop-blur-sm hover:bg-zinc-100 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-zinc-900"
+                    aria-label="Open actions"
+                    title="Actions"
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </Button>
 
-                {isCanvasActionMenuOpen && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setIsCanvasActionMenuOpen(false)}
-                      className="fixed inset-0 z-10"
-                      aria-label="Close actions"
-                    />
-                    <div className="absolute right-0 top-12 z-20 w-56 rounded-2xl border border-border bg-background p-2 shadow-xl">
+                  {isCanvasActionMenuOpen && (
+                    <>
                       <button
                         type="button"
-                        onClick={() => {
-                          setIsCanvasActionMenuOpen(false);
-                          void handleSave();
-                        }}
-                        disabled={
-                          !isValid ||
-                          isLoadingDesign ||
-                          editorOutOfStock ||
-                          editorReachedCartLimit
-                        }
-                        className="flex h-11 w-full items-center gap-2 rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-zinc-900"
+                        onClick={() => setIsCanvasActionMenuOpen(false)}
+                        className="fixed inset-0 z-10"
+                        aria-label="Close actions"
+                      />
+                      <div
+                        ref={canvasActionMenuRef}
+                        className="absolute right-0 top-12 z-20 w-56 rounded-2xl border border-border bg-background p-2 shadow-xl"
                       >
-                        <ShoppingCart className="h-4 w-4" />
-                        Checkout
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsCanvasActionMenuOpen(false);
-                          openSaveDialog();
-                        }}
-                        disabled={!hasAvailableEditorProducts || isLoadingDesign || isSavingDesign}
-                        className="flex h-11 w-full items-center gap-2 rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-zinc-900"
-                      >
-                        <Save className="h-4 w-4" />
-                        {isSavingDesign ? "Saving..." : "Save My Design"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsCanvasActionMenuOpen(false);
-                          setIsCanvasPreviewOpen(true);
-                        }}
-                        disabled={!hasAvailableEditorProducts}
-                        className="flex h-11 w-full items-center gap-2 rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-zinc-900"
-                      >
-                        <Eye className="h-4 w-4" />
-                        Preview
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsCanvasActionMenuOpen(false);
-                          if (!activeEditorProduct?.supports3d) return;
-                          setPreviewMode((prev) => (prev === "3d" ? "flat" : "3d"));
-                        }}
-                        disabled={!activeEditorProduct?.supports3d}
-                        className="flex h-11 w-full items-center gap-2 rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-zinc-900"
-                        title={
-                          !activeEditorProduct?.supports3d
-                            ? "3D preview is disabled for this product"
-                            : previewMode === "3d"
-                              ? "Switch to flat preview"
-                              : "Switch to 3D preview"
-                        }
-                      >
-                        <Eye className="h-4 w-4" />
-                        {previewMode === "3d" ? "Flat Preview" : "3D Preview"}
-                      </button>
-                      {user?.isAdmin && (
                         <button
                           type="button"
                           onClick={() => {
                             setIsCanvasActionMenuOpen(false);
-                            void handleSaveTemplate();
+                            void handleSave();
                           }}
-                          disabled={!hasAvailableEditorProducts || isLoadingDesign || isSavingTemplate}
+                          disabled={
+                            !isValid ||
+                            isLoadingDesign ||
+                            editorOutOfStock ||
+                            editorReachedCartLimit
+                          }
+                          className="flex h-11 w-full items-center gap-2 rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-zinc-900"
+                        >
+                          <ShoppingCart className="h-4 w-4" />
+                          Checkout
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsCanvasActionMenuOpen(false);
+                            openSaveDialog();
+                          }}
+                          disabled={!hasAvailableEditorProducts || isLoadingDesign || isSavingDesign}
                           className="flex h-11 w-full items-center gap-2 rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-zinc-900"
                         >
                           <Save className="h-4 w-4" />
-                          {isSavingTemplate ? "Saving Template..." : "Save Template"}
+                          {isSavingDesign ? "Saving..." : "Save My Design"}
                         </button>
-                      )}
-                    </div>
-                  </>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsCanvasActionMenuOpen(false);
+                            setIsCanvasPreviewOpen(true);
+                          }}
+                          disabled={!hasAvailableEditorProducts}
+                          className="flex h-11 w-full items-center gap-2 rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-zinc-900"
+                        >
+                          <Eye className="h-4 w-4" />
+                          Preview
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsCanvasActionMenuOpen(false);
+                            if (!activeEditorProduct?.supports3d) return;
+                            setPreviewMode((prev) => (prev === "3d" ? "flat" : "3d"));
+                          }}
+                          disabled={!activeEditorProduct?.supports3d}
+                          className="flex h-11 w-full items-center gap-2 rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-zinc-900"
+                          title={
+                            !activeEditorProduct?.supports3d
+                              ? "3D preview is disabled for this product"
+                              : previewMode === "3d"
+                                ? "Switch to flat preview"
+                                : "Switch to 3D preview"
+                          }
+                        >
+                          <Eye className="h-4 w-4" />
+                          {previewMode === "3d" ? "Flat Preview" : "3D Preview"}
+                        </button>
+                        {user?.isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsCanvasActionMenuOpen(false);
+                              void handleSaveTemplate();
+                            }}
+                            disabled={!hasAvailableEditorProducts || isLoadingDesign || isSavingTemplate}
+                            className="flex h-11 w-full items-center gap-2 rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-zinc-900"
+                          >
+                            <Save className="h-4 w-4" />
+                            {isSavingTemplate ? "Saving Template..." : "Save Template"}
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {hasEditedContent && (
+                  <div className="relative">
+                    <Button
+                      ref={canvasStyleMenuTriggerRef}
+                      type="button"
+                      onClick={() => {
+                        setIsCanvasActionMenuOpen(false);
+                        setIsCanvasStyleMenuOpen((prev) => !prev);
+                      }}
+                      className="h-10 w-10 rounded-full border border-zinc-900 bg-background/90 p-0 text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.12)] backdrop-blur-sm hover:bg-zinc-100 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-zinc-900"
+                      aria-label="Open style controls"
+                      title="Style controls"
+                    >
+                      <Type className="h-4 w-4" />
+                    </Button>
+
+                    {isCanvasStyleMenuOpen && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setIsCanvasStyleMenuOpen(false)}
+                          className="fixed inset-0 z-10"
+                          aria-label="Close style controls"
+                        />
+                        <div
+                          ref={canvasStyleMenuRef}
+                          className="absolute right-0 top-12 z-20 w-56 rounded-2xl border border-border bg-background p-3 shadow-xl"
+                        >
+                          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                            Text Style
+                          </p>
+
+                          {canShowMobileStyleControls ? (
+                            <div className="space-y-2">
+                              {canAdjustPlacementTextStyle && (
+                                <div className="flex items-center gap-1 rounded-xl border border-zinc-300 bg-zinc-50 px-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = Math.max(10, placementControlLayer.fontSize - 1);
+                                      updatePlacementControlLayer({ fontSize: next });
+                                      setFontSizeInput(String(next));
+                                    }}
+                                    className="h-8 w-7 rounded-lg text-sm text-zinc-700 hover:bg-zinc-200"
+                                    title="Decrease size"
+                                  >
+                                    -
+                                  </button>
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={fontSizeInput}
+                                    onChange={(e) => setFontSizeInput(e.target.value)}
+                                    onBlur={commitPlacementFontSizeInput}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        commitPlacementFontSizeInput();
+                                      }
+                                    }}
+                                    className="h-8 w-full min-w-0 border-x border-zinc-300 bg-transparent px-1 text-center text-xs text-black caret-black selection:text-black [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                                    title="Font size"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = Math.min(64, placementControlLayer.fontSize + 1);
+                                      updatePlacementControlLayer({ fontSize: next });
+                                      setFontSizeInput(String(next));
+                                    }}
+                                    className="h-8 w-7 rounded-lg text-sm text-zinc-700 hover:bg-zinc-200"
+                                    title="Increase size"
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                              )}
+
+                              <label
+                                className="relative flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-zinc-50 text-zinc-700 transition-colors hover:bg-zinc-100"
+                                style={{
+                                  color: placementControlLayer.textColor,
+                                  borderColor:
+                                    placementControlLayer.textColor.toLowerCase() === "#ffffff"
+                                      ? "rgb(212 212 216)"
+                                      : `${placementControlLayer.textColor}88`,
+                                  backgroundColor: `${placementControlLayer.textColor}1f`,
+                                }}
+                                title={
+                                  canAdjustPlacementElementColor
+                                    ? "Element color"
+                                    : "Text color"
+                                }
+                              >
+                                <Palette className="h-4 w-4" />
+                                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-200">
+                                  {canAdjustPlacementElementColor ? "Element color" : "Text color"}
+                                </span>
+                                <input
+                                  type="color"
+                                  value={placementControlLayer.textColor}
+                                  onChange={(e) => handlePlacementControlColorChange(e.target.value)}
+                                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                                  title={
+                                    canAdjustPlacementElementColor
+                                      ? "Choose element color"
+                                      : "Choose text color"
+                                  }
+                                />
+                              </label>
+                            </div>
+                          ) : (
+                            <p className="text-xs text-zinc-500">
+                              Add text or select an element layer to adjust style color.
+                            </p>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -8450,7 +8831,7 @@ const Editor: React.FC = () => {
                       setFontSizeInput(String(next));
                     }}
                     onPlacementStyleColorChange={(value) =>
-                      updatePlacementControlLayer({ textColor: value })
+                      handlePlacementControlColorChange(value)
                     }
                     onPlacementStyleToggleBold={() =>
                       updatePlacementControlLayer({
@@ -8481,11 +8862,7 @@ const Editor: React.FC = () => {
                     hideZoneBorders={isCanvasPreviewOpen}
                     onImageTransformChange={handleImageTransformChange}
                     onCanvasPointerDown={() => setShowCanvasDesignOverlay(false)}
-                    onPlacementZoneSelect={(positionId) => {
-                      const position = shapePositions.find((item) => item.id === positionId);
-                      if (!position) return;
-                      setPlacementForActiveLayerGroup(position);
-                    }}
+                    onPlacementZoneSelect={handleCanvasPlacementZoneSelect}
                     onLayerSelect={(idx) => {
                       const selected = visibleLayers[idx];
                       if (!selected) return;
@@ -8707,6 +9084,7 @@ const Editor: React.FC = () => {
                             Primary line
                           </p>
                           <input
+                            ref={mobilePlacementPrimaryInputRef}
                             type="text"
                             value={placementInputTextValue}
                             disabled={placementInputLocked}
@@ -9768,7 +10146,7 @@ const Editor: React.FC = () => {
                                 <input
                                   type="color"
                                   value={activeLayer.textColor}
-                                  onChange={(e) => updateActiveLayer({ textColor: e.target.value })}
+                                  onChange={(e) => handleActiveLayerColorChange(e.target.value)}
                                   className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                                   title="Choose text color"
                                 />
