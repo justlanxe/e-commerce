@@ -1,4 +1,4 @@
-import { type ChangeEvent, useEffect, useMemo, useState } from "react";
+import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Copy, Edit2, Package, Plus, Save, Trash2, X } from "lucide-react";
 import { Button } from "../../components/ui/button";
@@ -84,6 +84,7 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
     Array<{ name: string; values: string[] }>
   >([]);
   const [savingAttributes, setSavingAttributes] = useState(false);
+  const [didConfirmAttributesStep, setDidConfirmAttributesStep] = useState(false);
 
   const [variants, setVariants] = useState<VariantItem[]>([]);
   const [variantsLoading, setVariantsLoading] = useState(false);
@@ -123,6 +124,9 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
   const [editVariantImageFiles, setEditVariantImageFiles] = useState<File[]>([]);
   const [editVariantImagePreviews, setEditVariantImagePreviews] = useState<string[]>([]);
   const [uploadingEditVariantImages, setUploadingEditVariantImages] = useState(false);
+  const addVariantCardRef = useRef<HTMLDivElement | null>(null);
+  const firstVariantAttributeRef = useRef<HTMLSelectElement | null>(null);
+  const stockInputRef = useRef<HTMLInputElement | null>(null);
 
   const productOptions = useMemo(
     () =>
@@ -148,12 +152,37 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
     [validAttributes, savedAttributes],
   );
 
+  const isAttributeFormComplete = useMemo(() => {
+    if (!selectedProductId) {
+      return false;
+    }
+
+    if (variantAttributes.length === 0) {
+      return false;
+    }
+
+    return variantAttributes.every((attr) => {
+      const name = String(attr.name || "").trim();
+      const values = Array.isArray(attr.values) ? attr.values : [];
+
+      if (!name || values.length === 0) {
+        return false;
+      }
+
+      return values.every((value) => String(value || "").trim().length > 0);
+    });
+  }, [selectedProductId, variantAttributes]);
+
   const hasSelectedProduct = Boolean(selectedProductId);
+  const isProductStepActive = !hasSelectedProduct;
+  const isAttributesStepActive = hasSelectedProduct && !isAttributeFormComplete;
+  const isVariantStepActive = hasSelectedProduct && isAttributeFormComplete;
 
   useEffect(() => {
     if (!selectedProduct) {
       setVariantAttributes([]);
       setSavedAttributes([]);
+      setDidConfirmAttributesStep(false);
       return;
     }
 
@@ -175,6 +204,7 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
       })),
     );
     setSavedAttributes(normalizedSavedAttributes);
+    setDidConfirmAttributesStep(false);
     setAddingVariant(false);
     setEditingVariantId(null);
     setError(null);
@@ -228,7 +258,25 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
     };
   }, [editVariantImageFiles]);
 
+  useEffect(() => {
+    if (!addingVariant) {
+      return;
+    }
+
+    addVariantCardRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+
+    const focusTarget =
+      firstVariantAttributeRef.current ?? stockInputRef.current;
+    window.requestAnimationFrame(() => {
+      focusTarget?.focus();
+    });
+  }, [addingVariant, savedAttributes.length]);
+
   const addAttribute = () => {
+    setDidConfirmAttributesStep(false);
     setVariantAttributes((prev) => [
       ...prev,
       { name: "", values: [""] },
@@ -241,9 +289,9 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
       showSuccessToast?: boolean;
       successMessage?: string;
     },
-  ) => {
+  ): Promise<boolean> => {
     if (!selectedProductId) {
-      return;
+      return false;
     }
 
     setError(null);
@@ -264,18 +312,21 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
           "success",
         );
       }
+      return true;
     } catch (err: unknown) {
       console.error("Failed to save variant attributes:", err);
       const message =
         err instanceof Error ? err.message : "Failed to save variant attributes.";
       setError(message);
       addToast(message, "error");
+      return false;
     } finally {
       setSavingAttributes(false);
     }
   };
 
   const removeAttribute = (index: number) => {
+    setDidConfirmAttributesStep(false);
     const nextAttributes = variantAttributes.filter((_, i) => i !== index);
     setVariantAttributes(nextAttributes);
 
@@ -285,6 +336,7 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
   };
 
   const updateAttributeName = (index: number, name: string) => {
+    setDidConfirmAttributesStep(false);
     setVariantAttributes((prev) =>
       prev.map((attr, i) => (i === index ? { ...attr, name } : attr)),
     );
@@ -295,6 +347,7 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
     valueIndex: number,
     value: string,
   ) => {
+    setDidConfirmAttributesStep(false);
     setVariantAttributes((prev) =>
       prev.map((attr, i) =>
         i === attributeIndex
@@ -310,6 +363,7 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
   };
 
   const addAttributeValueInput = (index: number) => {
+    setDidConfirmAttributesStep(false);
     setVariantAttributes((prev) =>
       prev.map((attr, i) => {
         if (i !== index) {
@@ -324,6 +378,7 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
   };
 
   const removeAttributeValue = (attributeIndex: number, valueIndex: number) => {
+    setDidConfirmAttributesStep(false);
     const nextAttributes = variantAttributes.map((attr, i) =>
       i === attributeIndex
         ? { ...attr, values: attr.values.filter((_, vi) => vi !== valueIndex) }
@@ -337,17 +392,22 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
     }
   };
 
-  const handleSaveAttributes = async () => {
+  const handleNextFromAttributes = async () => {
     if (!selectedProductId) {
       setError("Please select a product first.");
       addToast("Please select a product first.", "error");
       return;
     }
 
-    await persistVariantAttributes(variantAttributes, {
+    const didSave = await persistVariantAttributes(variantAttributes, {
       showSuccessToast: true,
       successMessage: "Variant attributes saved successfully",
     });
+
+    if (didSave) {
+      setDidConfirmAttributesStep(true);
+      handleAddVariantClick();
+    }
   };
 
   const handleAddVariantClick = () => {
@@ -652,7 +712,7 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
         <div>
           <h1 className="text-3xl font-bold text-foreground">Add Variant</h1>
           <p className="text-muted-foreground">
-            Select product, save variant attributes, then add product variants.
+            Select product, set variant attributes, then add product variants.
           </p>
         </div>
         <div className="flex gap-3">
@@ -682,9 +742,22 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
         </div>
 
         <div className="p-6 space-y-8">
-        <section className="rounded-xl border border-border/60 bg-card shadow-sm">
+        <section
+          className={`rounded-xl border bg-card shadow-sm transition-all duration-200 ${
+            isProductStepActive
+              ? "border-primary/50 ring-2 ring-primary/25"
+              : "border-border/60"
+          }`}
+        >
           <div className="border-b border-border/60 px-6 py-4">
-            <h2 className="text-lg font-semibold">Select Product</h2>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg font-semibold">Select Product</h2>
+              {isProductStepActive ? (
+                <span className="rounded-full bg-primary/15 px-2.5 py-1 text-xs font-semibold text-primary">
+                  Current step
+                </span>
+              ) : null}
+            </div>
             <p className="text-sm text-muted-foreground">
               Choose the product you want to configure variants for.
             </p>
@@ -736,22 +809,35 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
           </div>
         </section>
 
-        <section className="rounded-xl border border-border/60 bg-card shadow-sm">
+        <section
+          className={`rounded-xl border bg-card shadow-sm transition-all duration-200 ${
+            isAttributesStepActive
+              ? "border-primary/50 ring-2 ring-primary/25"
+              : "border-border/60"
+          }`}
+        >
           <div className="border-b border-border/60 px-6 py-4 flex items-start justify-between gap-4">
             <div>
-              <h2 className="text-lg font-semibold">Add Variant Attributes</h2>
+              <div className="flex items-center gap-3">
+                <h2 className="text-lg font-semibold">Add Variant Attributes</h2>
+                {isAttributesStepActive ? (
+                  <span className="rounded-full bg-primary/15 px-2.5 py-1 text-xs font-semibold text-primary">
+                    Current step
+                  </span>
+                ) : null}
+              </div>
               <p className="text-sm text-muted-foreground">
-                Configure attributes first, then click Save Attributes.
+                Configure attributes first, then click Next.
               </p>
             </div>
             <Button
               type="button"
-              onClick={() => void handleSaveAttributes()}
-              disabled={savingAttributes || !selectedProductId}
+              onClick={() => void handleNextFromAttributes()}
+              disabled={savingAttributes || !selectedProductId || !isAttributeFormComplete}
               className="inline-flex items-center gap-2"
             >
               <Save className="w-4 h-4" />
-              {savingAttributes ? "Saving..." : "Save Attributes"}
+              {savingAttributes ? "Saving..." : "Next"}
             </Button>
           </div>
 
@@ -844,10 +930,23 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
           </div>
         </section>
 
-        <section className="rounded-xl border border-border/60 bg-card shadow-sm">
+        <section
+          className={`rounded-xl border bg-card shadow-sm transition-all duration-200 ${
+            isVariantStepActive
+              ? "border-primary/50 ring-2 ring-primary/25"
+              : "border-border/60"
+          }`}
+        >
           <div className="border-b border-border/60 px-6 py-4 flex items-start justify-between gap-4">
             <div>
-              <h2 className="text-lg font-semibold">Add Product Variant</h2>
+              <div className="flex items-center gap-3">
+                <h2 className="text-lg font-semibold">Add Product Variant</h2>
+                {isVariantStepActive ? (
+                  <span className="rounded-full bg-primary/15 px-2.5 py-1 text-xs font-semibold text-primary">
+                    Next step
+                  </span>
+                ) : null}
+              </div>
               <p className="text-sm text-muted-foreground">
                 Add and manage product variants using the saved attributes.
               </p>
@@ -857,7 +956,11 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
               <Button
                 type="button"
                 onClick={handleAddVariantClick}
-                disabled={savingVariant || savedAttributes.length === 0}
+                disabled={
+                  savingVariant ||
+                  savedAttributes.length === 0 ||
+                  !didConfirmAttributesStep
+                }
                 className="inline-flex items-center gap-2"
               >
                 <Plus className="w-4 h-4" />
@@ -869,13 +972,16 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
           <div className="px-6 py-6 space-y-4">
             {hasUnsavedAttributeChanges ? (
               <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                You changed attributes. Click "Save Attributes" first to apply them in
+                You changed attributes. Click "Next" first to apply them in
                 the variant form.
               </div>
             ) : null}
 
             {addingVariant ? (
-              <div className="rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-4">
+              <div
+                ref={addVariantCardRef}
+                className="rounded-lg border border-primary/30 bg-primary/5 p-4 space-y-4"
+              >
                 <div className="flex items-center justify-between">
                   <h4 className="font-semibold text-foreground">New Variant</h4>
                   <Button
@@ -895,6 +1001,7 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
                         {attr.name}
                       </label>
                       <select
+                        ref={attr.name === savedAttributes[0]?.name ? firstVariantAttributeRef : null}
                         value={newVariantData.attributes?.[attr.name] || ""}
                         onChange={(event) =>
                           setNewVariantData((prev) => ({
@@ -923,6 +1030,7 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
                       Stock Quantity
                     </label>
                     <Input
+                      ref={stockInputRef}
                       type="number"
                       min="0"
                       value={newVariantData.stock_quantity ?? 0}

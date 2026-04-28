@@ -1,6 +1,6 @@
 import React, { Suspense, useEffect, useMemo, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { Environment, OrbitControls } from "@react-three/drei";
+import { ContactShadows, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import choppingBoardImg from "../assets/chopping-board.png";
 
@@ -18,6 +18,9 @@ interface DesignLayer3D {
   id: string;
   text: string;
   font: string;
+  fontSize: number;
+  textPosition?: { x: number; y: number } | null;
+  textColor?: string;
   fontStyle: "normal" | "italic";
   fontWeight: "400" | "500" | "600" | "700";
   letterSpacing: number;
@@ -58,7 +61,34 @@ const fontFamilyFromValue = (font: string): string => {
     Pacifico: "Pacifico, cursive",
     "Dancing Script": "Dancing Script, cursive",
   };
-  return map[font] || "Inter, Arial, sans-serif";
+
+  if (map[font]) {
+    return map[font];
+  }
+
+  const safeFont = font.replace(/"/g, '\\"').trim();
+  if (safeFont.length > 0) {
+    return `"${safeFont}", Inter, Arial, sans-serif`;
+  }
+
+  return "Inter, Arial, sans-serif";
+};
+
+const ensureFontLoaded = async (
+  fontFamily: string,
+  fontStyle: "normal" | "italic",
+  fontWeight: "400" | "500" | "600" | "700",
+  fontPx: number,
+) => {
+  if (typeof document === "undefined" || !document.fonts?.load) {
+    return;
+  }
+
+  try {
+    await document.fonts.load(`${fontStyle} ${fontWeight} ${fontPx}px ${fontFamily}`);
+  } catch {
+    // Fallback to browser font substitution if load cannot be confirmed.
+  }
 };
 
 const positionToTexturePoint = (position: DesignPosition, size: number) => {
@@ -66,6 +96,10 @@ const positionToTexturePoint = (position: DesignPosition, size: number) => {
   if (position === "lower-right") return { x: size * 0.68, y: size * 0.7 };
   return { x: size * 0.5, y: size * 0.52 };
 };
+
+const EDITOR_TEXTURE_BASE_WIDTH = 800;
+const EDITOR_TEXTURE_BASE_HEIGHT = 660;
+const FONT_COMBINATION_LINE_GAP = 6;
 
 const getOpaqueBounds = (img: HTMLImageElement) => {
   const canvas = document.createElement("canvas");
@@ -122,6 +156,7 @@ const drawTrimmedCoverImage = (
 
 const createBoardTextures = async (layers: DesignLayer3D[]) => {
   const size = 1024;
+  const textScale = size / 660;
   const colorCanvas = document.createElement("canvas");
   colorCanvas.width = size;
   colorCanvas.height = size;
@@ -140,7 +175,10 @@ const createBoardTextures = async (layers: DesignLayer3D[]) => {
   try {
     const baseBoard = await loadImage(choppingBoardImg);
     // Trim transparent margins so the board fills the UV space without fake borders.
+    colorCtx.save();
+    colorCtx.filter = "brightness(1.2) saturate(1.09) contrast(1.03)";
     drawTrimmedCoverImage(colorCtx, baseBoard, size, size);
+    colorCtx.restore();
   } catch {
     // Fallback if asset fails to load.
     colorCtx.fillStyle = "#bb8c57";
@@ -186,35 +224,105 @@ const createBoardTextures = async (layers: DesignLayer3D[]) => {
 
   await Promise.all(imagePromises);
 
-  for (const layer of layers) {
+  const textLayers = layers.filter((layer) => layer.text.trim().length > 0);
+  const stackOffsets = new Map<number, number>();
+
+  const groupedIndexes = new Map<DesignPosition, number[]>();
+  layers.forEach((layer, index) => {
+    if (!layer.text.trim()) return;
+    if (layer.textPosition) return;
+
+    const group = groupedIndexes.get(layer.designPosition) ?? [];
+    group.push(index);
+    groupedIndexes.set(layer.designPosition, group);
+  });
+
+  groupedIndexes.forEach((indexes) => {
+    if (indexes.length <= 1) {
+      indexes.forEach((index) => stackOffsets.set(index, 0));
+      return;
+    }
+
+    if (indexes.length === 2) {
+      const [topIndex, bottomIndex] = indexes;
+      const topLayer = layers[topIndex];
+      const bottomLayer = layers[bottomIndex];
+
+      if (topLayer && bottomLayer) {
+        stackOffsets.set(
+          topIndex,
+          -(bottomLayer.fontSize / 2 + FONT_COMBINATION_LINE_GAP / 2),
+        );
+        stackOffsets.set(
+          bottomIndex,
+          topLayer.fontSize / 2 + FONT_COMBINATION_LINE_GAP / 2,
+        );
+        return;
+      }
+    }
+
+    indexes.forEach((index, stackIndex) => {
+      stackOffsets.set(index, (stackIndex - (indexes.length - 1) / 2) * 18);
+    });
+  });
+
+  await Promise.all(
+    textLayers.map((layer) => {
+      const hasImage = layer.hasOwnDesign && !!layer.designImagePreview;
+      const baseFontPx = Math.max(12, Math.min(120, layer.fontSize * textScale));
+      const fontPx = hasImage ? baseFontPx * 0.88 : baseFontPx;
+      return ensureFontLoaded(
+        fontFamilyFromValue(layer.font),
+        layer.fontStyle,
+        layer.fontWeight,
+        fontPx,
+      );
+    }),
+  );
+
+  const scaleX = size / EDITOR_TEXTURE_BASE_WIDTH;
+  const scaleY = size / EDITOR_TEXTURE_BASE_HEIGHT;
+
+  for (const [layerIndex, layer] of layers.entries()) {
     if (!layer.text.trim()) continue;
 
-    const { x, y } = positionToTexturePoint(layer.designPosition, size);
+    const defaultPoint = positionToTexturePoint(layer.designPosition, size);
     const hasImage = layer.hasOwnDesign && !!layer.designImagePreview;
     const yOffset = hasImage ? size * 0.055 : 0;
-    const fontPx = hasImage ? 34 : 40;
+    const stackOffset = (stackOffsets.get(layerIndex) ?? 0) * textScale;
+    const hasCustomPosition =
+      typeof layer.textPosition?.x === "number" &&
+      typeof layer.textPosition?.y === "number";
+    const x = hasCustomPosition ? layer.textPosition!.x * scaleX : defaultPoint.x;
+    const y = hasCustomPosition
+      ? layer.textPosition!.y * scaleY
+      : defaultPoint.y + yOffset + stackOffset;
+    const baseFontPx = Math.max(12, Math.min(120, layer.fontSize * textScale));
+    const fontPx = hasImage ? baseFontPx * 0.88 : baseFontPx;
+    const letterSpacingPx = layer.letterSpacing * textScale;
+    const fontFamily = fontFamilyFromValue(layer.font);
 
     colorCtx.save();
     colorCtx.textAlign = "center";
     colorCtx.textBaseline = "middle";
-    colorCtx.font = `${layer.fontStyle} ${layer.fontWeight} ${fontPx}px ${fontFamilyFromValue(layer.font)}`;
-    colorCtx.letterSpacing = `${layer.letterSpacing}px`;
-    colorCtx.fillStyle = "rgba(66, 37, 20, 0.82)";
+    colorCtx.font = `${layer.fontStyle} ${layer.fontWeight} ${fontPx}px ${fontFamily}`;
+    colorCtx.letterSpacing = `${letterSpacingPx}px`;
+    colorCtx.fillStyle = layer.textColor || "rgba(66, 37, 20, 0.82)";
     colorCtx.strokeStyle = "rgba(230, 199, 155, 0.22)";
     colorCtx.lineWidth = 1;
     const textValue = layer.text.length > 28 ? `${layer.text.slice(0, 28)}...` : layer.text;
-    colorCtx.fillText(textValue, x, y + yOffset);
-    colorCtx.strokeText(textValue, x, y + yOffset);
+    colorCtx.fillText(textValue, x, y);
+    colorCtx.strokeText(textValue, x, y);
     colorCtx.restore();
 
     // Subtle engraved normal-map cue (slightly inward).
     normalCtx.save();
     normalCtx.textAlign = "center";
     normalCtx.textBaseline = "middle";
-    normalCtx.font = `${layer.fontStyle} ${layer.fontWeight} ${fontPx}px ${fontFamilyFromValue(layer.font)}`;
-    normalCtx.letterSpacing = `${layer.letterSpacing}px`;
+    normalCtx.font = `${layer.fontStyle} ${layer.fontWeight} ${fontPx}px ${fontFamily}`;
+    normalCtx.letterSpacing = `${letterSpacingPx}px`;
     normalCtx.fillStyle = "rgb(118,118,246)";
-    normalCtx.fillText(textValue, x, y + yOffset);
+    normalCtx.fillText(textValue, x, y);
     normalCtx.restore();
   }
 
@@ -245,13 +353,13 @@ const BoardModel: React.FC<BoardModelProps> = ({
 
   const topMaterial = useMemo(() => {
     const material = new THREE.MeshStandardMaterial({
-      color: "#ffffff",
-      roughness: 0.7,
-      metalness: 0.04,
-      envMapIntensity: 0.35,
+      color: "#fffcf2",
+      roughness: 0.83,
+      metalness: 0,
+      envMapIntensity: 0,
       map: colorTexture ?? undefined,
       normalMap: normalTexture ?? undefined,
-      normalScale: new THREE.Vector2(0.14, 0.14),
+      normalScale: new THREE.Vector2(0.12, 0.12),
     });
     return material;
   }, [colorTexture, normalTexture]);
@@ -259,7 +367,7 @@ const BoardModel: React.FC<BoardModelProps> = ({
   const sideMaterial = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
-        color: "#8a6037",
+        color: "#c59662",
         roughness: 0.88,
         metalness: 0,
       }),
@@ -340,27 +448,38 @@ const ChoppingBoard3DPreview: React.FC<ChoppingBoard3DPreviewProps> = ({
   }, [layers]);
 
   return (
-    <div className={`rounded-2xl border border-border bg-white dark:bg-card/60 shadow-lg overflow-hidden ${className}`}>
+    <div className={className}>
       <div className="w-full aspect-[5/4]">
         <Canvas
-          camera={{ position: [0, 1.6, 2.8], fov: 40 }}
+          camera={{ position: [0, 1.45, 3.9], fov: 40 }}
           dpr={[1, 2]}
           gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}
           onCreated={({ gl }) => {
-            gl.toneMappingExposure = 0.82;
+            gl.toneMappingExposure = 1.06;
+            gl.setClearColor(0x000000, 0);
           }}
           shadows
         >
-          <ambientLight intensity={0.5} />
+          <ambientLight intensity={1.08} />
+          <hemisphereLight
+            args={["#fffbee", "#e1cfb2", 0.44]}
+          />
           <directionalLight
-            position={[3.5, 5.5, 2.5]}
-            intensity={0.7}
+            position={[2.6, 3.6, 1.8]}
+            intensity={0.36}
             castShadow
             shadow-mapSize-width={1024}
             shadow-mapSize-height={1024}
           />
-          <directionalLight position={[-3, 2, -2]} intensity={0.24} />
-          <Environment preset="studio" />
+          <directionalLight position={[-2.5, 1.8, -1.6]} intensity={0.24} />
+          <ContactShadows
+            position={[0, -0.2, 0]}
+            opacity={0.42}
+            scale={4.2}
+            blur={1.9}
+            far={2.4}
+            resolution={512}
+          />
 
           <Suspense fallback={<LoadingFallback autoRotate={autoRotate} />}>
             <BoardModel
@@ -373,16 +492,13 @@ const ChoppingBoard3DPreview: React.FC<ChoppingBoard3DPreviewProps> = ({
           <OrbitControls
             enablePan={false}
             enableZoom
-            minDistance={1.9}
-            maxDistance={4.6}
+            minDistance={2.4}
+            maxDistance={5.6}
             minPolarAngle={0.2}
             maxPolarAngle={Math.PI - 0.2}
             target={[0, 0, 0]}
           />
         </Canvas>
-      </div>
-      <div className="border-t border-border px-3 py-2 text-[11px] text-muted-foreground text-center">
-        3D preview beta for chopping board. Drag to rotate and zoom.
       </div>
     </div>
   );

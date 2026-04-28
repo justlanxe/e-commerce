@@ -33,8 +33,6 @@ import type {
   UserFormData,
   Testimonial,
   Review,
-  Design,
-  DesignFormData,
   RecentlyDeletedProductEntry,
 } from "../../types/admin";
 
@@ -140,7 +138,6 @@ export function AdminLayout() {
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [orders, setOrders] = useState<AdminOrderResponse[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
-  const [designs, setDesigns] = useState<Design[]>([]);
   const [dashboardStats, setDashboardStats] = useState<DashboardStats>({
     totalProducts: 0,
     totalSales: 0,
@@ -1190,36 +1187,6 @@ export function AdminLayout() {
     }
   };
 
-  // Design management handlers
-  const handleAddDesign = (designData: DesignFormData) => {
-    const newDesign: Design = {
-      ...designData,
-      id: `design-${Date.now()}`,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    setDesigns((prev) => [...prev, newDesign]);
-  };
-
-  const handleUpdateDesign = (designId: string, designData: DesignFormData) => {
-    setDesigns((prev) =>
-      prev.map((design) =>
-        design.id === designId
-          ? {
-              ...designData,
-              id: design.id,
-              createdAt: design.createdAt,
-              updatedAt: new Date().toISOString(),
-            }
-          : design,
-      ),
-    );
-  };
-
-  const handleDeleteDesign = (designId: string) => {
-    setDesigns((prev) => prev.filter((design) => design.id !== designId));
-  };
-
   const handleUpdateOrderStatus = async (
     orderId: number,
     status: string,
@@ -1396,14 +1363,7 @@ export function AdminLayout() {
           />
         );
       case "designs":
-        return (
-          <AdminDesigns
-            designs={designs}
-            onAddDesign={handleAddDesign}
-            onUpdateDesign={handleUpdateDesign}
-            onDeleteDesign={handleDeleteDesign}
-          />
-        );
+        return <AdminDesigns />;
       case "testimonials":
         return (
           <AdminTestimonials

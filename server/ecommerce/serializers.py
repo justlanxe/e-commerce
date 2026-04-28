@@ -346,7 +346,7 @@ class ProductCreateSerializer(serializers.ModelSerializer):
         fields = ['id', 'name', 'slug', 'description', 'base_price', 'category_id', 
                   'category_slug', 'image_url', 'image_urls', 'rating', 'review_count', 'is_personalized',
                   'minimum_quantity', 'maximum_quantity', 'allow_preorder', 'preorder_message',
-                  'is_active', 'variant_attributes',
+                  'is_active', 'variant_attributes', 'stock_quantity',
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
                   'customization_3d_model_url', 'initial_inventory']
@@ -502,6 +502,7 @@ class ProductCreateSerializer(serializers.ModelSerializer):
                     category=category_name,
                     last_restocked=timezone.now(),
                 )
+
 
         return product
     
