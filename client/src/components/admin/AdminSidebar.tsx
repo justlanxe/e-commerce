@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
   Activity,
+  BarChart,
   Package,
   Users,
   Settings,
@@ -36,8 +37,8 @@ const menuGroups = [
     label: "Core",
     items: [
       { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+      { id: "sales-analytics", label: "Sales Analytics", icon: BarChart },
       { id: "orders", label: "Orders", icon: ShoppingCart },
-      { id: "activities", label: "System Activities", icon: Activity },
     ],
   },
   {
@@ -62,7 +63,10 @@ const menuGroups = [
   {
     id: "system",
     label: "System",
-    items: [{ id: "settings", label: "Settings", icon: Settings }],
+    items: [
+      { id: "activities", label: "System Activities", icon: Activity },
+      { id: "settings", label: "Settings", icon: Settings },
+    ],
   },
 ];
 
@@ -104,11 +108,35 @@ export function AdminSidebar({
     () => productSections.map((section) => section.id),
     [productSections],
   );
+  const warehouseSections = useMemo(
+    () => [
+      ...(isSectionAllowed("warehouses-overview")
+        ? ([{ id: "warehouses-overview", label: "Overview" }] as const)
+        : []),
+      ...(isSectionAllowed("warehouses-operating-flow")
+        ? ([{ id: "warehouses-operating-flow", label: "Operating Flow" }] as const)
+        : []),
+      ...(isSectionAllowed("warehouses-inventory")
+        ? ([{ id: "warehouses-inventory", label: "Inventory" }] as const)
+        : []),
+      ...(isSectionAllowed("warehouses-activity")
+        ? ([{ id: "warehouses-activity", label: "Activity" }] as const)
+        : []),
+    ],
+    [allowedSectionSet],
+  );
+  const warehouseSectionIds = useMemo(
+    () => warehouseSections.map((section) => section.id),
+    [warehouseSections],
+  );
 
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isProductsOpen, setIsProductsOpen] = useState(() =>
-    productSectionIds.includes(activeSection),
+    productSectionIds.some((id) => id === activeSection),
+  );
+  const [isWarehousesOpen, setIsWarehousesOpen] = useState(() =>
+    warehouseSectionIds.some((id) => id === activeSection),
   );
 
   const filteredMenuGroups = useMemo(
@@ -126,10 +154,16 @@ export function AdminSidebar({
   const { signOut } = useAuth();
 
   useEffect(() => {
-    if (productSectionIds.includes(activeSection)) {
+    if (productSectionIds.some((id) => id === activeSection)) {
       setIsProductsOpen(true);
     }
   }, [activeSection, productSectionIds]);
+
+  useEffect(() => {
+    if (warehouseSectionIds.some((id) => id === activeSection)) {
+      setIsWarehousesOpen(true);
+    }
+  }, [activeSection, warehouseSectionIds]);
 
   const handleToggleCollapse = () => {
     setIsCollapsed((prev) => {
@@ -288,6 +322,83 @@ export function AdminSidebar({
                             {!isCollapsed && isProductsOpen && (
                               <ul className="mt-1 space-y-1 pl-10 pr-2 pb-1">
                                 {productSections.map((section) => {
+                                  const isSubItemActive =
+                                    activeSection === section.id;
+
+                                  return (
+                                    <li key={section.id}>
+                                      <button
+                                        onClick={() => {
+                                          onSectionChange(section.id);
+                                          setIsMobileOpen(false);
+                                        }}
+                                        className={cn(
+                                          "w-full text-left px-3 py-1.5 rounded-md text-sm transition-all duration-200",
+                                          isSubItemActive
+                                            ? "bg-primary/15 text-primary font-semibold"
+                                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                                        )}
+                                      >
+                                        {section.label}
+                                      </button>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            )}
+                          </li>
+                        );
+                      }
+
+                      if (item.id === "warehouses") {
+                        const isWarehousesSectionActive = warehouseSections.some(
+                          (section) => section.id === activeSection,
+                        );
+
+                        return (
+                          <li key={item.id}>
+                            <button
+                              onClick={() => {
+                                if (isCollapsed) {
+                                  onSectionChange("warehouses-overview");
+                                  setIsMobileOpen(false);
+                                  return;
+                                }
+                                setIsWarehousesOpen((prev) => !prev);
+                              }}
+                              className={cn(
+                                "w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all duration-200 ease-out",
+                                isWarehousesSectionActive
+                                  ? "bg-primary text-primary-foreground shadow-md"
+                                  : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                                isCollapsed && "justify-center px-2",
+                              )}
+                              title={isCollapsed ? item.label : undefined}
+                            >
+                              <Icon
+                                className={cn(
+                                  "flex-shrink-0",
+                                  isCollapsed ? "w-5 h-5" : "w-4 h-4",
+                                )}
+                              />
+                              {!isCollapsed && (
+                                <>
+                                  <span className="font-medium text-sm truncate flex-1 text-left">
+                                    {item.label}
+                                  </span>
+                                  <ChevronDown
+                                    className={cn(
+                                      "w-4 h-4 transition-transform duration-200",
+                                      isWarehousesOpen && "rotate-180",
+                                    )}
+                                  />
+                                </>
+                              )}
+                            </button>
+
+                            {!isCollapsed && isWarehousesOpen && (
+                              <ul className="mt-1 space-y-1 pl-10 pr-2 pb-1">
+                                {warehouseSections.map((section) => {
                                   const isSubItemActive =
                                     activeSection === section.id;
 

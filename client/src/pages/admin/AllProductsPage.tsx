@@ -682,7 +682,7 @@ const AllProductsPage = () => {
             variant="outline"
             onClick={() => navigate("/admin/add-product")}
           >
-            Add product
+            Add Product
           </Button>
           <Button variant="ghost" onClick={() => navigate("/")}>
             View store

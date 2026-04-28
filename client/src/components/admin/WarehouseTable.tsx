@@ -155,6 +155,8 @@ export function WarehouseTable({
           <select
             value={selectedStatus}
             onChange={(e) => handleStatusFilter(e.target.value)}
+            aria-label="Filter warehouses by status"
+            title="Filter warehouses by status"
             className="px-3 py-2 border border-input rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           >
             <option value="all">All Status</option>

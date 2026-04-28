@@ -91,6 +91,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 // Firebase error interface
 interface FirebaseError {
+  name: string;
   code: string;
   message: string;
 }
@@ -411,7 +412,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       if (errorCode === "auth/account-exists-with-different-credential") {
-        const pendingCredential = FacebookAuthProvider.credentialFromError(err);
+        const pendingCredential = isFirebaseError(err)
+          ? FacebookAuthProvider.credentialFromError(err)
+          : null;
         const email =
           typeof err === "object" &&
           err !== null &&

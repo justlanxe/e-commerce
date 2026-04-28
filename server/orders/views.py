@@ -6,8 +6,9 @@ from django.db import transaction
 from django.db.models import F, Q, Sum
 from django.utils import timezone
 from django.conf import settings
+from decimal import Decimal, ROUND_HALF_UP
 import json
-from products.models import Product, ProductVariant
+from products.models import Product, ProductVariant, WarehouseInventory, WarehouseInventoryMovement
 from users.models import UserAddress
 from .models import Cart, CartItem, Order, OrderItem, Activity
 from .serializers import (
@@ -470,6 +471,121 @@ class OrderViewSet(viewsets.GenericViewSet):
             'Allocation is first-come, first-served based on order creation time. '
             'You will be notified once stock is available for fulfillment.'
         )
+
+    def _to_money(self, value):
+        return Decimal(value).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+    def _issue_inventory_for_fulfillment(self, order, actor=None):
+        # Lock only non-preorder lines that have not been costed yet.
+        pending_items = list(
+            OrderItem.objects.select_for_update()
+            .filter(order=order, is_preorder=False, cogs_locked_at__isnull=True)
+            .order_by('id')
+        )
+        if not pending_items:
+            return
+
+        missing_sku_items = [item for item in pending_items if not (item.sku or '').strip()]
+        if missing_sku_items:
+            raise ValueError('Cannot fulfill order because one or more items are missing SKU snapshots.')
+
+        demand_by_sku = {}
+        for item in pending_items:
+            demand_by_sku[item.sku] = demand_by_sku.get(item.sku, 0) + int(item.quantity)
+
+        inventory_rows = list(
+            WarehouseInventory.objects.select_related('warehouse')
+            .select_for_update()
+            .filter(sku__in=demand_by_sku.keys())
+            .exclude(status='discontinued')
+            .order_by('warehouse__flow_position', 'warehouse_id', 'id')
+        )
+
+        inventory_by_sku = {}
+        for row in inventory_rows:
+            inventory_by_sku.setdefault(row.sku, []).append(
+                {'inventory': row, 'available': max(int(row.available_quantity), 0)}
+            )
+
+        for sku, demanded_qty in demand_by_sku.items():
+            pools = inventory_by_sku.get(sku, [])
+            available_qty = sum(pool['available'] for pool in pools)
+            if available_qty < demanded_qty:
+                raise ValueError(
+                    f'Insufficient warehouse stock for SKU {sku}: required {demanded_qty}, available {available_qty}.'
+                )
+
+        for order_item in pending_items:
+            remaining_qty = int(order_item.quantity)
+            total_cogs = Decimal('0.00')
+            pools = inventory_by_sku.get(order_item.sku, [])
+
+            for pool in pools:
+                if remaining_qty <= 0:
+                    break
+
+                available = int(pool['available'])
+                if available <= 0:
+                    continue
+
+                issue_qty = min(remaining_qty, available)
+                inventory_item = pool['inventory']
+                applied_unit_cost = self._to_money(inventory_item.unit_cost or Decimal('0.00'))
+
+                inventory_item.quantity -= issue_qty
+                inventory_item.last_restocked = timezone.now()
+                inventory_item.save(update_fields=['quantity', 'last_restocked', 'status', 'updated_at'])
+
+                pool['available'] -= issue_qty
+                remaining_qty -= issue_qty
+
+                issue_cost = self._to_money(applied_unit_cost * Decimal(issue_qty))
+                total_cogs += issue_cost
+
+                WarehouseInventoryMovement.objects.create(
+                    inventory_item=inventory_item,
+                    warehouse=inventory_item.warehouse,
+                    product=inventory_item.product,
+                    sku=inventory_item.sku,
+                    product_name=inventory_item.product_name,
+                    movement_type='issue',
+                    quantity_delta=-issue_qty,
+                    quantity_after=inventory_item.quantity,
+                    unit_cost_applied=applied_unit_cost,
+                    reference_type='order_fulfillment',
+                    reference_id=str(order.id),
+                    notes=f'Issue for order {order.order_number} item #{order_item.id}',
+                    performed_by=actor,
+                )
+
+            if remaining_qty > 0:
+                raise ValueError(f'Failed to allocate full fulfillment quantity for SKU {order_item.sku}.')
+
+            if order_item.quantity > 0:
+                unit_snapshot = self._to_money(total_cogs / Decimal(order_item.quantity))
+            else:
+                unit_snapshot = Decimal('0.00')
+
+            order_item.cogs_unit_snapshot = unit_snapshot
+            order_item.cogs_total_snapshot = self._to_money(total_cogs)
+            order_item.cogs_locked_at = timezone.now()
+            order_item.save(update_fields=['cogs_unit_snapshot', 'cogs_total_snapshot', 'cogs_locked_at'])
+
+    def _deliver_order(self, order, actor=None):
+        with transaction.atomic():
+            locked_order = Order.objects.select_for_update().get(pk=order.pk)
+
+            if locked_order.status == 'delivered':
+                return locked_order
+
+            self._issue_inventory_for_fulfillment(locked_order, actor=actor)
+
+            locked_order.status = 'delivered'
+            if not locked_order.delivered_at:
+                locked_order.delivered_at = timezone.now()
+            locked_order._activity_user = actor
+            locked_order.save(update_fields=['status', 'delivered_at', 'updated_at'])
+            return locked_order
     
     def get_queryset(self):
         """Get orders for the current user"""
@@ -939,10 +1055,16 @@ class OrderViewSet(viewsets.GenericViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        order.status = 'delivered'
-        if not order.delivered_at:
-            order.delivered_at = timezone.now()
-        order.save(update_fields=['status', 'delivered_at', 'updated_at'])
+        try:
+            order = self._deliver_order(order, actor=request.user)
+        except ValueError as exc:
+            return Response(
+                {
+                    'error': str(exc),
+                    'code': 'fulfillment_stock_error',
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
 
         serializer = OrderSerializer(order)
         return Response(serializer.data)
@@ -968,10 +1090,16 @@ class OrderViewSet(viewsets.GenericViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
         
-        # Update order status to delivered
-        order.status = 'delivered'
-        order.delivered_at = timezone.now()
-        order.save()
+        try:
+            order = self._deliver_order(order, actor=request.user)
+        except ValueError as exc:
+            return Response(
+                {
+                    'error': str(exc),
+                    'code': 'fulfillment_stock_error',
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         
         serializer = OrderSerializer(order)
         return Response(serializer.data)
@@ -1013,16 +1141,28 @@ class OrderViewSet(viewsets.GenericViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
+        if new_status == 'delivered':
+            try:
+                order = self._deliver_order(order, actor=request.user)
+            except ValueError as exc:
+                return Response(
+                    {
+                        'error': str(exc),
+                        'code': 'fulfillment_stock_error',
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
+            serializer = OrderSerializer(order)
+            return Response(serializer.data)
+
         # Update order status
         order.status = new_status
-        
+
         # Auto-set corresponding timestamps based on status
         if new_status == 'paid' and not order.paid_at:
             order.paid_at = timezone.now()
         elif new_status == 'shipped' and not order.shipped_at:
             order.shipped_at = timezone.now()
-        elif new_status == 'delivered' and not order.delivered_at:
-            order.delivered_at = timezone.now()
         order._activity_user = request.user
         order.save()
         
@@ -1056,13 +1196,31 @@ class OrderViewSet(viewsets.GenericViewSet):
 
         admin_notes = request.data.get('admin_notes')
 
+        if new_status == 'delivered':
+            try:
+                order = self._deliver_order(order, actor=request.user)
+            except ValueError as exc:
+                return Response(
+                    {
+                        'error': str(exc),
+                        'code': 'fulfillment_stock_error',
+                    },
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            if isinstance(admin_notes, str):
+                order.admin_notes = admin_notes.strip()
+                order._activity_user = request.user
+                order.save(update_fields=['admin_notes', 'updated_at'])
+
+            serializer = AdminOrderSerializer(order)
+            return Response(serializer.data)
+
         order.status = new_status
         if new_status == 'paid' and not order.paid_at:
             order.paid_at = timezone.now()
         elif new_status == 'shipped' and not order.shipped_at:
             order.shipped_at = timezone.now()
-        elif new_status == 'delivered' and not order.delivered_at:
-            order.delivered_at = timezone.now()
 
         if isinstance(admin_notes, str):
             order.admin_notes = admin_notes.strip()

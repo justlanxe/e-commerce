@@ -7,7 +7,7 @@ from rest_framework.test import APIClient
 
 from ecommerce.serializers import UserAddressCreateUpdateSerializer
 from orders.models import Cart, CartItem, Order, OrderItem
-from products.models import Category, Product, ProductVariant
+from products.models import Category, Product, ProductVariant, Warehouse, WarehouseInventory, WarehouseInventoryMovement
 from users.models import UserAddress
 
 
@@ -82,6 +82,30 @@ class CustomerFlowOrderTests(TestCase):
             shipping_postal_code=self.address.postal_code,
             shipping_country=self.address.country,
             payment_method="gcash",
+        )
+
+    def _create_inventory(self, *, sku: str, quantity: int, unit_cost: Decimal, flow_position: int = 0):
+        warehouse = Warehouse.objects.create(
+            name=f"Warehouse-{self._testMethodName}-{flow_position}",
+            warehouse_type="kst",
+            address="123 Warehouse St",
+            city="Quezon City",
+            state="NCR",
+            capacity=1000,
+            flow_position=flow_position,
+        )
+        return WarehouseInventory.objects.create(
+            warehouse=warehouse,
+            product=self.product,
+            product_name=self.product.name,
+            sku=sku,
+            quantity=quantity,
+            reserved_quantity=0,
+            reorder_point=1,
+            max_stock=5000,
+            unit_cost=unit_cost,
+            status="in-stock",
+            category=self.category.name,
         )
 
     def test_create_order_only_processes_selected_cart_items(self):
@@ -350,6 +374,93 @@ class CustomerFlowOrderTests(TestCase):
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("error", response.data)
+
+    def test_confirm_received_issues_inventory_and_locks_cogs_snapshots(self):
+        order = self._create_order(status="shipped")
+        order_item = OrderItem.objects.create(
+            order=order,
+            product=self.product,
+            variant=self.variant_red,
+            product_name=self.product.name,
+            sku=self.variant_red.sku,
+            unit_price=Decimal("199.00"),
+            quantity=3,
+        )
+
+        self._create_inventory(sku=self.variant_red.sku, quantity=2, unit_cost=Decimal("20.00"), flow_position=0)
+        trailing_inventory = self._create_inventory(
+            sku=self.variant_red.sku,
+            quantity=10,
+            unit_cost=Decimal("30.00"),
+            flow_position=1,
+        )
+
+        response = self.client.post(
+            f"/api/orders/{order.id}/confirm-received/",
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        order.refresh_from_db()
+        order_item.refresh_from_db()
+        trailing_inventory.refresh_from_db()
+
+        self.assertEqual(order.status, "delivered")
+        self.assertIsNotNone(order_item.cogs_locked_at)
+        self.assertEqual(order_item.cogs_total_snapshot, Decimal("70.00"))
+        self.assertEqual(order_item.cogs_unit_snapshot, Decimal("23.33"))
+        self.assertEqual(trailing_inventory.quantity, 9)
+
+        movements = WarehouseInventoryMovement.objects.filter(
+            movement_type="issue",
+            reference_type="order_fulfillment",
+            reference_id=str(order.id),
+        )
+        self.assertEqual(movements.count(), 2)
+
+        # Idempotency: calling again should not issue additional stock.
+        second_response = self.client.post(
+            f"/api/orders/{order.id}/confirm-received/",
+            format="json",
+        )
+        self.assertEqual(second_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            WarehouseInventoryMovement.objects.filter(
+                movement_type="issue",
+                reference_type="order_fulfillment",
+                reference_id=str(order.id),
+            ).count(),
+            2,
+        )
+
+    def test_confirm_received_returns_conflict_when_fulfillment_stock_is_insufficient(self):
+        order = self._create_order(status="shipped")
+        order_item = OrderItem.objects.create(
+            order=order,
+            product=self.product,
+            variant=self.variant_red,
+            product_name=self.product.name,
+            sku=self.variant_red.sku,
+            unit_price=Decimal("199.00"),
+            quantity=5,
+        )
+
+        self._create_inventory(sku=self.variant_red.sku, quantity=2, unit_cost=Decimal("20.00"), flow_position=0)
+
+        response = self.client.post(
+            f"/api/orders/{order.id}/confirm-received/",
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(response.data.get("code"), "fulfillment_stock_error")
+
+        order.refresh_from_db()
+        order_item.refresh_from_db()
+        self.assertEqual(order.status, "shipped")
+        self.assertIsNone(order_item.cogs_locked_at)
+        self.assertIsNone(order_item.cogs_total_snapshot)
 
 
 class UserAddressSerializerValidationTests(TestCase):

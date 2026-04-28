@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { cn } from "../../lib/utils";
 import { ChevronRight, TrendingUp, TrendingDown } from "lucide-react";
+import { MiniTrendChart } from "./MiniTrendChart";
 import "./StatCard.css";
 
 interface StatCardProps {
@@ -16,36 +17,6 @@ interface StatCardProps {
   subtitle?: string;
   loading?: boolean;
 }
-
-const Sparkline = ({ data }: { data: number[] }) => {
-  if (!data || data.length === 0) return null;
-
-  const max = Math.max(...data);
-  const min = Math.min(...data);
-  const range = max - min || 1;
-
-  const points = data
-    .map((val, idx) => {
-      const x = (idx / (data.length - 1)) * 60;
-      const y = 20 - ((val - min) / range) * 20;
-      return `${x},${y}`;
-    })
-    .join(" ");
-
-  return (
-    <div className="absolute bottom-4 left-8 opacity-20 group-hover:opacity-40 transition-opacity">
-      <svg width="60" height="20" className="overflow-visible">
-        <polyline
-          points={points}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          className="text-primary"
-        />
-      </svg>
-    </div>
-  );
-};
 
 export function StatCard({
   title,
@@ -158,8 +129,8 @@ export function StatCard({
       )}
 
       <div className="relative z-10">
-        <div className="flex items-start justify-between">
-          <div className="space-y-4 flex-1">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
               <p className="text-sm font-semibold text-muted-foreground/90 uppercase tracking-wider">
                 {title}
@@ -183,50 +154,11 @@ export function StatCard({
                 </div>
               )}
             </div>
-            {subtitle && (
-              <p className="text-xs text-muted-foreground/70">{subtitle}</p>
-            )}
-            <div className="relative">
-              {loading ? (
-                <div className="h-9 w-24 bg-muted/50 rounded animate-pulse" />
-              ) : (
-                <p className="text-3xl font-bold text-foreground group-hover:text-primary transition-all duration-300 group-hover:scale-105">
-                  {displayValue}
-                </p>
-              )}
-            </div>
-            {change !== undefined && (
-              <div className="flex items-center gap-2">
-                <span
-                  className={cn(
-                    "text-xs font-semibold px-3 py-2 rounded-full shadow-sm transition-all duration-300 transform group-hover:scale-105",
-                    isPositive &&
-                      "bg-gradient-to-r from-green-100 to-green-50 text-green-700 dark:from-green-900/30 dark:to-green-900/10 dark:text-green-400 border border-green-200/50 dark:border-green-700/30 shadow-green-200/50",
-                    isNegative &&
-                      "bg-gradient-to-r from-red-100 to-red-50 text-red-700 dark:from-red-900/30 dark:to-red-900/10 dark:text-red-400 border border-red-200/50 dark:border-red-700/30 shadow-red-200/50",
-                    change === 0 &&
-                      "bg-gradient-to-r from-gray-100 to-gray-50 text-gray-700 dark:from-gray-900/30 dark:to-gray-900/10 dark:text-gray-400 border border-gray-200/50 dark:border-gray-700/30",
-                  )}
-                >
-                  <span className="flex items-center gap-1">
-                    {isPositive ? (
-                      <TrendingUp className="w-3 h-3" />
-                    ) : isNegative ? (
-                      <TrendingDown className="w-3 h-3" />
-                    ) : null}
-                    {isPositive && "+"}
-                    {change}%
-                  </span>
-                </span>
-                {changeLabel && (
-                  <span className="text-xs text-muted-foreground font-medium group-hover:text-muted-foreground/80 transition-colors">
-                    {changeLabel}
-                  </span>
-                )}
-              </div>
-            )}
+            {subtitle ? (
+              <p className="mt-4 text-xs text-muted-foreground/70">{subtitle}</p>
+            ) : null}
           </div>
-          <div className="relative">
+          <div className="relative shrink-0">
             <div className="size-16 rounded-2xl bg-gradient-to-br from-primary/10 to-primary/5 flex items-center justify-center text-primary group-hover:scale-110 group-hover:rotate-3 transition-all duration-500 shadow-inner group-hover:shadow-lg group-hover:shadow-primary/20">
               <div className="transition-all duration-300 group-hover:scale-110">
                 {icon}
@@ -237,13 +169,61 @@ export function StatCard({
           </div>
         </div>
 
-        {/* Sparkline */}
-        <Sparkline data={resolvedSparklineData} />
+        <div className="mt-5 flex items-end justify-between gap-3">
+          <div className="relative min-w-0">
+            {loading ? (
+              <div className="h-9 w-24 bg-muted/50 rounded animate-pulse" />
+            ) : (
+              <p className="text-3xl font-bold text-foreground group-hover:text-primary transition-all duration-300 group-hover:scale-105">
+                {displayValue}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {change !== undefined && (
+          <div className="mt-6 flex items-center gap-2 min-w-0">
+            <span
+              className={cn(
+                "text-xs font-semibold px-3 py-2 rounded-full shadow-sm transition-all duration-300 transform group-hover:scale-105",
+                isPositive &&
+                  "bg-gradient-to-r from-green-100 to-green-50 text-green-700 dark:from-green-900/30 dark:to-green-900/10 dark:text-green-400 border border-green-200/50 dark:border-green-700/30 shadow-green-200/50",
+                isNegative &&
+                  "bg-gradient-to-r from-red-100 to-red-50 text-red-700 dark:from-red-900/30 dark:to-red-900/10 dark:text-red-400 border border-red-200/50 dark:border-red-700/30 shadow-red-200/50",
+                change === 0 &&
+                  "bg-gradient-to-r from-gray-100 to-gray-50 text-gray-700 dark:from-gray-900/30 dark:to-gray-900/10 dark:text-gray-400 border border-gray-200/50 dark:border-gray-700/30",
+              )}
+            >
+              <span className="flex items-center gap-1">
+                {isPositive ? (
+                  <TrendingUp className="w-3 h-3" />
+                ) : isNegative ? (
+                  <TrendingDown className="w-3 h-3" />
+                ) : null}
+                {isPositive && "+"}
+                {change}%
+              </span>
+            </span>
+            <div className="ml-auto flex items-center pl-2 translate-x-2 min-w-0">
+              <MiniTrendChart
+                points={resolvedSparklineData}
+                change={change}
+                showMeta={false}
+                className="shrink-0 -mr-7 opacity-85"
+              />
+              {changeLabel ? (
+                <span className="relative z-10 whitespace-nowrap text-xs text-muted-foreground font-medium group-hover:text-muted-foreground/80 transition-colors">
+                  {changeLabel}
+                </span>
+              ) : null}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Click indicator */}
       {clickable && onClick && (
-        <div className="absolute top-6 right-6 opacity-0 group-hover:opacity-100 transition-all duration-300 transform translate-x-2 group-hover:translate-x-0">
+        <div className="absolute top-6 right-6 opacity-0 group-hover:opacity-100 transition-all duration-300 transform translate-x-2 group-hover:translate-x-0 z-20">
           <div className="size-8 rounded-full bg-primary/15 border border-primary/20 flex items-center justify-center backdrop-blur-sm group-hover:bg-primary/25 transition-colors">
             <ChevronRight className="w-4 h-4 text-primary group-hover:translate-x-0.5 transition-transform" />
           </div>

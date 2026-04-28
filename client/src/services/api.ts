@@ -2,7 +2,13 @@ import axios from "axios";
 import { auth } from "../config/firebase";
 import type {
   Product as AdminProduct,
+  SalesAnalyticsQuery,
+  SalesAnalyticsResponse,
   DashboardStats,
+  InventoryEconomicsSummary,
+  ProductPricingHistoryEntry,
+  TransferOrder,
+  WarehouseInventoryMovement,
   User as AdminPanelUser,
   UserFormData,
   RecentActivity,
@@ -415,6 +421,16 @@ function transformOrderItem(item: any): OrderItemResponse {
     product_image: resolveBackendAssetUrl(item.product_image),
     unit_price: parseDecimal(item.unit_price),
     line_total: parseDecimal(item.line_total),
+    cogs_unit_snapshot:
+      item.cogs_unit_snapshot === null || item.cogs_unit_snapshot === undefined
+        ? null
+        : parseDecimal(item.cogs_unit_snapshot),
+    cogs_total_snapshot:
+      item.cogs_total_snapshot === null || item.cogs_total_snapshot === undefined
+        ? null
+        : parseDecimal(item.cogs_total_snapshot),
+    cogs_locked_at:
+      typeof item.cogs_locked_at === "string" ? item.cogs_locked_at : null,
   };
 }
 
@@ -476,6 +492,15 @@ function transformAdminWarehouse(raw: any): Warehouse {
     id: String(raw?.id ?? ""),
     name: String(raw?.name ?? ""),
     warehouseType,
+    description: String(raw?.description ?? ""),
+    flowPosition: Number(raw?.flow_position ?? 100),
+    flowStage: String(raw?.flow_stage ?? ""),
+    flowRole:
+      raw?.flow_role === "source" ||
+      raw?.flow_role === "node" ||
+      raw?.flow_role === "destination"
+        ? raw.flow_role
+        : undefined,
     location: {
       address: String(location?.address ?? raw?.address ?? ""),
       city: String(location?.city ?? raw?.city ?? ""),
@@ -607,6 +632,9 @@ export interface OrderItemResponse {
   is_preorder?: boolean;
   preorder_message?: string;
   preorder_queue_position?: number | null;
+  cogs_unit_snapshot?: number | null;
+  cogs_total_snapshot?: number | null;
+  cogs_locked_at?: string | null;
   has_review: boolean;
 }
 
@@ -1612,9 +1640,33 @@ export const apiService = {
       }
     },
 
+    getSalesAnalytics: async (
+      query: SalesAnalyticsQuery,
+    ): Promise<SalesAnalyticsResponse> => {
+      const response = await api.get("/admin/analytics/sales/", {
+        params: query,
+      });
+      return response.data as SalesAnalyticsResponse;
+    },
+
+    getProductPricingHistory: async (
+      productId: string | number,
+    ): Promise<ProductPricingHistoryEntry[]> => {
+      const response = await api.get(`/products/${productId}/pricing-history/`);
+      const data = response.data;
+      const list = Array.isArray(data?.results)
+        ? data.results
+        : Array.isArray(data)
+          ? data
+          : [];
+      return list as ProductPricingHistoryEntry[];
+    },
+
     warehouses: {
       getAll: async (): Promise<Warehouse[]> => {
-        const response = await api.get("/warehouses/");
+        const response = await api.get("/warehouses/", {
+          params: { page_size: 1000 },
+        });
         const data = response.data;
         const list = Array.isArray(data?.results)
           ? data.results
@@ -1627,6 +1679,8 @@ export const apiService = {
       create: async (payload: {
         name: string;
         warehouse_type?: "mighty-mart" | "kst" | "storage";
+        description?: string;
+        flow_stage?: string;
         address: string;
         city: string;
         state: string;
@@ -1636,6 +1690,7 @@ export const apiService = {
         phone?: string;
         email?: string;
         capacity: number;
+        flow_position?: number;
         status?: "active" | "inactive" | "maintenance";
       }): Promise<Warehouse> => {
         const response = await api.post("/warehouses/", payload);
@@ -1647,6 +1702,8 @@ export const apiService = {
         payload: Partial<{
           name: string;
           warehouse_type: "mighty-mart" | "kst" | "storage";
+          description: string;
+          flow_stage: string;
           address: string;
           city: string;
           state: string;
@@ -1656,6 +1713,7 @@ export const apiService = {
           phone: string;
           email: string;
           capacity: number;
+          flow_position: number;
           status: "active" | "inactive" | "maintenance";
         }>,
       ): Promise<Warehouse> => {
@@ -1666,6 +1724,30 @@ export const apiService = {
       delete: async (id: string): Promise<void> => {
         await api.delete(`/warehouses/${id}/`);
       },
+
+      retire: async (
+        id: string,
+        payload: {
+          mode: "delete" | "deactivate";
+          reason: string;
+        },
+      ): Promise<{
+        status: "deleted" | "deactivated";
+        message: string;
+        reason: string;
+        warehouse?: Warehouse;
+      }> => {
+        const response = await api.post(`/warehouses/${id}/retire/`, payload);
+        const data = response.data;
+        return {
+          status: data?.status,
+          message: data?.message,
+          reason: data?.reason,
+          warehouse: data?.warehouse
+            ? transformAdminWarehouse(data.warehouse)
+            : undefined,
+        };
+      },
     },
 
     inventory: {
@@ -1675,7 +1757,9 @@ export const apiService = {
         category?: string;
         search?: string;
       }): Promise<InventoryItem[]> => {
-        const response = await api.get("/warehouse-inventory/", { params });
+        const response = await api.get("/warehouse-inventory/", {
+          params: { page_size: 1000, ...params },
+        });
         const data = response.data;
         const list = Array.isArray(data?.results)
           ? data.results
@@ -1729,6 +1813,225 @@ export const apiService = {
       delete: async (id: string): Promise<void> => {
         await api.delete(`/warehouse-inventory/${id}/`);
       },
+
+      getMovements: async (params?: {
+        warehouse?: string;
+        sku?: string;
+        movement_type?: "receipt" | "transfer_in" | "transfer_out" | "adjustment" | "issue";
+      }): Promise<WarehouseInventoryMovement[]> => {
+        const response = await api.get("/warehouse-inventory/movements/", {
+          params,
+        });
+        const data = response.data;
+        const list = Array.isArray(data?.results)
+          ? data.results
+          : Array.isArray(data)
+            ? data
+            : [];
+        return list as WarehouseInventoryMovement[];
+      },
+
+      receive: async (
+        id: string,
+        payload: { quantity: number; unit_cost?: number; notes?: string },
+      ): Promise<{ inventory_item: InventoryItem; movement: WarehouseInventoryMovement }> => {
+        const response = await api.post(`/warehouse-inventory/${id}/receive/`, payload);
+        return {
+          inventory_item: transformAdminInventoryItem(response.data.inventory_item),
+          movement: response.data.movement as WarehouseInventoryMovement,
+        };
+      },
+
+      adjust: async (
+        id: string,
+        payload: { quantity: number; notes?: string },
+      ): Promise<{ inventory_item: InventoryItem; movement: WarehouseInventoryMovement }> => {
+        const response = await api.post(`/warehouse-inventory/${id}/adjust/`, payload);
+        return {
+          inventory_item: transformAdminInventoryItem(response.data.inventory_item),
+          movement: response.data.movement as WarehouseInventoryMovement,
+        };
+      },
+
+      getSummary: async (): Promise<InventoryEconomicsSummary> => {
+        const response = await api.get("/warehouse-inventory/summary/");
+        return response.data as InventoryEconomicsSummary;
+      },
+    },
+
+    productMovements: {
+      getAll: async (params?: {
+        status?: string;
+        source_warehouse?: string | number;
+        destination_warehouse?: string | number;
+        search?: string;
+      }): Promise<TransferOrder[]> => {
+        const response = await api.get("/warehouse-product-movements/", { params });
+        const data = response.data;
+        const list = Array.isArray(data?.results)
+          ? data.results
+          : Array.isArray(data)
+            ? data
+            : [];
+        return list as TransferOrder[];
+      },
+
+      create: async (payload: {
+        source_warehouse: string | number;
+        destination_warehouse: string | number;
+        reason_code?: string;
+        notes?: string;
+        lines: Array<{
+          source_inventory_item: string | number;
+          requested_quantity: number;
+          notes?: string;
+        }>;
+      }): Promise<TransferOrder> => {
+        const response = await api.post("/warehouse-product-movements/", payload);
+        return response.data as TransferOrder;
+      },
+
+      updateDraft: async (
+        id: string | number,
+        payload: {
+          source_warehouse?: string | number;
+          destination_warehouse?: string | number;
+          reason_code?: string;
+          notes?: string;
+          lines?: Array<{
+            source_inventory_item: string | number;
+            requested_quantity: number;
+            notes?: string;
+          }>;
+        },
+      ): Promise<TransferOrder> => {
+        const response = await api.patch(`/warehouse-product-movements/${id}/`, payload);
+        return response.data as TransferOrder;
+      },
+
+      submit: async (id: string | number, notes?: string): Promise<TransferOrder> => {
+        const response = await api.post(`/warehouse-product-movements/${id}/submit/`, {
+          notes: notes || "",
+        });
+        return response.data as TransferOrder;
+      },
+
+      approve: async (
+        id: string | number,
+        payload?: {
+          notes?: string;
+          line_approvals?: Array<{ line_id: number; approved_quantity: number }>;
+        },
+      ): Promise<TransferOrder> => {
+        const response = await api.post(`/warehouse-product-movements/${id}/approve/`, payload || {});
+        return response.data as TransferOrder;
+      },
+
+      reject: async (id: string | number, notes?: string): Promise<TransferOrder> => {
+        const response = await api.post(`/warehouse-product-movements/${id}/reject/`, {
+          notes: notes || "",
+        });
+        return response.data as TransferOrder;
+      },
+
+      ship: async (id: string | number, notes?: string): Promise<TransferOrder> => {
+        const response = await api.post(`/warehouse-product-movements/${id}/ship/`, {
+          notes: notes || "",
+        });
+        return response.data as TransferOrder;
+      },
+
+      receive: async (
+        id: string | number,
+        payload: {
+          notes?: string;
+          lines: Array<{ line_id: number; received_quantity: number }>;
+        },
+      ): Promise<TransferOrder> => {
+        const response = await api.post(`/warehouse-product-movements/${id}/receive/`, payload);
+        return response.data as TransferOrder;
+      },
+
+      complete: async (id: string | number, notes?: string): Promise<TransferOrder> => {
+        const response = await api.post(`/warehouse-product-movements/${id}/complete/`, {
+          notes: notes || "",
+        });
+        return response.data as TransferOrder;
+      },
+
+      cancel: async (id: string | number, notes?: string): Promise<TransferOrder> => {
+        const response = await api.post(`/warehouse-product-movements/${id}/cancel/`, {
+          notes: notes || "",
+        });
+        return response.data as TransferOrder;
+      },
+    },
+
+    transfers: {
+      getAll: async (params?: {
+        status?: string;
+        source_warehouse?: string | number;
+        destination_warehouse?: string | number;
+        search?: string;
+      }): Promise<TransferOrder[]> => apiService.admin.productMovements.getAll(params),
+
+      create: async (payload: {
+        source_warehouse: string | number;
+        destination_warehouse: string | number;
+        reason_code?: string;
+        notes?: string;
+        lines: Array<{
+          source_inventory_item: string | number;
+          requested_quantity: number;
+          notes?: string;
+        }>;
+      }): Promise<TransferOrder> => apiService.admin.productMovements.create(payload),
+
+      updateDraft: async (
+        id: string | number,
+        payload: {
+          source_warehouse?: string | number;
+          destination_warehouse?: string | number;
+          reason_code?: string;
+          notes?: string;
+          lines?: Array<{
+            source_inventory_item: string | number;
+            requested_quantity: number;
+            notes?: string;
+          }>;
+        },
+      ): Promise<TransferOrder> => apiService.admin.productMovements.updateDraft(id, payload),
+
+      submit: async (id: string | number, notes?: string): Promise<TransferOrder> =>
+        apiService.admin.productMovements.submit(id, notes),
+
+      approve: async (
+        id: string | number,
+        payload?: {
+          notes?: string;
+          line_approvals?: Array<{ line_id: number; approved_quantity: number }>;
+        },
+      ): Promise<TransferOrder> => apiService.admin.productMovements.approve(id, payload),
+
+      reject: async (id: string | number, notes?: string): Promise<TransferOrder> =>
+        apiService.admin.productMovements.reject(id, notes),
+
+      ship: async (id: string | number, notes?: string): Promise<TransferOrder> =>
+        apiService.admin.productMovements.ship(id, notes),
+
+      receive: async (
+        id: string | number,
+        payload: {
+          notes?: string;
+          lines: Array<{ line_id: number; received_quantity: number }>;
+        },
+      ): Promise<TransferOrder> => apiService.admin.productMovements.receive(id, payload),
+
+      complete: async (id: string | number, notes?: string): Promise<TransferOrder> =>
+        apiService.admin.productMovements.complete(id, notes),
+
+      cancel: async (id: string | number, notes?: string): Promise<TransferOrder> =>
+        apiService.admin.productMovements.cancel(id, notes),
     },
 
     users: {

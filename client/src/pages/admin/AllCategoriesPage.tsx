@@ -5,6 +5,7 @@ import { Spinner } from "../../components/ui/Loading";
 import {
   FolderOpen,
   Plus,
+  Eye,
   Edit2,
   Trash2,
   X,
@@ -54,6 +55,7 @@ const AllCategoriesPage = () => {
 
   // Modal states
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showViewModal, setShowViewModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(
@@ -181,6 +183,11 @@ const AllCategoriesPage = () => {
     setShowEditModal(true);
   };
 
+  const handleViewClick = (category: Category) => {
+    setSelectedCategory(category);
+    setShowViewModal(true);
+  };
+
   const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCategory) return;
@@ -268,6 +275,7 @@ const AllCategoriesPage = () => {
 
   const handleCloseModal = () => {
     setShowAddModal(false);
+    setShowViewModal(false);
     setShowEditModal(false);
     setShowDeleteModal(false);
     setSelectedCategory(null);
@@ -446,18 +454,28 @@ const AllCategoriesPage = () => {
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-center gap-2">
                         <button
-                          onClick={() => handleEditClick(category)}
-                          className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                          title="Edit category"
+                          onClick={() => handleViewClick(category)}
+                          className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
+                          title="View category"
+                          aria-label="View category"
                         >
-                          <Edit2 className="h-4 w-4" />
+                          <Eye className="w-4 h-4 text-blue-600 group-hover:text-blue-700" />
+                        </button>
+                        <button
+                          onClick={() => handleEditClick(category)}
+                          className="p-2 hover:bg-amber-50 dark:hover:bg-amber-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
+                          title="Edit category"
+                          aria-label="Edit category"
+                        >
+                          <Edit2 className="w-4 h-4 text-amber-600 group-hover:text-amber-700" />
                         </button>
                         <button
                           onClick={() => handleDeleteClick(category)}
-                          className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                          className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
                           title="Delete category"
+                          aria-label="Delete category"
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Trash2 className="w-4 h-4 text-red-500 group-hover:text-red-600" />
                         </button>
                       </div>
                     </td>
@@ -635,6 +653,82 @@ const AllCategoriesPage = () => {
                 </Button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* View Category Modal */}
+      {showViewModal && selectedCategory && (
+        <div
+          className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={handleCloseModal}
+        >
+          <div
+            className="w-full max-w-xl rounded-2xl border border-border bg-card shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between border-b border-border bg-gradient-to-r from-primary/5 to-transparent p-6">
+              <div className="space-y-1">
+                <h2 className="text-2xl font-bold text-foreground">View Category</h2>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Category details and current catalog status
+                </p>
+              </div>
+              <button
+                onClick={handleCloseModal}
+                className="rounded-xl p-3 text-muted-foreground transition-all duration-200 hover:scale-105 hover:bg-muted/80 hover:text-foreground"
+                title="Close modal"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="flex items-center gap-4">
+                <div className="h-16 w-16 overflow-hidden rounded-lg bg-primary/10 border border-border">
+                  {selectedCategory.image_url ? (
+                    <img
+                      src={selectedCategory.image_url}
+                      alt={selectedCategory.name}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center">
+                      <FolderOpen className="h-6 w-6 text-primary" />
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <p className="text-lg font-semibold text-foreground">{selectedCategory.name}</p>
+                  <p className="text-xs text-muted-foreground">/{selectedCategory.slug}</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                <div className="rounded-lg border border-border p-3">
+                  <p className="text-muted-foreground text-xs">Description</p>
+                  <p className="font-medium text-foreground mt-1">{selectedCategory.description || "-"}</p>
+                </div>
+                <div className="rounded-lg border border-border p-3">
+                  <p className="text-muted-foreground text-xs">Products</p>
+                  <p className="font-medium text-foreground mt-1">{selectedCategory.product_count}</p>
+                </div>
+                <div className="rounded-lg border border-border p-3">
+                  <p className="text-muted-foreground text-xs">Display Order</p>
+                  <p className="font-medium text-foreground mt-1">{selectedCategory.display_order}</p>
+                </div>
+                <div className="rounded-lg border border-border p-3">
+                  <p className="text-muted-foreground text-xs">Status</p>
+                  <p className="font-medium text-foreground mt-1">{selectedCategory.is_active ? "Active" : "Inactive"}</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-3 border-t border-border p-6">
+              <Button type="button" variant="outline" onClick={handleCloseModal}>
+                Close
+              </Button>
+            </div>
           </div>
         </div>
       )}
