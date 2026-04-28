@@ -5,12 +5,16 @@ import { AdminSidebar } from "../../components/admin/AdminSidebar";
 import { AdminDashboard } from "./AdminDashboard";
 import { AdminProducts } from "./AdminProducts";
 import { AdminUsers } from "./AdminUsers";
-import AdminWarehouses from "./AdminWarehouses";
+import AdminWarehousesOverview from "./AdminWarehousesOverview";
+import AdminWarehousesOperatingFlow from "./AdminWarehousesOperatingFlow";
+import AdminWarehousesInventory from "./AdminWarehousesInventory";
+import AdminWarehousesActivity from "./AdminWarehousesActivity";
 import AdminTestimonials from "./AdminTestimonials";
 import AdminReviews from "./AdminReviews";
 import AdminSettings from "./AdminSettings";
 import AdminDesigns from "./AdminDesigns";
 import AdminOrders from "./AdminOrders";
+import AdminSalesAnalytics from "./AdminSalesAnalytics";
 import AdminSystemActivities from "./AdminSystemActivities";
 import AddProductForm from "./AddProductForm";
 import AddVariantForm from "./AddVariantForm.tsx";
@@ -119,6 +123,8 @@ export function AdminLayout() {
   const { user: authUser } = useAuth();
   const [activeSection, setActiveSection] = useState("dashboard");
   const [currentAdminRole, setCurrentAdminRole] = useState<AdminRole>("admin");
+  const [currentAssignedWarehouseIds, setCurrentAssignedWarehouseIds] =
+    useState<string[]>([]);
   const [hasResolvedAdminRole, setHasResolvedAdminRole] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [recentlyDeletedProducts, setRecentlyDeletedProducts] = useState<
@@ -148,6 +154,8 @@ export function AdminLayout() {
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [isGlobalSearchLoading, setIsGlobalSearchLoading] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [selectedWarehouseContextId, setSelectedWarehouseContextId] =
+    useState<string | null>(null);
   const globalSearchRef = useRef<HTMLDivElement | null>(null);
   const [isDarkMode, setIsDarkMode] = useState(() => {
     const stored = localStorage.getItem("theme");
@@ -215,6 +223,7 @@ export function AdminLayout() {
       return {
         allowedSections: new Set([
           "dashboard",
+          "sales-analytics",
           "orders",
           "activities",
           "products",
@@ -224,6 +233,10 @@ export function AdminLayout() {
           "categories",
           "designs",
           "warehouses",
+          "warehouses-overview",
+          "warehouses-operating-flow",
+          "warehouses-inventory",
+          "warehouses-activity",
           "users",
           "reviews",
           "testimonials",
@@ -245,6 +258,7 @@ export function AdminLayout() {
       return {
         allowedSections: new Set([
           "dashboard",
+          "sales-analytics",
           "orders",
           "products",
           "add-product",
@@ -266,6 +280,7 @@ export function AdminLayout() {
     return {
       allowedSections: new Set([
         "dashboard",
+        "sales-analytics",
         "orders",
         "activities",
         "products",
@@ -274,6 +289,10 @@ export function AdminLayout() {
         "categories",
         "designs",
         "warehouses",
+        "warehouses-overview",
+        "warehouses-operating-flow",
+        "warehouses-inventory",
+        "warehouses-activity",
         "users",
         "reviews",
         "testimonials",
@@ -417,14 +436,19 @@ export function AdminLayout() {
           resolvedRole === "manager"
             ? resolvedRole
             : "admin";
+        const assignedIds = Array.isArray(currentAdmin?.assignedWarehouseIds)
+          ? currentAdmin!.assignedWarehouseIds!.map((id) => String(id))
+          : [];
 
         if (!isCancelled) {
           setCurrentAdminRole(normalizedRole);
+          setCurrentAssignedWarehouseIds(assignedIds);
         }
       } catch (error) {
         console.error("Failed to resolve current admin role:", error);
         if (!isCancelled) {
           setCurrentAdminRole("admin");
+          setCurrentAssignedWarehouseIds([]);
         }
       } finally {
         if (!isCancelled) {
@@ -445,6 +469,8 @@ export function AdminLayout() {
     const pathSegment = location.pathname.split("/")[2] || "dashboard";
     const requestedSection = [
       "dashboard",
+      "sales-analytics",
+      "sales-inventory",
       "add-product",
       "add-variant",
       "recently-deleted",
@@ -454,6 +480,10 @@ export function AdminLayout() {
       "users",
       "orders",
       "warehouses",
+      "warehouses-overview",
+      "warehouses-operating-flow",
+      "warehouses-inventory",
+      "warehouses-activity",
       "designs",
       "testimonials",
       "reviews",
@@ -462,11 +492,23 @@ export function AdminLayout() {
       ? pathSegment
       : "dashboard";
 
-    const nextSection = permissions.allowedSections.has(requestedSection)
-      ? requestedSection
+    const normalizedRequestedSection =
+      requestedSection === "sales-inventory"
+        ? "sales-analytics"
+        : requestedSection === "warehouses"
+          ? "warehouses-overview"
+        : requestedSection;
+
+    const nextSection = permissions.allowedSections.has(normalizedRequestedSection)
+      ? normalizedRequestedSection
       : permissions.defaultSection;
 
     setActiveSection(nextSection);
+
+    if (requestedSection === "sales-inventory") {
+      navigate("/admin/sales-analytics", { replace: true });
+      return;
+    }
 
     if (nextSection !== requestedSection) {
       if (nextSection === "dashboard") {
@@ -582,7 +624,7 @@ export function AdminLayout() {
   }, [activeSection]);
 
   useEffect(() => {
-    if (activeSection === "orders") {
+    if (activeSection === "orders" || activeSection === "sales-analytics") {
       fetchOrders();
     }
   }, [activeSection]);
@@ -1169,6 +1211,8 @@ export function AdminLayout() {
       return (
         <AddProductForm
           onProductAdded={() => handleSectionChange("products")}
+          currentAdminRole={currentAdminRole}
+          assignedWarehouseIds={currentAssignedWarehouseIds}
         />
       );
     }
@@ -1206,6 +1250,14 @@ export function AdminLayout() {
             canViewSpendData={permissions.canViewSpendData}
             canAccessUsers={permissions.canAccessUsers}
             canAccessActivities={permissions.canAccessActivities}
+          />
+        );
+      case "sales-analytics":
+        return (
+          <AdminSalesAnalytics
+            orders={filteredOrders}
+            isOrdersLoading={ordersLoading}
+            onRefreshOrders={fetchOrders}
           />
         );
       case "activities":
@@ -1276,7 +1328,40 @@ export function AdminLayout() {
           />
         );
       case "warehouses":
-        return <AdminWarehouses />;
+      case "warehouses-overview":
+        return (
+          <AdminWarehousesOverview
+            canEditOperatingFlow={currentAdminRole === "super-admin" || currentAdminRole === "admin"}
+            selectedWarehouseId={selectedWarehouseContextId}
+            onSelectedWarehouseChange={setSelectedWarehouseContextId}
+          />
+        );
+      case "warehouses-operating-flow":
+        return (
+          <AdminWarehousesOperatingFlow
+            canEditOperatingFlow={currentAdminRole === "super-admin" || currentAdminRole === "admin"}
+            selectedWarehouseId={selectedWarehouseContextId}
+            onSelectedWarehouseChange={setSelectedWarehouseContextId}
+          />
+        );
+      case "warehouses-inventory":
+        return (
+          <AdminWarehousesInventory
+            canEditOperatingFlow={currentAdminRole === "super-admin" || currentAdminRole === "admin"}
+            currentAdminRole={currentAdminRole}
+            assignedWarehouseIds={currentAssignedWarehouseIds}
+            selectedWarehouseId={selectedWarehouseContextId}
+            onSelectedWarehouseChange={setSelectedWarehouseContextId}
+          />
+        );
+      case "warehouses-activity":
+        return (
+          <AdminWarehousesActivity
+            canEditOperatingFlow={currentAdminRole === "super-admin" || currentAdminRole === "admin"}
+            selectedWarehouseId={selectedWarehouseContextId}
+            onSelectedWarehouseChange={setSelectedWarehouseContextId}
+          />
+        );
       case "designs":
         return <AdminDesigns />;
       case "testimonials":

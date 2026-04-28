@@ -6,11 +6,12 @@ from .models import UserProfile, UserAddress
 class UserProfileAdmin(admin.ModelAdmin):
     """Admin configuration for UserProfile model"""
     
-    list_display = ['user', 'firebase_uid', 'phone_number', 'created_at']
+    list_display = ['user', 'firebase_uid', 'phone_number', 'assigned_warehouses_count', 'created_at']
     search_fields = ['user__username', 'user__email', 'firebase_uid', 'phone_number']
-    list_filter = ['created_at']
+    list_filter = ['created_at', 'assigned_warehouses']
     readonly_fields = ['created_at', 'updated_at']
-    
+    filter_horizontal = ('assigned_warehouses',)
+
     fieldsets = (
         ('User Link', {
             'fields': ('user', 'firebase_uid')
@@ -18,11 +19,23 @@ class UserProfileAdmin(admin.ModelAdmin):
         ('Firebase Info', {
             'fields': ('phone_number', 'photo_url')
         }),
+        ('Warehouse Scoping', {
+            'fields': ('assigned_warehouses',),
+            'description': (
+                'Admins/managers can only create/edit inventory in their assigned warehouses. '
+                'Leave empty for super-admins or admins without scoping. '
+                'Managers should have exactly one assignment.'
+            ),
+        }),
         ('Timestamps', {
             'fields': ('created_at', 'updated_at'),
             'classes': ('collapse',)
         }),
     )
+
+    @admin.display(description='Assigned Warehouses')
+    def assigned_warehouses_count(self, obj):
+        return obj.assigned_warehouses.count()
 
 
 @admin.register(UserAddress)

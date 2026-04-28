@@ -6,16 +6,29 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.views import APIView
 from django.shortcuts import get_object_or_404
 from django.db import transaction
+from django.db.models import DecimalField, F, Sum
 from django.utils import timezone
 from django.core.files.storage import default_storage
 from django.utils.text import slugify
+from decimal import Decimal
 import uuid
-from .models import Category, Product, ProductVariant, StorefrontSettings, Wishlist, WishlistItem, Warehouse, WarehouseInventory
+from .models import (
+    Category,
+    Product,
+    ProductVariant,
+    StorefrontSettings,
+    Wishlist,
+    WishlistItem,
+    Warehouse,
+    WarehouseInventory,
+    WarehouseInventoryMovement,
+)
 from .warehouse_serializers import (
     WarehouseSerializer,
     WarehouseCreateUpdateSerializer,
     WarehouseInventorySerializer,
     WarehouseInventoryCreateUpdateSerializer,
+    WarehouseInventoryMovementSerializer,
 )
 from users.models import UserAddress
 from ecommerce.serializers import (
@@ -484,6 +497,11 @@ class ProductViewSet(viewsets.ModelViewSet):
         kwargs['partial'] = True
         return self.update(request, *args, **kwargs)
 
+    @action(detail=True, methods=['get'], url_path='pricing-history')
+    def pricing_history(self, request, pk=None):
+        """Return pricing history for a product (stub — no model yet)."""
+        return Response([])
+
 
 class ProductVariantViewSet(viewsets.ModelViewSet):
     """
@@ -544,22 +562,45 @@ class WarehouseViewSet(viewsets.ModelViewSet):
     """Admin-only CRUD for warehouses."""
 
     permission_classes = [IsAdminUser]
-    queryset = Warehouse.objects.all().order_by('name')
+    queryset = Warehouse.objects.all().order_by('flow_position', 'name')
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['name', 'manager', 'city', 'state', 'email']
-    ordering_fields = ['name', 'capacity', 'status', 'created_at', 'updated_at']
-    ordering = ['name']
+    ordering_fields = ['flow_position', 'name', 'capacity', 'status', 'created_at', 'updated_at']
+    ordering = ['flow_position', 'name']
 
     def get_serializer_class(self):
         if self.action in ['create', 'update', 'partial_update']:
             return WarehouseCreateUpdateSerializer
         return WarehouseSerializer
 
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+
+        ordered_ids = list(
+            Warehouse.objects.order_by('flow_position', 'name').values_list('id', flat=True)
+        )
+        flow_roles_map = {}
+
+        if ordered_ids:
+            if len(ordered_ids) == 1:
+                flow_roles_map[ordered_ids[0]] = 'source'
+            else:
+                flow_roles_map[ordered_ids[0]] = 'source'
+                flow_roles_map[ordered_ids[-1]] = 'destination'
+                for warehouse_id in ordered_ids[1:-1]:
+                    flow_roles_map[warehouse_id] = 'node'
+
+        context['flow_roles_map'] = flow_roles_map
+        return context
+
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         warehouse = serializer.save()
-        return Response(WarehouseSerializer(warehouse).data, status=status.HTTP_201_CREATED)
+        return Response(
+            WarehouseSerializer(warehouse, context=self.get_serializer_context()).data,
+            status=status.HTTP_201_CREATED,
+        )
 
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop('partial', False)
@@ -567,7 +608,7 @@ class WarehouseViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
         warehouse = serializer.save()
-        return Response(WarehouseSerializer(warehouse).data)
+        return Response(WarehouseSerializer(warehouse, context=self.get_serializer_context()).data)
 
     def partial_update(self, request, *args, **kwargs):
         kwargs['partial'] = True
@@ -584,6 +625,130 @@ class WarehouseViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         return super().destroy(request, *args, **kwargs)
+
+    @action(detail=True, methods=['post'], url_path='retire')
+    def retire(self, request, pk=None):
+        warehouse = self.get_object()
+        reason = (request.data.get('reason') or '').strip()
+        mode = (request.data.get('mode') or 'deactivate').strip().lower()
+
+        if not reason:
+            return Response(
+                {'error': 'A reason is required to delete or deactivate a warehouse.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if mode not in {'delete', 'deactivate'}:
+            return Response(
+                {'error': "mode must be either 'delete' or 'deactivate'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if mode == 'delete':
+            if warehouse.inventory_items.exists():
+                return Response(
+                    {
+                        'error': 'Cannot delete warehouse with existing inventory items. Deactivate it instead.',
+                        'inventory_count': warehouse.inventory_items.count(),
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            warehouse_name = warehouse.name
+            warehouse.delete()
+            return Response(
+                {
+                    'status': 'deleted',
+                    'message': f'Warehouse "{warehouse_name}" deleted.',
+                    'reason': reason,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        actor = (
+            request.user.get_full_name().strip()
+            or getattr(request.user, 'email', '')
+            or getattr(request.user, 'username', '')
+            or 'Admin'
+        )
+        timestamp = timezone.now().strftime('%Y-%m-%d %H:%M:%S')
+        reason_note = f'[{timestamp}] Warehouse deactivated by {actor}. Reason: {reason}'
+
+        warehouse.status = 'inactive'
+        warehouse.description = (
+            f"{warehouse.description}\n\n{reason_note}".strip()
+            if warehouse.description
+            else reason_note
+        )
+        warehouse.save(update_fields=['status', 'description', 'updated_at'])
+
+        return Response(
+            {
+                'status': 'deactivated',
+                'message': f'Warehouse "{warehouse.name}" marked as inactive.',
+                'reason': reason,
+                'warehouse': WarehouseSerializer(
+                    warehouse,
+                    context=self.get_serializer_context(),
+                ).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @action(detail=False, methods=['post'], url_path='reorder-flow')
+    def reorder_flow(self, request):
+        items = request.data.get('items', [])
+        if not isinstance(items, list) or len(items) == 0:
+            return Response(
+                {'error': 'items must be a non-empty list of {id, flow_position}.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        updates = []
+        for item in items:
+            if not isinstance(item, dict):
+                return Response(
+                    {'error': 'Each item must be an object with id and flow_position.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            warehouse_id = item.get('id')
+            flow_position = item.get('flow_position')
+            if warehouse_id in [None, ''] or flow_position is None:
+                return Response(
+                    {'error': 'Each item requires id and flow_position.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            try:
+                flow_position = int(flow_position)
+            except (TypeError, ValueError):
+                return Response(
+                    {'error': 'flow_position must be an integer.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if flow_position < 0:
+                return Response(
+                    {'error': 'flow_position cannot be negative.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            updates.append((warehouse_id, flow_position))
+
+        with transaction.atomic():
+            for warehouse_id, flow_position in updates:
+                Warehouse.objects.filter(pk=warehouse_id).update(flow_position=flow_position)
+
+        ordered = Warehouse.objects.all().order_by('flow_position', 'name')
+        return Response(
+            WarehouseSerializer(
+                ordered,
+                many=True,
+                context=self.get_serializer_context(),
+            ).data,
+            status=status.HTTP_200_OK,
+        )
 
 
 class WarehouseInventoryViewSet(viewsets.ModelViewSet):
@@ -634,6 +799,132 @@ class WarehouseInventoryViewSet(viewsets.ModelViewSet):
     def partial_update(self, request, *args, **kwargs):
         kwargs['partial'] = True
         return self.update(request, *args, **kwargs)
+
+    @action(detail=False, methods=['get'], url_path='movements')
+    def movements(self, request):
+        queryset = WarehouseInventoryMovement.objects.select_related('warehouse', 'product', 'performed_by')
+
+        warehouse_id = request.query_params.get('warehouse')
+        if warehouse_id:
+            queryset = queryset.filter(warehouse_id=warehouse_id)
+
+        sku = (request.query_params.get('sku') or '').strip()
+        if sku:
+            queryset = queryset.filter(sku__iexact=sku)
+
+        movement_type = (request.query_params.get('movement_type') or '').strip()
+        if movement_type:
+            queryset = queryset.filter(movement_type=movement_type)
+
+        serializer = WarehouseInventoryMovementSerializer(queryset[:500], many=True)
+        return Response(serializer.data)
+
+    @action(detail=False, methods=['get'], url_path='summary')
+    def summary(self, request):
+        from orders.models import Order, OrderItem
+
+        delivered_orders = Order.objects.filter(status='delivered')
+
+        delivered_sales = delivered_orders.aggregate(
+            total=Sum('total', output_field=DecimalField(max_digits=14, decimal_places=2))
+        ).get('total') or Decimal('0.00')
+
+        current_inventory_value = WarehouseInventory.objects.exclude(status='discontinued').aggregate(
+            total=Sum(
+                F('quantity') * F('unit_cost'),
+                output_field=DecimalField(max_digits=14, decimal_places=2),
+            )
+        ).get('total') or Decimal('0.00')
+
+        delivered_items = OrderItem.objects.filter(order__in=delivered_orders)
+        realized_cogs = delivered_items.aggregate(
+            total=Sum('cogs_total_snapshot', output_field=DecimalField(max_digits=14, decimal_places=2))
+        ).get('total') or Decimal('0.00')
+        delivered_items_without_cogs = delivered_items.filter(cogs_total_snapshot__isnull=True).count()
+
+        gross_income = delivered_sales - realized_cogs
+
+        return Response(
+            {
+                'sales_delivered': float(delivered_sales),
+                'cogs_delivered': float(realized_cogs),
+                'gross_income_delivered': float(gross_income),
+                'current_inventory_value': float(current_inventory_value),
+                'delivered_items_without_cogs': delivered_items_without_cogs,
+                # Backward-compatible aliases for existing dashboards.
+                'estimated_cogs_delivered': float(realized_cogs),
+                'estimated_gross_income': float(gross_income),
+            }
+        )
+
+    @action(detail=True, methods=['post'], url_path='receive')
+    def receive(self, request, pk=None):
+        inventory_item = self.get_object()
+        quantity = request.data.get('quantity')
+        unit_cost = request.data.get('unit_cost')
+        notes = request.data.get('notes', '')
+
+        try:
+            receipt_qty = int(quantity)
+        except (TypeError, ValueError):
+            return Response({'error': 'A valid receipt quantity is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if receipt_qty <= 0:
+            return Response({'error': 'Receipt quantity must be greater than zero.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        parsed_unit_cost = None
+        if unit_cost is not None and str(unit_cost).strip() != '':
+            try:
+                parsed_unit_cost = Decimal(str(unit_cost))
+            except Exception:
+                return Response({'error': 'unit_cost must be a valid decimal value.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            locked_item = WarehouseInventory.objects.select_for_update().get(pk=inventory_item.pk)
+            movement = locked_item.apply_receipt(
+                quantity=receipt_qty,
+                unit_cost=parsed_unit_cost,
+                notes=notes,
+                performed_by=request.user if request.user.is_authenticated else None,
+            )
+
+        return Response(
+            {
+                'inventory_item': WarehouseInventorySerializer(locked_item).data,
+                'movement': WarehouseInventoryMovementSerializer(movement).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @action(detail=True, methods=['post'], url_path='adjust')
+    def adjust(self, request, pk=None):
+        inventory_item = self.get_object()
+        quantity = request.data.get('quantity')
+        notes = request.data.get('notes', '')
+
+        try:
+            adjusted_quantity = int(quantity)
+        except (TypeError, ValueError):
+            return Response({'error': 'A valid target quantity is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if adjusted_quantity < 0:
+            return Response({'error': 'Target quantity cannot be negative.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            locked_item = WarehouseInventory.objects.select_for_update().get(pk=inventory_item.pk)
+            movement = locked_item.apply_adjustment(
+                target_quantity=adjusted_quantity,
+                notes=notes,
+                performed_by=request.user if request.user.is_authenticated else None,
+            )
+
+        return Response(
+            {
+                'inventory_item': WarehouseInventorySerializer(locked_item).data,
+                'movement': WarehouseInventoryMovementSerializer(movement).data,
+            },
+            status=status.HTTP_200_OK,
+        )
 
     @action(detail=True, methods=['post'], url_path='transfer')
     def transfer(self, request, pk=None):
@@ -686,6 +977,23 @@ class WarehouseInventoryViewSet(viewsets.ModelViewSet):
             locked_source.last_restocked = timezone.now()
             locked_source.save()
 
+            movement_notes = f"Transfer to warehouse #{target_warehouse.id}"
+            source_movement = WarehouseInventoryMovement.objects.create(
+                inventory_item=locked_source,
+                warehouse=locked_source.warehouse,
+                product=locked_source.product,
+                sku=locked_source.sku,
+                product_name=locked_source.product_name,
+                movement_type='transfer_out',
+                quantity_delta=-transfer_quantity,
+                quantity_after=locked_source.quantity,
+                unit_cost_applied=locked_source.unit_cost,
+                reference_type='warehouse_transfer',
+                reference_id=str(target_warehouse.id),
+                notes=movement_notes,
+                performed_by=request.user if request.user.is_authenticated else None,
+            )
+
             target_item = WarehouseInventory.objects.select_for_update().filter(
                 warehouse=target_warehouse,
                 sku=locked_source.sku,
@@ -713,11 +1021,29 @@ class WarehouseInventoryViewSet(viewsets.ModelViewSet):
                     last_restocked=timezone.now(),
                 )
 
+            target_movement = WarehouseInventoryMovement.objects.create(
+                inventory_item=target_item,
+                warehouse=target_item.warehouse,
+                product=target_item.product,
+                sku=target_item.sku,
+                product_name=target_item.product_name,
+                movement_type='transfer_in',
+                quantity_delta=transfer_quantity,
+                quantity_after=target_item.quantity,
+                unit_cost_applied=target_item.unit_cost,
+                reference_type='warehouse_transfer',
+                reference_id=str(locked_source.warehouse_id),
+                notes=f"Transfer from warehouse #{locked_source.warehouse_id}",
+                performed_by=request.user if request.user.is_authenticated else None,
+            )
+
         return Response(
             {
                 'source_item': WarehouseInventorySerializer(locked_source).data,
                 'target_item': WarehouseInventorySerializer(target_item).data,
                 'transferred_quantity': transfer_quantity,
+                'source_movement': WarehouseInventoryMovementSerializer(source_movement).data,
+                'target_movement': WarehouseInventoryMovementSerializer(target_movement).data,
             },
             status=status.HTTP_200_OK,
         )
@@ -957,3 +1283,52 @@ class UserAddressViewSet(viewsets.GenericViewSet):
                 {"error": "Address not found"},
                 status=status.HTTP_404_NOT_FOUND
             )
+
+
+class WarehouseProductMovementViewSet(viewsets.ViewSet):
+    """
+    Stub ViewSet for warehouse product movements (transfer orders).
+    No underlying model yet — returns empty lists / dummy success responses
+    so the frontend console stays clean.
+    """
+    permission_classes = [IsAdminUser]
+
+    def list(self, request):
+        return Response({"count": 0, "results": []})
+
+    def create(self, request):
+        return Response({"id": 0, "status": "draft", "lines": []}, status=status.HTTP_201_CREATED)
+
+    def retrieve(self, request, pk=None):
+        return Response({"id": pk, "status": "draft", "lines": []})
+
+    def partial_update(self, request, pk=None):
+        return Response({"id": pk, "status": "draft", "lines": []})
+
+    @action(detail=True, methods=['post'], url_path='submit')
+    def submit(self, request, pk=None):
+        return Response({"id": pk, "status": "submitted"})
+
+    @action(detail=True, methods=['post'], url_path='approve')
+    def approve(self, request, pk=None):
+        return Response({"id": pk, "status": "approved"})
+
+    @action(detail=True, methods=['post'], url_path='reject')
+    def reject(self, request, pk=None):
+        return Response({"id": pk, "status": "rejected"})
+
+    @action(detail=True, methods=['post'], url_path='ship')
+    def ship(self, request, pk=None):
+        return Response({"id": pk, "status": "shipped"})
+
+    @action(detail=True, methods=['post'], url_path='receive')
+    def receive(self, request, pk=None):
+        return Response({"id": pk, "status": "received"})
+
+    @action(detail=True, methods=['post'], url_path='complete')
+    def complete(self, request, pk=None):
+        return Response({"id": pk, "status": "completed"})
+
+    @action(detail=True, methods=['post'], url_path='cancel')
+    def cancel(self, request, pk=None):
+        return Response({"id": pk, "status": "cancelled"})

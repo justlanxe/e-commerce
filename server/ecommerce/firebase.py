@@ -16,10 +16,11 @@ from django.conf import settings
 
 def _get_project_id() -> str | None:
     """Resolve the Firebase project ID from env or sensible defaults."""
-    return config(
+    project_id = config(
         "FIREBASE_PROJECT_ID",
-        default=os.getenv("GOOGLE_CLOUD_PROJECT", "kst-merchandising"),
+        default=os.getenv("GOOGLE_CLOUD_PROJECT", ""),
     )
+    return project_id or None
 
 
 def initialize_firebase():

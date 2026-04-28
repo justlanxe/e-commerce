@@ -1,7 +1,17 @@
 import { useMemo, useState } from "react";
-import { Search, Filter, PackageCheck, RefreshCw } from "lucide-react";
+import {
+  Search,
+  Filter,
+  PackageCheck,
+  RefreshCw,
+  ShoppingBag,
+  DollarSign,
+  BarChart,
+  TrendingUp,
+} from "lucide-react";
 import type { AdminOrderResponse } from "../../services/api";
 import AdminOrderDetailsModal from "../../components/admin/AdminOrderDetailsModal";
+import { MiniTrendChart } from "../../components/admin/MiniTrendChart";
 import {
   BACKEND_ORDER_STATUS_OPTIONS,
   getAdminStatusLabel,
@@ -33,6 +43,11 @@ export default function AdminOrders({
   onRefresh,
   onUpdateStatus,
 }: AdminOrdersProps) {
+  const activeStatuses = useMemo(
+    () => new Set(["pending", "confirmed", "paid", "processing", "shipped"]),
+    [],
+  );
+
   const [searchQuery, setSearchQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -74,6 +89,75 @@ export default function AdminOrders({
       delivered: orders.filter((order) => order.status === "delivered").length,
     };
   }, [orders]);
+
+  const trendData = useMemo(() => {
+    const weeks = 8;
+    const millisPerWeek = 7 * 24 * 60 * 60 * 1000;
+    const now = new Date();
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - (weeks - 1) * 7);
+
+    const buckets = Array.from({ length: weeks }, () => ({
+      totalOrders: 0,
+      totalRevenue: 0,
+      activeFulfillment: 0,
+      delivered: 0,
+    }));
+
+    for (const order of orders) {
+      const createdAt = new Date(order.created_at);
+      if (Number.isNaN(createdAt.getTime()) || createdAt < start) {
+        continue;
+      }
+
+      const index = Math.floor((createdAt.getTime() - start.getTime()) / millisPerWeek);
+      if (index < 0 || index >= weeks) {
+        continue;
+      }
+
+      const bucket = buckets[index];
+      bucket.totalOrders += 1;
+      bucket.totalRevenue += order.total;
+      if (activeStatuses.has(order.status)) {
+        bucket.activeFulfillment += 1;
+      }
+      if (order.status === "delivered") {
+        bucket.delivered += 1;
+      }
+    }
+
+    const toSeries = (selector: (bucket: (typeof buckets)[number]) => number) =>
+      buckets.map((bucket) => selector(bucket));
+
+    const percentChange = (series: number[]) => {
+      if (series.length < 2) {
+        return 0;
+      }
+      const current = series[series.length - 1];
+      const previous = series[series.length - 2];
+      if (previous === 0) {
+        return current === 0 ? 0 : 100;
+      }
+      return Number((((current - previous) / previous) * 100).toFixed(1));
+    };
+
+    const totalOrdersSeries = toSeries((bucket) => bucket.totalOrders);
+    const totalRevenueSeries = toSeries((bucket) => bucket.totalRevenue);
+    const activeFulfillmentSeries = toSeries((bucket) => bucket.activeFulfillment);
+    const deliveredSeries = toSeries((bucket) => bucket.delivered);
+
+    return {
+      totalOrdersSeries,
+      totalRevenueSeries,
+      activeFulfillmentSeries,
+      deliveredSeries,
+      totalOrdersChange: percentChange(totalOrdersSeries),
+      totalRevenueChange: percentChange(totalRevenueSeries),
+      activeFulfillmentChange: percentChange(activeFulfillmentSeries),
+      deliveredChange: percentChange(deliveredSeries),
+    };
+  }, [orders, activeStatuses]);
 
   const handleRefresh = async () => {
     try {
@@ -117,21 +201,69 @@ export default function AdminOrders({
 
         <div className="p-6 space-y-6">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-card border rounded-xl p-4">
+            <div className="bg-card border rounded-xl p-4 h-full flex flex-col">
               <p className="text-xs text-muted-foreground uppercase tracking-wide">Total Orders</p>
-              <p className="text-2xl font-bold mt-1">{stats.totalOrders}</p>
+              <div className="mt-1 flex items-center gap-2">
+                <ShoppingBag className="w-4 h-4 text-primary" />
+                <p className="text-2xl font-bold">{stats.totalOrders}</p>
+              </div>
+              <div className="mt-auto flex items-end justify-between gap-3">
+                <p className="text-xs text-muted-foreground mt-1">All recorded orders</p>
+                <MiniTrendChart
+                  points={trendData.totalOrdersSeries}
+                  change={trendData.totalOrdersChange}
+                  label="vs last week"
+                  compact
+                />
+              </div>
             </div>
-            <div className="bg-card border rounded-xl p-4">
+            <div className="bg-card border rounded-xl p-4 h-full flex flex-col">
               <p className="text-xs text-muted-foreground uppercase tracking-wide">Total Revenue</p>
-              <p className="text-2xl font-bold mt-1">{formatCurrency(stats.totalRevenue)}</p>
+              <div className="mt-1 flex items-center gap-2">
+                <DollarSign className="w-4 h-4 text-primary" />
+                <p className="text-2xl font-bold">{formatCurrency(stats.totalRevenue)}</p>
+              </div>
+              <div className="mt-auto flex items-end justify-between gap-3">
+                <p className="text-xs text-muted-foreground mt-1">Gross order revenue</p>
+                <MiniTrendChart
+                  points={trendData.totalRevenueSeries}
+                  change={trendData.totalRevenueChange}
+                  label="vs last week"
+                  compact
+                />
+              </div>
             </div>
-            <div className="bg-card border rounded-xl p-4">
+            <div className="bg-card border rounded-xl p-4 h-full flex flex-col">
               <p className="text-xs text-muted-foreground uppercase tracking-wide">Active Fulfillment</p>
-              <p className="text-2xl font-bold mt-1">{stats.activeFulfillment}</p>
+              <div className="mt-1 flex items-center gap-2">
+                <BarChart className="w-4 h-4 text-primary" />
+                <p className="text-2xl font-bold">{stats.activeFulfillment}</p>
+              </div>
+              <div className="mt-auto flex items-end justify-between gap-3">
+                <p className="text-xs text-muted-foreground mt-1">Pending to shipped orders</p>
+                <MiniTrendChart
+                  points={trendData.activeFulfillmentSeries}
+                  change={trendData.activeFulfillmentChange}
+                  label="vs last week"
+                  compact
+                />
+              </div>
             </div>
-            <div className="bg-card border rounded-xl p-4">
+            <div className="bg-card border rounded-xl p-4 h-full flex flex-col">
               <p className="text-xs text-muted-foreground uppercase tracking-wide">Delivered</p>
-              <p className="text-2xl font-bold mt-1">{stats.delivered}</p>
+              <div className="mt-1 flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-primary" />
+                <p className="text-2xl font-bold">{stats.delivered}</p>
+              </div>
+              <div className="mt-auto flex items-end justify-between gap-3">
+                <p className="text-xs text-muted-foreground mt-1">Completed deliveries</p>
+                <MiniTrendChart
+                  points={trendData.deliveredSeries}
+                  change={trendData.deliveredChange}
+                  label="vs last week"
+                  compact
+                />
+              </div>
             </div>
           </div>
 

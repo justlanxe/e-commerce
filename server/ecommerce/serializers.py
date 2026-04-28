@@ -1,8 +1,48 @@
 from rest_framework import serializers
 from django.contrib.auth.models import User
-from products.models import Category, Product, ProductVariant, ProductImage, Wishlist, WishlistItem
+from django.db import transaction
+from django.utils import timezone
+from products.models import (
+    Category,
+    Product,
+    ProductVariant,
+    ProductImage,
+    Warehouse,
+    WarehouseInventory,
+    Wishlist,
+    WishlistItem,
+)
 from orders.models import Cart, CartItem, Order, OrderItem
 from users.models import UserAddress
+
+
+class InitialInventorySerializer(serializers.Serializer):
+    """Nested payload for seeding a product's initial stock in a specific warehouse."""
+
+    warehouse = serializers.PrimaryKeyRelatedField(queryset=Warehouse.objects.all())
+    sku = serializers.CharField(max_length=100)
+    quantity = serializers.IntegerField(min_value=0)
+    unit_cost = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=0)
+    reorder_point = serializers.IntegerField(min_value=0, required=False, default=10)
+    max_stock = serializers.IntegerField(min_value=0, required=False, default=100)
+    supplier = serializers.CharField(max_length=150, required=False, allow_blank=True, default='')
+    category = serializers.CharField(max_length=120, required=False, allow_blank=True, default='')
+
+    def validate(self, attrs):
+        from products.warehouse_serializers import ensure_user_can_write_warehouse
+
+        if attrs.get('reorder_point', 0) > attrs.get('max_stock', 0):
+            raise serializers.ValidationError(
+                {'reorder_point': 'Reorder point cannot exceed max stock.'}
+            )
+
+        # Role-based warehouse scoping for initial inventory allocation.
+        warehouse = attrs.get('warehouse')
+        request = self.context.get('request') if hasattr(self, 'context') else None
+        if warehouse is not None and request is not None:
+            ensure_user_can_write_warehouse(getattr(request, 'user', None), warehouse)
+
+        return attrs
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -289,7 +329,7 @@ class ProductCreateSerializer(serializers.ModelSerializer):
     )
     category_slug = serializers.SlugField(write_only=True, required=False)
     variant_attributes = serializers.JSONField(required=False)
-    stock_quantity = serializers.IntegerField(write_only=True, required=False, min_value=0)
+    initial_inventory = InitialInventorySerializer(write_only=True, required=False, allow_null=True)
 
     def _infer_product_type_from_category(self, category: Category) -> str:
         slug = (category.slug or '').lower()
@@ -309,7 +349,7 @@ class ProductCreateSerializer(serializers.ModelSerializer):
                   'is_active', 'variant_attributes', 'stock_quantity',
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
-                  'customization_3d_model_url']
+                  'customization_3d_model_url', 'initial_inventory']
         read_only_fields = ['id', 'slug']
     
     def validate_category_id(self, value):
@@ -421,34 +461,49 @@ class ProductCreateSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         validated_data.pop('category_slug', None)
         image_urls = validated_data.pop('image_urls', [])
-        stock_quantity = validated_data.pop('stock_quantity', None)
-        product = super().create(validated_data)
-        
-        # Create ProductImage records
-        for i, url in enumerate(image_urls):
-            ProductImage.objects.create(
-                product=product,
-                url=url,
-                is_primary=(i == 0),  # First image is primary
-                display_order=i
-            )
-        
-        # If image_urls provided but no image_url, set first as main image_url
-        if image_urls and not product.image_url:
-            product.image_url = image_urls[0]
-            product.save()
+        initial_inventory = validated_data.pop('initial_inventory', None)
 
-        # Optional direct stock input for products without variants.
-        # Store it as a default empty-attributes variant so existing
-        # stock calculations continue to work without schema changes.
-        if stock_quantity is not None:
-            ProductVariant.objects.create(
-                product=product,
-                attributes={},
-                stock_quantity=stock_quantity,
-                is_available=stock_quantity > 0,
-            )
-        
+        with transaction.atomic():
+            product = super().create(validated_data)
+
+            # Create ProductImage records
+            for i, url in enumerate(image_urls):
+                ProductImage.objects.create(
+                    product=product,
+                    url=url,
+                    is_primary=(i == 0),  # First image is primary
+                    display_order=i
+                )
+
+            # If image_urls provided but no image_url, set first as main image_url
+            if image_urls and not product.image_url:
+                product.image_url = image_urls[0]
+                product.save()
+
+            # Seed initial warehouse stock atomically, if provided
+            if initial_inventory:
+                category_name = (
+                    initial_inventory.get('category')
+                    or (product.category.name if product.category_id else '')
+                    or ''
+                )
+                WarehouseInventory.objects.create(
+                    warehouse=initial_inventory['warehouse'],
+                    product=product,
+                    external_product_id='',
+                    product_name=product.name,
+                    sku=initial_inventory['sku'],
+                    quantity=initial_inventory['quantity'],
+                    reserved_quantity=0,
+                    reorder_point=initial_inventory.get('reorder_point', 10),
+                    max_stock=initial_inventory.get('max_stock', 100),
+                    unit_cost=initial_inventory['unit_cost'],
+                    supplier=initial_inventory.get('supplier', ''),
+                    category=category_name,
+                    last_restocked=timezone.now(),
+                )
+
+
         return product
     
     def update(self, instance, validated_data):

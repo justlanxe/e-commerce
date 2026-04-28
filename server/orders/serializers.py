@@ -158,6 +158,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
                   'sku', 'unit_price', 'quantity', 'line_total', 'is_personalized',
                   'design_name', 'design_preview_url', 'design_payload',
                   'is_preorder', 'preorder_message', 'preorder_queue_position',
+                  'cogs_unit_snapshot', 'cogs_total_snapshot', 'cogs_locked_at',
                   'has_review']
         read_only_fields = ['id']
     

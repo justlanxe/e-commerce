@@ -485,6 +485,7 @@ class Warehouse(models.Model):
 
     name = models.CharField(max_length=120, unique=True)
     warehouse_type = models.CharField(max_length=20, choices=WAREHOUSE_TYPE_CHOICES, default='storage')
+    description = models.TextField(blank=True, default='')
 
     address = models.CharField(max_length=255)
     city = models.CharField(max_length=120)
@@ -497,6 +498,16 @@ class Warehouse(models.Model):
     email = models.EmailField(max_length=255, blank=True, default='')
 
     capacity = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
+    flow_position = models.PositiveIntegerField(
+        default=100,
+        help_text='Lower values appear earlier in warehouse flow diagrams.',
+    )
+    flow_stage = models.CharField(
+        max_length=80,
+        blank=True,
+        default='',
+        help_text='Custom stage label shown in warehouse operating flow cards.',
+    )
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='active')
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -508,6 +519,7 @@ class Warehouse(models.Model):
             models.Index(fields=['name']),
             models.Index(fields=['status']),
             models.Index(fields=['warehouse_type']),
+            models.Index(fields=['flow_position']),
         ]
 
     def __str__(self):
@@ -571,6 +583,12 @@ class WarehouseInventory(models.Model):
         ordering = ['-updated_at']
         constraints = [
             models.UniqueConstraint(fields=['warehouse', 'sku'], name='unique_sku_per_warehouse'),
+        ]
+        indexes = [
+            models.Index(fields=['warehouse']),
+            models.Index(fields=['sku']),
+            models.Index(fields=['status']),
+            models.Index(fields=['category']),
         ]
 
     @staticmethod
@@ -646,12 +664,6 @@ class WarehouseInventory(models.Model):
                 variant.stock_quantity = target_stock
                 variant.is_available = target_available
                 variant.save(update_fields=['stock_quantity', 'is_available', 'updated_at'])
-        indexes = [
-            models.Index(fields=['warehouse']),
-            models.Index(fields=['sku']),
-            models.Index(fields=['status']),
-            models.Index(fields=['category']),
-        ]
 
     def __str__(self):
         return f"{self.sku} @ {self.warehouse.name}"
@@ -663,6 +675,81 @@ class WarehouseInventory(models.Model):
     @property
     def total_value(self):
         return (self.unit_cost or Decimal('0.00')) * Decimal(self.quantity)
+
+    def calculate_weighted_unit_cost(self, added_quantity, added_unit_cost):
+        current_qty = Decimal(self.quantity)
+        incoming_qty = Decimal(int(added_quantity or 0))
+        incoming_cost = Decimal(added_unit_cost or Decimal('0.00'))
+
+        if incoming_qty <= 0:
+            return self.unit_cost or Decimal('0.00')
+
+        if current_qty <= 0:
+            return incoming_cost
+
+        total_qty = current_qty + incoming_qty
+        if total_qty <= 0:
+            return self.unit_cost or Decimal('0.00')
+
+        weighted = (
+            (current_qty * (self.unit_cost or Decimal('0.00')))
+            + (incoming_qty * incoming_cost)
+        ) / total_qty
+        return weighted.quantize(Decimal('0.01'))
+
+    def apply_receipt(self, quantity, unit_cost=None, notes='', performed_by=None):
+        receipt_qty = int(quantity or 0)
+        if receipt_qty <= 0:
+            raise ValidationError('Receipt quantity must be greater than zero.')
+
+        applied_unit_cost = (
+            Decimal(unit_cost)
+            if unit_cost is not None
+            else (self.unit_cost or Decimal('0.00'))
+        )
+
+        self.unit_cost = self.calculate_weighted_unit_cost(receipt_qty, applied_unit_cost)
+        self.quantity += receipt_qty
+        self.last_restocked = timezone.now()
+        self.save(update_fields=['quantity', 'unit_cost', 'last_restocked', 'status', 'updated_at'])
+
+        return WarehouseInventoryMovement.objects.create(
+            inventory_item=self,
+            warehouse=self.warehouse,
+            product=self.product,
+            sku=self.sku,
+            product_name=self.product_name,
+            movement_type='receipt',
+            quantity_delta=receipt_qty,
+            quantity_after=self.quantity,
+            unit_cost_applied=self.unit_cost,
+            notes=notes,
+            performed_by=performed_by,
+        )
+
+    def apply_adjustment(self, target_quantity, notes='', performed_by=None):
+        adjusted_quantity = int(target_quantity)
+        if adjusted_quantity < 0:
+            raise ValidationError('Adjusted quantity cannot be negative.')
+
+        delta = adjusted_quantity - self.quantity
+        self.quantity = adjusted_quantity
+        self.last_restocked = timezone.now()
+        self.save(update_fields=['quantity', 'last_restocked', 'status', 'updated_at'])
+
+        return WarehouseInventoryMovement.objects.create(
+            inventory_item=self,
+            warehouse=self.warehouse,
+            product=self.product,
+            sku=self.sku,
+            product_name=self.product_name,
+            movement_type='adjustment',
+            quantity_delta=delta,
+            quantity_after=self.quantity,
+            unit_cost_applied=self.unit_cost,
+            notes=notes,
+            performed_by=performed_by,
+        )
 
     def clean(self):
         if self.reserved_quantity > self.quantity:
@@ -706,4 +793,71 @@ class WarehouseInventory(models.Model):
         product_id = self.product_id
         super().delete(*args, **kwargs)
         self.sync_product_variant_stock(product_id)
+
+
+class WarehouseInventoryMovement(models.Model):
+    """Ledger of inventory movements for auditability and costing summaries."""
+
+    MOVEMENT_TYPE_CHOICES = [
+        ('receipt', 'Receipt'),
+        ('transfer_in', 'Transfer In'),
+        ('transfer_out', 'Transfer Out'),
+        ('adjustment', 'Adjustment'),
+        ('issue', 'Issue'),
+    ]
+
+    inventory_item = models.ForeignKey(
+        WarehouseInventory,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='movements',
+    )
+    warehouse = models.ForeignKey(
+        Warehouse,
+        on_delete=models.CASCADE,
+        related_name='inventory_movements',
+    )
+    product = models.ForeignKey(
+        Product,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='warehouse_movements',
+    )
+
+    sku = models.CharField(max_length=100)
+    product_name = models.CharField(max_length=200)
+    movement_type = models.CharField(max_length=20, choices=MOVEMENT_TYPE_CHOICES)
+    quantity_delta = models.IntegerField()
+    quantity_after = models.PositiveIntegerField(default=0)
+    unit_cost_applied = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+
+    reference_type = models.CharField(max_length=50, blank=True, default='')
+    reference_id = models.CharField(max_length=100, blank=True, default='')
+    notes = models.TextField(blank=True, default='')
+    performed_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='inventory_movements_performed',
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['warehouse', 'created_at']),
+            models.Index(fields=['sku', 'created_at']),
+            models.Index(fields=['movement_type', 'created_at']),
+        ]
+
+    def __str__(self):
+        return f"{self.sku} {self.movement_type} {self.quantity_delta}"
+
+    @property
+    def total_cost_delta(self):
+        return (self.unit_cost_applied or Decimal('0.00')) * Decimal(self.quantity_delta)
 

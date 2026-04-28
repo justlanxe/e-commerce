@@ -2,10 +2,12 @@ from django.shortcuts import render, redirect
 from django.http import HttpResponse
 from django.contrib.auth.models import Group, User
 from django.db import IntegrityError
+from django.db.models import Q
 from django.conf import settings
 from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
 from django.core import signing
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
@@ -17,6 +19,10 @@ from .emails import (
     send_email_change_verification_email,
 )
 from users.models import UserProfile
+from datetime import date, datetime, time, timedelta, timezone as dt_timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from decimal import Decimal, ROUND_HALF_UP
+import calendar
 import logging
 import os
 import re
@@ -27,6 +33,192 @@ logger = logging.getLogger(__name__)
 EMAIL_CHANGE_SALT = 'email-change-verification'
 EMAIL_CHANGE_MAX_AGE_SECONDS = 60 * 60
 MANAGER_GROUP_NAME = 'manager'
+ANALYTICS_ALLOWED_GRANULARITIES = {'day', 'week', 'month', 'year'}
+ANALYTICS_ALLOWED_WEEK_START = {'monday', 'sunday'}
+ANALYTICS_MAX_SPAN_DAYS = {
+    'day': 366,
+    'week': 366 * 3,
+    'month': 366 * 5,
+    'year': 366 * 10,
+}
+ANALYTICS_DEFAULT_TIMEZONE = 'Asia/Manila'
+
+
+def _parse_iso_date_query(value: str | None, field_name: str) -> tuple[date | None, str | None]:
+    if not value:
+        return None, f'{field_name} is required.'
+
+    try:
+        return date.fromisoformat(value), None
+    except ValueError:
+        return None, f'{field_name} must be a valid ISO date (YYYY-MM-DD).'
+
+
+def _parse_compare_query(value: str | None) -> tuple[bool | None, str | None]:
+    if value is None or value == '':
+        return False, None
+
+    normalized = str(value).strip().lower()
+    if normalized == 'true':
+        return True, None
+    if normalized == 'false':
+        return False, None
+    return None, 'compare must be true or false.'
+
+
+def _start_of_week(input_date: date, week_start: str) -> date:
+    weekday = input_date.weekday()  # Monday=0
+    if week_start == 'monday':
+        offset = weekday
+    else:
+        # Sunday-start week: Sunday=0, Monday=1, ...
+        offset = (weekday + 1) % 7
+    return input_date - timedelta(days=offset)
+
+
+def _end_of_month(input_date: date) -> date:
+    if input_date.month == 12:
+        return date(input_date.year, 12, 31)
+    return date(input_date.year, input_date.month + 1, 1) - timedelta(days=1)
+
+
+def _end_of_year(input_date: date) -> date:
+    return date(input_date.year, 12, 31)
+
+
+def _format_human_date(input_date: date) -> str:
+    return f'{calendar.month_abbr[input_date.month]} {input_date.day}, {input_date.year}'
+
+
+def _bucket_label(bucket_start: date, granularity: str) -> str:
+    if granularity == 'day':
+        return f'{calendar.month_abbr[bucket_start.month]} {bucket_start.day}'
+    if granularity == 'week':
+        return f'Week of {calendar.month_abbr[bucket_start.month]} {bucket_start.day}'
+    if granularity == 'month':
+        return f'{calendar.month_abbr[bucket_start.month]} {bucket_start.year}'
+    return str(bucket_start.year)
+
+
+def _build_zero_sales_series(start_date: date, end_date: date, granularity: str, week_start: str) -> list[dict]:
+    series: list[dict] = []
+    cursor = start_date
+
+    while cursor <= end_date:
+        bucket_start = cursor
+
+        if granularity == 'day':
+            bucket_end = cursor
+        elif granularity == 'week':
+            natural_week_end = _start_of_week(cursor, week_start) + timedelta(days=6)
+            bucket_end = min(end_date, natural_week_end)
+        elif granularity == 'month':
+            bucket_end = min(end_date, _end_of_month(cursor))
+        else:
+            bucket_end = min(end_date, _end_of_year(cursor))
+
+        series.append(
+            {
+                'period_start': bucket_start.isoformat(),
+                'period_end': bucket_end.isoformat(),
+                'label': _bucket_label(bucket_start, granularity),
+                'orders': 0,
+                'revenue': 0,
+                'average_order_value': 0,
+            }
+        )
+
+        cursor = bucket_end + timedelta(days=1)
+
+    return series
+
+
+def _build_compare_period(start_date: date, end_date: date) -> tuple[date, date]:
+    period_days = (end_date - start_date).days + 1
+    compare_end = start_date - timedelta(days=1)
+    compare_start = compare_end - timedelta(days=period_days - 1)
+    return compare_start, compare_end
+
+
+def _to_money(value: Decimal) -> float:
+    return float(value.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+
+
+def _to_percentage(current: float, previous: float) -> float:
+    if previous == 0:
+        return 100.0 if current > 0 else 0.0
+    return round(((current - previous) / previous) * 100, 1)
+
+
+def _build_bucket_date_index(series: list[dict]) -> dict[date, int]:
+    index: dict[date, int] = {}
+    for bucket_idx, bucket in enumerate(series):
+        bucket_start = date.fromisoformat(bucket['period_start'])
+        bucket_end = date.fromisoformat(bucket['period_end'])
+        cursor = bucket_start
+        while cursor <= bucket_end:
+            index[cursor] = bucket_idx
+            cursor += timedelta(days=1)
+    return index
+
+
+def _order_business_date(order, business_tz: ZoneInfo) -> date | None:
+    timestamp = order.delivered_at or order.created_at
+    if not timestamp:
+        return None
+
+    if timezone.is_naive(timestamp):
+        timestamp = timezone.make_aware(timestamp, dt_timezone.utc)
+
+    return timestamp.astimezone(business_tz).date()
+
+
+def _aggregate_sales_period(
+    orders,
+    period_start: date,
+    period_end: date,
+    granularity: str,
+    week_start: str,
+    business_tz: ZoneInfo,
+) -> tuple[dict, list[dict]]:
+    series = _build_zero_sales_series(period_start, period_end, granularity, week_start)
+    date_to_bucket = _build_bucket_date_index(series)
+
+    bucket_orders = [0 for _ in series]
+    bucket_revenue = [Decimal('0.00') for _ in series]
+    total_orders = 0
+    total_revenue = Decimal('0.00')
+
+    for order in orders:
+        business_date = _order_business_date(order, business_tz)
+        if not business_date or business_date < period_start or business_date > period_end:
+            continue
+
+        bucket_idx = date_to_bucket.get(business_date)
+        if bucket_idx is None:
+            continue
+
+        order_total = order.total if isinstance(order.total, Decimal) else Decimal(str(order.total or 0))
+
+        total_orders += 1
+        total_revenue += order_total
+        bucket_orders[bucket_idx] += 1
+        bucket_revenue[bucket_idx] += order_total
+
+    for idx, bucket in enumerate(series):
+        orders_count = bucket_orders[idx]
+        revenue_total = bucket_revenue[idx]
+        bucket['orders'] = orders_count
+        bucket['revenue'] = _to_money(revenue_total)
+        bucket['average_order_value'] = _to_money(revenue_total / orders_count) if orders_count > 0 else 0.0
+
+    summary = {
+        'orders': total_orders,
+        'revenue': _to_money(total_revenue),
+        'average_order_value': _to_money(total_revenue / total_orders) if total_orders > 0 else 0.0,
+    }
+
+    return summary, series
 
 
 def _assign_manager_membership(user: User, is_manager: bool) -> None:
@@ -35,6 +227,69 @@ def _assign_manager_membership(user: User, is_manager: bool) -> None:
         user.groups.add(manager_group)
     else:
         user.groups.remove(manager_group)
+
+
+def _apply_assigned_warehouses(user: User, role: str, raw_ids) -> Response | None:
+    """
+    Apply a list of warehouse IDs to the user's UserProfile.assigned_warehouses.
+    Returns a Response (error) if validation fails, else None.
+
+    Rules:
+      - Must be a list of IDs (strings or ints).
+      - Super-admins: empty list (they don't need scoping); rejected if non-empty to avoid confusion.
+      - Manager: exactly one warehouse required.
+      - Admin/others: any count (empty = no scoping).
+      - Unknown warehouse IDs are rejected.
+    """
+    from products.models import Warehouse
+    from users.models import UserProfile
+
+    if raw_ids is None:
+        raw_ids = []
+    if not isinstance(raw_ids, (list, tuple)):
+        return Response(
+            {'error': 'assignedWarehouseIds must be a list of warehouse IDs.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    cleaned_ids: list[int] = []
+    for value in raw_ids:
+        try:
+            cleaned_ids.append(int(str(value).strip()))
+        except (TypeError, ValueError):
+            return Response(
+                {'error': f'Invalid warehouse id: {value!r}.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+    cleaned_ids = list(dict.fromkeys(cleaned_ids))  # de-dupe, preserve order
+
+    if role == 'super-admin' and cleaned_ids:
+        return Response(
+            {'error': 'Super admins should not have warehouse assignments. Leave the list empty.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if role == 'manager' and len(cleaned_ids) != 1:
+        return Response(
+            {'error': 'Managers must be assigned to exactly one warehouse.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if cleaned_ids:
+        found = list(Warehouse.objects.filter(pk__in=cleaned_ids).values_list('pk', flat=True))
+        missing = [i for i in cleaned_ids if i not in found]
+        if missing:
+            return Response(
+                {'error': f'Warehouse(s) not found: {missing}.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+    profile, _created = UserProfile.objects.get_or_create(
+        user=user,
+        defaults={'firebase_uid': f'pending-{user.pk}'},
+    )
+    profile.assigned_warehouses.set(cleaned_ids)
+    return None
 
 
 def _resolve_email_action_base_url(request) -> str:
@@ -181,6 +436,15 @@ def _serialize_admin_user(user: User) -> dict:
     full_name = f"{user.first_name} {user.last_name}".strip() or user.username
     updated_at = user.last_login or user.date_joined
 
+    assigned_warehouse_ids: list[str] = []
+    if profile is not None:
+        try:
+            assigned_warehouse_ids = [
+                str(pk) for pk in profile.assigned_warehouses.values_list('pk', flat=True)
+            ]
+        except Exception:
+            assigned_warehouse_ids = []
+
     return {
         'id': str(user.id),
         'name': full_name,
@@ -197,6 +461,7 @@ def _serialize_admin_user(user: User) -> dict:
         'totalSpent': total_spent,
         'phoneNumber': phone_number,
         'address': address,
+        'assignedWarehouseIds': assigned_warehouse_ids,
     }
 
 
@@ -895,6 +1160,14 @@ def admin_users(request):
         _assign_manager_membership(user, False)
 
     user.save()
+
+    # Apply warehouse assignments if provided
+    assigned_warehouse_ids_raw = payload.get('assignedWarehouseIds')
+    if assigned_warehouse_ids_raw is not None:
+        error = _apply_assigned_warehouses(user, role, assigned_warehouse_ids_raw)
+        if error is not None:
+            return error
+
     return Response(_serialize_admin_user(user), status=status.HTTP_201_CREATED)
 
 
@@ -976,7 +1249,156 @@ def admin_user_detail(request, user_id):
         if profile_updated:
             profile.save()
 
+    # Apply warehouse assignments if provided
+    if 'assignedWarehouseIds' in payload:
+        current_role = _get_role_from_user(target)
+        error = _apply_assigned_warehouses(
+            target,
+            current_role,
+            payload.get('assignedWarehouseIds'),
+        )
+        if error is not None:
+            return error
+
     return Response(_serialize_admin_user(target))
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, IsAdminUser])
+def admin_sales_analytics(request):
+    from orders.models import Order
+
+    start_date_raw = request.query_params.get('start_date')
+    end_date_raw = request.query_params.get('end_date')
+    granularity = (request.query_params.get('granularity') or '').strip().lower()
+    week_start = (request.query_params.get('week_start') or 'monday').strip().lower()
+    timezone_name = (request.query_params.get('timezone') or ANALYTICS_DEFAULT_TIMEZONE).strip()
+
+    start_date, start_error = _parse_iso_date_query(start_date_raw, 'start_date')
+    if start_error:
+        return Response({'error': start_error}, status=status.HTTP_400_BAD_REQUEST)
+
+    end_date, end_error = _parse_iso_date_query(end_date_raw, 'end_date')
+    if end_error:
+        return Response({'error': end_error}, status=status.HTTP_400_BAD_REQUEST)
+
+    compare, compare_error = _parse_compare_query(request.query_params.get('compare'))
+    if compare_error:
+        return Response({'error': compare_error}, status=status.HTTP_400_BAD_REQUEST)
+
+    if start_date > end_date:
+        return Response(
+            {'error': 'start_date must be less than or equal to end_date.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if granularity not in ANALYTICS_ALLOWED_GRANULARITIES:
+        return Response(
+            {'error': 'granularity must be one of day, week, month, or year.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if week_start not in ANALYTICS_ALLOWED_WEEK_START:
+        return Response(
+            {'error': 'week_start must be one of monday or sunday.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        business_tz = ZoneInfo(timezone_name)
+    except ZoneInfoNotFoundError:
+        return Response(
+            {'error': 'timezone must be a valid IANA timezone.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    period_days = (end_date - start_date).days + 1
+    max_span_days = ANALYTICS_MAX_SPAN_DAYS.get(granularity, 366)
+    if period_days > max_span_days:
+        return Response(
+            {'error': f'Date range too large for granularity={granularity}. Maximum supported span is {max_span_days} days.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    compare_start = compare_end = None
+    if compare:
+        compare_start, compare_end = _build_compare_period(start_date, end_date)
+
+    query_start = min(start_date, compare_start) if compare_start else start_date
+    query_end = max(end_date, compare_end) if compare_end else end_date
+
+    query_start_dt = datetime.combine(query_start, time.min, tzinfo=business_tz)
+    query_end_exclusive_dt = datetime.combine(query_end + timedelta(days=1), time.min, tzinfo=business_tz)
+    query_start_utc = query_start_dt.astimezone(dt_timezone.utc)
+    query_end_exclusive_utc = query_end_exclusive_dt.astimezone(dt_timezone.utc)
+
+    delivered_orders = Order.objects.filter(status='delivered').filter(
+        Q(delivered_at__gte=query_start_utc, delivered_at__lt=query_end_exclusive_utc)
+        | Q(delivered_at__isnull=True, created_at__gte=query_start_utc, created_at__lt=query_end_exclusive_utc)
+    ).only('id', 'total', 'created_at', 'delivered_at')
+
+    summary, series = _aggregate_sales_period(
+        delivered_orders,
+        start_date,
+        end_date,
+        granularity,
+        week_start,
+        business_tz,
+    )
+
+    compare_payload = None
+
+    if compare:
+        compare_summary, compare_series = _aggregate_sales_period(
+            delivered_orders,
+            compare_start,
+            compare_end,
+            granularity,
+            week_start,
+            business_tz,
+        )
+        compare_payload = {
+            'meta': {
+                'start_date': compare_start.isoformat(),
+                'end_date': compare_end.isoformat(),
+                'label': 'Previous period',
+            },
+            'summary': compare_summary,
+            'series': compare_series,
+            'deltas': {
+                'orders_pct': _to_percentage(summary['orders'], compare_summary['orders']),
+                'revenue_pct': _to_percentage(summary['revenue'], compare_summary['revenue']),
+                'average_order_value_pct': _to_percentage(
+                    summary['average_order_value'],
+                    compare_summary['average_order_value'],
+                ),
+            },
+        }
+
+    response = {
+        'meta': {
+            'request': {
+                'start_date': start_date.isoformat(),
+                'end_date': end_date.isoformat(),
+                'granularity': granularity,
+                'compare': compare,
+                'timezone': timezone_name,
+                'week_start': week_start,
+            },
+            'period': {
+                'label': f'{_format_human_date(start_date)} - {_format_human_date(end_date)}',
+                'bucket_count': len(series),
+            },
+            'last_updated': timezone.now().astimezone(dt_timezone.utc).isoformat().replace('+00:00', 'Z'),
+        },
+        'summary': summary,
+        'series': series,
+        'compare': compare_payload,
+    }
+
+    return Response(response, status=status.HTTP_200_OK)
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def request_password_reset(request):

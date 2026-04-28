@@ -1,20 +1,50 @@
-import { useState, useEffect, type ChangeEvent, type FormEvent } from "react";
+import { useState, useEffect, useMemo, type ChangeEvent, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
-import { Package, Trash2 } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { Package, Trash2, Warehouse as WarehouseIcon } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
 import { useToast } from "../../context/ToastContext";
 import api, { apiService } from "../../services/api";
+import type { Warehouse, AdminRole } from "../../types/admin";
 
 interface AddProductFormProps {
   onProductAdded?: () => void;
+  currentAdminRole?: AdminRole;
+  assignedWarehouseIds?: string[];
 }
 
-const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
+interface AddProductNavigationState {
+  source?: string;
+  warehouseId?: string;
+}
+
+const AddProductForm = ({
+  onProductAdded,
+  currentAdminRole,
+  assignedWarehouseIds,
+}: AddProductFormProps) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { addToast } = useToast();
+  const navigationState =
+    (location.state as AddProductNavigationState | null) ?? null;
+  const launchedFromWarehouseInventory =
+    navigationState?.source === "warehouses-inventory";
+
+  const navigateToProductsOrOrigin = () => {
+    if (launchedFromWarehouseInventory) {
+      navigate("/admin/warehouses-inventory", {
+        state: {
+          warehouseId: navigationState?.warehouseId,
+        },
+      });
+      return;
+    }
+
+    navigate("/admin/products");
+  };
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -39,6 +69,84 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
   const [uploadingImages, setUploadingImages] = useState(false);
   const [deleteImageIndex, setDeleteImageIndex] = useState<number | null>(null);
   const isCategorySelected = Boolean(formData.category);
+
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [warehousesLoading, setWarehousesLoading] = useState(true);
+
+  // Role-based warehouse scoping
+  const isScopedUser =
+    currentAdminRole !== "super-admin" &&
+    Array.isArray(assignedWarehouseIds) &&
+    assignedWarehouseIds.length > 0;
+  const scopedWarehouseIdSet = useMemo(
+    () =>
+      isScopedUser
+        ? new Set(
+            (assignedWarehouseIds || [])
+              .map((id) => String(id).trim())
+              .filter(Boolean),
+          )
+        : null,
+    [isScopedUser, assignedWarehouseIds],
+  );
+  const isManagerSingleWarehouse =
+    currentAdminRole === "manager" &&
+    (assignedWarehouseIds?.length || 0) === 1;
+
+  const visibleWarehouses = useMemo(() => {
+    if (!isScopedUser || !scopedWarehouseIdSet) return warehouses;
+    return warehouses.filter((wh) => scopedWarehouseIdSet.has(String(wh.id)));
+  }, [warehouses, isScopedUser, scopedWarehouseIdSet]);
+  const [allocateInitialStock, setAllocateInitialStock] = useState(true);
+  const [initialStock, setInitialStock] = useState({
+    warehouseId: navigationState?.warehouseId || "",
+    sku: "",
+    quantity: "",
+    unitCost: "",
+    reorderPoint: "10",
+    maxStock: "100",
+    supplier: "",
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    const fetchWarehouses = async () => {
+      try {
+        setWarehousesLoading(true);
+        const data = await apiService.admin.warehouses.getAll();
+        if (!cancelled) {
+          setWarehouses(data);
+          // Auto-select first *visible* warehouse if none chosen yet
+          const visible = !isScopedUser
+            ? data
+            : data.filter((wh) =>
+                (scopedWarehouseIdSet ?? new Set()).has(String(wh.id)),
+              );
+          setInitialStock((prev) =>
+            prev.warehouseId
+              ? prev
+              : { ...prev, warehouseId: visible[0]?.id || data[0]?.id || "" },
+          );
+        }
+      } catch (err) {
+        console.error("Failed to load warehouses:", err);
+        if (!cancelled) setWarehouses([]);
+      } finally {
+        if (!cancelled) setWarehousesLoading(false);
+      }
+    };
+    void fetchWarehouses();
+    return () => {
+      cancelled = true;
+    };
+  }, [isScopedUser, scopedWarehouseIdSet]);
+
+  const handleInitialStockChange = (
+    field: keyof typeof initialStock,
+    value: string,
+  ) => {
+    setInitialStock((prev) => ({ ...prev, [field]: value }));
+  };
 
   // Fetch categories from backend
   useEffect(() => {
@@ -216,7 +324,30 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
         throw new Error("Please select a valid category");
       }
 
-      const productData = {
+      // Validate initial stock if opted in
+      if (allocateInitialStock) {
+        if (!initialStock.warehouseId) {
+          throw new Error("Select a warehouse for the initial stock allocation");
+        }
+        if (!initialStock.sku.trim()) {
+          throw new Error("SKU is required for the initial stock allocation");
+        }
+        const qty = parseInt(initialStock.quantity, 10);
+        if (!Number.isFinite(qty) || qty < 0) {
+          throw new Error("Initial quantity must be 0 or greater");
+        }
+        const cost = parseFloat(initialStock.unitCost);
+        if (!Number.isFinite(cost) || cost < 0) {
+          throw new Error("Unit cost must be 0 or greater");
+        }
+        const reorder = parseInt(initialStock.reorderPoint || "0", 10) || 0;
+        const maxS = parseInt(initialStock.maxStock || "0", 10) || 0;
+        if (reorder > maxS) {
+          throw new Error("Reorder point cannot exceed max stock");
+        }
+      }
+
+      const productData: Record<string, unknown> = {
         name: formData.name,
         description: formData.description,
         base_price: parseFloat(formData.base_price),
@@ -231,6 +362,18 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
           ? { stock_quantity: parseInt(formData.stock_quantity, 10) }
           : {}),
       };
+
+      if (allocateInitialStock) {
+        productData.initial_inventory = {
+          warehouse: initialStock.warehouseId,
+          sku: initialStock.sku.trim(),
+          quantity: parseInt(initialStock.quantity, 10) || 0,
+          unit_cost: parseFloat(initialStock.unitCost) || 0,
+          reorder_point: parseInt(initialStock.reorderPoint || "10", 10) || 10,
+          max_stock: parseInt(initialStock.maxStock || "100", 10) || 100,
+          supplier: initialStock.supplier.trim(),
+        };
+      }
 
       console.log("Creating product with data:", productData);
       const productResponse = await api.post("/products/", productData, {
@@ -248,7 +391,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
       } else {
         // Navigate back to products page if no callback
         setTimeout(() => {
-          navigate("/admin/products");
+          navigateToProductsOrOrigin();
         }, 500);
       }
       setFormData({
@@ -263,6 +406,15 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
         maximum_quantity: "100",
       });
       setImageUrls([""]);
+      setInitialStock({
+        warehouseId: warehouses[0]?.id || "",
+        sku: "",
+        quantity: "",
+        unitCost: "",
+        reorderPoint: "10",
+        maxStock: "100",
+        supplier: "",
+      });
     } catch (err: unknown) {
       console.error("Error creating product:", err);
       let errorMessage = "Failed to create product";
@@ -319,8 +471,10 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
           </p>
         </div>
         <div className="flex gap-3">
-          <Button variant="outline" onClick={() => navigate("/admin/products")}>
-            View all products
+          <Button variant="outline" onClick={navigateToProductsOrOrigin}>
+            {launchedFromWarehouseInventory
+              ? "Back to warehouse inventory"
+              : "View all products"}
           </Button>
         </div>
       </div>
@@ -513,6 +667,161 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
         </section>
 
           <section className="rounded-xl border border-border/60 bg-card shadow-sm">
+            <div className="border-b border-border/60 px-6 py-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex items-start gap-3">
+                <div className="size-10 shrink-0 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
+                  <WarehouseIcon className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-semibold">Initial Stock</h2>
+                  <p className="text-sm text-muted-foreground">
+                    Where and how much of this product exists at launch. Required for the product to appear in any warehouse inventory.
+                  </p>
+                </div>
+              </div>
+              <label className="inline-flex items-center gap-2 text-sm whitespace-nowrap">
+                <input
+                  type="checkbox"
+                  checked={allocateInitialStock}
+                  onChange={(e) => setAllocateInitialStock(e.target.checked)}
+                  className="h-4 w-4 rounded border-input text-primary focus:ring-primary"
+                />
+                <span className="font-medium text-foreground">Allocate now</span>
+              </label>
+            </div>
+            {allocateInitialStock ? (
+              <div className="grid gap-6 px-6 py-6 md:grid-cols-2">
+                <div className="space-y-2 md:col-span-2">
+                  <label className="text-sm font-medium text-foreground">
+                    Warehouse *
+                  </label>
+                  {warehousesLoading ? (
+                    <div className="text-sm text-muted-foreground px-3 py-2 rounded-md border border-input bg-background">
+                      Loading warehouses...
+                    </div>
+                  ) : visibleWarehouses.length === 0 ? (
+                    <div className="text-sm text-destructive px-3 py-2 rounded-md border border-destructive bg-destructive/10">
+                      No warehouses available. Create a warehouse first or contact a super-admin to assign warehouses to your account.
+                    </div>
+                  ) : (
+                    <select
+                      required={allocateInitialStock}
+                      disabled={isManagerSingleWarehouse}
+                      aria-label="Initial stock warehouse"
+                      className="w-full h-10 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                      value={initialStock.warehouseId}
+                      onChange={(e) =>
+                        handleInitialStockChange("warehouseId", e.target.value)
+                      }
+                    >
+                      <option value="">Select warehouse</option>
+                      {visibleWarehouses.map((wh) => (
+                        <option key={wh.id} value={wh.id}>
+                          {wh.name}
+                          {wh.location?.city ? ` • ${wh.location.city}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-foreground">
+                    SKU *
+                  </label>
+                  <Input
+                    required={allocateInitialStock}
+                    value={initialStock.sku}
+                    onChange={(e) =>
+                      handleInitialStockChange("sku", e.target.value)
+                    }
+                    placeholder="E.g. HOODIE-BLU-M"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-foreground">
+                    Supplier
+                  </label>
+                  <Input
+                    value={initialStock.supplier}
+                    onChange={(e) =>
+                      handleInitialStockChange("supplier", e.target.value)
+                    }
+                    placeholder="Supplier name (optional)"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-foreground">
+                    Initial Quantity *
+                  </label>
+                  <Input
+                    type="number"
+                    required={allocateInitialStock}
+                    min="0"
+                    value={initialStock.quantity}
+                    onChange={(e) =>
+                      handleInitialStockChange("quantity", e.target.value)
+                    }
+                    placeholder="0"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-foreground">
+                    Unit Cost *
+                  </label>
+                  <Input
+                    type="number"
+                    required={allocateInitialStock}
+                    min="0"
+                    step="0.01"
+                    value={initialStock.unitCost}
+                    onChange={(e) =>
+                      handleInitialStockChange("unitCost", e.target.value)
+                    }
+                    placeholder="0.00"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Cost per unit paid to the supplier (for margin tracking).
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-foreground">
+                    Reorder Point
+                  </label>
+                  <Input
+                    type="number"
+                    min="0"
+                    value={initialStock.reorderPoint}
+                    onChange={(e) =>
+                      handleInitialStockChange("reorderPoint", e.target.value)
+                    }
+                    placeholder="10"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-foreground">
+                    Max Stock
+                  </label>
+                  <Input
+                    type="number"
+                    min="0"
+                    value={initialStock.maxStock}
+                    onChange={(e) =>
+                      handleInitialStockChange("maxStock", e.target.value)
+                    }
+                    placeholder="100"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="px-6 py-6 text-sm text-muted-foreground">
+                You can allocate stock later from the warehouse inventory page. The
+                product will be created without any stock and will not appear in
+                warehouse listings until inventory is added.
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-xl border border-border/60 bg-card shadow-sm">
           <div className="border-b border-border/60 px-6 py-4">
             <h2 className="text-lg font-semibold">Images</h2>
             <p className="text-sm text-muted-foreground">
@@ -592,7 +901,7 @@ const AddProductForm = ({ onProductAdded }: AddProductFormProps) => {
             <Button
               type="button"
               variant="outline"
-              onClick={() => navigate("/admin/products")}
+              onClick={navigateToProductsOrOrigin}
             >
               Cancel
             </Button>

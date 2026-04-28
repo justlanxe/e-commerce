@@ -208,13 +208,7 @@ const Home: React.FC = () => {
           ).slice(0, 4);
 
     if (source.length === 0) {
-      return [
-        {
-          link: "/category/all",
-          text: "All Products",
-          image: getCategoryImage("chopping-boards", "hero"),
-        },
-      ];
+      return [];
     }
 
     return source.map((category) => ({
@@ -228,6 +222,8 @@ const Home: React.FC = () => {
     customizableCategories,
     orderedCategories,
   ]);
+
+  const heroMenuReady = menuItems.length > 0;
 
   const testimonialItems = useMemo(() => {
     if (testimonialReviews.length === 0) {
@@ -1043,20 +1039,31 @@ const Home: React.FC = () => {
                 </div>
               </div>
             </div>
-            <div className="relative h-96 lg:h-[550px] rounded-3xl overflow-hidden animate-slideInRight shadow-2xl">
-              <FlowingMenu
-                items={menuItems}
-                speed={15}
-                textColor="hsl(var(--primary))"
-                bgColor={
-                  isDarkMode
-                    ? "hsl(222.2 84% 4.9%)"
-                    : "hsl(var(--primary-foreground))"
-                }
-                marqueeBgColor="hsl(var(--primary))"
-                marqueeTextColor="hsl(var(--primary-foreground))"
-                borderColor="hsl(222.2 84% 15%)"
-              />
+            <div className="relative h-96 lg:h-[550px] rounded-3xl overflow-hidden animate-slideInRight shadow-2xl border border-border/60 bg-card/60">
+              {heroMenuReady ? (
+                <FlowingMenu
+                  items={menuItems}
+                  speed={15}
+                  textColor="hsl(var(--primary))"
+                  bgColor={
+                    isDarkMode
+                      ? "hsl(222.2 84% 4.9%)"
+                      : "hsl(var(--primary-foreground))"
+                  }
+                  marqueeBgColor="hsl(var(--primary))"
+                  marqueeTextColor="hsl(var(--primary-foreground))"
+                  borderColor="hsl(222.2 84% 15%)"
+                />
+              ) : (
+                <div className="h-full w-full flex flex-col items-center justify-center gap-4 text-center px-8">
+                  <div className="h-4 w-40 rounded-full bg-primary/15 animate-pulse" />
+                  <div className="h-4 w-56 rounded-full bg-primary/10 animate-pulse" />
+                  <div className="h-40 w-40 rounded-2xl bg-primary/10 animate-pulse" />
+                  <p className="text-sm text-muted-foreground">
+                    {loading ? "Loading featured collections..." : "Preparing featured collections..."}
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1075,7 +1082,7 @@ const Home: React.FC = () => {
               }}
             >
               {/* Outer container with fixed width */}
-              <div className="mx-auto w-[1200px] overflow-hidden flex items-center h-[120px] px-4 md:px-10">
+              <div className="mx-auto w-full max-w-[1200px] overflow-hidden flex items-center h-[120px] px-4 md:px-10">
                 <TestimonialLoop
                   testimonials={[
                     ...mockBrands,
