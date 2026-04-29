@@ -3764,7 +3764,7 @@ const Editor: React.FC = () => {
   const [savedDesignSignature, setSavedDesignSignature] = useState<string | null>(null);
   const [savedDesignId, setSavedDesignId] = useState<number | string | null>(designId);
   const [designTemplates, setDesignTemplates] = useState<DesignTemplateResponse[]>([]);
-  const [templateKindFilter, _setTemplateKindFilter] = useState<
+  const [_templateKindFilter, _setTemplateKindFilter] = useState<
     "all" | DesignTemplateKind
   >("all");
   const [_isLoadingTemplates, setIsLoadingTemplates] = useState(false);
@@ -7292,100 +7292,6 @@ const Editor: React.FC = () => {
   useEffect(() => {
     void refreshElementLibrary();
   }, [refreshElementLibrary]);
-
-  const _visibleTemplates = useMemo(() => {
-    return designTemplates.filter((template) => {
-      const matchesProduct = template.product_type === activeTab.productType;
-      const matchesKind =
-        templateKindFilter === "all" || template.template_kind === templateKindFilter;
-      return matchesProduct && matchesKind;
-    });
-  }, [activeTab.productType, designTemplates, templateKindFilter]);
-
-  const _applyTemplate = useCallback(
-    async (template: DesignTemplateResponse) => {
-      let templateToApply: DesignTemplateResponse = template;
-      try {
-        templateToApply = await apiService.designTemplates.get(template.id);
-      } catch (error) {
-        console.warn("Failed to fetch full template payload, using list data:", error);
-      }
-
-      let hydratedTabs: DesignTab[] | null = null;
-
-      if (templateToApply.template_kind === "kst-design") {
-        if (!templateToApply.is_editable) {
-          addToast("This template is not editable.", "info");
-          return;
-        }
-        hydratedTabs = hydrateTabsFromPayload(templateToApply.design_payload);
-      } else {
-        hydratedTabs = hydrateTabsFromPayload(templateToApply.design_payload);
-
-        if (!hydratedTabs) {
-          const templateImage =
-            templateToApply.preview_url || templateToApply.thumbnail_url;
-          if (!templateImage.trim()) {
-            addToast("Template image is missing.", "error");
-            return;
-          }
-
-          const baseTab = createNewTab("Design 1", templateToApply.product_type);
-          hydratedTabs = [
-            {
-              ...baseTab,
-              layers: [
-                {
-                  ...createNewLayer("center"),
-                  hasOwnDesign: true,
-                  designImageSource: "upload",
-                  elementPresetId: null,
-                  designImagePreview: templateImage,
-                },
-              ],
-              activeLayerIndex: 0,
-            },
-          ];
-        }
-      }
-
-      if (!hydratedTabs) {
-        addToast("Template payload is missing or invalid.", "error");
-        return;
-      }
-
-      const targetProductType =
-        hydratedTabs[0]?.productType ?? templateToApply.product_type;
-      const preferredCategorySlug = PRODUCT_TYPE_TO_CATEGORY[targetProductType] || "";
-      const mappedTemplateProduct =
-        availableEditorProducts.find(
-          (item) =>
-            item.productType === targetProductType &&
-            item.categorySlug === preferredCategorySlug,
-        ) ??
-        availableEditorProducts.find(
-          (item) => item.productType === targetProductType,
-        );
-
-      if (mappedTemplateProduct?.productId) {
-        setSelectedEditorProductId(mappedTemplateProduct.productId);
-        setSelectedProductCategory(mappedTemplateProduct.categorySlug);
-      } else {
-        setSelectedEditorProductId(null);
-        setSelectedProductCategory(preferredCategorySlug);
-      }
-
-      setTabs(hydratedTabs);
-      setActiveTabIndex(0);
-      setDesignName(template.name || "");
-      setEditorStage("canvas");
-      setCanvasPlacementSelection(null);
-      setShowCanvasDesignOverlay(true);
-      setSavedDesignSignature(null);
-      addToast(`Template "${templateToApply.name}" loaded.`, "success");
-    },
-    [addToast, availableEditorProducts],
-  );
 
   useEffect(() => {
     const loadDesign = async () => {
