@@ -35,6 +35,13 @@ import type {
 import { apiService } from "../../services/api";
 import { useToast } from "../../context/ToastContext";
 import WarehouseInventoryPanel from "../../components/admin/WarehouseInventoryPanel";
+import {
+  mockInventoryItems,
+  mockProducts,
+  mockTransferOrders,
+  mockWarehouseMovements,
+  mockWarehouses,
+} from "../../data/mockAdminData";
 
 type ModalType = "warehouse" | "inventory" | null;
 type WarehousePanel =
@@ -545,6 +552,7 @@ export default function AdminWarehouses({
   currentAdminRole,
   assignedWarehouseIds,
 }: AdminWarehousesProps) {
+  const useMockData = import.meta.env.VITE_USE_MOCK_DATA === "true";
   const navigate = useNavigate();
   const location = useLocation();
   const { addToast } = useToast();
@@ -664,6 +672,19 @@ export default function AdminWarehouses({
     setIsLoading(true);
     setError(null);
     try {
+      if (useMockData) {
+        const orderedWarehouses = sortWarehousesForFlow(mockWarehouses);
+        setWarehouses(orderedWarehouses);
+        setInventoryItems(mockInventoryItems);
+        setProducts(mockProducts);
+        const currentWarehouseContext =
+          selectedWarehouseIdProp ?? selectedWarehouseId;
+        if (orderedWarehouses.length > 0 && !currentWarehouseContext) {
+          setWarehouseContext(orderedWarehouses[0].id);
+        }
+        return;
+      }
+
       const [warehouseData, inventoryData, productData] = await Promise.all([
         apiService.admin.warehouses.getAll(),
         apiService.admin.inventory.getAll(),
@@ -803,6 +824,15 @@ export default function AdminWarehouses({
 
   const loadWarehouseMovements = async (warehouseId: string) => {
     try {
+      if (useMockData) {
+        setMovements(
+          mockWarehouseMovements.filter(
+            (movement) => String(movement.warehouse) === String(warehouseId),
+          ),
+        );
+        return;
+      }
+
       const data = await apiService.admin.inventory.getMovements({
         warehouse: warehouseId,
       });
@@ -816,6 +846,11 @@ export default function AdminWarehouses({
   const loadTransferOrders = async () => {
     setIsTransferLoading(true);
     try {
+      if (useMockData) {
+        setTransferOrders(mockTransferOrders);
+        return;
+      }
+
       const data = await apiService.admin.productMovements.getAll();
       setTransferOrders(data);
     } catch (transferLoadError) {
