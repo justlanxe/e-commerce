@@ -5,6 +5,7 @@ This middleware verifies Firebase ID tokens and attaches the Firebase user
 information to the request object.
 """
 from django.http import JsonResponse
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import IntegrityError
 from rest_framework.authentication import BaseAuthentication
@@ -92,18 +93,26 @@ class FirebaseAuthentication(BaseAuthentication):
             
         except firebase_auth.InvalidIdTokenError as e:
             print(f"[FirebaseAuth] Invalid token: {str(e)}")
-            raise AuthenticationFailed('Invalid authentication token.')
+            if getattr(settings, "FIREBASE_STRICT_AUTH", False):
+                raise AuthenticationFailed("Invalid authentication token.")
+            return None
         except firebase_auth.ExpiredIdTokenError as e:
             print(f"[FirebaseAuth] Expired token: {str(e)}")
-            raise AuthenticationFailed('Authentication token has expired.')
+            if getattr(settings, "FIREBASE_STRICT_AUTH", False):
+                raise AuthenticationFailed("Authentication token has expired.")
+            return None
         except firebase_auth.RevokedIdTokenError as e:
             print(f"[FirebaseAuth] Revoked token: {str(e)}")
-            raise AuthenticationFailed('Authentication token has been revoked.')
+            if getattr(settings, "FIREBASE_STRICT_AUTH", False):
+                raise AuthenticationFailed("Authentication token has been revoked.")
+            return None
         except Exception as e:
             print(f"[FirebaseAuth] Authentication error: {type(e).__name__}: {str(e)}")
             import traceback
             traceback.print_exc()
-            raise AuthenticationFailed(f'Authentication failed: {str(e)}')
+            if getattr(settings, "FIREBASE_STRICT_AUTH", False):
+                raise AuthenticationFailed(f"Authentication failed: {str(e)}")
+            return None
     
     def get_or_create_user(self, decoded_token):
         """

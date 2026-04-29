@@ -47,7 +47,7 @@ const menuGroups = [
     items: [
       { id: "products", label: "Products", icon: Package },
       { id: "categories", label: "Categories", icon: FolderOpen },
-      { id: "designs", label: "Designs", icon: Palette },
+      { id: "designs", label: "Design Elements", icon: Palette },
       { id: "warehouses", label: "Warehouses", icon: Warehouse },
     ],
   },

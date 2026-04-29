@@ -568,9 +568,10 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
   }, [cartOpen]);
 
   return (
-    <header
-      className={`sticky top-0 z-50 bg-background/80 backdrop-blur-md border-b transition-all duration-300 ${scrolled ? "border-border/60 shadow-sm" : "border-transparent"}`}
-    >
+    <>
+      <header
+        className={`fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-md border-b transition-all duration-300 ${scrolled ? "border-border/60 shadow-sm" : "border-transparent"}`}
+      >
       <div className="px-4 md:px-10 py-3 flex items-center justify-between max-w-7xl mx-auto w-full">
         <div className="flex items-center gap-8">
           {/* Logo */}
@@ -1371,6 +1372,8 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
         </div>
       )}
     </header>
+    <div className="h-[72px] md:h-[80px]" aria-hidden="true" />
+    </>
   );
 };
 
