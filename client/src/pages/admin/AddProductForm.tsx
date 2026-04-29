@@ -570,7 +570,7 @@ const AddProductForm = ({
             </div>
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">
-                Base Price *
+                Selling Price *
               </label>
               <Input
                 type="number"
