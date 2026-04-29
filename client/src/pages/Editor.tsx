@@ -51,6 +51,7 @@ import { useAuth } from "../context/AuthContext";
 import { apiService } from "../services/api";
 import type {
   CustomizableProductOption,
+  DesignElementResponse,
   DesignTemplateKind,
   DesignTemplateResponse,
 } from "../services/api";
@@ -3767,6 +3768,8 @@ const Editor: React.FC = () => {
     "all" | DesignTemplateKind
   >("all");
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
+  const [designElements, setDesignElements] = useState<DesignElementResponse[]>([]);
+  const [, setIsLoadingElements] = useState(false);
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
 
   useEffect(() => {
@@ -4858,9 +4861,28 @@ const Editor: React.FC = () => {
     [usedFontsByPlacement],
   );
 
+  const remoteElementPresets = useMemo(
+    () =>
+      designElements.map((element) => ({
+        id: `element-${element.id}`,
+        label: element.name,
+        category: element.category,
+        iconifyIcon: element.iconify_icon,
+      })),
+    [designElements],
+  );
+
+  const combinedElementPresets = useMemo(
+    () => [...ELEMENT_PRESETS, ...remoteElementPresets],
+    [remoteElementPresets],
+  );
+
   const filteredElementPresets = useMemo(
-    () => ELEMENT_PRESETS.filter((item) => item.category === selectedElementCategory),
-    [selectedElementCategory],
+    () =>
+      combinedElementPresets.filter(
+        (item) => item.category === selectedElementCategory,
+      ),
+    [combinedElementPresets, selectedElementCategory],
   );
 
   const filteredCanvasElementPresets = useMemo(() => {
@@ -7246,9 +7268,29 @@ const Editor: React.FC = () => {
     }
   }, [addToast, user?.isAdmin]);
 
+  const refreshElementLibrary = useCallback(async () => {
+    setIsLoadingElements(true);
+    try {
+      const elements = await apiService.designElements.list({
+        page_size: 200,
+        include_inactive: user?.isAdmin ? 1 : undefined,
+      });
+      setDesignElements(elements);
+    } catch (error) {
+      console.error("Failed to load design elements:", error);
+      addToast("Could not load element library.", "warning");
+    } finally {
+      setIsLoadingElements(false);
+    }
+  }, [addToast, user?.isAdmin]);
+
   useEffect(() => {
     void refreshTemplateLibrary();
   }, [refreshTemplateLibrary]);
+
+  useEffect(() => {
+    void refreshElementLibrary();
+  }, [refreshElementLibrary]);
 
   const visibleTemplates = useMemo(() => {
     return designTemplates.filter((template) => {

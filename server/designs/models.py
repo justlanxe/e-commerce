@@ -14,6 +14,12 @@ TEMPLATE_KIND_CHOICES = [
 	('kst-pre-design', 'KST Pre-Design'),
 ]
 
+ELEMENT_CATEGORY_CHOICES = [
+	('icons', 'Icons'),
+	('badges', 'Geo Badges'),
+	('graphics', 'Graphics'),
+]
+
 
 class SavedDesign(models.Model):
 	"""Model for user-created and saved designs"""
@@ -207,4 +213,72 @@ class DesignTemplate(models.Model):
 				counter += 1
 
 		self.is_editable = self.template_kind == 'kst-design'
+		super().save(*args, **kwargs)
+
+
+class DesignElement(models.Model):
+	"""Admin-managed element library for the Design Your Own editor."""
+
+	name = models.CharField(
+		max_length=255,
+		help_text='Element display name'
+	)
+
+	slug = models.SlugField(
+		max_length=255,
+		blank=True,
+		help_text='Auto-generated slug from element name'
+	)
+
+	category = models.CharField(
+		max_length=32,
+		choices=ELEMENT_CATEGORY_CHOICES,
+		default='icons',
+		help_text='Editor element grouping'
+	)
+
+	iconify_icon = models.CharField(
+		max_length=120,
+		help_text='Iconify icon name (e.g., mdi:heart)'
+	)
+
+	is_active = models.BooleanField(
+		default=True,
+		help_text='Inactive elements are hidden from the editor'
+	)
+
+	created_by = models.ForeignKey(
+		User,
+		on_delete=models.SET_NULL,
+		related_name='created_design_elements',
+		null=True,
+		blank=True,
+		help_text='Admin who created this element'
+	)
+
+	created_at = models.DateTimeField(auto_now_add=True)
+	updated_at = models.DateTimeField(auto_now=True)
+
+	class Meta:
+		ordering = ['-updated_at']
+		indexes = [
+			models.Index(fields=['is_active']),
+			models.Index(fields=['category', 'is_active']),
+			models.Index(fields=['slug']),
+		]
+		verbose_name = 'Design Element'
+		verbose_name_plural = 'Design Elements'
+
+	def __str__(self):
+		return f"{self.name} ({self.get_category_display()})"
+
+	def save(self, *args, **kwargs):
+		if not self.slug:
+			base_slug = slugify(self.name)[:220] or 'element'
+			self.slug = base_slug
+			counter = 1
+			while DesignElement.objects.filter(slug=self.slug).exclude(pk=self.pk).exists():
+				suffix = f'-{counter}'
+				self.slug = f"{base_slug[: max(1, 255 - len(suffix))]}{suffix}"
+				counter += 1
 		super().save(*args, **kwargs)

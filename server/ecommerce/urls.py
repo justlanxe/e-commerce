@@ -23,7 +23,7 @@ from products.views import (
 )
 from orders.views import CartViewSet, OrderViewSet, ActivityViewSet
 from reviews.views import ReviewViewSet
-from designs.views import SavedDesignViewSet, DesignTemplateViewSet
+from designs.views import SavedDesignViewSet, DesignTemplateViewSet, DesignElementViewSet
 
 # Create router and register viewsets
 router = DefaultRouter()
@@ -37,6 +37,7 @@ router.register(r'addresses', UserAddressViewSet, basename='address')
 router.register(r'reviews', ReviewViewSet, basename='review')
 router.register(r'designs', SavedDesignViewSet, basename='design')
 router.register(r'design-templates', DesignTemplateViewSet, basename='design-template')
+router.register(r'design-elements', DesignElementViewSet, basename='design-element')
 router.register(r'activities', ActivityViewSet, basename='activity')
 router.register(r'warehouses', WarehouseViewSet, basename='warehouse')
 router.register(r'warehouse-inventory', WarehouseInventoryViewSet, basename='warehouse-inventory')

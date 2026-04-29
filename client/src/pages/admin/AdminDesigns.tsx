@@ -1,95 +1,97 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Eye, Plus, RefreshCw, ToggleLeft, ToggleRight, Trash2 } from "lucide-react";
-import { AddTemplateModal } from "../../components/admin/AddTemplateModal";
+import { Plus, RefreshCw, ToggleLeft, ToggleRight, Trash2 } from "lucide-react";
+import { AddElementModal } from "../../components/admin/AddElementModal";
 import { apiService } from "../../services/api";
-import type { DesignTemplateKind, DesignTemplateResponse } from "../../services/api";
+import type { DesignElementCategory, DesignElementResponse } from "../../services/api";
 
 export function AdminDesigns() {
-  const [templates, setTemplates] = useState<DesignTemplateResponse[]>([]);
+  const [elements, setElements] = useState<DesignElementResponse[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
-  const [kindFilter, setKindFilter] = useState<"all" | DesignTemplateKind>("all");
+  const [categoryFilter, setCategoryFilter] = useState<"all" | DesignElementCategory>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
 
-  const fetchTemplates = useCallback(async () => {
+  const fetchElements = useCallback(async () => {
     setIsLoading(true);
     try {
-      const response = await apiService.designTemplates.list({
+      const response = await apiService.designElements.list({
         page_size: 200,
         include_inactive: 1,
       });
-      setTemplates(response);
+      setElements(response);
     } catch (error) {
-      console.error("Failed to load design templates:", error);
-      setTemplates([]);
+      console.error("Failed to load design elements:", error);
+      setElements([]);
     } finally {
       setIsLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void fetchTemplates();
-  }, [fetchTemplates]);
+    void fetchElements();
+  }, [fetchElements]);
 
-  const filteredTemplates = useMemo(() => {
-    return templates.filter((template) => {
-      const normalizedName = template.name.toLowerCase();
-      const normalizedDescription = (template.description || "").toLowerCase();
+  const filteredElements = useMemo(() => {
+    return elements.filter((element) => {
+      const normalizedName = element.name.toLowerCase();
       const query = searchTerm.trim().toLowerCase();
-      const matchesQuery =
-        query.length === 0 ||
-        normalizedName.includes(query) ||
-        normalizedDescription.includes(query);
-      const matchesKind = kindFilter === "all" || template.template_kind === kindFilter;
+      const matchesQuery = query.length === 0 || normalizedName.includes(query);
+      const matchesCategory =
+        categoryFilter === "all" || element.category === categoryFilter;
       const matchesStatus =
         statusFilter === "all" ||
-        (statusFilter === "active" ? template.is_active : !template.is_active);
+        (statusFilter === "active" ? element.is_active : !element.is_active);
 
-      return matchesQuery && matchesKind && matchesStatus;
+      return matchesQuery && matchesCategory && matchesStatus;
     });
-  }, [kindFilter, searchTerm, statusFilter, templates]);
+  }, [categoryFilter, elements, searchTerm, statusFilter]);
 
-  const handleToggleStatus = async (template: DesignTemplateResponse) => {
+  const handleToggleStatus = async (element: DesignElementResponse) => {
     try {
-      const updated = await apiService.designTemplates.update(template.id, {
-        is_active: !template.is_active,
+      const updated = await apiService.designElements.update(element.id, {
+        is_active: !element.is_active,
       });
-      setTemplates((prev) =>
-        prev.map((entry) => (entry.id === template.id ? updated : entry)),
+      setElements((prev) =>
+        prev.map((entry) => (entry.id === element.id ? updated : entry)),
       );
     } catch (error) {
-      console.error("Failed to update template status:", error);
+      console.error("Failed to update element status:", error);
     }
   };
 
-  const handleDeleteTemplate = async (template: DesignTemplateResponse) => {
+  const handleDeleteElement = async (element: DesignElementResponse) => {
     const confirmed = window.confirm(
-      `Delete "${template.name}"? This cannot be undone.`,
+      `Delete "${element.name}"? This cannot be undone.`,
     );
     if (!confirmed) return;
 
     try {
-      await apiService.designTemplates.delete(template.id);
-      setTemplates((prev) => prev.filter((entry) => entry.id !== template.id));
+      await apiService.designElements.delete(element.id);
+      setElements((prev) => prev.filter((entry) => entry.id !== element.id));
     } catch (error) {
-      console.error("Failed to delete template:", error);
+      console.error("Failed to delete element:", error);
     }
+  };
+
+  const buildIconifySvgUrl = (iconifyIcon: string, colorHex: string): string => {
+    const normalized = iconifyIcon.replace(":", "/");
+    return `https://api.iconify.design/${normalized}.svg?width=512&height=512&color=${encodeURIComponent(colorHex)}`;
   };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-foreground">Design Templates</h1>
+          <h1 className="text-3xl font-bold text-foreground">Design Elements</h1>
           <p className="text-muted-foreground">
-            Manage templates shown in Design Your Own.
+            Manage elements shown in the Design Your Own editor.
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => void fetchTemplates()}
+            onClick={() => void fetchElements()}
             className="inline-flex items-center justify-center gap-2 rounded-lg border border-input px-4 py-2 text-sm font-medium text-foreground transition hover:bg-muted"
           >
             <RefreshCw className="h-4 w-4" />
@@ -101,7 +103,7 @@ export function AdminDesigns() {
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
           >
             <Plus className="h-4 w-4" />
-            Add Template
+            Add Element
           </button>
         </div>
       </div>
@@ -111,19 +113,20 @@ export function AdminDesigns() {
           type="text"
           value={searchTerm}
           onChange={(event) => setSearchTerm(event.target.value)}
-          placeholder="Search template name..."
+          placeholder="Search element name..."
           className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
         />
         <select
-          value={kindFilter}
+          value={categoryFilter}
           onChange={(event) =>
-            setKindFilter(event.target.value as "all" | DesignTemplateKind)
+            setCategoryFilter(event.target.value as "all" | DesignElementCategory)
           }
           className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
         >
-          <option value="all">All Types</option>
-          <option value="kst-design">KST Design</option>
-          <option value="kst-pre-design">KST Pre-Design</option>
+          <option value="all">All Categories</option>
+          <option value="icons">Icons</option>
+          <option value="badges">Geo Badges</option>
+          <option value="graphics">Graphics</option>
         </select>
         <select
           value={statusFilter}
@@ -140,17 +143,14 @@ export function AdminDesigns() {
 
       <div className="overflow-hidden rounded-xl border border-border">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px]">
+          <table className="w-full min-w-[780px]">
             <thead className="border-b border-border bg-muted/30">
               <tr>
                 <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">
-                  Template
+                  Element
                 </th>
                 <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">
-                  Type
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">
-                  Product
+                  Category
                 </th>
                 <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">
                   Status
@@ -166,98 +166,82 @@ export function AdminDesigns() {
             <tbody className="divide-y divide-border">
               {isLoading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-sm text-muted-foreground">
-                    Loading templates...
+                  <td colSpan={5} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                    Loading elements...
                   </td>
                 </tr>
-              ) : filteredTemplates.length === 0 ? (
+              ) : filteredElements.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-sm text-muted-foreground">
-                    No templates found.
+                  <td colSpan={5} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                    No elements found.
                   </td>
                 </tr>
               ) : (
-                filteredTemplates.map((template) => {
-                  const preview = template.thumbnail_url || template.preview_url;
+                filteredElements.map((element) => {
+                  const previewUrl = buildIconifySvgUrl(element.iconify_icon, "#d4d4d8");
 
                   return (
-                    <tr key={template.id} className="hover:bg-muted/20">
+                    <tr key={element.id} className="hover:bg-muted/20">
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
-                          <div className="h-12 w-12 overflow-hidden rounded-md border border-border bg-muted/30">
-                            {preview ? (
-                              <img
-                                src={preview}
-                                alt={template.name}
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              <div className="flex h-full w-full items-center justify-center text-[10px] text-muted-foreground">
-                                No image
-                              </div>
-                            )}
+                          <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-md border border-border bg-muted/30">
+                            <img
+                              src={previewUrl}
+                              alt={element.name}
+                              className="h-8 w-8 object-contain"
+                            />
                           </div>
                           <div>
                             <p className="text-sm font-semibold text-foreground">
-                              {template.name}
+                              {element.name}
                             </p>
                             <p className="text-xs text-muted-foreground">
-                              {template.description || "No description"}
+                              {element.iconify_icon}
                             </p>
                           </div>
                         </div>
                       </td>
                       <td className="px-4 py-3">
                         <span className="rounded-full bg-zinc-100 px-2 py-1 text-xs font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
-                          {template.template_kind === "kst-design"
-                            ? "KST Design"
-                            : "KST Pre-Design"}
+                          {element.category === "icons"
+                            ? "Icons"
+                            : element.category === "badges"
+                              ? "Geo Badges"
+                              : "Graphics"}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-sm text-foreground">{template.product_type}</td>
                       <td className="px-4 py-3">
                         <span
                           className={[
                             "rounded-full px-2 py-1 text-xs font-semibold",
-                            template.is_active
+                            element.is_active
                               ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300"
                               : "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300",
                           ].join(" ")}
                         >
-                          {template.is_active ? "Active" : "Inactive"}
+                          {element.is_active ? "Active" : "Inactive"}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-sm text-muted-foreground">
-                        {new Date(template.updated_at).toLocaleString()}
+                        {new Date(element.updated_at).toLocaleString()}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
-                          {preview ? (
-                            <a
-                              href={preview}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 rounded-md border border-input px-2 py-1 text-xs transition hover:bg-muted"
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                              View
-                            </a>
-                          ) : null}
                           <button
                             type="button"
-                            onClick={() => void handleToggleStatus(template)}
+                            onClick={() => void handleToggleStatus(element)}
                             className="inline-flex items-center gap-1 rounded-md border border-input px-2 py-1 text-xs transition hover:bg-muted"
                           >
-                            {template.is_active ? (
+                            {element.is_active ? (
                               <ToggleRight className="h-3.5 w-3.5 text-green-600" />
                             ) : (
                               <ToggleLeft className="h-3.5 w-3.5 text-amber-600" />
                             )}
-                            {template.is_active ? "Deactivate" : "Activate"}
+                            {element.is_active ? "Deactivate" : "Activate"}
                           </button>
                           <button
                             type="button"
-                            onClick={() => void handleDeleteTemplate(template)}
+                            onClick={() => void handleDeleteElement(element)}
                             className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2 py-1 text-xs text-red-700 transition hover:bg-red-50 dark:border-red-900/40 dark:text-red-300 dark:hover:bg-red-900/20"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -274,11 +258,11 @@ export function AdminDesigns() {
         </div>
       </div>
 
-      <AddTemplateModal
+      <AddElementModal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
-        onTemplateSaved={() => {
-          void fetchTemplates();
+        onElementSaved={() => {
+          void fetchElements();
         }}
       />
     </div>

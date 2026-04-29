@@ -743,6 +743,8 @@ export interface ReviewUpdateInput {
 
 export type DesignTemplateKind = "kst-design" | "kst-pre-design";
 
+export type DesignElementCategory = "icons" | "badges" | "graphics";
+
 export interface DesignTemplateResponse {
   id: number;
   name: string;
@@ -769,6 +771,26 @@ export interface DesignTemplateCreateInput {
   design_payload?: Record<string, unknown>;
   preview_url?: string;
   thumbnail_url?: string;
+  is_active?: boolean;
+}
+
+export interface DesignElementResponse {
+  id: number;
+  name: string;
+  slug: string;
+  category: DesignElementCategory;
+  iconify_icon: string;
+  is_active: boolean;
+  created_by?: number | null;
+  created_by_username?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DesignElementCreateInput {
+  name: string;
+  category: DesignElementCategory;
+  iconify_icon: string;
   is_active?: boolean;
 }
 
@@ -2415,6 +2437,49 @@ export const apiService = {
 
     delete: async (id: number | string): Promise<void> => {
       await api.delete(`/design-templates/${id}/`);
+    },
+  },
+
+  // Public elements API + admin element management
+  designElements: {
+    list: async (params?: {
+      page?: number;
+      page_size?: number;
+      category?: DesignElementCategory;
+      include_inactive?: 0 | 1;
+    }): Promise<DesignElementResponse[]> => {
+      const response = await api.get("/design-elements/", { params });
+      const data = response.data;
+
+      if (Array.isArray(data?.results)) {
+        return data.results;
+      }
+
+      return Array.isArray(data) ? data : [];
+    },
+
+    get: async (id: number | string): Promise<DesignElementResponse> => {
+      const response = await api.get(`/design-elements/${id}/`);
+      return response.data;
+    },
+
+    create: async (
+      payload: DesignElementCreateInput,
+    ): Promise<DesignElementResponse> => {
+      const response = await api.post("/design-elements/", payload);
+      return response.data;
+    },
+
+    update: async (
+      id: number | string,
+      payload: Partial<DesignElementCreateInput>,
+    ): Promise<DesignElementResponse> => {
+      const response = await api.patch(`/design-elements/${id}/`, payload);
+      return response.data;
+    },
+
+    delete: async (id: number | string): Promise<void> => {
+      await api.delete(`/design-elements/${id}/`);
     },
   },
 };
