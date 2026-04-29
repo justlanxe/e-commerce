@@ -4868,6 +4868,7 @@ const Editor: React.FC = () => {
         label: element.name,
         category: element.category,
         iconifyIcon: element.iconify_icon,
+        value: element.name,
       })),
     [designElements],
   );
@@ -7384,136 +7385,6 @@ const Editor: React.FC = () => {
       addToast(`Template "${templateToApply.name}" loaded.`, "success");
     },
     [addToast, availableEditorProducts],
-  );
-
-  const renderTemplatesPanel = useCallback(
-    (compact: boolean) => (
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {[
-            { id: "all", label: "All" },
-            { id: "kst-design", label: "KST Design" },
-            { id: "kst-pre-design", label: "KST Pre-Design" },
-          ].map((filter) => (
-            <button
-              key={filter.id}
-              type="button"
-              onClick={() =>
-                setTemplateKindFilter(filter.id as "all" | DesignTemplateKind)
-              }
-              className={[
-                "rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
-                templateKindFilter === filter.id
-                  ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                  : "border-border text-muted-foreground hover:text-foreground",
-              ].join(" ")}
-            >
-              {filter.label}
-            </button>
-          ))}
-        </div>
-
-        {isLoadingTemplates ? (
-          <div className="rounded-xl border border-dashed border-border bg-background/70 px-4 py-5 text-xs text-muted-foreground">
-            Loading templates...
-          </div>
-        ) : visibleTemplates.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-border bg-background/70 px-4 py-5 text-xs text-muted-foreground">
-            No templates found for this product and filter.
-          </div>
-        ) : (
-          <div className={compact ? "space-y-2" : "space-y-2.5"}>
-            {visibleTemplates.map((template) => {
-              const hasPayloadTabs =
-                template.design_payload &&
-                typeof template.design_payload === "object" &&
-                Array.isArray(
-                  (template.design_payload as { tabs?: unknown[] }).tabs,
-                ) &&
-                ((template.design_payload as { tabs?: unknown[] }).tabs?.length ?? 0) > 0;
-              const canUseTemplate =
-                template.template_kind === "kst-design"
-                  ? template.is_editable
-                  : template.is_active &&
-                    (hasPayloadTabs ||
-                      Boolean((template.preview_url || template.thumbnail_url).trim()));
-              const previewSrc = template.thumbnail_url || template.preview_url;
-
-              return (
-                <div
-                  key={template.id}
-                  className="rounded-xl border border-border bg-background/80 p-3"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-border bg-muted/30">
-                      {previewSrc ? (
-                        <img
-                          src={previewSrc}
-                          alt={template.name}
-                          className="h-full w-full object-cover"
-                          loading="lazy"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center text-[10px] text-muted-foreground">
-                          No image
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="truncate text-xs font-semibold text-foreground">
-                          {template.name}
-                        </p>
-                        <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
-                          {template.template_kind === "kst-design"
-                            ? "KST Design"
-                            : "KST Pre-Design"}
-                        </span>
-                        {!template.is_active && user?.isAdmin && (
-                          <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:border-amber-700/60 dark:bg-amber-900/20 dark:text-amber-300">
-                            Admin Only
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
-                        {template.description ||
-                          (canUseTemplate
-                            ? "Editable template from KST Design."
-                            : "Preview-only pre-designed artwork.")}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="mt-3 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => void applyTemplate(template)}
-                      disabled={!canUseTemplate}
-                      className={[
-                        "rounded-md px-3 py-1.5 text-xs font-semibold transition-colors",
-                        canUseTemplate
-                          ? "bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
-                          : "cursor-not-allowed bg-muted text-muted-foreground",
-                      ].join(" ")}
-                    >
-                      {canUseTemplate ? "Use Template" : "Preview Only"}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    ),
-    [
-      applyTemplate,
-      isLoadingTemplates,
-      templateKindFilter,
-      user?.isAdmin,
-      visibleTemplates,
-    ],
   );
 
   useEffect(() => {
