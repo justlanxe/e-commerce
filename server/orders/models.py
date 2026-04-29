@@ -255,6 +255,25 @@ class OrderItem(models.Model):
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
     quantity = models.PositiveIntegerField(default=1)
     line_total = models.DecimalField(max_digits=10, decimal_places=2)
+    cogs_unit_snapshot = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text='Immutable unit cost captured when stock is issued for fulfillment.',
+    )
+    cogs_total_snapshot = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text='Immutable total COGS captured when stock is issued for fulfillment.',
+    )
+    cogs_locked_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text='Timestamp when fulfillment COGS snapshot was locked.',
+    )
     
     class Meta:
         db_table = 'orders_orderitem'

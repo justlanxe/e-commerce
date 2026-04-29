@@ -19,10 +19,11 @@ from products.views import (
     UserAddressViewSet,
     WarehouseViewSet,
     WarehouseInventoryViewSet,
+    WarehouseProductMovementViewSet,
 )
 from orders.views import CartViewSet, OrderViewSet, ActivityViewSet
 from reviews.views import ReviewViewSet
-from designs.views import SavedDesignViewSet
+from designs.views import SavedDesignViewSet, DesignTemplateViewSet, DesignElementViewSet
 
 # Create router and register viewsets
 router = DefaultRouter()
@@ -35,9 +36,12 @@ router.register(r'wishlist', WishlistViewSet, basename='wishlist')
 router.register(r'addresses', UserAddressViewSet, basename='address')
 router.register(r'reviews', ReviewViewSet, basename='review')
 router.register(r'designs', SavedDesignViewSet, basename='design')
+router.register(r'design-templates', DesignTemplateViewSet, basename='design-template')
+router.register(r'design-elements', DesignElementViewSet, basename='design-element')
 router.register(r'activities', ActivityViewSet, basename='activity')
 router.register(r'warehouses', WarehouseViewSet, basename='warehouse')
 router.register(r'warehouse-inventory', WarehouseInventoryViewSet, basename='warehouse-inventory')
+router.register(r'warehouse-product-movements', WarehouseProductMovementViewSet, basename='warehouse-product-movement')
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -62,6 +66,7 @@ urlpatterns = [
     # Admin user management endpoints
     path('api/admin/users/', views.admin_users, name='admin_users'),
     path('api/admin/users/<int:user_id>/', views.admin_user_detail, name='admin_user_detail'),
+    path('api/admin/analytics/sales/', views.admin_sales_analytics, name='admin_sales_analytics'),
     path('api/auth/password-reset/', views.request_password_reset, name='password_reset'),
     path('api/auth/verify-email/', views.send_verification_email, name='send_verification_email'),
     

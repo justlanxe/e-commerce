@@ -5,9 +5,11 @@ This middleware verifies Firebase ID tokens and attaches the Firebase user
 information to the request object.
 """
 from django.http import JsonResponse
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import IntegrityError
 from rest_framework.authentication import BaseAuthentication
+from rest_framework.exceptions import AuthenticationFailed
 from firebase_admin import auth as firebase_auth
 from .firebase import verify_id_token, get_firebase_app
 from users.models import UserProfile
@@ -80,26 +82,36 @@ class FirebaseAuthentication(BaseAuthentication):
             # Verify the Firebase ID token
             decoded_token = verify_id_token(id_token)
             print(f"[FirebaseAuth] Token verified successfully for user: {decoded_token.get('email') or decoded_token.get('uid')}")
-
+            
             # Try to get or create the Django user
             user = self.get_or_create_user(decoded_token)
-
+            
             # Attach the decoded token for additional user info
             request.firebase_user = decoded_token
-
+            
             return (user, decoded_token)
-
+            
         except firebase_auth.InvalidIdTokenError as e:
             print(f"[FirebaseAuth] Invalid token: {str(e)}")
+            if getattr(settings, "FIREBASE_STRICT_AUTH", False):
+                raise AuthenticationFailed("Invalid authentication token.")
             return None
         except firebase_auth.ExpiredIdTokenError as e:
             print(f"[FirebaseAuth] Expired token: {str(e)}")
+            if getattr(settings, "FIREBASE_STRICT_AUTH", False):
+                raise AuthenticationFailed("Authentication token has expired.")
             return None
         except firebase_auth.RevokedIdTokenError as e:
             print(f"[FirebaseAuth] Revoked token: {str(e)}")
+            if getattr(settings, "FIREBASE_STRICT_AUTH", False):
+                raise AuthenticationFailed("Authentication token has been revoked.")
             return None
         except Exception as e:
             print(f"[FirebaseAuth] Authentication error: {type(e).__name__}: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            if getattr(settings, "FIREBASE_STRICT_AUTH", False):
+                raise AuthenticationFailed(f"Authentication failed: {str(e)}")
             return None
     
     def get_or_create_user(self, decoded_token):

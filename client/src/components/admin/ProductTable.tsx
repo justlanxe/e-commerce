@@ -20,6 +20,7 @@ interface ProductTableProps {
   onDelete: (productId: string) => Promise<void>;
   onView: (product: Product) => void;
   onTogglePersonalized: (productId: string, isPersonalized: boolean) => void;
+  canDelete?: boolean;
 }
 
 export function ProductTable({
@@ -28,6 +29,7 @@ export function ProductTable({
   onDelete,
   onView,
   onTogglePersonalized,
+  canDelete = true,
 }: ProductTableProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
@@ -63,6 +65,13 @@ export function ProductTable({
   React.useEffect(() => {
     setCurrentPage(1);
   }, [searchTerm, selectedCategory, selectedStatus]);
+
+  React.useEffect(() => {
+    if (!canDelete) {
+      setDeleteTarget(null);
+      setDeletingId(null);
+    }
+  }, [canDelete]);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -359,18 +368,20 @@ export function ProductTable({
                     >
                       <Edit className="w-4 h-4 text-amber-600 group-hover:text-amber-700" />
                     </button>
-                    <button
-                      onClick={() => {
-                        setDeleteTarget(product);
-                      }}
-                      disabled={deletingId === product.id}
-                      className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all duration-200 hover:scale-105 group disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                      title="Delete product"
-                    >
-                      <Trash2
-                        className={`w-4 h-4 text-red-500 group-hover:text-red-600 ${deletingId === product.id ? "animate-spin" : ""}`}
-                      />
-                    </button>
+                    {canDelete ? (
+                      <button
+                        onClick={() => {
+                          setDeleteTarget(product);
+                        }}
+                        disabled={deletingId === product.id}
+                        className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all duration-200 hover:scale-105 group disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                        title="Delete product"
+                      >
+                        <Trash2
+                          className={`w-4 h-4 text-red-500 group-hover:text-red-600 ${deletingId === product.id ? "animate-spin" : ""}`}
+                        />
+                      </button>
+                    ) : null}
                   </div>
                 </td>
               </tr>
@@ -457,7 +468,7 @@ export function ProductTable({
         </div>
       )}
 
-      {deleteTarget ? (
+      {canDelete && deleteTarget ? (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
           <button
             type="button"

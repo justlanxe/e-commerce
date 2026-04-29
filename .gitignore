@@ -60,6 +60,7 @@ Thumbs.db
 .env
 .env.local
 .env.production
-server/.env
 client/.env
-server/*.json
+client/.env.local
+server/.env
+server/.env.local

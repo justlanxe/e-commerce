@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   X,
   Warehouse as WarehouseIcon,
@@ -25,27 +25,9 @@ export function WarehouseModal({
   warehouse,
   mode,
 }: WarehouseModalProps) {
-  const [formData, setFormData] = useState<WarehouseFormData>({
-    name: "",
-    location: {
-      address: "",
-      city: "",
-      state: "",
-      zipCode: "",
-      country: "United States",
-    },
-    manager: "",
-    phone: "",
-    email: "",
-    capacity: 0,
-    status: "active",
-  });
-
-  const [errors, setErrors] = useState<Record<string, string>>({});
-
-  useEffect(() => {
+  const buildInitialFormData = (): WarehouseFormData => {
     if (warehouse && (mode === "edit" || mode === "view")) {
-      setFormData({
+      return {
         name: warehouse.name,
         location: warehouse.location,
         manager: warehouse.manager,
@@ -53,26 +35,31 @@ export function WarehouseModal({
         email: warehouse.email,
         capacity: warehouse.capacity,
         status: warehouse.status,
-      });
-    } else {
-      setFormData({
-        name: "",
-        location: {
-          address: "",
-          city: "",
-          state: "",
-          zipCode: "",
-          country: "United States",
-        },
-        manager: "",
-        phone: "",
-        email: "",
-        capacity: 0,
-        status: "active",
-      });
+      };
     }
-    setErrors({});
-  }, [warehouse, mode, isOpen]);
+
+    return {
+      name: "",
+      location: {
+        address: "",
+        city: "",
+        state: "",
+        zipCode: "",
+        country: "United States",
+      },
+      manager: "",
+      phone: "",
+      email: "",
+      capacity: 0,
+      status: "active",
+    };
+  };
+
+  const [formData, setFormData] = useState<WarehouseFormData>({
+    ...buildInitialFormData(),
+  });
+
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   const validateForm = (): boolean => {
     const newErrors: Record<string, string> = {};
@@ -135,7 +122,7 @@ export function WarehouseModal({
     }
   };
 
-  const handleInputChange = (field: string, value: any) => {
+  const handleInputChange = (field: string, value: string | number) => {
     if (field.startsWith("location.")) {
       const locationField = field.split(".")[1];
       setFormData((prev) => ({
@@ -184,6 +171,8 @@ export function WarehouseModal({
           </div>
           <button
             onClick={onClose}
+            aria-label="Close warehouse modal"
+            title="Close"
             className="p-2 hover:bg-muted rounded-lg transition-colors"
           >
             <X className="w-5 h-5 text-muted-foreground" />

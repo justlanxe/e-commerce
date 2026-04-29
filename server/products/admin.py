@@ -1,5 +1,13 @@
 from django.contrib import admin
-from .models import Category, Product, ProductVariant, StorefrontSettings, Warehouse, WarehouseInventory
+from .models import (
+    Category,
+    Product,
+    ProductVariant,
+    StorefrontSettings,
+    Warehouse,
+    WarehouseInventory,
+    WarehouseInventoryMovement,
+)
 
 
 @admin.register(Category)
@@ -165,7 +173,7 @@ class WarehouseInventoryInline(admin.TabularInline):
 
 @admin.register(Warehouse)
 class WarehouseAdmin(admin.ModelAdmin):
-    list_display = ['name', 'warehouse_type', 'city', 'state', 'manager', 'capacity', 'status', 'updated_at']
+    list_display = ['name', 'warehouse_type', 'flow_position', 'city', 'state', 'manager', 'capacity', 'status', 'updated_at']
     list_filter = ['warehouse_type', 'status', 'state', 'country']
     search_fields = ['name', 'city', 'state', 'manager', 'email']
     readonly_fields = ['created_at', 'updated_at']
@@ -189,3 +197,21 @@ class WarehouseInventoryAdmin(admin.ModelAdmin):
     search_fields = ['product_name', 'sku', 'supplier', 'warehouse__name']
     readonly_fields = ['created_at', 'updated_at']
     autocomplete_fields = ['warehouse', 'product']
+
+
+@admin.register(WarehouseInventoryMovement)
+class WarehouseInventoryMovementAdmin(admin.ModelAdmin):
+    list_display = [
+        'created_at',
+        'warehouse',
+        'sku',
+        'movement_type',
+        'quantity_delta',
+        'quantity_after',
+        'unit_cost_applied',
+        'performed_by',
+    ]
+    list_filter = ['movement_type', 'warehouse', 'created_at']
+    search_fields = ['sku', 'product_name', 'reference_type', 'reference_id']
+    readonly_fields = ['created_at']
+    autocomplete_fields = ['warehouse', 'inventory_item', 'product', 'performed_by']

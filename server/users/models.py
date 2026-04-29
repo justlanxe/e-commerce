@@ -86,7 +86,21 @@ class UserProfile(models.Model):
         blank=True,
         help_text="Account-scoped custom fonts uploaded in the design editor",
     )
-    
+
+    # Warehouse scoping (admin/manager role-based access).
+    # Empty = no restriction (treated as "all warehouses" for admins; super-admins ignore this entirely).
+    # Non-empty = user can only create/edit inventory in these warehouses.
+    assigned_warehouses = models.ManyToManyField(
+        'products.Warehouse',
+        blank=True,
+        related_name='assigned_users',
+        help_text=(
+            "Warehouses this user can create/edit inventory for. "
+            "Leave empty for super-admins or admins without scoping. "
+            "Managers should be assigned exactly one warehouse."
+        ),
+    )
+
     # Timestamps
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

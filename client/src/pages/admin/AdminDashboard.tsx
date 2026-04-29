@@ -13,6 +13,12 @@ import { SalesChart } from "../../components/admin/SalesChart";
 import { RecentActivityTable } from "../../components/admin/RecentActivityTable";
 import { Button } from "../../components/ui/button";
 import { apiService } from "../../services/api";
+import {
+  mockAdminOrders,
+  mockConnectedRecentActivity,
+  mockConnectedUsers,
+  mockProducts,
+} from "../../data/mockAdminData";
 import type { AdminOrderResponse } from "../../services/api";
 import type {
   DashboardStats,
@@ -26,6 +32,9 @@ type ModalType = "products" | "sales" | "revenue" | "users" | null;
 
 interface AdminDashboardProps {
   stats: DashboardStats;
+  canViewSpendData?: boolean;
+  canAccessUsers?: boolean;
+  canAccessActivities?: boolean;
 }
 
 interface DetailedStats {
@@ -49,7 +58,13 @@ interface DetailedStats {
 
 const DASHBOARD_RECENT_ACTIVITY_LIMIT = 4;
 
-export function AdminDashboard({ stats }: AdminDashboardProps) {
+export function AdminDashboard({
+  stats,
+  canViewSpendData = true,
+  canAccessUsers = true,
+  canAccessActivities = true,
+}: AdminDashboardProps) {
+  const useMockData = import.meta.env.VITE_USE_MOCK_DATA === "true";
   const navigate = useNavigate();
   const [activeModal, setActiveModal] = useState<ModalType>(null);
   const [modalProducts, setModalProducts] = useState<AdminProduct[]>([]);
@@ -114,13 +129,35 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
   }, [activeModal]);
 
   useEffect(() => {
+    if (
+      (activeModal === "revenue" && !canViewSpendData) ||
+      (activeModal === "users" && !canAccessUsers)
+    ) {
+      setActiveModal(null);
+    }
+  }, [activeModal, canViewSpendData, canAccessUsers]);
+
+  useEffect(() => {
     const fetchModalData = async () => {
       try {
         setModalDataError(null);
+        if (useMockData) {
+          setModalProducts(mockProducts);
+          setModalOrders(mockAdminOrders);
+          setModalUsers(mockConnectedUsers);
+          setRecentActivity(
+            mockConnectedRecentActivity.slice(0, DASHBOARD_RECENT_ACTIVITY_LIMIT),
+          );
+          return;
+        }
+
+        const usersPromise = canAccessUsers
+          ? apiService.admin.users.getAll()
+          : Promise.resolve([] as AdminUser[]);
         const [products, orders, users, activities] = await Promise.all([
           apiService.admin.getAllProducts(),
           apiService.admin.orders.getAll(),
-          apiService.admin.users.getAll(),
+          usersPromise,
           apiService.admin.activities.getRecent(DASHBOARD_RECENT_ACTIVITY_LIMIT),
         ]);
 
@@ -135,7 +172,7 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
     };
 
     fetchModalData();
-  }, []);
+  }, [canAccessUsers, useMockData]);
 
   const formatDate = (isoDate: string) => {
     const date = new Date(isoDate);
@@ -635,9 +672,11 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
                             {product.sales} sales
                           </p>
                         </div>
-                        <span className="text-sm font-semibold text-primary">
-                          ₱{product.revenue}
-                        </span>
+                        {canViewSpendData ? (
+                          <span className="text-sm font-semibold text-primary">
+                            ₱{product.revenue}
+                          </span>
+                        ) : null}
                       </div>
                     ))}
                   </div>
@@ -646,6 +685,10 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
             ),
           };
         case "revenue":
+          if (!canViewSpendData) {
+            return { title: "", icon: null, content: null };
+          }
+
           return {
             title: "Revenue Breakdown",
             icon: <DollarSign className="w-6 h-6" />,
@@ -714,6 +757,10 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
             ),
           };
         case "users":
+          if (!canAccessUsers) {
+            return { title: "", icon: null, content: null };
+          }
+
           return {
             title: "User Analytics",
             icon: <Users className="w-6 h-6" />,
@@ -868,35 +915,41 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
           icon={<BarChart className="w-7 h-7" />}
           onClick={() => setActiveModal("sales")}
         />
-        <StatCard
-          title="Revenue"
-          value={`$${stats.revenue.toLocaleString()}`}
-          change={stats.revenueGrowth}
-          changeLabel="from last month"
-          subtitle="Total earnings"
-          icon={<DollarSign className="w-7 h-7" />}
-          onClick={() => setActiveModal("revenue")}
-        />
-        <StatCard
-          title="Active Users"
-          value={stats.activeUsers}
-          change={stats.usersGrowth}
-          changeLabel="from last month"
-          subtitle="Registered customers"
-          icon={<Users className="w-7 h-7" />}
-          onClick={() => setActiveModal("users")}
-        />
+        {canViewSpendData ? (
+          <StatCard
+            title="Revenue"
+            value={`$${stats.revenue.toLocaleString()}`}
+            change={stats.revenueGrowth}
+            changeLabel="from last month"
+            subtitle="Total earnings"
+            icon={<DollarSign className="w-7 h-7" />}
+            onClick={() => setActiveModal("revenue")}
+          />
+        ) : null}
+        {canAccessUsers ? (
+          <StatCard
+            title="Active Users"
+            value={stats.activeUsers}
+            change={stats.usersGrowth}
+            changeLabel="from last month"
+            subtitle="Registered customers"
+            icon={<Users className="w-7 h-7" />}
+            onClick={() => setActiveModal("users")}
+          />
+        ) : null}
       </div>
 
       {/* Charts and Activity */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
         <div className="lg:col-span-2 min-w-0">
-          <SalesChart data={liveSalesData} />
+          <SalesChart data={liveSalesData} showRevenueData={canViewSpendData} />
         </div>
         <div className="h-full">
           <RecentActivityTable
             activities={recentActivity}
-            onViewAll={() => navigate("/admin/activities")}
+            onViewAll={
+              canAccessActivities ? () => navigate("/admin/activities") : undefined
+            }
           />
         </div>
       </div>
@@ -976,30 +1029,34 @@ export function AdminDashboard({ stats }: AdminDashboardProps) {
                 Create a new product listing
               </div>
             </button>
-            <button
-              type="button"
-              onClick={handleExportData}
-              className="w-full p-3 text-left bg-muted hover:bg-muted/80 rounded-lg transition-colors"
-            >
-              <div className="font-medium text-foreground text-sm">
-                Export Data
-              </div>
-              <div className="text-xs text-muted-foreground">
-                Download sales report
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={handleManageUsers}
-              className="w-full p-3 text-left bg-muted hover:bg-muted/80 rounded-lg transition-colors"
-            >
-              <div className="font-medium text-foreground text-sm">
-                Manage Users
-              </div>
-              <div className="text-xs text-muted-foreground">
-                View customer accounts
-              </div>
-            </button>
+            {canViewSpendData ? (
+              <button
+                type="button"
+                onClick={handleExportData}
+                className="w-full p-3 text-left bg-muted hover:bg-muted/80 rounded-lg transition-colors"
+              >
+                <div className="font-medium text-foreground text-sm">
+                  Export Data
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  Download sales report
+                </div>
+              </button>
+            ) : null}
+            {canAccessUsers ? (
+              <button
+                type="button"
+                onClick={handleManageUsers}
+                className="w-full p-3 text-left bg-muted hover:bg-muted/80 rounded-lg transition-colors"
+              >
+                <div className="font-medium text-foreground text-sm">
+                  Manage Users
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  View customer accounts
+                </div>
+              </button>
+            ) : null}
           </div>
         </div>
       </div>

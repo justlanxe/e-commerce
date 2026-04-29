@@ -33,6 +33,7 @@ import type { Product } from "../services/api";
 
 interface HeaderProps {
   activeNav?: string;
+  onNavigateAttempt?: (targetPath: string, proceed: () => void) => void;
 }
 
 const getOrderNotificationKeys = (uid: string) => ({
@@ -40,7 +41,12 @@ const getOrderNotificationKeys = (uid: string) => ({
   unreadFlagKey: `dashboard:ordersUnread:${uid}`,
 });
 
+const getDesignNotificationKeys = (uid: string) => ({
+  unreadFlagKey: `dashboard:designsUnread:${uid}`,
+});
+
 const ORDERS_NOTIFICATION_EVENT = "orders-notification-updated";
+const DESIGNS_NOTIFICATION_EVENT = "designs-notification-updated";
 
 const buildOrderSignature = (
   orders: Array<{
@@ -60,7 +66,7 @@ const buildOrderSignature = (
     .sort()
     .join("|");
 
-const Header: React.FC<HeaderProps> = ({ activeNav }) => {
+const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
   const {
     cartItems,
     selectedCartItemIds,
@@ -87,6 +93,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [hasUnseenOrders, setHasUnseenOrders] = useState(false);
+  const [hasUnseenDesigns, setHasUnseenDesigns] = useState(false);
   const [updatingCartItems, setUpdatingCartItems] = useState<Set<string>>(new Set());
   const [drawerQuantityDrafts, setDrawerQuantityDrafts] = useState<Record<string, string>>({});
   const [isDark, setIsDark] = useState(() => {
@@ -146,6 +153,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     const uid = user?.uid;
     if (!uid) {
       setHasUnseenOrders(false);
+      setHasUnseenDesigns(false);
       return;
     }
 
@@ -181,7 +189,14 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
       }
     };
 
+    const syncUnreadDesigns = () => {
+      if (cancelled) return;
+      const { unreadFlagKey } = getDesignNotificationKeys(uid);
+      setHasUnseenDesigns(window.localStorage.getItem(unreadFlagKey) === "1");
+    };
+
     syncUnreadOrders();
+    syncUnreadDesigns();
 
     const intervalId = window.setInterval(syncUnreadOrders, 15000);
     const handleWindowFocus = () => {
@@ -195,10 +210,14 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     const handleOrdersNotificationUpdated = () => {
       syncUnreadOrders();
     };
+    const handleDesignsNotificationUpdated = () => {
+      syncUnreadDesigns();
+    };
 
     window.addEventListener("focus", handleWindowFocus);
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener(ORDERS_NOTIFICATION_EVENT, handleOrdersNotificationUpdated);
+    window.addEventListener(DESIGNS_NOTIFICATION_EVENT, handleDesignsNotificationUpdated);
 
     return () => {
       cancelled = true;
@@ -206,8 +225,11 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
       window.removeEventListener("focus", handleWindowFocus);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener(ORDERS_NOTIFICATION_EVENT, handleOrdersNotificationUpdated);
+      window.removeEventListener(DESIGNS_NOTIFICATION_EVENT, handleDesignsNotificationUpdated);
     };
   }, [user?.uid, authLoading]);
+
+  const hasUnseenDashboardActivity = hasUnseenOrders || hasUnseenDesigns;
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -248,6 +270,30 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     setIsDark(!isDark);
   };
 
+  const runNavigationAction = (targetPath: string, action: () => void) => {
+    if (onNavigateAttempt) {
+      onNavigateAttempt(targetPath, action);
+      return;
+    }
+    action();
+  };
+
+  const guardedNavigate = (targetPath: string) => {
+    runNavigationAction(targetPath, () => navigate(targetPath));
+  };
+
+  const handleGuardedLinkClick = (
+    event: React.MouseEvent<HTMLAnchorElement>,
+    targetPath: string,
+    beforeNavigate?: () => void,
+  ) => {
+    event.preventDefault();
+    runNavigationAction(targetPath, () => {
+      beforeNavigate?.();
+      navigate(targetPath);
+    });
+  };
+
   const openItemsDropdown = () => {
     if (itemsDropdownCloseTimeoutRef.current !== null) {
       window.clearTimeout(itemsDropdownCloseTimeoutRef.current);
@@ -275,10 +321,14 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (searchQuery.trim()) {
-      navigate(`/search?q=${encodeURIComponent(searchQuery)}`);
+    const query = searchQuery.trim();
+    if (!query) return;
+
+    const targetPath = `/search?q=${encodeURIComponent(query)}`;
+    runNavigationAction(targetPath, () => {
       setSearchDropdownOpen(false);
-    }
+      navigate(targetPath);
+    });
   };
 
   const normalizedSearchQuery = searchQuery.trim().toLowerCase();
@@ -300,13 +350,23 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     setSearchDropdownOpen(value.trim().length > 0);
   };
 
-  const handleSuggestionSelect = (product: Product) => {
-    setSearchQuery(product.name);
-    setSearchDropdownOpen(false);
-    navigate(product.slug ? `/product/${product.slug}` : `/search?q=${encodeURIComponent(product.name)}`);
+  const handleSuggestionSelect = (
+    product: Product,
+    beforeNavigate?: () => void,
+  ) => {
+    const targetPath = product.slug
+      ? `/product/${product.slug}`
+      : `/search?q=${encodeURIComponent(product.name)}`;
+
+    runNavigationAction(targetPath, () => {
+      beforeNavigate?.();
+      setSearchQuery(product.name);
+      setSearchDropdownOpen(false);
+      navigate(targetPath);
+    });
   };
 
-  const handleLogout = async () => {
+  const performLogout = async () => {
     try {
       await signOut();
       setUserMenuOpen(false);
@@ -315,6 +375,12 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
     } catch {
       addToast("Failed to logout", "error");
     }
+  };
+
+  const handleLogout = () => {
+    runNavigationAction("/logout", () => {
+      void performLogout();
+    });
   };
 
   const handleVerifyEmail = async () => {
@@ -425,12 +491,16 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
   const unavailableCount = cartItems.length - checkoutEligibleItems.length;
 
   const handleDrawerCheckoutClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+
     if (selectedCount > 0) {
-      closeCart();
+      runNavigationAction("/checkout", () => {
+        closeCart();
+        navigate("/checkout");
+      });
       return;
     }
 
-    e.preventDefault();
     addToast("Select at least one checkout-eligible item", "info");
   };
 
@@ -498,13 +568,21 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
   }, [cartOpen]);
 
   return (
-    <header
-      className={`sticky top-0 z-50 bg-background/80 backdrop-blur-md border-b transition-all duration-300 ${scrolled ? "border-border/60 shadow-sm" : "border-transparent"}`}
-    >
+    <>
+      <header
+        className={`fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-md border-b transition-all duration-300 ${scrolled ? "border-border/60 shadow-sm" : "border-transparent"}`}
+      >
       <div className="px-4 md:px-10 py-3 flex items-center justify-between max-w-7xl mx-auto w-full">
         <div className="flex items-center gap-8">
           {/* Logo */}
-          <Link to="/" className="flex items-center gap-2 md:gap-4 shrink-0">
+          <Link
+            to="/"
+            className="flex items-center gap-2 md:gap-4 shrink-0"
+            onClick={(event) => {
+              event.preventDefault();
+              guardedNavigate("/");
+            }}
+          >
             <img
               src={boatLogo}
               alt="KST Merchandising logo"
@@ -536,7 +614,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
               </button>
 
               <div
-                className={`absolute left-0 top-full z-40 w-screen bg-white shadow-[0_20px_40px_rgba(15,23,42,0.12)] transition-all duration-300 ${
+                className={`absolute left-0 top-full z-40 w-screen bg-background/80 backdrop-blur-md shadow-[0_20px_40px_rgba(15,23,42,0.12)] transition-all duration-300 dark:shadow-[0_20px_40px_rgba(0,0,0,0.45)] ${
                   itemsDropdownOpen
                     ? "pointer-events-auto translate-y-0 opacity-100"
                     : "pointer-events-none -translate-y-1 opacity-0"
@@ -545,26 +623,35 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                 onMouseLeave={scheduleItemsDropdownClose}
               >
                 <div className="mx-auto w-full max-w-7xl px-4 md:px-10 py-5">
-                  <div className="rounded-lg bg-white p-6 text-slate-900">
+                  <div className="rounded-lg border border-border bg-background/80 backdrop-blur-md p-6 text-foreground">
                     <div className="grid grid-cols-4 gap-8">
-                      <div className="border-r border-slate-200 pr-6">
+                      <div className="border-r border-border pr-6">
                         <p className="text-lg font-semibold tracking-tight">New & Trending</p>
                         <div className="mt-4 space-y-2.5">
                           <Link
                             to="/category/all?sort=popular"
-                            className="block text-slate-600 transition-colors hover:text-slate-900"
+                            className="block text-muted-foreground transition-colors hover:text-foreground"
+                            onClick={(event) =>
+                              handleGuardedLinkClick(event, "/category/all?sort=popular")
+                            }
                           >
                             Most Popular
                           </Link>
                           <Link
                             to="/category/all?sort=newest"
-                            className="block text-slate-600 transition-colors hover:text-slate-900"
+                            className="block text-muted-foreground transition-colors hover:text-foreground"
+                            onClick={(event) =>
+                              handleGuardedLinkClick(event, "/category/all?sort=newest")
+                            }
                           >
                             New Arrivals
                           </Link>
                           <Link
                             to="/category/all"
-                            className="block text-slate-600 transition-colors hover:text-slate-900"
+                            className="block text-muted-foreground transition-colors hover:text-foreground"
+                            onClick={(event) =>
+                              handleGuardedLinkClick(event, "/category/all")
+                            }
                           >
                             All Products
                           </Link>
@@ -582,8 +669,11 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                                 className={`flex items-center gap-2.5 transition-colors ${
                                   activeNav === cat.slug
                                     ? "text-primary"
-                                    : "text-slate-600 hover:text-slate-900"
+                                    : "text-muted-foreground hover:text-foreground"
                                 }`}
+                                onClick={(event) =>
+                                  handleGuardedLinkClick(event, `/category/${cat.slug}`)
+                                }
                               >
                                 <img
                                   src={getCategoryIcon(cat)}
@@ -606,6 +696,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
             <Link
               to="/design"
               className="text-sm font-medium text-foreground hover:text-primary transition-colors"
+              onClick={(event) => handleGuardedLinkClick(event, "/design")}
             >
               Design Your Own
             </Link>
@@ -709,6 +800,10 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
             className="relative flex items-center justify-center size-10 rounded-full bg-card hover:bg-accent transition-all hover:scale-105"
             aria-label={`View wishlist (${wishlistItems.length} items)`}
             title={`${wishlistItems.length} items in wishlist`}
+            onClick={(event) => {
+              event.preventDefault();
+              guardedNavigate("/wishlist");
+            }}
           >
             <Heart className="size-5" />
             {wishlistItems.length > 0 && (
@@ -744,11 +839,17 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                     <Link
                       to="/dashboard"
                       className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-muted transition-colors"
-                      onClick={() => setUserMenuOpen(false)}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        runNavigationAction("/dashboard", () => {
+                          setUserMenuOpen(false);
+                          navigate("/dashboard");
+                        });
+                      }}
                     >
                       <User className="size-4" />
                       <span className="text-sm font-medium">Dashboard</span>
-                      {hasUnseenOrders && (
+                      {hasUnseenDashboardActivity && (
                         <span className="ml-auto size-2 rounded-full bg-red-500" />
                       )}
                     </Link>
@@ -764,7 +865,13 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                     <Link
                       to="/admin"
                       className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-muted transition-colors"
-                      onClick={() => setUserMenuOpen(false)}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        runNavigationAction("/admin", () => {
+                          setUserMenuOpen(false);
+                          navigate("/admin");
+                        });
+                      }}
                     >
                       <Shield className="size-4" />
                       <span className="text-sm font-medium">Admin Panel</span>
@@ -838,8 +945,9 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                           key={product.id}
                           type="button"
                           onClick={() => {
-                            setMobileMenuOpen(false);
-                            handleSuggestionSelect(product);
+                            handleSuggestionSelect(product, () => {
+                              setMobileMenuOpen(false);
+                            });
                           }}
                           className="w-full px-4 py-3 text-left hover:bg-muted transition-colors flex items-center gap-3"
                         >
@@ -880,6 +988,11 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                   key={category.slug}
                   to={`/category/${category.slug}`}
                   className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
+                  onClick={(event) =>
+                    handleGuardedLinkClick(event, `/category/${category.slug}`, () => {
+                      setMobileMenuOpen(false);
+                    })
+                  }
                 >
                   {category.name}
                 </Link>
@@ -887,12 +1000,22 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
               <Link
                 to="/category/all"
                 className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
+                onClick={(event) =>
+                  handleGuardedLinkClick(event, "/category/all", () => {
+                    setMobileMenuOpen(false);
+                  })
+                }
               >
                 All Products
               </Link>
               <Link
                 to="/design"
                 className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
+                onClick={(event) =>
+                  handleGuardedLinkClick(event, "/design", () => {
+                    setMobileMenuOpen(false);
+                  })
+                }
               >
                 Design Your Own
               </Link>
@@ -909,10 +1032,17 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                   <Link
                     to="/dashboard"
                     className="relative flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-card border border-border text-sm font-medium hover:bg-primary/10 transition-colors"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      runNavigationAction("/dashboard", () => {
+                        setMobileMenuOpen(false);
+                        navigate("/dashboard");
+                      });
+                    }}
                   >
                     <User className="size-4" />
                     Dashboard
-                    {hasUnseenOrders && (
+                    {hasUnseenDashboardActivity && (
                       <span className="absolute top-1.5 right-2 size-2 rounded-full bg-red-500" />
                     )}
                   </Link>
@@ -928,6 +1058,13 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                   <Link
                     to="/admin"
                     className="flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-card border border-border text-sm font-medium hover:bg-primary/10 transition-colors"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      runNavigationAction("/admin", () => {
+                        setMobileMenuOpen(false);
+                        navigate("/admin");
+                      });
+                    }}
                   >
                     <Shield className="size-4" />
                     Admin
@@ -1001,7 +1138,9 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                 </div>
                 <Link
                   to="/category/all"
-                  onClick={closeCart}
+                  onClick={(event) =>
+                    handleGuardedLinkClick(event, "/category/all", closeCart)
+                  }
                   className="h-9 px-5 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:brightness-95 transition-all"
                 >
                   Browse Products
@@ -1207,7 +1346,9 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
                     <Link
                       to="/cart"
                       className="h-10 rounded-full border-2 border-border text-center text-sm font-semibold text-foreground flex items-center justify-center gap-2 hover:border-primary hover:bg-primary/5 transition-all"
-                      onClick={closeCart}
+                      onClick={(event) =>
+                        handleGuardedLinkClick(event, "/cart", closeCart)
+                      }
                     >
                       <ShoppingBag className="w-4 h-4" />
                       View Cart
@@ -1231,6 +1372,8 @@ const Header: React.FC<HeaderProps> = ({ activeNav }) => {
         </div>
       )}
     </header>
+    <div className="h-[72px] md:h-[80px]" aria-hidden="true" />
+    </>
   );
 };
 

@@ -5,7 +5,6 @@ import React, {
   useEffect,
   useCallback,
 } from "react";
-import type { FirebaseError } from "firebase/app";
 import type { User, ConfirmationResult } from "firebase/auth";
 import {
   signInWithEmailAndPassword,
@@ -89,6 +88,13 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+// Firebase error interface
+interface FirebaseError {
+  name: string;
+  code: string;
+  message: string;
+}
 
 // Type guard for Firebase errors
 const isFirebaseError = (error: unknown): error is FirebaseError => {

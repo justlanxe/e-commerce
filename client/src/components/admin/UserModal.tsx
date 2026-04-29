@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { X, User, MapPin, Shield } from "lucide-react";
-import type { User as UserType, UserFormData } from "../../types/admin";
+import { X, User, MapPin, Shield, Warehouse as WarehouseIcon } from "lucide-react";
+import type { User as UserType, UserFormData, Warehouse } from "../../types/admin";
+import { apiService } from "../../services/api";
 import {
   formatPhilippinePhoneDisplay,
   isValidPhilippineE164Phone,
@@ -37,6 +38,7 @@ const defaultFormData: UserFormData = {
   totalSpent: 0,
   phoneNumber: "",
   address: emptyAddress,
+  assignedWarehouseIds: [],
 };
 
 const buildFormData = (user?: UserType): UserFormData => {
@@ -59,6 +61,7 @@ const buildFormData = (user?: UserType): UserFormData => {
     totalSpent: user.totalSpent,
     phoneNumber: user.phoneNumber || "",
     address: user.address || { ...emptyAddress },
+    assignedWarehouseIds: user.assignedWarehouseIds || [],
   };
 };
 
@@ -71,6 +74,8 @@ export function UserModal({
 }: UserModalProps) {
   const [formData, setFormData] = useState<UserFormData>(buildFormData(user));
   const [phoneError, setPhoneError] = useState("");
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [warehousesLoading, setWarehousesLoading] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -80,11 +85,46 @@ export function UserModal({
       phoneNumber: toPhilippineE164Phone(nextData.phoneNumber || ""),
     });
     setPhoneError("");
+
+    // Load warehouses for assignment picker
+    let cancelled = false;
+    const loadWarehouses = async () => {
+      setWarehousesLoading(true);
+      try {
+        const data = await apiService.admin.warehouses.getAll();
+        if (!cancelled) setWarehouses(data);
+      } catch {
+        if (!cancelled) setWarehouses([]);
+      } finally {
+        if (!cancelled) setWarehousesLoading(false);
+      }
+    };
+    void loadWarehouses();
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, mode, user]);
 
   const isReadOnly = mode === "view";
   const roles = ["customer", "admin", "manager", "super-admin"];
   const statuses = ["active", "inactive", "suspended"];
+
+  const isSuperAdmin = formData.role === "super-admin";
+  const isManager = formData.role === "manager";
+
+  const toggleWarehouseAssignment = (warehouseId: string) => {
+    setFormData((prev) => {
+      const current = prev.assignedWarehouseIds || [];
+      if (current.includes(warehouseId)) {
+        return { ...prev, assignedWarehouseIds: current.filter((id) => id !== warehouseId) };
+      }
+      // For manager, enforce exactly one
+      if (isManager) {
+        return { ...prev, assignedWarehouseIds: [warehouseId] };
+      }
+      return { ...prev, assignedWarehouseIds: [...current, warehouseId] };
+    });
+  };
 
   if (!isOpen) return null;
 
@@ -389,6 +429,63 @@ export function UserModal({
               </div>
             </div>
           </div>
+
+          {/* Warehouse Assignments */}
+          {!isReadOnly && formData.role !== "customer" && (
+            <div className="space-y-4">
+              <h3 className="text-lg font-semibold text-foreground flex items-center gap-2">
+                <WarehouseIcon className="w-5 h-5 text-primary" />
+                Warehouse Assignments
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                {isSuperAdmin
+                  ? "Super-admins do not need warehouse assignments (they have access to all warehouses)."
+                  : isManager
+                    ? "Managers must be assigned to exactly one warehouse."
+                    : "Select warehouses this user can create/edit inventory for. Leave empty to allow all warehouses."}
+              </p>
+
+              {warehousesLoading ? (
+                <div className="text-sm text-muted-foreground">Loading warehouses...</div>
+              ) : warehouses.length === 0 ? (
+                <div className="text-sm text-destructive">
+                  No warehouses configured. Create warehouses first.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {warehouses.map((wh) => {
+                    const assigned = (formData.assignedWarehouseIds || []).includes(wh.id);
+                    return (
+                      <label
+                        key={wh.id}
+                        className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
+                          assigned
+                            ? "border-primary bg-primary/5"
+                            : "border-border hover:bg-muted/50"
+                        } ${isSuperAdmin ? "opacity-50 cursor-not-allowed" : ""}`}
+                      >
+                        <input
+                          type="checkbox"
+                          className="size-4 rounded border-border text-primary focus:ring-primary"
+                          checked={assigned}
+                          disabled={isSuperAdmin}
+                          onChange={() => toggleWarehouseAssignment(wh.id)}
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-foreground truncate">
+                            {wh.name}
+                          </p>
+                          <p className="text-xs text-muted-foreground truncate">
+                            {wh.location?.city || "No location"}
+                          </p>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Statistics (View only) */}
           {mode === "view" && (

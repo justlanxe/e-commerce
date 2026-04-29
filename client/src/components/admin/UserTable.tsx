@@ -28,6 +28,9 @@ interface UserTableProps {
   onDelete: (userId: string) => void;
   onView: (user: User) => void;
   onAddUser: () => void;
+  canManageUsers?: boolean;
+  canAddUsers?: boolean;
+  canViewSpendData?: boolean;
 }
 
 export function UserTable({
@@ -38,6 +41,9 @@ export function UserTable({
   onDelete,
   onView,
   onAddUser,
+  canManageUsers = true,
+  canAddUsers = true,
+  canViewSpendData = true,
 }: UserTableProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedRole, setSelectedRole] = useState("all");
@@ -175,13 +181,15 @@ export function UserTable({
             </p>
           </div>
 
-          <button
-            onClick={onAddUser}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-all duration-200 hover:scale-105 shadow-lg hover:shadow-xl font-medium"
-          >
-            <Plus className="w-4 h-4" />
-            Add User
-          </button>
+          {canAddUsers ? (
+            <button
+              onClick={onAddUser}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-all duration-200 hover:scale-105 shadow-lg hover:shadow-xl font-medium"
+            >
+              <Plus className="w-4 h-4" />
+              Add User
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -279,9 +287,11 @@ export function UserTable({
               <th className="text-left p-4 font-medium text-sm text-muted-foreground">
                 Cancelled
               </th>
-              <th className="text-left p-4 font-medium text-sm text-muted-foreground">
-                Total Spend
-              </th>
+              {canViewSpendData ? (
+                <th className="text-left p-4 font-medium text-sm text-muted-foreground">
+                  Total Spend
+                </th>
+              ) : null}
               <th className="text-left p-4 font-medium text-sm text-muted-foreground">
                 Joined
               </th>
@@ -322,14 +332,16 @@ export function UserTable({
                     {user.cancelledOrders ?? 0}
                   </span>
                 </td>
-                <td className="p-4">
-                  <div className="flex items-center gap-1">
-                    <DollarSign className="w-4 h-4 text-muted-foreground" />
-                    <span className="font-medium">
-                      {formatCurrency(user.totalSpent)}
-                    </span>
-                  </div>
-                </td>
+                {canViewSpendData ? (
+                  <td className="p-4">
+                    <div className="flex items-center gap-1">
+                      <DollarSign className="w-4 h-4 text-muted-foreground" />
+                      <span className="font-medium">
+                        {formatCurrency(user.totalSpent)}
+                      </span>
+                    </div>
+                  </td>
+                ) : null}
                 <td className="p-4">
                   <div className="flex items-center gap-1 text-sm text-muted-foreground">
                     <Calendar className="w-4 h-4" />
@@ -345,39 +357,43 @@ export function UserTable({
                     >
                       <Eye className="w-4 h-4 text-blue-600 group-hover:text-blue-700" />
                     </button>
-                    <button
-                      onClick={() => onEdit(user)}
-                      className="p-2 hover:bg-amber-50 dark:hover:bg-amber-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                      title="Edit user"
-                    >
-                      <Edit className="w-4 h-4 text-amber-600 group-hover:text-amber-700" />
-                    </button>
-                    <button
-                      onClick={async () => {
-                        if (
-                          window.confirm(
-                            `Are you sure you want to delete user "${user.name}"? This action cannot be undone.`,
-                          )
-                        ) {
-                          try {
-                            setDeletingId(user.id);
-                            await onDelete(user.id);
-                          } catch (error) {
-                            console.error("Failed to delete user:", error);
-                            alert("Failed to delete user. Please try again.");
-                          } finally {
-                            setDeletingId(null);
+                    {canManageUsers ? (
+                      <button
+                        onClick={() => onEdit(user)}
+                        className="p-2 hover:bg-amber-50 dark:hover:bg-amber-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
+                        title="Edit user"
+                      >
+                        <Edit className="w-4 h-4 text-amber-600 group-hover:text-amber-700" />
+                      </button>
+                    ) : null}
+                    {canManageUsers ? (
+                      <button
+                        onClick={async () => {
+                          if (
+                            window.confirm(
+                              `Are you sure you want to delete user "${user.name}"? This action cannot be undone.`,
+                            )
+                          ) {
+                            try {
+                              setDeletingId(user.id);
+                              await onDelete(user.id);
+                            } catch (error) {
+                              console.error("Failed to delete user:", error);
+                              alert("Failed to delete user. Please try again.");
+                            } finally {
+                              setDeletingId(null);
+                            }
                           }
-                        }
-                      }}
-                      disabled={deletingId === user.id}
-                      className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all duration-200 hover:scale-105 group disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                      title="Delete user"
-                    >
-                      <Trash2
-                        className={`w-4 h-4 text-red-500 group-hover:text-red-600 ${deletingId === user.id ? "animate-spin" : ""}`}
-                      />
-                    </button>
+                        }}
+                        disabled={deletingId === user.id}
+                        className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all duration-200 hover:scale-105 group disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                        title="Delete user"
+                      >
+                        <Trash2
+                          className={`w-4 h-4 text-red-500 group-hover:text-red-600 ${deletingId === user.id ? "animate-spin" : ""}`}
+                        />
+                      </button>
+                    ) : null}
                   </div>
                 </td>
               </tr>

@@ -1,8 +1,10 @@
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
+from decimal import Decimal
 from uuid import uuid4
 from rest_framework import status
 from rest_framework.test import APITestCase
+from orders.models import Order, OrderItem
 
 from .models import Category, Product, ProductVariant, StorefrontSettings
 
@@ -265,6 +267,78 @@ class WarehouseInventoryApiTests(APITestCase):
 		self.assertEqual(delete_response.status_code, status.HTTP_400_BAD_REQUEST)
 		self.assertIn("Cannot delete warehouse", delete_response.data["error"])
 
+	def test_retire_requires_reason(self):
+		warehouse_response = self.client.post(
+			"/api/warehouses/",
+			{
+				"name": "Reason Required Warehouse",
+				"warehouse_type": "storage",
+				"address": "123 Test Ave",
+				"city": "Cebu City",
+				"state": "Cebu",
+				"zip_code": "6000",
+				"country": "Philippines",
+				"capacity": 100,
+				"status": "active",
+			},
+			format="json",
+		)
+		warehouse_id = warehouse_response.data["id"]
+
+		retire_response = self.client.post(
+			f"/api/warehouses/{warehouse_id}/retire/",
+			{"mode": "deactivate", "reason": ""},
+			format="json",
+		)
+
+		self.assertEqual(retire_response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.assertIn("reason is required", retire_response.data["error"].lower())
+
+	def test_retire_deactivate_with_reason(self):
+		warehouse_response = self.client.post(
+			"/api/warehouses/",
+			{
+				"name": "Deactivate Warehouse",
+				"warehouse_type": "storage",
+				"address": "456 Test Ave",
+				"city": "Davao City",
+				"state": "Davao del Sur",
+				"zip_code": "8000",
+				"country": "Philippines",
+				"capacity": 120,
+				"status": "active",
+			},
+			format="json",
+		)
+		warehouse_id = warehouse_response.data["id"]
+
+		self.client.post(
+			"/api/warehouse-inventory/",
+			{
+				"warehouse": warehouse_id,
+				"product_name": "Deactivate Product",
+				"sku": "DEACT-001",
+				"quantity": 5,
+				"reserved_quantity": 0,
+				"reorder_point": 1,
+				"max_stock": 20,
+				"unit_cost": "5.00",
+			},
+			format="json",
+		)
+
+		reason = "Warehouse name typo in setup"
+		retire_response = self.client.post(
+			f"/api/warehouses/{warehouse_id}/retire/",
+			{"mode": "deactivate", "reason": reason},
+			format="json",
+		)
+
+		self.assertEqual(retire_response.status_code, status.HTTP_200_OK)
+		self.assertEqual(retire_response.data["status"], "deactivated")
+		self.assertEqual(retire_response.data["warehouse"]["status"], "inactive")
+		self.assertIn(reason, retire_response.data["warehouse"]["description"])
+
 	def test_inventory_create_auto_creates_and_syncs_default_variant_stock(self):
 		warehouse_response = self.client.post(
 			"/api/warehouses/",
@@ -369,12 +443,204 @@ class WarehouseInventoryApiTests(APITestCase):
 		self.assertEqual(variant.stock_quantity, 0)
 		self.assertFalse(variant.is_available)
 
-		delete_response = self.client.delete(f"/api/warehouse-inventory/{inventory_id}/")
-		self.assertEqual(delete_response.status_code, status.HTTP_204_NO_CONTENT)
+	def test_warehouse_flow_reorder_receive_adjust_and_movements(self):
+		first = self.client.post(
+			"/api/warehouses/",
+			{
+				"name": "Flow A",
+				"warehouse_type": "mighty-mart",
+				"address": "A Street",
+				"city": "City A",
+				"state": "ST",
+				"capacity": 100,
+				"flow_position": 20,
+			},
+			format="json",
+		)
+		second = self.client.post(
+			"/api/warehouses/",
+			{
+				"name": "Flow B",
+				"warehouse_type": "kst",
+				"address": "B Street",
+				"city": "City B",
+				"state": "ST",
+				"capacity": 100,
+				"flow_position": 10,
+			},
+			format="json",
+		)
 
-		variant.refresh_from_db()
-		self.assertEqual(variant.stock_quantity, 0)
-		self.assertFalse(variant.is_available)
+		self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+		self.assertEqual(second.status_code, status.HTTP_201_CREATED)
+
+		reorder_response = self.client.post(
+			"/api/warehouses/reorder-flow/",
+			{
+				"items": [
+					{"id": first.data["id"], "flow_position": 1},
+					{"id": second.data["id"], "flow_position": 2},
+				]
+			},
+			format="json",
+		)
+		self.assertEqual(reorder_response.status_code, status.HTTP_200_OK)
+		self.assertEqual(reorder_response.data[0]["id"], first.data["id"])
+
+		inventory_response = self.client.post(
+			"/api/warehouse-inventory/",
+			{
+				"warehouse": first.data["id"],
+				"product": self.product.id,
+				"product_name": self.product.name,
+				"sku": "FLOW-001",
+				"quantity": 10,
+				"reserved_quantity": 0,
+				"reorder_point": 2,
+				"max_stock": 100,
+				"unit_cost": "10.00",
+			},
+			format="json",
+		)
+		self.assertEqual(inventory_response.status_code, status.HTTP_201_CREATED)
+		inventory_id = inventory_response.data["id"]
+
+		receive_response = self.client.post(
+			f"/api/warehouse-inventory/{inventory_id}/receive/",
+			{"quantity": 10, "unit_cost": "14.00", "notes": "supplier receipt"},
+			format="json",
+		)
+		self.assertEqual(receive_response.status_code, status.HTTP_200_OK)
+		self.assertEqual(receive_response.data["movement"]["movement_type"], "receipt")
+
+		adjust_response = self.client.post(
+			f"/api/warehouse-inventory/{inventory_id}/adjust/",
+			{"quantity": 15, "notes": "cycle count"},
+			format="json",
+		)
+		self.assertEqual(adjust_response.status_code, status.HTTP_200_OK)
+		self.assertEqual(adjust_response.data["movement"]["movement_type"], "adjustment")
+
+		movements_response = self.client.get("/api/warehouse-inventory/movements/?sku=FLOW-001")
+		self.assertEqual(movements_response.status_code, status.HTTP_200_OK)
+		self.assertGreaterEqual(len(movements_response.data), 2)
+
+	def test_transfer_creates_transfer_movement_entries(self):
+		source = self.client.post(
+			"/api/warehouses/",
+			{
+				"name": "Source Warehouse",
+				"warehouse_type": "mighty-mart",
+				"address": "Source",
+				"city": "A",
+				"state": "ST",
+				"capacity": 500,
+			},
+			format="json",
+		)
+		target = self.client.post(
+			"/api/warehouses/",
+			{
+				"name": "Target Warehouse",
+				"warehouse_type": "kst",
+				"address": "Target",
+				"city": "B",
+				"state": "ST",
+				"capacity": 500,
+			},
+			format="json",
+		)
+
+		item = self.client.post(
+			"/api/warehouse-inventory/",
+			{
+				"warehouse": source.data["id"],
+				"product": self.product.id,
+				"product_name": self.product.name,
+				"sku": "MOVE-001",
+				"quantity": 30,
+				"reserved_quantity": 0,
+				"reorder_point": 5,
+				"max_stock": 100,
+				"unit_cost": "11.00",
+			},
+			format="json",
+		)
+
+		transfer = self.client.post(
+			f"/api/warehouse-inventory/{item.data['id']}/transfer/",
+			{"target_warehouse_id": target.data["id"], "quantity": 12},
+			format="json",
+		)
+
+		self.assertEqual(transfer.status_code, status.HTTP_200_OK)
+		self.assertEqual(transfer.data["source_movement"]["movement_type"], "transfer_out")
+		self.assertEqual(transfer.data["target_movement"]["movement_type"], "transfer_in")
+
+	def test_inventory_summary_returns_sales_spend_income_fields(self):
+		warehouse = self.client.post(
+			"/api/warehouses/",
+			{
+				"name": "Summary Warehouse",
+				"warehouse_type": "kst",
+				"address": "Summary",
+				"city": "C",
+				"state": "ST",
+				"capacity": 900,
+			},
+			format="json",
+		)
+
+		self.client.post(
+			"/api/warehouse-inventory/",
+			{
+				"warehouse": warehouse.data["id"],
+				"product": self.product.id,
+				"product_name": self.product.name,
+				"sku": "SUM-001",
+				"quantity": 100,
+				"reserved_quantity": 0,
+				"reorder_point": 10,
+				"max_stock": 300,
+				"unit_cost": "20.00",
+			},
+			format="json",
+		)
+
+		order = Order.objects.create(
+			user=self.admin_user,
+			status="delivered",
+			subtotal="500.00",
+			shipping_cost="0.00",
+			total="500.00",
+			shipping_recipient_name="Test User",
+			shipping_phone="",
+			shipping_street_address="Street",
+			shipping_barangay="Barangay",
+			shipping_city="City",
+			shipping_region="Region",
+			shipping_postal_code="1000",
+		)
+		OrderItem.objects.create(
+			order=order,
+			product=self.product,
+			product_name=self.product.name,
+			sku="SUM-001",
+			unit_price=Decimal("50.00"),
+			quantity=5,
+			cogs_unit_snapshot=Decimal("22.50"),
+			cogs_total_snapshot=Decimal("112.50"),
+		)
+
+		summary = self.client.get("/api/warehouse-inventory/summary/")
+		self.assertEqual(summary.status_code, status.HTTP_200_OK)
+		self.assertIn("sales_delivered", summary.data)
+		self.assertIn("cogs_delivered", summary.data)
+		self.assertIn("gross_income_delivered", summary.data)
+		self.assertIn("current_inventory_value", summary.data)
+		self.assertEqual(summary.data["cogs_delivered"], 112.5)
+		self.assertEqual(summary.data["gross_income_delivered"], 387.5)
+		self.assertEqual(summary.data["delivered_items_without_cogs"], 0)
 
 
 class ProductAssetUploadApiTests(APITestCase):

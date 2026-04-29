@@ -1637,7 +1637,7 @@ const Home: React.FC = () => {
         </div>
         {loading ? (
           <div className="mx-auto w-full max-w-[1220px] space-y-5 md:space-y-6">
-            <div className="rounded-[2rem] border border-border bg-card/80 p-6 md:p-10 animate-pulse">
+            <div className="rounded-none border border-border bg-card/80 p-6 md:p-10 animate-pulse">
               <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-10">
                 <div className="h-[320px] md:h-[420px] rounded-[1.75rem] bg-muted/40"></div>
                 <div className="space-y-4">
@@ -1652,7 +1652,7 @@ const Home: React.FC = () => {
                 </div>
               </div>
             </div>
-            <div className="rounded-[1.5rem] border border-border bg-card/80 p-4 sm:p-5 md:p-6 animate-pulse">
+            <div className="rounded-none border border-border bg-card/80 p-4 sm:p-5 md:p-6 animate-pulse">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 {[1, 2, 3, 4].map((item) => (
                   <div key={item} className="h-24 bg-muted/40 rounded-xl"></div>
@@ -1662,7 +1662,7 @@ const Home: React.FC = () => {
           </div>
         ) : featuredTrendingProduct ? (
           <div className="mx-auto w-full max-w-[1220px] space-y-5 md:space-y-6">
-            <div className="relative overflow-hidden rounded-[2rem] border border-border bg-card/80 p-6 md:p-10 backdrop-blur-sm">
+            <div className="relative overflow-hidden rounded-none border border-border bg-card/80 p-6 md:p-10 backdrop-blur-sm">
               {isFeaturedMostSold && (
                 <div className="absolute right-0 top-0 bg-red-600 px-6 py-2.5 text-sm font-bold uppercase tracking-[0.08em] text-white">
                   Most Sold Item
@@ -1801,7 +1801,7 @@ const Home: React.FC = () => {
             </div>
             </div>
 
-            <div className="rounded-[1.5rem] border border-border bg-card/80 p-4 sm:p-5 md:p-6 backdrop-blur-sm">
+            <div className="rounded-none border border-border bg-card/80 p-4 sm:p-5 md:p-6 backdrop-blur-sm">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 {trendingThumbnails.map((product, idx) => {
                   const isBusy = isTrendingSwapping || addingProductIds.has(product.id);

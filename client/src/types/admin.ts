@@ -1,9 +1,11 @@
+export type AdminRole = "super-admin" | "admin" | "manager";
+
 export interface AdminUser {
   id: string;
   name: string;
   email: string;
   avatar?: string;
-  role: "admin" | "super-admin" | "manager";
+  role: AdminRole;
 }
 
 export interface User {
@@ -28,6 +30,7 @@ export interface User {
     zipCode: string;
     country: string;
   };
+  assignedWarehouseIds?: string[];
 }
 
 export interface RecentlyDeletedProductEntry {
@@ -90,6 +93,74 @@ export interface SalesData {
   revenue: number;
 }
 
+export type AnalyticsGranularity = "day" | "week" | "month" | "year";
+
+export type AnalyticsWeekStart = "monday" | "sunday";
+
+export interface SalesAnalyticsQuery {
+  start_date: string;
+  end_date: string;
+  granularity: AnalyticsGranularity;
+  compare?: boolean;
+  timezone?: string;
+  week_start?: AnalyticsWeekStart;
+}
+
+export interface SalesAnalyticsSummary {
+  orders: number;
+  revenue: number;
+  average_order_value: number;
+}
+
+export interface SalesAnalyticsBucket {
+  period_start: string;
+  period_end: string;
+  label: string;
+  orders: number;
+  revenue: number;
+  average_order_value: number;
+}
+
+export interface SalesAnalyticsCompareMeta {
+  start_date: string;
+  end_date: string;
+  label: string;
+}
+
+export interface SalesAnalyticsDeltas {
+  orders_pct: number;
+  revenue_pct: number;
+  average_order_value_pct: number;
+}
+
+export interface SalesAnalyticsCompare {
+  meta: SalesAnalyticsCompareMeta;
+  summary: SalesAnalyticsSummary;
+  series: SalesAnalyticsBucket[];
+  deltas: SalesAnalyticsDeltas;
+}
+
+export interface SalesAnalyticsResponse {
+  meta: {
+    request: {
+      start_date: string;
+      end_date: string;
+      granularity: AnalyticsGranularity;
+      compare: boolean;
+      timezone: string;
+      week_start: AnalyticsWeekStart;
+    };
+    period: {
+      label: string;
+      bucket_count: number;
+    };
+    last_updated: string;
+  };
+  summary: SalesAnalyticsSummary;
+  series: SalesAnalyticsBucket[];
+  compare: SalesAnalyticsCompare | null;
+}
+
 export interface RecentActivity {
   id: string;
   type: "order" | "product" | "user" | "system";
@@ -118,6 +189,10 @@ export interface Warehouse {
   id: string;
   name: string;
   warehouseType?: "mighty-mart" | "kst" | "storage";
+  description?: string;
+  flowPosition?: number;
+  flowStage?: string;
+  flowRole?: "source" | "node" | "destination";
   location: {
     address: string;
     city: string;
@@ -155,6 +230,129 @@ export interface InventoryItem {
   supplier: string;
   category: string;
   status: "in-stock" | "low-stock" | "out-of-stock" | "discontinued";
+}
+
+export interface WarehouseInventoryMovement {
+  id: number;
+  inventory_item: number | null;
+  warehouse: number;
+  warehouse_name: string;
+  product: number | null;
+  sku: string;
+  product_name: string;
+  movement_type: "receipt" | "transfer_in" | "transfer_out" | "adjustment" | "issue";
+  quantity_delta: number;
+  quantity_after: number;
+  unit_cost_applied: number;
+  total_cost_delta: number;
+  reference_type: string;
+  reference_id: string;
+  notes: string;
+  performed_by: number | null;
+  performed_by_name: string;
+  created_at: string;
+}
+
+export type TransferOrderStatus =
+  | "draft"
+  | "pending_approval"
+  | "approved"
+  | "in_transit"
+  | "partially_received"
+  | "completed"
+  | "rejected"
+  | "cancelled";
+
+export interface TransferOrderLine {
+  id: number;
+  source_inventory_item: number;
+  product: number | null;
+  sku: string;
+  product_name: string;
+  requested_quantity: number;
+  approved_quantity: number;
+  shipped_quantity: number;
+  received_quantity: number;
+  outstanding_to_ship: number;
+  outstanding_to_receive: number;
+  variance_quantity: number;
+  unit_cost_snapshot_at_ship: number;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TransferOrderStatusHistoryEntry {
+  id: number;
+  from_status: string;
+  to_status: string;
+  changed_by: number | null;
+  changed_by_name: string;
+  notes: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface TransferOrder {
+  id: number;
+  movement_number?: string;
+  transfer_number: string;
+  document_type?: "product_movement";
+  status: TransferOrderStatus;
+  source_warehouse: number;
+  source_warehouse_name: string;
+  destination_warehouse: number;
+  destination_warehouse_name: string;
+  reason_code: string;
+  notes: string;
+  requested_by: number | null;
+  requested_by_name: string;
+  approved_by: number | null;
+  approved_by_name: string;
+  shipped_by: number | null;
+  shipped_by_name: string;
+  received_by: number | null;
+  received_by_name: string;
+  submitted_at: string | null;
+  approved_at: string | null;
+  shipped_at: string | null;
+  received_at: string | null;
+  total_requested_quantity: number;
+  total_approved_quantity: number;
+  total_shipped_quantity: number;
+  total_received_quantity: number;
+  lines: TransferOrderLine[];
+  status_history: TransferOrderStatusHistoryEntry[];
+  created_at: string;
+  updated_at: string;
+}
+
+export type ProductMovementStatus = TransferOrderStatus;
+export type ProductMovementLine = TransferOrderLine;
+export type ProductMovementStatusHistoryEntry = TransferOrderStatusHistoryEntry;
+export type ProductMovement = TransferOrder;
+
+export interface ProductPricingHistoryEntry {
+  id: number;
+  product_id: number;
+  previous_base_price: number;
+  new_base_price: number;
+  minimum_margin_pct: number;
+  weighted_unit_cost_at_change: number;
+  reason: string;
+  changed_by: number | null;
+  changed_by_name: string;
+  changed_at: string;
+}
+
+export interface InventoryEconomicsSummary {
+  sales_delivered: number;
+  cogs_delivered: number;
+  gross_income_delivered: number;
+  current_inventory_value: number;
+  delivered_items_without_cogs: number;
+  estimated_cogs_delivered?: number;
+  estimated_gross_income?: number;
 }
 
 export type WarehouseFormData = Omit<
