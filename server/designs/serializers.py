@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import SavedDesign, DesignTemplate
+from .models import SavedDesign, DesignTemplate, DesignElement
 
 
 class SavedDesignSerializer(serializers.ModelSerializer):
@@ -173,3 +173,48 @@ class DesignTemplateCreateUpdateSerializer(serializers.ModelSerializer):
             attrs['thumbnail_url'] = resolved_preview
 
         return attrs
+
+
+class DesignElementSerializer(serializers.ModelSerializer):
+    """Serializer for design elements."""
+
+    created_by_username = serializers.CharField(
+        source='created_by.username',
+        read_only=True,
+    )
+
+    class Meta:
+        model = DesignElement
+        fields = [
+            'id',
+            'name',
+            'slug',
+            'category',
+            'iconify_icon',
+            'is_active',
+            'created_by',
+            'created_by_username',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = [
+            'id',
+            'slug',
+            'created_by',
+            'created_by_username',
+            'created_at',
+            'updated_at',
+        ]
+
+
+class DesignElementCreateUpdateSerializer(serializers.ModelSerializer):
+    """Admin serializer for creating/updating element records."""
+
+    class Meta:
+        model = DesignElement
+        fields = [
+            'name',
+            'category',
+            'iconify_icon',
+            'is_active',
+        ]

@@ -4,7 +4,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
 from rest_framework.pagination import PageNumberPagination
 from django.shortcuts import get_object_or_404
-from .models import SavedDesign, DesignTemplate
+from .models import SavedDesign, DesignTemplate, DesignElement
 from .serializers import (
 	SavedDesignSerializer,
 	SavedDesignListSerializer,
@@ -12,6 +12,8 @@ from .serializers import (
 	DesignTemplateSerializer,
 	DesignTemplateListSerializer,
 	DesignTemplateCreateUpdateSerializer,
+	DesignElementSerializer,
+	DesignElementCreateUpdateSerializer,
 )
 
 
@@ -224,7 +226,87 @@ class DesignTemplateViewSet(viewsets.ViewSet):
 	def destroy(self, request, pk=None):
 		template = get_object_or_404(DesignTemplate.objects.all(), pk=pk)
 		template.delete()
-		return Response(
-			{'message': 'Design template deleted successfully'},
-			status=status.HTTP_204_NO_CONTENT,
+		return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class DesignElementViewSet(viewsets.ViewSet):
+	"""ViewSet for public element browsing and admin element management."""
+
+	pagination_class = DesignPagination
+
+	def get_permissions(self):
+		if self.action in ['list', 'retrieve']:
+			return [AllowAny()]
+		return [IsAuthenticated(), IsAdminUser()]
+
+	def get_queryset(self):
+		queryset = DesignElement.objects.all().order_by('-updated_at')
+
+		include_inactive = self.request.query_params.get('include_inactive') == '1'
+		if not include_inactive or not self.request.user.is_authenticated or not self.request.user.is_staff:
+			queryset = queryset.filter(is_active=True)
+
+		category = (self.request.query_params.get('category') or '').strip()
+		if category:
+			queryset = queryset.filter(category=category)
+
+		return queryset
+
+	def list(self, request):
+		queryset = self.get_queryset()
+
+		paginator = DesignPagination()
+		page = paginator.paginate_queryset(queryset, request)
+		if page is not None:
+			serializer = DesignElementSerializer(page, many=True)
+			return paginator.get_paginated_response(serializer.data)
+
+		serializer = DesignElementSerializer(queryset, many=True)
+		return Response(serializer.data)
+
+	def retrieve(self, request, pk=None):
+		element = get_object_or_404(self.get_queryset(), pk=pk)
+		serializer = DesignElementSerializer(element)
+		return Response(serializer.data)
+
+	def create(self, request):
+		serializer = DesignElementCreateUpdateSerializer(data=request.data)
+		if serializer.is_valid():
+			element = DesignElement.objects.create(
+				created_by=request.user,
+				**serializer.validated_data,
+			)
+			return Response(
+				DesignElementSerializer(element).data,
+				status=status.HTTP_201_CREATED,
+			)
+		return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+	def update(self, request, pk=None):
+		element = get_object_or_404(DesignElement.objects.all(), pk=pk)
+		serializer = DesignElementCreateUpdateSerializer(
+			element,
+			data=request.data,
+			partial=False,
 		)
+		if serializer.is_valid():
+			serializer.save()
+			return Response(DesignElementSerializer(element).data)
+		return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+	def partial_update(self, request, pk=None):
+		element = get_object_or_404(DesignElement.objects.all(), pk=pk)
+		serializer = DesignElementCreateUpdateSerializer(
+			element,
+			data=request.data,
+			partial=True,
+		)
+		if serializer.is_valid():
+			serializer.save()
+			return Response(DesignElementSerializer(element).data)
+		return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+	def destroy(self, request, pk=None):
+		element = get_object_or_404(DesignElement.objects.all(), pk=pk)
+		element.delete()
+		return Response(status=status.HTTP_204_NO_CONTENT)
