@@ -3763,7 +3763,7 @@ const Editor: React.FC = () => {
   } | null>(null);
   const [savedDesignSignature, setSavedDesignSignature] = useState<string | null>(null);
   const [savedDesignId, setSavedDesignId] = useState<number | string | null>(designId);
-  const [designTemplates, setDesignTemplates] = useState<DesignTemplateResponse[]>([]);
+  const [_designTemplates, setDesignTemplates] = useState<DesignTemplateResponse[]>([]);
   const [_templateKindFilter, _setTemplateKindFilter] = useState<
     "all" | DesignTemplateKind
   >("all");
