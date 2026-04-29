@@ -3764,10 +3764,10 @@ const Editor: React.FC = () => {
   const [savedDesignSignature, setSavedDesignSignature] = useState<string | null>(null);
   const [savedDesignId, setSavedDesignId] = useState<number | string | null>(designId);
   const [designTemplates, setDesignTemplates] = useState<DesignTemplateResponse[]>([]);
-  const [templateKindFilter, setTemplateKindFilter] = useState<
+  const [templateKindFilter, _setTemplateKindFilter] = useState<
     "all" | DesignTemplateKind
   >("all");
-  const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
+  const [_isLoadingTemplates, setIsLoadingTemplates] = useState(false);
   const [designElements, setDesignElements] = useState<DesignElementResponse[]>([]);
   const [, setIsLoadingElements] = useState(false);
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
@@ -7293,7 +7293,7 @@ const Editor: React.FC = () => {
     void refreshElementLibrary();
   }, [refreshElementLibrary]);
 
-  const visibleTemplates = useMemo(() => {
+  const _visibleTemplates = useMemo(() => {
     return designTemplates.filter((template) => {
       const matchesProduct = template.product_type === activeTab.productType;
       const matchesKind =
@@ -7302,7 +7302,7 @@ const Editor: React.FC = () => {
     });
   }, [activeTab.productType, designTemplates, templateKindFilter]);
 
-  const applyTemplate = useCallback(
+  const _applyTemplate = useCallback(
     async (template: DesignTemplateResponse) => {
       let templateToApply: DesignTemplateResponse = template;
       try {
