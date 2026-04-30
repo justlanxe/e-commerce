@@ -1149,9 +1149,7 @@ export default function AdminWarehouses({
     try {
       const location = parseLocation(formData.location);
       const warehouseType: "mighty-mart" | "kst" | "storage" =
-        formData.type === "mighty-mart" || formData.type === "kst"
-          ? formData.type
-          : "storage";
+        formData.warehouseRole === "supply" ? "mighty-mart" : "kst";
       const parsedFlowPosition = Number.parseInt(formData.flowPosition || "", 10);
       const fallbackFlowPosition = editingWarehouseId
         ? Number(
@@ -2481,38 +2479,6 @@ export default function AdminWarehouses({
                       setFormData({ ...formData, name: e.target.value })
                     }
                   />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-2">
-                    Type *
-                  </label>
-                  <select
-                    required
-                    aria-label="Warehouse type"
-                    className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-                    value={formData.type || ""}
-                    onChange={(e) => {
-                      const nextType = e.target.value;
-                      const nextDefaultStage = getDefaultWarehouseFlowStage(nextType);
-                      setFormData((current) => ({
-                        ...current,
-                        type: nextType,
-                        flowStage:
-                          !(current.flowStage || "").trim() ||
-                          current.flowStage === getDefaultWarehouseFlowStage(current.type)
-                            ? nextDefaultStage
-                            : current.flowStage,
-                      }));
-                    }}
-                  >
-                    <option value="">Select warehouse type</option>
-                    <option value="mighty-mart">
-                      Mighty Mart (Supplier Storage)
-                    </option>
-                    <option value="kst">KST (Ready for Selling)</option>
-                    <option value="storage">General Storage</option>
-                  </select>
                 </div>
 
                 <div>

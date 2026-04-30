@@ -965,7 +965,7 @@ export default function WarehouseInventoryPanel({
               {/* ── Transfer Tab ── */}
               {actionTab === "transfer" && (
                 <>
-                  {!isSelectedWarehouseFlowSource ? (
+                  {!isSelectedWarehouseFlowSource && (
                     <div className="rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-900/20 px-3 py-2.5 text-xs text-amber-700 dark:text-amber-400 flex items-start gap-2">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                       <span>
@@ -973,96 +973,98 @@ export default function WarehouseInventoryPanel({
                         {flowSourceWarehouse ? ` (${flowSourceWarehouse.name})` : ""}.
                       </span>
                     </div>
-                  ) : (
-                    <>
-                      <div className="rounded-lg border bg-muted/20 p-3">
-                        <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-1">Transfer From</p>
-                        <p className="text-xs font-semibold text-foreground">{selectedWarehouse.name}</p>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-medium text-foreground mb-1.5">Destination Warehouse</label>
-                        <select
-                          value={transferDestinationId}
-                          onChange={(e) => onTransferDestinationIdChange(e.target.value)}
-                          className="w-full px-3 py-2 text-sm border border-input rounded-lg bg-background focus:border-primary focus:ring-1 focus:ring-primary/20 transition-colors"
-                          aria-label="Transfer destination warehouse"
-                        >
-                          <option value="">Select destination…</option>
-                          {transferDestinationOptions.map((wh) => (
-                            <option key={wh.id} value={wh.id}>
-                              {wh.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-medium text-foreground mb-1.5">
-                          Quantity{" "}
-                          <span className="text-muted-foreground font-normal">
-                            (max: {selectedInventoryWithEconomics.item.availableQuantity.toLocaleString()})
-                          </span>
-                        </label>
-                        <input
-                          type="number"
-                          min="1"
-                          max={selectedInventoryWithEconomics.item.availableQuantity}
-                          value={transferQuantity}
-                          onChange={(e) => onTransferQuantityChange(e.target.value)}
-                          className="w-full px-3 py-2 text-sm border border-input rounded-lg bg-background focus:border-primary focus:ring-1 focus:ring-primary/20 transition-colors"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-medium text-foreground mb-1.5">Reason Code</label>
-                        <select
-                          value={transferReasonCode}
-                          onChange={(e) => onTransferReasonCodeChange(e.target.value)}
-                          className="w-full px-3 py-2 text-sm border border-input rounded-lg bg-background focus:border-primary focus:ring-1 focus:ring-primary/20 transition-colors"
-                          aria-label="Transfer reason code"
-                        >
-                          <option value="rebalancing">Rebalancing</option>
-                          <option value="replenishment">Replenishment</option>
-                          <option value="return">Return</option>
-                          <option value="other">Other</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-medium text-foreground mb-1.5">Notes</label>
-                        <textarea
-                          rows={2}
-                          value={transferNotes}
-                          onChange={(e) => onTransferNotesChange(e.target.value)}
-                          placeholder="Optional notes…"
-                          className="w-full px-3 py-2 text-sm border border-input rounded-lg bg-background resize-none focus:border-primary focus:ring-1 focus:ring-primary/20 transition-colors"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-10"
-                          disabled={isTransferSubmitting}
-                          onClick={() => onCreateTransfer(false)}
-                        >
-                          Save Draft
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          className="h-10"
-                          disabled={isTransferSubmitting}
-                          onClick={() => onCreateTransfer(true)}
-                        >
-                          {isTransferSubmitting ? "Submitting…" : "Submit"}
-                        </Button>
-                      </div>
-                    </>
                   )}
+
+                  <div className="rounded-lg border bg-muted/20 p-3">
+                    <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-1">Transfer From</p>
+                    <p className="text-xs font-semibold text-foreground">{selectedWarehouse.name}</p>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-foreground mb-1.5">Destination Warehouse</label>
+                    <select
+                      value={transferDestinationId}
+                      onChange={(e) => onTransferDestinationIdChange(e.target.value)}
+                      disabled={!isSelectedWarehouseFlowSource}
+                      className="w-full px-3 py-2 text-sm border border-input rounded-lg bg-background focus:border-primary focus:ring-1 focus:ring-primary/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      aria-label="Transfer destination warehouse"
+                    >
+                      <option value="">Select destination…</option>
+                      {transferDestinationOptions.map((wh) => (
+                        <option key={wh.id} value={wh.id}>
+                          {wh.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-foreground mb-1.5">
+                      Quantity{" "}
+                      <span className="text-muted-foreground font-normal">
+                        (max: {selectedInventoryWithEconomics.item.availableQuantity.toLocaleString()})
+                      </span>
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max={selectedInventoryWithEconomics.item.availableQuantity}
+                      value={transferQuantity}
+                      onChange={(e) => onTransferQuantityChange(e.target.value)}
+                      disabled={!isSelectedWarehouseFlowSource}
+                      className="w-full px-3 py-2 text-sm border border-input rounded-lg bg-background focus:border-primary focus:ring-1 focus:ring-primary/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-foreground mb-1.5">Reason Code</label>
+                    <select
+                      value={transferReasonCode}
+                      onChange={(e) => onTransferReasonCodeChange(e.target.value)}
+                      disabled={!isSelectedWarehouseFlowSource}
+                      className="w-full px-3 py-2 text-sm border border-input rounded-lg bg-background focus:border-primary focus:ring-1 focus:ring-primary/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      aria-label="Transfer reason code"
+                    >
+                      <option value="rebalancing">Rebalancing</option>
+                      <option value="replenishment">Replenishment</option>
+                      <option value="return">Return</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-foreground mb-1.5">Notes</label>
+                    <textarea
+                      rows={2}
+                      value={transferNotes}
+                      onChange={(e) => onTransferNotesChange(e.target.value)}
+                      placeholder="Optional notes…"
+                      disabled={!isSelectedWarehouseFlowSource}
+                      className="w-full px-3 py-2 text-sm border border-input rounded-lg bg-background resize-none focus:border-primary focus:ring-1 focus:ring-primary/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-10"
+                      disabled={isTransferSubmitting || !isSelectedWarehouseFlowSource}
+                      onClick={() => onCreateTransfer(false)}
+                    >
+                      Save Draft
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-10"
+                      disabled={isTransferSubmitting || !isSelectedWarehouseFlowSource}
+                      onClick={() => onCreateTransfer(true)}
+                    >
+                      {isTransferSubmitting ? "Submitting…" : "Submit"}
+                    </Button>
+                  </div>
                 </>
               )}
 
