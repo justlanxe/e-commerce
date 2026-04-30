@@ -20,6 +20,7 @@ import AddProductForm from "./AddProductForm";
 import AddVariantForm from "./AddVariantForm.tsx";
 import AdminRecentlyDeletedProducts from "./AdminRecentlyDeletedProducts";
 import AllCategoriesPage from "./AllCategoriesPage";
+import AdminUserUploadedDesigns from "./AdminUserUploadedDesigns";
 import { apiService } from "../../services/api";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
@@ -232,6 +233,7 @@ export function AdminLayout() {
           "recently-deleted",
           "categories",
           "designs",
+          "user-uploaded-designs",
           "warehouses",
           "warehouses-overview",
           "warehouses-operating-flow",
@@ -288,6 +290,7 @@ export function AdminLayout() {
         "add-variant",
         "categories",
         "designs",
+        "user-uploaded-designs",
         "warehouses",
         "warehouses-overview",
         "warehouses-operating-flow",
@@ -485,6 +488,7 @@ export function AdminLayout() {
       "warehouses-inventory",
       "warehouses-activity",
       "designs",
+      "user-uploaded-designs",
       "testimonials",
       "reviews",
       "settings",
@@ -1364,6 +1368,8 @@ export function AdminLayout() {
         );
       case "designs":
         return <AdminDesigns />;
+      case "user-uploaded-designs":
+        return <AdminUserUploadedDesigns />;
       case "testimonials":
         return (
           <AdminTestimonials

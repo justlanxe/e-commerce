@@ -1184,6 +1184,11 @@ export const apiService = {
       name: string;
       source: string;
     }>;
+    uploaded_images?: Array<{
+      id: string;
+      name: string;
+      source: string;
+    }>;
   }): Promise<unknown> => {
     const response = await api.patch("/auth/profile/", data);
     return response.data;

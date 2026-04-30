@@ -1306,6 +1306,7 @@ const SIDEBAR_WIDTH_CLASSES = [
 
 const EDITOR_LOCAL_DRAFT_STORAGE_PREFIX = "editor-local-draft-v1";
 const EDITOR_UPLOADED_FONTS_STORAGE_PREFIX = "editor-uploaded-fonts-v1";
+const EDITOR_UPLOADED_IMAGES_STORAGE_PREFIX = "editor-uploaded-images-v1";
 const DESIGNS_NOTIFICATION_EVENT = "designs-notification-updated";
 const ENABLE_EDITOR_LOCAL_DRAFT_RESTORE = false;
 const EDITOR_HISTORY_LIMIT = 80;
@@ -3575,33 +3576,35 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                           </button>
                         </div>
 
-                        <label
-                          className="relative h-7 w-8 rounded-xl border hover:bg-zinc-100 flex items-center justify-center cursor-pointer"
-                          style={{
-                            color: placementStyleColor,
-                            borderColor:
-                              placementStyleColor.toLowerCase() === "#ffffff"
-                                ? "rgb(212 212 216)"
-                                : `${placementStyleColor}88`,
-                            backgroundColor: `${placementStyleColor}1f`,
-                          }}
-                          title="Text color"
-                        >
-                          <Palette
-                            className="h-3.5 w-3.5"
+                        {productType === "mug-lid" && (
+                          <label
+                            className="relative h-7 w-8 rounded-xl border hover:bg-zinc-100 flex items-center justify-center cursor-pointer"
                             style={{
-                              filter:
-                                "drop-shadow(0 0 1px rgba(0,0,0,0.5)) drop-shadow(0 0 1px rgba(255,255,255,0.35))",
+                              color: placementStyleColor,
+                              borderColor:
+                                placementStyleColor.toLowerCase() === "#ffffff"
+                                  ? "rgb(212 212 216)"
+                                  : `${placementStyleColor}88`,
+                              backgroundColor: `${placementStyleColor}1f`,
                             }}
-                          />
-                          <input
-                            type="color"
-                            value={placementStyleColor}
-                            onChange={(e) => onPlacementStyleColorChange?.(e.target.value)}
-                            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                            title="Choose text color"
-                          />
-                        </label>
+                            title="Text color"
+                          >
+                            <Palette
+                              className="h-3.5 w-3.5"
+                              style={{
+                                filter:
+                                  "drop-shadow(0 0 1px rgba(0,0,0,0.5)) drop-shadow(0 0 1px rgba(255,255,255,0.35))",
+                              }}
+                            />
+                            <input
+                              type="color"
+                              value={placementStyleColor}
+                              onChange={(e) => onPlacementStyleColorChange?.(e.target.value)}
+                              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                              title="Choose text color"
+                            />
+                          </label>
+                        )}
 
                         <button
                           type="button"
@@ -3747,9 +3750,11 @@ const Editor: React.FC = () => {
   const [quantity, setQuantity] = useState(1);
   const [fontSearch, setFontSearch] = useState("");
   const [canvasTextFontFilter, setCanvasTextFontFilter] = useState<"all" | "downloaded">("all");
+  const [canvasImageFilter, setCanvasImageFilter] = useState<"current" | "uploaded">("current");
   const [recentFontValues, setRecentFontValues] = useState<string[]>([]);
   const [uploadedFonts, setUploadedFonts] = useState<UploadedFontItem[]>([]);
   const [hasHydratedAccountFonts, setHasHydratedAccountFonts] = useState(false);
+  const [uploadedImages, setUploadedImages] = useState<{ id: string; name: string; source: string }[]>([]);
   const [fontSizeInput, setFontSizeInput] = useState("16");
   const [isLoadingDesign, setIsLoadingDesign] = useState(false);
   const [selectedElementCategory, setSelectedElementCategory] =
@@ -3826,6 +3831,11 @@ const Editor: React.FC = () => {
 
   const uploadedFontsStorageKey = useMemo(
     () => (user?.uid ? `${EDITOR_UPLOADED_FONTS_STORAGE_PREFIX}:${user.uid}` : null),
+    [user?.uid],
+  );
+
+  const uploadedImagesStorageKey = useMemo(
+    () => (user?.uid ? `${EDITOR_UPLOADED_IMAGES_STORAGE_PREFIX}:${user.uid}` : null),
     [user?.uid],
   );
 
@@ -6146,6 +6156,77 @@ const Editor: React.FC = () => {
     }
   }, [hasHydratedAccountFonts, uploadedFonts, uploadedFontsStorageKey]);
 
+  // Load uploaded images from localStorage and account profile
+  useEffect(() => {
+    if (!uploadedImagesStorageKey) return;
+    let mounted = true;
+
+    try {
+      const raw = window.localStorage.getItem(uploadedImagesStorageKey);
+      if (raw) {
+        const cached = JSON.parse(raw);
+        setUploadedImages(cached);
+      }
+    } catch (error) {
+      console.warn("Failed to restore uploaded images from local cache", error);
+    }
+
+    if (user) {
+      void apiService
+        .getUserProfile()
+        .then((profile) => {
+          if (!mounted) return;
+          const remote = (profile as { uploaded_images?: unknown })?.uploaded_images;
+          if (Array.isArray(remote) && remote.length > 0) {
+            const valid = remote.filter(
+              (item): item is { id: string; name: string; source: string } =>
+                Boolean(item) &&
+                typeof item === "object" &&
+                typeof (item as any).source === "string",
+            );
+            if (valid.length > 0) {
+              setUploadedImages(valid);
+            }
+          }
+        })
+        .catch((error) => {
+          console.warn("Failed to restore account uploaded images", error);
+        });
+    }
+
+    return () => {
+      mounted = false;
+    };
+  }, [uploadedImagesStorageKey, user]);
+
+  // Save uploaded images to localStorage when they change
+  useEffect(() => {
+    if (!uploadedImagesStorageKey) return;
+
+    try {
+      window.localStorage.setItem(uploadedImagesStorageKey, JSON.stringify(uploadedImages));
+    } catch (error) {
+      console.warn("Failed to persist uploaded images locally", error);
+    }
+  }, [uploadedImages, uploadedImagesStorageKey]);
+
+  // Sync uploaded images to user account
+  useEffect(() => {
+    if (!user) return;
+
+    const timeout = window.setTimeout(() => {
+      void apiService
+        .updateUserProfile({ uploaded_images: uploadedImages })
+        .catch((error) => {
+          console.warn("Failed to sync uploaded images to account", error);
+        });
+    }, 500);
+
+    return () => {
+      window.clearTimeout(timeout);
+    };
+  }, [uploadedImages, user]);
+
   useEffect(() => {
     if (!user || !hasHydratedAccountFonts) {
       return;
@@ -7027,6 +7108,20 @@ const Editor: React.FC = () => {
     (file: File | null) => {
       if (!file) return;
       const url = URL.createObjectURL(file);
+      
+      // Save image to localStorage as base64
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const base64 = reader.result as string;
+        const newImage = {
+          id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+          name: file.name,
+          source: base64,
+        };
+        setUploadedImages((prev) => [...prev, newImage]);
+      };
+      reader.readAsDataURL(file);
+      
       setTabs((prev) =>
         prev.map((tab, i) => {
           if (i !== activeTabIndex) return tab;
@@ -7386,6 +7481,8 @@ const Editor: React.FC = () => {
     [addToast, availableEditorProducts],
   );
 
+  // @ts-expect-error - reserved for future use
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const renderTemplatesPanel = useCallback(
     (compact: boolean) => (
       <div className="space-y-3">
@@ -8705,38 +8802,40 @@ const Editor: React.FC = () => {
                                 </div>
                               )}
 
-                              <label
-                                className="relative flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-zinc-50 text-zinc-700 transition-colors hover:bg-zinc-100"
-                                style={{
-                                  color: placementControlLayer.textColor,
-                                  borderColor:
-                                    placementControlLayer.textColor.toLowerCase() === "#ffffff"
-                                      ? "rgb(212 212 216)"
-                                      : `${placementControlLayer.textColor}88`,
-                                  backgroundColor: `${placementControlLayer.textColor}1f`,
-                                }}
-                                title={
-                                  canAdjustPlacementElementColor
-                                    ? "Element color"
-                                    : "Text color"
-                                }
-                              >
-                                <Palette className="h-4 w-4" />
-                                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-200">
-                                  {canAdjustPlacementElementColor ? "Element color" : "Text color"}
-                                </span>
-                                <input
-                                  type="color"
-                                  value={placementControlLayer.textColor}
-                                  onChange={(e) => handlePlacementControlColorChange(e.target.value)}
-                                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                              {activeTab.productType === "mug-lid" && (
+                                <label
+                                  className="relative flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-zinc-50 text-zinc-700 transition-colors hover:bg-zinc-100"
+                                  style={{
+                                    color: placementControlLayer.textColor,
+                                    borderColor:
+                                      placementControlLayer.textColor.toLowerCase() === "#ffffff"
+                                        ? "rgb(212 212 216)"
+                                        : `${placementControlLayer.textColor}88`,
+                                    backgroundColor: `${placementControlLayer.textColor}1f`,
+                                  }}
                                   title={
                                     canAdjustPlacementElementColor
-                                      ? "Choose element color"
-                                      : "Choose text color"
+                                      ? "Element color"
+                                      : "Text color"
                                   }
-                                />
-                              </label>
+                                >
+                                  <Palette className="h-4 w-4" />
+                                  <span className="text-xs font-medium text-zinc-700 dark:text-zinc-200">
+                                    {canAdjustPlacementElementColor ? "Element color" : "Text color"}
+                                  </span>
+                                  <input
+                                    type="color"
+                                    value={placementControlLayer.textColor}
+                                    onChange={(e) => handlePlacementControlColorChange(e.target.value)}
+                                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                                    title={
+                                      canAdjustPlacementElementColor
+                                        ? "Choose element color"
+                                        : "Choose text color"
+                                    }
+                                  />
+                                </label>
+                              )}
                             </div>
                           ) : (
                             <p className="text-xs text-zinc-500">
@@ -9394,7 +9493,7 @@ const Editor: React.FC = () => {
                               />
                             </div>
                           ) : (
-                            <p className="text-sm font-semibold text-foreground">{preset.value}</p>
+                            <p className="text-sm font-semibold text-foreground">{(preset as { value?: string }).value}</p>
                           )}
                           <p className="mt-2 truncate text-[11px] text-muted-foreground">{preset.label}</p>
                         </button>
@@ -9417,32 +9516,153 @@ const Editor: React.FC = () => {
                       onChange={(e) => handleImageUploadFiles(e.target.files)}
                     />
 
-                    {uploadedImageLayers.length > 0 ? (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setCanvasImageFilter("current")}
+                        className={[
+                          "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                          canvasImageFilter === "current"
+                            ? "border-zinc-900 bg-zinc-900 text-white"
+                            : "border-border text-muted-foreground hover:border-zinc-400 hover:text-foreground",
+                        ].join(" ")}
+                      >
+                        Current Session
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCanvasImageFilter("uploaded")}
+                        className={[
+                          "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                          canvasImageFilter === "uploaded"
+                            ? "border-zinc-900 bg-zinc-900 text-white"
+                            : "border-border text-muted-foreground hover:border-zinc-400 hover:text-foreground",
+                        ].join(" ")}
+                      >
+                        Uploaded Images
+                      </button>
+                    </div>
+
+                    {canvasImageFilter === "current" ? (
+                      <>
+                        {uploadedImageLayers.length > 0 ? (
+                          <div
+                            className={
+                              uploadedImageLayers.length > 2
+                                ? "max-h-28 overflow-y-auto pr-1"
+                                : ""
+                            }
+                          >
+                            <div className="grid grid-cols-2 gap-2">
+                              {uploadedImageLayers.map((item) => (
+                                <div
+                                  key={`upload-card-${item.id}`}
+                                  className={[
+                                    "relative overflow-hidden rounded-xl border bg-zinc-50/80 dark:bg-zinc-900/40",
+                                    item.isActive ? "border-primary" : "border-border",
+                                  ].join(" ")}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSelectUploadedImageLayer(item.layerIndex)}
+                                    className="w-full"
+                                    title={`Use ${item.label}`}
+                                  >
+                                    <img
+                                      src={item.preview ?? ""}
+                                      alt={item.label}
+                                      className="h-24 w-full object-contain"
+                                    />
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleRemoveUploadedImageLayer(item.layerIndex);
+                                    }}
+                                    disabled={item.isLocked}
+                                    className="absolute right-1.5 top-1.5 inline-flex h-10 w-10 sm:h-6 sm:w-6 items-center justify-center rounded-full bg-white/90 text-red-500 shadow-sm transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-900/90 dark:hover:bg-zinc-900"
+                                    title={item.isLocked ? "Layer is locked" : "Delete image"}
+                                    aria-label={`Delete ${item.label}`}
+                                  >
+                                    <Trash2 className="h-5 w-5 sm:h-3.5 sm:w-3.5" />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex h-28 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground">
+                            <ImageIcon className="h-4 w-4" />
+                            <p>No images yet</p>
+                          </div>
+                        )}
+                      </>
+                    ) : (
                       <div
                         className={
-                          uploadedImageLayers.length > 2
+                          uploadedImages.length > 2
                             ? "max-h-28 overflow-y-auto pr-1"
                             : ""
                         }
                       >
                         <div className="grid grid-cols-2 gap-2">
-                          {uploadedImageLayers.map((item) => (
+                          {uploadedImages.map((image) => (
                             <div
-                              key={`upload-card-${item.id}`}
-                              className={[
-                                "relative overflow-hidden rounded-xl border bg-zinc-50/80 dark:bg-zinc-900/40",
-                                item.isActive ? "border-primary" : "border-border",
-                              ].join(" ")}
+                              key={`uploaded-image-${image.id}`}
+                              className="relative overflow-hidden rounded-xl border bg-zinc-50/80 dark:bg-zinc-900/40"
                             >
                               <button
                                 type="button"
-                                onClick={() => handleSelectUploadedImageLayer(item.layerIndex)}
+                                onClick={() => {
+                                  const url = image.source;
+                                  setTabs((prev) =>
+                                    prev.map((tab, i) => {
+                                      if (i !== activeTabIndex) return tab;
+                                      let newLayers = [...tab.layers];
+                                      let layerIdx = tab.activeLayerIndex;
+                                      const currentLayer = newLayers[layerIdx];
+
+                                      if (!currentLayer) {
+                                        const fallbackPosition =
+                                          (getProductPositions(tab.productType, tab.knifeOrientation)[0]?.id as
+                                            | DesignPosition
+                                            | undefined) ?? "center";
+                                        newLayers.push(createNewLayer(fallbackPosition));
+                                        layerIdx = newLayers.length - 1;
+                                      }
+
+                                      const targetLayer = newLayers[layerIdx];
+                                      if (!targetLayer || targetLayer.isLocked) return tab;
+
+                                      newLayers[layerIdx] = {
+                                        ...targetLayer,
+                                        hasOwnDesign: true,
+                                        designImageSource: "upload" as const,
+                                        elementPresetId: null,
+                                        designImageFile: null,
+                                        designImagePreview: url,
+                                        designImageTransform: getDefaultTransform(
+                                          tab.productType,
+                                          targetLayer.designPosition,
+                                          tab.knifeOrientation,
+                                        ),
+                                      };
+
+                                      return {
+                                        ...tab,
+                                        layers: newLayers,
+                                      };
+                                    })
+                                  );
+                                }}
                                 className="w-full"
-                                title={`Use ${item.label}`}
+                                title={`Use ${image.name}`}
                               >
                                 <img
-                                  src={item.preview ?? ""}
-                                  alt={item.label}
+                                  src={image.source}
+                                  alt={image.name}
                                   className="h-24 w-full object-contain"
                                 />
                               </button>
@@ -9451,23 +9671,23 @@ const Editor: React.FC = () => {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  handleRemoveUploadedImageLayer(item.layerIndex);
+                                  setUploadedImages((prev) => prev.filter((img) => img.id !== image.id));
                                 }}
-                                disabled={item.isLocked}
-                                className="absolute right-1.5 top-1.5 inline-flex h-10 w-10 sm:h-6 sm:w-6 items-center justify-center rounded-full bg-white/90 text-red-500 shadow-sm transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-900/90 dark:hover:bg-zinc-900"
-                                title={item.isLocked ? "Layer is locked" : "Delete image"}
-                                aria-label={`Delete ${item.label}`}
+                                className="absolute right-1.5 top-1.5 inline-flex h-10 w-10 sm:h-6 sm:w-6 items-center justify-center rounded-full bg-white/90 text-red-500 shadow-sm transition-colors hover:bg-white dark:bg-zinc-900/90 dark:hover:bg-zinc-900"
+                                title="Delete image"
+                                aria-label={`Delete ${image.name}`}
                               >
                                 <Trash2 className="h-5 w-5 sm:h-3.5 sm:w-3.5" />
                               </button>
                             </div>
                           ))}
                         </div>
-                      </div>
-                    ) : (
-                      <div className="flex h-28 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground">
-                        <ImageIcon className="h-4 w-4" />
-                        <p>No images yet</p>
+                        {uploadedImages.length === 0 && (
+                          <div className="flex h-28 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground">
+                            <ImageIcon className="h-4 w-4" />
+                            <p>No uploaded images yet</p>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -10166,33 +10386,35 @@ const Editor: React.FC = () => {
                                 </button>
                               </div>
 
-                              <label
-                                className="relative h-9 w-10 rounded-xl border hover:bg-zinc-100 dark:hover:bg-zinc-700 flex items-center justify-center cursor-pointer"
-                                style={{
-                                  color: activeLayer.textColor,
-                                  borderColor:
-                                    activeLayer.textColor.toLowerCase() === "#ffffff"
-                                      ? "rgb(212 212 216)"
-                                      : `${activeLayer.textColor}88`,
-                                  backgroundColor: `${activeLayer.textColor}1f`,
-                                }}
-                                title="Text color"
-                              >
-                                <Palette
-                                  className="h-4 w-4"
+                              {activeTab.productType === "mug-lid" && (
+                                <label
+                                  className="relative h-9 w-10 rounded-xl border hover:bg-zinc-100 dark:hover:bg-zinc-700 flex items-center justify-center cursor-pointer"
                                   style={{
-                                    filter:
-                                      "drop-shadow(0 0 1px rgba(0,0,0,0.5)) drop-shadow(0 0 1px rgba(255,255,255,0.35))",
+                                    color: activeLayer.textColor,
+                                    borderColor:
+                                      activeLayer.textColor.toLowerCase() === "#ffffff"
+                                        ? "rgb(212 212 216)"
+                                        : `${activeLayer.textColor}88`,
+                                    backgroundColor: `${activeLayer.textColor}1f`,
                                   }}
-                                />
-                                <input
-                                  type="color"
-                                  value={activeLayer.textColor}
-                                  onChange={(e) => handleActiveLayerColorChange(e.target.value)}
-                                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                                  title="Choose text color"
-                                />
-                              </label>
+                                  title="Text color"
+                                >
+                                  <Palette
+                                    className="h-4 w-4"
+                                    style={{
+                                      filter:
+                                        "drop-shadow(0 0 1px rgba(0,0,0,0.5)) drop-shadow(0 0 1px rgba(255,255,255,0.35))",
+                                    }}
+                                  />
+                                  <input
+                                    type="color"
+                                    value={activeLayer.textColor}
+                                    onChange={(e) => handleActiveLayerColorChange(e.target.value)}
+                                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                                    title="Choose text color"
+                                  />
+                                </label>
+                              )}
 
                               <button
                                 type="button"
@@ -10900,7 +11122,7 @@ const Editor: React.FC = () => {
                               className="text-sm font-semibold text-foreground leading-tight text-center"
                               style={{ fontFamily: getFontStack(activeLayer.font) }}
                             >
-                              {preset.value}
+                              {(preset as { value?: string }).value}
                             </p>
                           )}
                         </button>

@@ -86,6 +86,11 @@ class UserProfile(models.Model):
         blank=True,
         help_text="Account-scoped custom fonts uploaded in the design editor",
     )
+    uploaded_images = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Account-scoped custom images uploaded in the design editor",
+    )
 
     # Warehouse scoping (admin/manager role-based access).
     # Empty = no restriction (treated as "all warehouses" for admins; super-admins ignore this entirely).
