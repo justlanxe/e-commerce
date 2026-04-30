@@ -31,6 +31,8 @@ export interface User {
     country: string;
   };
   assignedWarehouseIds?: string[];
+  uploaded_fonts?: Array<{ name: string; source: string }>;
+  uploaded_images?: Array<{ id: string; name: string; source: string }>;
 }
 
 export interface RecentlyDeletedProductEntry {

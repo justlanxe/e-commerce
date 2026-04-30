@@ -402,10 +402,54 @@ def _normalize_uploaded_fonts(raw_fonts) -> list[dict]:
     return normalized
 
 
+def _normalize_uploaded_images(raw_images) -> list[dict]:
+    if not isinstance(raw_images, list):
+        return []
+
+    normalized = []
+    seen = set()
+
+    for item in raw_images:
+        if not isinstance(item, dict):
+            continue
+
+        image_id = item.get('id')
+        name = item.get('name')
+        source = item.get('source')
+        if not isinstance(name, str) or not isinstance(source, str):
+            continue
+
+        name = name.strip()[:128]
+        source = source.strip()
+        if not name or not source:
+            continue
+
+        if len(source) > 3_000_000:
+            continue
+
+        key = source
+        if key in seen:
+            continue
+
+        normalized.append({
+            'id': str(image_id) if image_id else '',
+            'name': name,
+            'source': source,
+        })
+        seen.add(key)
+
+        if len(normalized) >= 30:
+            break
+
+    return normalized
+
+
 def _serialize_admin_user(user: User) -> dict:
     profile = getattr(user, 'profile', None)
     phone_number = getattr(profile, 'phone_number', '') or ''
     photo_url = getattr(profile, 'photo_url', '') or ''
+    uploaded_fonts = getattr(profile, 'uploaded_fonts', []) or []
+    uploaded_images = getattr(profile, 'uploaded_images', []) or []
 
     all_orders_qs = user.orders.all()
     completed_orders_qs = all_orders_qs.filter(status='delivered')
@@ -462,6 +506,8 @@ def _serialize_admin_user(user: User) -> dict:
         'phoneNumber': phone_number,
         'address': address,
         'assignedWarehouseIds': assigned_warehouse_ids,
+        'uploaded_fonts': uploaded_fonts,
+        'uploaded_images': uploaded_images,
     }
 
 
@@ -814,6 +860,11 @@ def get_user_profile(request):
                 profile.uploaded_fonts = normalized_fonts
                 profile.save(update_fields=['uploaded_fonts', 'updated_at'])
 
+            if 'uploaded_images' in request.data:
+                normalized_images = _normalize_uploaded_images(request.data.get('uploaded_images'))
+                profile.uploaded_images = normalized_images
+                profile.save(update_fields=['uploaded_images', 'updated_at'])
+
             # Check admin status after potential changes
             check_and_update_admin_status(user, user.email)
             return Response({
@@ -823,6 +874,7 @@ def get_user_profile(request):
                 'photo_url': profile.photo_url,
                 'avatar_url': profile.photo_url,
                 'uploaded_fonts': profile.uploaded_fonts,
+                'uploaded_images': profile.uploaded_images,
             })
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
     
@@ -833,10 +885,12 @@ def get_user_profile(request):
         phone_number = profile.phone_number
         photo_url = profile.photo_url
         uploaded_fonts = profile.uploaded_fonts
+        uploaded_images = profile.uploaded_images
     except UserProfile.DoesNotExist:
         phone_number = ''
         photo_url = ''
         uploaded_fonts = []
+        uploaded_images = []
     
     # Get user addresses
     addresses = user.addresses.all()
@@ -855,6 +909,7 @@ def get_user_profile(request):
         'photo_url': photo_url,
         'avatar_url': photo_url,
         'uploaded_fonts': uploaded_fonts,
+        'uploaded_images': uploaded_images,
         'addresses': addresses_data,
         'is_admin': user.is_staff,
     })
@@ -1245,6 +1300,12 @@ def admin_user_detail(request, user_id):
                 profile_updated = True
         if avatar is not None and profile.photo_url != str(avatar):
             profile.photo_url = str(avatar)
+            profile_updated = True
+        if 'uploaded_fonts' in payload:
+            profile.uploaded_fonts = _normalize_uploaded_fonts(payload.get('uploaded_fonts'))
+            profile_updated = True
+        if 'uploaded_images' in payload:
+            profile.uploaded_images = _normalize_uploaded_images(payload.get('uploaded_images'))
             profile_updated = True
         if profile_updated:
             profile.save()
