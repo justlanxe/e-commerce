@@ -60,6 +60,7 @@ class WarehouseSerializer(serializers.ModelSerializer):
             'id',
             'name',
             'warehouse_type',
+            'warehouse_role',
             'description',
             'flow_stage',
             'flow_role',
@@ -120,6 +121,7 @@ class WarehouseCreateUpdateSerializer(serializers.ModelSerializer):
         fields = [
             'name',
             'warehouse_type',
+            'warehouse_role',
             'description',
             'flow_stage',
             'address',

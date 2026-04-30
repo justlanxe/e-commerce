@@ -189,6 +189,7 @@ export interface Warehouse {
   id: string;
   name: string;
   warehouseType?: "mighty-mart" | "kst" | "storage";
+  warehouseRole?: "supply" | "fulfillment";
   description?: string;
   flowPosition?: number;
   flowStage?: string;

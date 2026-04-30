@@ -173,8 +173,8 @@ class WarehouseInventoryInline(admin.TabularInline):
 
 @admin.register(Warehouse)
 class WarehouseAdmin(admin.ModelAdmin):
-    list_display = ['name', 'warehouse_type', 'flow_position', 'city', 'state', 'manager', 'capacity', 'status', 'updated_at']
-    list_filter = ['warehouse_type', 'status', 'state', 'country']
+    list_display = ['name', 'warehouse_type', 'warehouse_role', 'flow_position', 'city', 'state', 'manager', 'capacity', 'status', 'updated_at']
+    list_filter = ['warehouse_type', 'warehouse_role', 'status', 'state', 'country']
     search_fields = ['name', 'city', 'state', 'manager', 'email']
     readonly_fields = ['created_at', 'updated_at']
     inlines = [WarehouseInventoryInline]

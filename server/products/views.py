@@ -901,6 +901,13 @@ class WarehouseInventoryViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='receive')
     def receive(self, request, pk=None):
         inventory_item = self.get_object()
+
+        if inventory_item.warehouse.warehouse_role != 'supply':
+            return Response(
+                {'error': 'Receipts can only be posted to the Supply Hub warehouse.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         quantity = request.data.get('quantity')
         unit_cost = request.data.get('unit_cost')
         notes = request.data.get('notes', '')
@@ -969,8 +976,14 @@ class WarehouseInventoryViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='transfer')
     def transfer(self, request, pk=None):
-        """Transfer inventory quantity from one warehouse item to another warehouse."""
+        """Transfer inventory quantity from the Supply Hub to a fulfillment warehouse."""
         source_item = self.get_object()
+
+        if source_item.warehouse.warehouse_role != 'supply':
+            return Response(
+                {'error': 'Transfers can only originate from the Supply Hub warehouse.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         target_warehouse_id = request.data.get('target_warehouse_id')
         quantity = request.data.get('quantity')

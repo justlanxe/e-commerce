@@ -859,12 +859,13 @@ export default function WarehouseInventoryPanel({
               {/* ── Restock Tab ── */}
               {actionTab === "stock" && (
                 <>
-                  {!isSelectedWarehouseFlowSource && (
+                  {movementType === "restock" && !isSelectedWarehouseFlowSource && (
                     <div className="rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-900/20 px-3 py-2.5 text-xs text-amber-700 dark:text-amber-400 flex items-start gap-2">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                       <span>
-                        Movements are only allowed from the source warehouse
+                        Receipts can only be posted to the Supply Hub
                         {flowSourceWarehouse ? ` (${flowSourceWarehouse.name})` : ""}.
+                        Adjustments are allowed at any warehouse.
                       </span>
                     </div>
                   )}
@@ -942,7 +943,7 @@ export default function WarehouseInventoryPanel({
                     type="button"
                     size="sm"
                     className="w-full h-10"
-                    disabled={isActionSubmitting || !isSelectedWarehouseFlowSource}
+                    disabled={isActionSubmitting || (movementType === "restock" && !isSelectedWarehouseFlowSource)}
                     onClick={onSaveMovement}
                   >
                     {isActionSubmitting ? "Saving…" : "Save Movement"}
@@ -968,7 +969,7 @@ export default function WarehouseInventoryPanel({
                     <div className="rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-900/20 px-3 py-2.5 text-xs text-amber-700 dark:text-amber-400 flex items-start gap-2">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                       <span>
-                        Transfers can only be created from the source warehouse
+                        Transfers can only be initiated from the Supply Hub
                         {flowSourceWarehouse ? ` (${flowSourceWarehouse.name})` : ""}.
                       </span>
                     </div>

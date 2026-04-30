@@ -590,10 +590,14 @@ function transformAdminWarehouse(raw: any): Warehouse {
       ? raw.warehouse_type
       : "storage";
 
+  const warehouseRole: "supply" | "fulfillment" =
+    raw?.warehouse_role === "supply" ? "supply" : "fulfillment";
+
   return {
     id: String(raw?.id ?? ""),
     name: String(raw?.name ?? ""),
     warehouseType,
+    warehouseRole,
     description: String(raw?.description ?? ""),
     flowPosition: Number(raw?.flow_position ?? 100),
     flowStage: String(raw?.flow_stage ?? ""),
