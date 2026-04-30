@@ -8,10 +8,13 @@ from django.shortcuts import get_object_or_404
 from django.db import transaction
 from django.db.models import DecimalField, F, Sum
 from django.utils import timezone
+import uuid
+import cloudinary
+import cloudinary.uploader
+from decouple import config
 from django.core.files.storage import default_storage
 from django.utils.text import slugify
 from decimal import Decimal
-import uuid
 from .models import (
     Category,
     Product,
@@ -228,15 +231,53 @@ class CategoryViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # Configure Cloudinary
+        cloud_name = config("CLOUDINARY_CLOUD_NAME", default="").strip()
+        api_key = config("CLOUDINARY_API_KEY", default="").strip()
+        api_secret = config("CLOUDINARY_API_SECRET", default="").strip()
+
+        has_url = bool(config("CLOUDINARY_URL", default="").strip())
+        if has_url:
+            cloudinary.config(secure=True)
+        elif cloud_name and api_key and api_secret:
+            cloudinary.config(
+                cloud_name=cloud_name,
+                api_key=api_key,
+                api_secret=api_secret,
+                secure=True,
+            )
+        else:
+            return Response(
+                {'error': 'Cloudinary credentials not configured.'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        # Upload to Cloudinary
         original_name = getattr(image, 'name', 'category-image')
         safe_name = slugify(original_name.rsplit('.', 1)[0]) or 'category-image'
-        extension = original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else 'jpg'
-        filename = f"categories/{uuid.uuid4().hex}-{safe_name}.{extension}"
+        public_id = f"categories/{uuid.uuid4().hex}-{safe_name}"
 
-        saved_path = default_storage.save(filename, image)
-        image_url = request.build_absolute_uri(default_storage.url(saved_path))
+        try:
+            result = cloudinary.uploader.upload(
+                image,
+                public_id=public_id,
+                overwrite=True,
+                resource_type="image",
+            )
+            image_url = result.get("secure_url", "")
+            
+            if not image_url:
+                return Response(
+                    {'error': 'Upload succeeded but no image URL was returned.'},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
 
-        return Response({'image_url': image_url}, status=status.HTTP_201_CREATED)
+            return Response({'image_url': image_url}, status=status.HTTP_201_CREATED)
+        except Exception as e:
+            return Response(
+                {'error': f'Failed to upload image: {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
     
     def destroy(self, request, *args, **kwargs):
         """
