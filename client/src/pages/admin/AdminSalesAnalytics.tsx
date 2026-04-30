@@ -565,7 +565,7 @@ export default function AdminSalesAnalytics({
               <p className="text-xs text-muted-foreground uppercase tracking-wide">Revenue</p>
               <div className="mt-1 flex items-center gap-2">
                 <span className="text-base font-bold text-primary">₱</span>
-                <p className="text-2xl font-bold">{currency.format(summaryMetrics.totalRevenue)}</p>
+                <p className="text-2xl font-bold">{currency.format(summaryMetrics.totalRevenue).replace("₱", "").trim()}</p>
               </div>
               <div className="mt-auto flex items-end justify-between gap-3">
                 <p className="text-xs text-muted-foreground mt-1">

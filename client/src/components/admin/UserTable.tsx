@@ -333,12 +333,9 @@ export function UserTable({
                 </td>
                 {canViewSpendData ? (
                   <td className="p-4">
-                    <div className="flex items-center gap-1">
-                      <span className="text-sm font-bold text-muted-foreground">₱</span>
-                      <span className="font-medium">
+                    <span className="font-medium">
                         {formatCurrency(user.totalSpent)}
                       </span>
-                    </div>
                   </td>
                 ) : null}
                 <td className="p-4">
