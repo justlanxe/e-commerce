@@ -102,10 +102,10 @@ export default function AdminSettings() {
       name: "KST Merchandising",
       description: "Custom merchandise and promotional products",
       email: "support@kst-merch.com",
-      phone: "+1 (555) 123-4567",
-      address: "123 Business St, Los Angeles, CA 90001",
-      currency: "USD",
-      timezone: "America/Los_Angeles",
+      phone: "+63 (2) 8123-4567",
+      address: "123 Business St, Makati City, Metro Manila 1200",
+      currency: "PHP",
+      timezone: "Asia/Manila",
     },
     email: {
       smtpHost: "smtp.gmail.com",
@@ -445,11 +445,12 @@ export default function AdminSettings() {
                 </label>
                 <select
                   className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-                  value={formData.currency || "USD"}
+                  value={formData.currency || "PHP"}
                   onChange={(e) =>
                     setFormData({ ...formData, currency: e.target.value })
                   }
                 >
+                  <option value="PHP">PHP - Philippine Peso</option>
                   <option value="USD">USD - US Dollar</option>
                   <option value="EUR">EUR - Euro</option>
                   <option value="GBP">GBP - British Pound</option>
@@ -463,16 +464,16 @@ export default function AdminSettings() {
                 </label>
                 <select
                   className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-                  value={formData.timezone || "America/Los_Angeles"}
+                  value={formData.timezone || "Asia/Manila"}
                   onChange={(e) =>
                     setFormData({ ...formData, timezone: e.target.value })
                   }
                 >
-                  <option value="America/Los_Angeles">Pacific Time</option>
-                  <option value="America/Denver">Mountain Time</option>
-                  <option value="America/Chicago">Central Time</option>
-                  <option value="America/New_York">Eastern Time</option>
+                  <option value="Asia/Manila">Philippine Standard Time (PST)</option>
                   <option value="UTC">UTC</option>
+                  <option value="America/New_York">Eastern Time (ET)</option>
+                  <option value="America/Los_Angeles">Pacific Time (PT)</option>
+                  <option value="Asia/Singapore">Singapore Time (SGT)</option>
                 </select>
               </div>
             </div>

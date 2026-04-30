@@ -4,7 +4,7 @@ import {
   Package,
   Warehouse,
   Tag,
-  DollarSign,
+  PhilippinePeso,
   TrendingUp,
   Calendar,
   AlertCircle,
@@ -470,7 +470,7 @@ export function InventoryModal({
           {/* Pricing */}
           <div className="space-y-4">
             <h3 className="text-lg font-medium text-foreground flex items-center gap-2">
-              <DollarSign className="w-5 h-5 text-primary" />
+              <PhilippinePeso className="w-5 h-5 text-primary" />
               Pricing
             </h3>
 
@@ -479,7 +479,7 @@ export function InventoryModal({
                 Unit Cost *
               </label>
               <div className="relative">
-                <DollarSign className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <PhilippinePeso className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <input
                   type="number"
                   step="0.01"

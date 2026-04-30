@@ -13,7 +13,7 @@ import {
   Wrench,
   Loader2,
   ChevronDown,
-  DollarSign,
+  PhilippinePeso,
   XCircle,
   RotateCcw,
 } from "lucide-react";
@@ -62,7 +62,7 @@ const statusOptions: Array<{
   },
   {
     value: "paid",
-    icon: DollarSign,
+    icon: PhilippinePeso,
     color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200",
   },
   {

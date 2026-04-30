@@ -8,7 +8,7 @@ import {
   ChevronDown,
   Clock,
   CheckCircle,
-  DollarSign,
+  PhilippinePeso,
   Truck,
   XCircle,
   RotateCcw,
@@ -46,7 +46,7 @@ const statusOptions: Array<{
   },
   {
     value: "paid",
-    icon: DollarSign,
+    icon: PhilippinePeso,
     color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200",
   },
   {

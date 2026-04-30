@@ -4,7 +4,7 @@ import {
   BarChart,
   TrendingUp,
   Users,
-  DollarSign,
+  PhilippinePeso,
   Package,
   X,
 } from "lucide-react";
@@ -691,7 +691,7 @@ export function AdminDashboard({
 
           return {
             title: "Revenue Breakdown",
-            icon: <DollarSign className="w-6 h-6" />,
+            icon: <PhilippinePeso className="w-6 h-6" />,
             content: (
               <div className="space-y-6">
                 <div>
@@ -918,11 +918,11 @@ export function AdminDashboard({
         {canViewSpendData ? (
           <StatCard
             title="Revenue"
-            value={`$${stats.revenue.toLocaleString()}`}
+            value={`₱${stats.revenue.toLocaleString()}`}
             change={stats.revenueGrowth}
             changeLabel="from last month"
             subtitle="Total earnings"
-            icon={<DollarSign className="w-7 h-7" />}
+            icon={<PhilippinePeso className="w-7 h-7" />}
             onClick={() => setActiveModal("revenue")}
           />
         ) : null}

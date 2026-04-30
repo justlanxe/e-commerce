@@ -11,7 +11,7 @@ import {
   CheckCircle,
   XCircle,
   Warehouse,
-  DollarSign,
+  PhilippinePeso,
   Calendar,
   ChevronLeft,
   ChevronRight,
@@ -126,9 +126,9 @@ export function InventoryTable({
   };
 
   const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat("en-US", {
+    return new Intl.NumberFormat("en-PH", {
       style: "currency",
-      currency: "USD",
+      currency: "PHP",
     }).format(amount);
   };
 
@@ -325,7 +325,7 @@ export function InventoryTable({
                 <td className="px-6 py-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-1 text-sm text-foreground">
-                      <DollarSign className="w-3 h-3" />
+                      <PhilippinePeso className="w-3 h-3" />
                       <span className="font-medium">
                         {formatCurrency(item.totalValue)}
                       </span>
