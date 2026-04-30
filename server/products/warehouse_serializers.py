@@ -59,7 +59,6 @@ class WarehouseSerializer(serializers.ModelSerializer):
         fields = [
             'id',
             'name',
-            'warehouse_type',
             'warehouse_role',
             'description',
             'flow_stage',
@@ -79,10 +78,10 @@ class WarehouseSerializer(serializers.ModelSerializer):
         ]
 
     @staticmethod
-    def _default_flow_stage(warehouse_type):
-        if warehouse_type == 'mighty-mart':
+    def _default_flow_stage(warehouse_role):
+        if warehouse_role == 'supply':
             return 'Intake Stage'
-        if warehouse_type == 'kst':
+        if warehouse_role == 'fulfillment':
             return 'Fulfillment Stage'
         return 'Transfer Stage'
 
@@ -97,7 +96,7 @@ class WarehouseSerializer(serializers.ModelSerializer):
         flow_stage = (obj.flow_stage or '').strip()
         if flow_stage:
             return flow_stage
-        return self._default_flow_stage(obj.warehouse_type)
+        return self._default_flow_stage(obj.warehouse_role)
 
     def get_location(self, obj):
         return {
@@ -120,7 +119,6 @@ class WarehouseCreateUpdateSerializer(serializers.ModelSerializer):
         model = Warehouse
         fields = [
             'name',
-            'warehouse_type',
             'warehouse_role',
             'description',
             'flow_stage',

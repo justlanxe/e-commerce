@@ -583,20 +583,12 @@ function transformRecentActivity(activity: any): RecentActivity {
 
 function transformAdminWarehouse(raw: any): Warehouse {
   const location = raw?.location || {};
-  const warehouseType =
-    raw?.warehouse_type === "mighty-mart" ||
-    raw?.warehouse_type === "kst" ||
-    raw?.warehouse_type === "storage"
-      ? raw.warehouse_type
-      : "storage";
-
   const warehouseRole: "supply" | "fulfillment" =
     raw?.warehouse_role === "supply" ? "supply" : "fulfillment";
 
   return {
     id: String(raw?.id ?? ""),
     name: String(raw?.name ?? ""),
-    warehouseType,
     warehouseRole,
     description: String(raw?.description ?? ""),
     flowPosition: Number(raw?.flow_position ?? 100),

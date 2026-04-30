@@ -471,12 +471,6 @@ class WishlistItem(models.Model):
 class Warehouse(models.Model):
     """Physical warehouse locations used by admin inventory workflows."""
 
-    WAREHOUSE_TYPE_CHOICES = [
-        ('mighty-mart', 'Mighty Mart'),
-        ('kst', 'KST'),
-        ('storage', 'General Storage'),
-    ]
-
     WAREHOUSE_ROLE_CHOICES = [
         ('supply', 'Supply Hub'),
         ('fulfillment', 'Fulfillment'),
@@ -489,7 +483,6 @@ class Warehouse(models.Model):
     ]
 
     name = models.CharField(max_length=120, unique=True)
-    warehouse_type = models.CharField(max_length=20, choices=WAREHOUSE_TYPE_CHOICES, default='storage')
     warehouse_role = models.CharField(
         max_length=20,
         choices=WAREHOUSE_ROLE_CHOICES,
@@ -529,7 +522,6 @@ class Warehouse(models.Model):
         indexes = [
             models.Index(fields=['name']),
             models.Index(fields=['status']),
-            models.Index(fields=['warehouse_type']),
             models.Index(fields=['warehouse_role']),
             models.Index(fields=['flow_position']),
         ]
