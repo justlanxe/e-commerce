@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  PhilippinePeso,
   Download,
   Filter,
   PackageCheck,
@@ -565,7 +564,7 @@ export default function AdminSalesAnalytics({
             <div className="bg-card border rounded-xl p-4 h-full flex flex-col">
               <p className="text-xs text-muted-foreground uppercase tracking-wide">Revenue</p>
               <div className="mt-1 flex items-center gap-2">
-                <PhilippinePeso className="w-4 h-4 text-primary" />
+                <span className="text-base font-bold text-primary">₱</span>
                 <p className="text-2xl font-bold">{currency.format(summaryMetrics.totalRevenue)}</p>
               </div>
               <div className="mt-auto flex items-end justify-between gap-3">

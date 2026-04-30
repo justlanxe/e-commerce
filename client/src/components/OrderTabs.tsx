@@ -8,7 +8,6 @@ import {
   ChevronDown,
   Clock,
   CheckCircle,
-  PhilippinePeso,
   Truck,
   XCircle,
   RotateCcw,
@@ -46,7 +45,7 @@ const statusOptions: Array<{
   },
   {
     value: "paid",
-    icon: PhilippinePeso,
+    icon: CheckCircle,
     color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200",
   },
   {
@@ -546,7 +545,11 @@ export default function OrderTabs() {
                                             : statusOption.color
                                         }`}
                                       >
-                                        <Icon className="w-4 h-4" />
+                                        {statusOption.value === "paid" ? (
+                                          <span className="w-4 h-4 flex items-center justify-center text-xs font-bold">₱</span>
+                                        ) : (
+                                          <Icon className="w-4 h-4" />
+                                        )}
                                         <span className="flex-1 text-left">
                                           {getAdminStatusLabel(statusOption.value)}
                                         </span>

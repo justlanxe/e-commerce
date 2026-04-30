@@ -11,7 +11,6 @@ import {
   Ban,
   CheckCircle,
   Calendar,
-  PhilippinePeso,
   ShoppingBag,
   ChevronLeft,
   ChevronRight,
@@ -335,7 +334,7 @@ export function UserTable({
                 {canViewSpendData ? (
                   <td className="p-4">
                     <div className="flex items-center gap-1">
-                      <PhilippinePeso className="w-4 h-4 text-muted-foreground" />
+                      <span className="text-sm font-bold text-muted-foreground">₱</span>
                       <span className="font-medium">
                         {formatCurrency(user.totalSpent)}
                       </span>

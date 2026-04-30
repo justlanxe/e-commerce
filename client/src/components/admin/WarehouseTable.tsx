@@ -11,7 +11,6 @@ import {
   Phone,
   Mail,
   Package,
-  PhilippinePeso,
   TrendingUp,
   Activity,
   ChevronLeft,
@@ -267,7 +266,7 @@ export function WarehouseTable({
                 </td>
                 <td className="px-6 py-4">
                   <div className="flex items-center gap-2">
-                    <PhilippinePeso className="w-4 h-4 text-green-600" />
+                    <span className="text-sm font-bold text-green-600">₱</span>
                     <span className="text-sm font-medium text-foreground">
                       {formatCurrency(warehouse.totalValue)}
                     </span>
