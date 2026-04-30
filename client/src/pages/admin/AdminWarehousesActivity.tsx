@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, RefreshCcw, RotateCcw, Search } from "lucide-react";
+import { Activity, Download, RefreshCcw, RotateCcw, Search } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { apiService } from "../../services/api";
 import type { Warehouse, WarehouseInventoryMovement } from "../../types/admin";
@@ -288,6 +288,50 @@ export default function AdminWarehousesActivity({
     setDateRangeFilter("30d");
   };
 
+  const handleExportCsv = () => {
+    const headers = [
+      "Date & Time",
+      "Warehouse",
+      "Activity Type",
+      "Product",
+      "SKU",
+      "Adjustment Units",
+      "Updated Stock",
+      "Direction",
+      "Updated By",
+      "Reference ID",
+      "Notes",
+    ];
+
+    const rows = filteredLogs.map((entry) => [
+      new Date(entry.timestamp).toLocaleString(),
+      entry.warehouseName,
+      entry.eventLabel,
+      entry.productLabel,
+      entry.sku,
+      entry.quantityDelta,
+      entry.quantityAfter,
+      entry.direction,
+      entry.actor,
+      entry.reference,
+      entry.notes,
+    ]);
+
+    const csvContent = [headers, ...rows]
+      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
+      .join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `warehouse-activity-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   const totalEvents = allLogs.length;
   const transferEvents = allLogs.filter(
     (entry) => entry.eventType === "transfer_in" || entry.eventType === "transfer_out",
@@ -329,15 +373,26 @@ export default function AdminWarehousesActivity({
                 Global warehouse ledger across transfers, restocks, adjustments, and issues.
               </p>
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={loadActivityData}
-              disabled={isLoading}
-            >
-              <RefreshCcw className="w-4 h-4 mr-2" />
-              Refresh Logs
-            </Button>
+            <div className="flex items-center gap-2 lg:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleExportCsv}
+                disabled={isLoading || filteredLogs.length === 0}
+              >
+                <Download className="w-4 h-4 mr-2" />
+                Export CSV
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={loadActivityData}
+                disabled={isLoading}
+              >
+                <RefreshCcw className="w-4 h-4 mr-2" />
+                Refresh Logs
+              </Button>
+            </div>
           </div>
         </div>
 

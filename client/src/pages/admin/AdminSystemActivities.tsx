@@ -8,10 +8,12 @@ import {
   RefreshCw,
   Search,
   User,
+  Download,
 } from "lucide-react";
 import { apiService } from "../../services/api";
 import type { RecentActivity } from "../../types/admin";
 import { cn } from "../../lib/utils";
+import { Button } from "../../components/ui/button";
 
 const activityTypes = ["all", "order", "product", "user", "system"] as const;
 const activityStatuses = ["all", "success", "warning", "error", "info"] as const;
@@ -85,6 +87,31 @@ export default function AdminSystemActivities() {
     }
   };
 
+  const handleExportCsv = () => {
+    const headers = ["Activity", "Type", "User", "Status", "Timestamp"];
+    const rows = activities.map((activity) => [
+      activity.message,
+      activity.type,
+      activity.user || "System",
+      activity.status || "info",
+      new Date(activity.timestamp).toLocaleString(),
+    ]);
+
+    const csvContent = [headers, ...rows]
+      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
+      .join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `system-activities-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   const stats = useMemo(() => {
     const successful = activities.filter((item) => item.status === "success").length;
     const warnings = activities.filter((item) => item.status === "warning").length;
@@ -102,13 +129,28 @@ export default function AdminSystemActivities() {
     <div className="space-y-6">
       <section className="bg-card/95 backdrop-blur-md rounded-2xl border border-border/50 shadow-xl overflow-hidden">
         <div className="p-8 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
-          <h2 className="text-2xl font-bold text-foreground flex items-center gap-3">
-            <Activity className="w-6 h-6 text-primary" />
-            System Activities
-          </h2>
-          <p className="text-sm text-muted-foreground mt-1">
-            Full activity stream for orders, products, users, and system events.
-          </p>
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            <div>
+              <h2 className="text-2xl font-bold text-foreground flex items-center gap-3">
+                <Activity className="w-6 h-6 text-primary" />
+                System Activities
+              </h2>
+              <p className="text-sm text-muted-foreground mt-1">
+                Full activity stream for orders, products, users, and system events.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 lg:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleExportCsv}
+                disabled={loading || activities.length === 0}
+              >
+                <Download className="w-4 h-4 mr-2" />
+                Export CSV
+              </Button>
+            </div>
+          </div>
         </div>
 
         <div className="p-6 space-y-6">

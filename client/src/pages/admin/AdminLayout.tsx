@@ -25,7 +25,13 @@ import { apiService } from "../../services/api";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import type { AdminOrderResponse, ReviewResponse } from "../../services/api";
-import { mockNotifications } from "../../data/mockAdminData";
+import {
+  mockAdminOrders,
+  mockConnectedDashboardStats,
+  mockConnectedNotifications,
+  mockConnectedUsers,
+  mockProducts,
+} from "../../data/mockAdminData";
 import type {
   DashboardStats,
   Product,
@@ -119,6 +125,7 @@ const readRecentlyDeletedProducts = (): RecentlyDeletedProductEntry[] => {
 };
 
 export function AdminLayout() {
+  const useMockData = import.meta.env.VITE_USE_MOCK_DATA === "true";
   const location = useLocation();
   const navigate = useNavigate();
   const { user: authUser } = useAuth();
@@ -542,6 +549,12 @@ export function AdminLayout() {
     const fetchData = async () => {
       try {
         setLoading(true);
+        if (useMockData) {
+          setProducts(mockProducts);
+          setDashboardStats(mockConnectedDashboardStats);
+          return;
+        }
+
         const [productsData, statsData] = await Promise.all([
           apiService.admin.getAllProducts(),
           apiService.admin.getDashboardStats(),
@@ -557,7 +570,7 @@ export function AdminLayout() {
     };
 
     fetchData();
-  }, []);
+  }, [useMockData]);
 
   // Fetch reviews
   const fetchReviews = async () => {
@@ -576,6 +589,11 @@ export function AdminLayout() {
   const fetchOrders = async () => {
     try {
       setOrdersLoading(true);
+      if (useMockData) {
+        setOrders(mockAdminOrders);
+        return;
+      }
+
       const ordersData = await apiService.admin.orders.getAll();
       setOrders(ordersData);
     } catch (error) {
@@ -589,6 +607,11 @@ export function AdminLayout() {
     try {
       setUsersLoading(true);
       setUsersError(null);
+      if (useMockData) {
+        setUsers(mockConnectedUsers);
+        return;
+      }
+
       const usersData = await apiService.admin.users.getAll();
       setUsers(usersData);
     } catch (error: unknown) {
@@ -1501,11 +1524,11 @@ export function AdminLayout() {
                 className="relative p-2 hover:bg-muted/50 rounded-lg transition-all duration-200 group"
               >
                 <Bell className="w-5 h-5 text-muted-foreground group-hover:text-blue-500 transition-colors" />
-                {mockNotifications.filter((n) => !n.read).length > 0 && (
+                {mockConnectedNotifications.filter((n) => !n.read).length > 0 && (
                   <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-xs rounded-full flex items-center justify-center font-semibold">
-                    {mockNotifications.filter((n) => !n.read).length > 9
+                    {mockConnectedNotifications.filter((n) => !n.read).length > 9
                       ? "9+"
-                      : mockNotifications.filter((n) => !n.read).length}
+                      : mockConnectedNotifications.filter((n) => !n.read).length}
                   </span>
                 )}
               </button>
@@ -1519,12 +1542,12 @@ export function AdminLayout() {
                         Notifications
                       </h3>
                       <span className="text-xs bg-red-100 text-red-700 dark:bg-red-900/20 dark:text-red-400 px-2 py-1 rounded-full">
-                        {mockNotifications.filter((n) => !n.read).length} new
+                        {mockConnectedNotifications.filter((n) => !n.read).length} new
                       </span>
                     </div>
                   </div>
                   <div className="max-h-96 overflow-y-auto">
-                    {mockNotifications.slice(0, 5).map((notification) => (
+                    {mockConnectedNotifications.slice(0, 5).map((notification) => (
                       <div
                         key={notification.id}
                         className="p-4 border-b border-border/30 last:border-0 hover:bg-muted/30"

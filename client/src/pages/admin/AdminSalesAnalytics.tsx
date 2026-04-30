@@ -20,7 +20,6 @@ import {
   Zap,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
-import { MiniTrendChart } from "../../components/admin/MiniTrendChart";
 import type { AdminOrderResponse } from "../../services/api";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
@@ -40,10 +39,10 @@ type SortColumn =
   | "cogs"
   | "grossProfit"
   | "marginPct"
-  | "velocity"
   | "health";
 
 type SortDirection = "asc" | "desc";
+type PeriodFilter = "all" | "daily" | "weekly" | "monthly" | "90days" | "yearly";
 
 interface ProductHealthMetrics {
   name: string;
@@ -57,13 +56,13 @@ interface ProductHealthMetrics {
   velocity: number;
   weeklyUnits: number[];
   weeklyRevenue: number[];
-  trendChange: number;
   health: HealthStatus;
 }
 
 // ─── Constants ─────────────────────────────────────────────────────────────────
 
 const ITEMS_PER_PAGE = 12;
+const VELOCITY_CRITICAL_WEEKS = 4;
 
 const deliveredStatuses = new Set(["delivered"]);
 
@@ -94,20 +93,17 @@ const HEALTH_FILTER_OPTIONS = [
 
 const PERIOD_OPTIONS = [
   { value: "all", label: "All Time" },
-  { value: "month", label: "This Month" },
-  { value: "30days", label: "Last 30 Days" },
+  { value: "daily", label: "Today" },
+  { value: "weekly", label: "Last 7 Days" },
+  { value: "monthly", label: "This Month" },
   { value: "90days", label: "Last 90 Days" },
+  { value: "yearly", label: "This Year" },
 ];
 
 const currency = new Intl.NumberFormat("en-PH", {
   style: "currency",
   currency: "PHP",
   maximumFractionDigits: 2,
-});
-
-const compactNumber = new Intl.NumberFormat("en-PH", {
-  notation: "compact",
-  maximumFractionDigits: 1,
 });
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
@@ -130,12 +126,31 @@ const formatDate = (value: string) => {
   });
 };
 
-const percentChange = (series: number[]) => {
-  if (series.length < 2) return 0;
-  const current = series[series.length - 1];
-  const previous = series[series.length - 2];
-  if (previous === 0) return current === 0 ? 0 : 100;
-  return Number((((current - previous) / previous) * 100).toFixed(1));
+const getVelocityHealth = (
+  velocity: number,
+  medianVelocity: number,
+  weeksInPeriod: number,
+): HealthStatus => {
+  if (velocity <= 0) {
+    return weeksInPeriod >= VELOCITY_CRITICAL_WEEKS ? "critical" : "watch";
+  }
+
+  return velocity >= medianVelocity ? "healthy" : "watch";
+};
+
+const formatVelocityForOwner = (velocity: number) => {
+  if (velocity <= 0) {
+    return "No movement yet";
+  }
+
+  const monthlyUnits = Math.max(1, Math.round(velocity * 4.345));
+  if (velocity < 1) {
+    const daysPerUnit = Math.max(1, Math.round(7 / velocity));
+    return `About 1 unit every ${daysPerUnit} days (~${monthlyUnits}/month)`;
+  }
+
+  const weeklyUnits = Math.max(1, Math.round(velocity));
+  return `About ${weeklyUnits} unit${weeklyUnits === 1 ? "" : "s"}/week (~${monthlyUnits}/month)`;
 };
 
 const computeHealth = (
@@ -143,7 +158,7 @@ const computeHealth = (
   hasCogs: boolean,
   velocity: number,
   medianVelocity: number,
-  trendChange: number,
+  weeksInPeriod: number,
 ): HealthStatus => {
   const marginHealth = !hasCogs
     ? "healthy"
@@ -153,18 +168,10 @@ const computeHealth = (
         ? "watch"
         : "critical";
 
-  const velocityHealth =
-    velocity >= medianVelocity && velocity > 0
-      ? "healthy"
-      : velocity > 0
-        ? "watch"
-        : "critical";
-
-  const trendHealth =
-    trendChange >= -5 ? "healthy" : trendChange >= -25 ? "watch" : "critical";
+  const velocityHealth = getVelocityHealth(velocity, medianVelocity, weeksInPeriod);
 
   const scores: Record<HealthStatus, number> = { healthy: 0, watch: 1, critical: 2 };
-  const worst = Math.max(scores[marginHealth], scores[velocityHealth], scores[trendHealth]);
+  const worst = Math.max(scores[marginHealth], scores[velocityHealth]);
   return worst === 2 ? "critical" : worst === 1 ? "watch" : "healthy";
 };
 
@@ -176,7 +183,7 @@ export default function AdminSalesAnalytics({
   onRefreshOrders,
 }: AdminSalesAnalyticsProps) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [periodFilter, setPeriodFilter] = useState<"all" | "month" | "30days" | "90days">("all");
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>("all");
   const [healthFilter, setHealthFilter] = useState<HealthStatus | "">("");
   const [sortColumn, setSortColumn] = useState<SortColumn>("revenue");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
@@ -199,9 +206,11 @@ export default function AdminSalesAnalytics({
 
   const filteredDeliveredOrders = useMemo(() => {
     const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
     const ninetyDaysAgo = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+    const yearStart = new Date(now.getFullYear(), 0, 1);
 
     return deliveredOrders.filter((order) => {
       const createdAt = new Date(order.created_at);
@@ -209,9 +218,11 @@ export default function AdminSalesAnalytics({
 
       return (
         periodFilter === "all" ||
-        (periodFilter === "month" && createdAt >= monthStart) ||
-        (periodFilter === "30days" && createdAt >= thirtyDaysAgo) ||
-        (periodFilter === "90days" && createdAt >= ninetyDaysAgo)
+        (periodFilter === "daily" && createdAt >= todayStart) ||
+        (periodFilter === "weekly" && createdAt >= sevenDaysAgo) ||
+        (periodFilter === "monthly" && createdAt >= monthStart) ||
+        (periodFilter === "90days" && createdAt >= ninetyDaysAgo) ||
+        (periodFilter === "yearly" && createdAt >= yearStart)
       );
     });
   }, [deliveredOrders, periodFilter]);
@@ -219,12 +230,22 @@ export default function AdminSalesAnalytics({
   // ─── Weeks in selected period (for velocity) ──────────────────────────────
 
   const weeksInPeriod = useMemo(() => {
-    if (periodFilter === "30days") return 30 / 7;
-    if (periodFilter === "90days") return 90 / 7;
-    if (periodFilter === "month") {
+    if (periodFilter === "daily") return 1 / 7;
+    if (periodFilter === "weekly") return 1;
+    if (periodFilter === "monthly") {
       const now = new Date();
       const dayOfMonth = now.getDate();
       return Math.max(dayOfMonth / 7, 1);
+    }
+    if (periodFilter === "90days") return 90 / 7;
+    if (periodFilter === "yearly") {
+      const now = new Date();
+      const yearStart = new Date(now.getFullYear(), 0, 1);
+      const daysElapsed = Math.max(
+        (now.getTime() - yearStart.getTime()) / (24 * 60 * 60 * 1000),
+        1,
+      );
+      return Math.max(daysElapsed / 7, 1);
     }
 
     if (filteredDeliveredOrders.length === 0) return 1;
@@ -243,12 +264,47 @@ export default function AdminSalesAnalytics({
   // ─── Product Health Metrics ────────────────────────────────────────────────
 
   const productHealthData = useMemo(() => {
-    const WEEKS = 8;
     const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
     const now = new Date();
-    const trendStart = new Date(now);
-    trendStart.setHours(0, 0, 0, 0);
-    trendStart.setDate(trendStart.getDate() - (WEEKS - 1) * 7);
+    const periodStart = (() => {
+      const current = new Date();
+      if (periodFilter === "daily") {
+        return new Date(current.getFullYear(), current.getMonth(), current.getDate());
+      }
+      if (periodFilter === "weekly") {
+        return new Date(current.getTime() - 7 * 24 * 60 * 60 * 1000);
+      }
+      if (periodFilter === "monthly") {
+        return new Date(current.getFullYear(), current.getMonth(), 1);
+      }
+      if (periodFilter === "90days") {
+        return new Date(current.getTime() - 90 * 24 * 60 * 60 * 1000);
+      }
+      if (periodFilter === "yearly") {
+        return new Date(current.getFullYear(), 0, 1);
+      }
+
+      const oldest = filteredDeliveredOrders
+        .map((order) => new Date(order.created_at).getTime())
+        .filter((value) => !Number.isNaN(value));
+
+      if (oldest.length === 0) {
+        return current;
+      }
+
+      const oldestDate = new Date(Math.min(...oldest));
+      oldestDate.setHours(0, 0, 0, 0);
+      return oldestDate;
+    })();
+
+    const derivedWeeks = Math.max(
+      1,
+      Math.ceil((now.getTime() - periodStart.getTime()) / MS_PER_WEEK),
+    );
+    const chartWeeks = Math.min(derivedWeeks, 16);
+    const chartStart = new Date(now);
+    chartStart.setHours(0, 0, 0, 0);
+    chartStart.setDate(chartStart.getDate() - (chartWeeks - 1) * 7);
 
     type Accumulator = {
       productId: number | null;
@@ -265,8 +321,11 @@ export default function AdminSalesAnalytics({
     for (const order of filteredDeliveredOrders) {
       const orderDate = new Date(order.created_at);
       const weekIdx =
-        orderDate >= trendStart
-          ? Math.min(Math.floor((orderDate.getTime() - trendStart.getTime()) / MS_PER_WEEK), WEEKS - 1)
+        orderDate >= chartStart
+          ? Math.min(
+              Math.floor((orderDate.getTime() - chartStart.getTime()) / MS_PER_WEEK),
+              chartWeeks - 1,
+            )
           : -1;
 
       for (const item of order.items) {
@@ -279,8 +338,8 @@ export default function AdminSalesAnalytics({
             revenue: 0,
             cogs: 0,
             hasCogs: false,
-            weeklyUnits: Array(WEEKS).fill(0) as number[],
-            weeklyRevenue: Array(WEEKS).fill(0) as number[],
+            weeklyUnits: Array(chartWeeks).fill(0) as number[],
+            weeklyRevenue: Array(chartWeeks).fill(0) as number[],
           };
           map.set(key, acc);
         }
@@ -305,7 +364,6 @@ export default function AdminSalesAnalytics({
       const grossProfit = acc.revenue - acc.cogs;
       const marginPct = acc.revenue > 0 && acc.hasCogs ? (grossProfit / acc.revenue) * 100 : 0;
       const velocity = weeksInPeriod > 0 ? acc.unitsSold / weeksInPeriod : 0;
-      const trendChange = percentChange(acc.weeklyUnits);
 
       raw.push({
         name,
@@ -319,7 +377,6 @@ export default function AdminSalesAnalytics({
         velocity,
         weeklyUnits: acc.weeklyUnits,
         weeklyRevenue: acc.weeklyRevenue,
-        trendChange,
       });
     }
 
@@ -333,11 +390,11 @@ export default function AdminSalesAnalytics({
 
     const products: ProductHealthMetrics[] = raw.map((p) => ({
       ...p,
-      health: computeHealth(p.marginPct, p.hasCogs, p.velocity, medianVelocity, p.trendChange),
+      health: computeHealth(p.marginPct, p.hasCogs, p.velocity, medianVelocity, weeksInPeriod),
     }));
 
     return { products, medianVelocity };
-  }, [filteredDeliveredOrders, weeksInPeriod]);
+  }, [filteredDeliveredOrders, periodFilter, weeksInPeriod]);
 
   // ─── Summary metrics ──────────────────────────────────────────────────────
 
@@ -354,55 +411,6 @@ export default function AdminSalesAnalytics({
 
     return { totalRevenue, grossProfit, hasCogs, avgMargin, healthyCount, watchCount, criticalCount, totalProducts: products.length };
   }, [productHealthData]);
-
-  // ─── Trend data (for summary cards) ────────────────────────────────────────
-
-  const trendData = useMemo(() => {
-    const weeks = 8;
-    const millisPerWeek = 7 * 24 * 60 * 60 * 1000;
-    const now = new Date();
-    const start = new Date(now);
-    start.setHours(0, 0, 0, 0);
-    start.setDate(start.getDate() - (weeks - 1) * 7);
-
-    const buckets = Array.from({ length: weeks }, () => ({
-      revenue: 0,
-      cogs: 0,
-      deliveredOrders: 0,
-    }));
-
-    for (const order of deliveredOrders) {
-      const createdAt = new Date(order.created_at);
-      if (Number.isNaN(createdAt.getTime()) || createdAt < start) continue;
-
-      const index = Math.min(Math.floor((createdAt.getTime() - start.getTime()) / millisPerWeek), weeks - 1);
-      if (index < 0) continue;
-
-      buckets[index].revenue += order.total;
-      buckets[index].deliveredOrders += 1;
-      for (const item of order.items) {
-        if (item.cogs_total_snapshot != null) {
-          buckets[index].cogs += item.cogs_total_snapshot;
-        }
-      }
-    }
-
-    const revenueSeries = buckets.map((b) => b.revenue);
-    const profitSeries = buckets.map((b) => b.revenue - b.cogs);
-    const marginSeries = buckets.map((b) => (b.revenue > 0 ? ((b.revenue - b.cogs) / b.revenue) * 100 : 0));
-    const ordersSeries = buckets.map((b) => b.deliveredOrders);
-
-    return {
-      revenueSeries,
-      profitSeries,
-      marginSeries,
-      ordersSeries,
-      revenueChange: percentChange(revenueSeries),
-      profitChange: percentChange(profitSeries),
-      marginChange: percentChange(marginSeries),
-      ordersChange: percentChange(ordersSeries),
-    };
-  }, [deliveredOrders]);
 
   // ─── Filter, search, sort, paginate ────────────────────────────────────────
 
@@ -439,8 +447,6 @@ export default function AdminSalesAnalytics({
           return dir * (a.grossProfit - b.grossProfit);
         case "marginPct":
           return dir * (a.marginPct - b.marginPct);
-        case "velocity":
-          return dir * (a.velocity - b.velocity);
         case "health":
           return dir * (HEALTH_SORT_ORDER[a.health] - HEALTH_SORT_ORDER[b.health]);
         default:
@@ -564,14 +570,8 @@ export default function AdminSalesAnalytics({
               </div>
               <div className="mt-auto flex items-end justify-between gap-3">
                 <p className="text-xs text-muted-foreground mt-1">
-                  {deliveredOrders.length} delivered orders
+                  {filteredDeliveredOrders.length} delivered orders
                 </p>
-                <MiniTrendChart
-                  points={trendData.revenueSeries}
-                  change={trendData.revenueChange}
-                  label="vs last week"
-                  compact
-                />
               </div>
             </div>
 
@@ -588,14 +588,6 @@ export default function AdminSalesAnalytics({
                 <p className="text-xs text-muted-foreground mt-1">
                   {summaryMetrics.hasCogs ? "Revenue minus COGS" : "No COGS data yet"}
                 </p>
-                {summaryMetrics.hasCogs && (
-                  <MiniTrendChart
-                    points={trendData.profitSeries}
-                    change={trendData.profitChange}
-                    label="vs last week"
-                    compact
-                  />
-                )}
               </div>
             </div>
 
@@ -618,14 +610,6 @@ export default function AdminSalesAnalytics({
                         : "Critical margin level"
                     : "Awaiting COGS data"}
                 </p>
-                {summaryMetrics.hasCogs && (
-                  <MiniTrendChart
-                    points={trendData.marginSeries}
-                    change={trendData.marginChange}
-                    label="vs last week"
-                    compact
-                  />
-                )}
               </div>
             </div>
 
@@ -688,6 +672,7 @@ export default function AdminSalesAnalytics({
                   ({filteredProducts.length} product{filteredProducts.length !== 1 ? "s" : ""})
                 </span>
               </div>
+
               <div className="flex items-center gap-2">
                 {/* Search */}
                 <div className="relative flex-1 md:w-56">
@@ -812,7 +797,6 @@ export default function AdminSalesAnalytics({
                       { key: "cogs" as SortColumn, label: "COGS", align: "text-right" },
                       { key: "grossProfit" as SortColumn, label: "Gross Profit", align: "text-right" },
                       { key: "marginPct" as SortColumn, label: "Margin", align: "text-right" },
-                      { key: "velocity" as SortColumn, label: "Velocity", align: "text-right" },
                       { key: "health" as SortColumn, label: "Health", align: "text-center" },
                     ]).map((col) => (
                       <th
@@ -831,18 +815,23 @@ export default function AdminSalesAnalytics({
                 <tbody className="divide-y divide-border">
                   {paginatedProducts.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="h-40 text-center text-sm text-muted-foreground">
+                      <td colSpan={7} className="h-40 text-center text-sm text-muted-foreground">
                         <div className="flex flex-col items-center gap-2 py-8">
                           <PackageCheck className="w-8 h-8 text-muted-foreground/30" />
                           <p>
-                            {searchQuery || healthFilter
+                            {searchQuery || healthFilter || periodFilter !== "all"
                               ? "No products match your filters."
                               : "No delivered product data yet."}
                           </p>
-                          {(searchQuery || healthFilter) && (
+                          {(searchQuery || healthFilter || periodFilter !== "all") && (
                             <button
                               type="button"
-                              onClick={() => { setSearchQuery(""); setHealthFilter(""); setCurrentPage(1); }}
+                              onClick={() => {
+                                setSearchQuery("");
+                                setHealthFilter("");
+                                setPeriodFilter("all");
+                                setCurrentPage(1);
+                              }}
                               className="text-xs text-primary hover:underline"
                             >
                               Clear all filters
@@ -902,10 +891,6 @@ export default function AdminSalesAnalytics({
                             }`}>
                               {product.hasCogs ? `${product.marginPct.toFixed(1)}%` : "—"}
                             </td>
-                            <td className="px-4 py-3 text-right tabular-nums">
-                              <span className="text-foreground">{product.velocity.toFixed(1)}</span>
-                              <span className="text-[10px] text-muted-foreground ml-0.5">/wk</span>
-                            </td>
                             <td className="px-4 py-3 text-center">
                               <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${healthCfg.bg}`}>
                                 <span className={`w-1.5 h-1.5 rounded-full ${healthCfg.dot}`} />
@@ -917,76 +902,15 @@ export default function AdminSalesAnalytics({
                           {/* Expanded Detail Row */}
                           {isExpanded && (
                             <tr className="bg-muted/10">
-                              <td colSpan={8} className="px-4 py-4">
-                                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                                  {/* Weekly Units Trend */}
-                                  <div className="bg-card border rounded-lg p-3">
-                                    <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-2">
-                                      Weekly Units (Last 8 Weeks)
-                                    </p>
-                                    <div className="flex items-end gap-1 h-16">
-                                      {product.weeklyUnits.map((val, i) => {
-                                        const max = Math.max(...product.weeklyUnits, 1);
-                                        const pct = (val / max) * 100;
-                                        return (
-                                          <div key={i} className="flex-1 flex flex-col items-center gap-0.5">
-                                            <span className="text-[9px] text-muted-foreground tabular-nums">{val}</span>
-                                            <div
-                                              className="w-full rounded-sm bg-primary/60 transition-all min-h-[2px]"
-                                              style={{ height: `${Math.max(pct, 3)}%` }}
-                                            />
-                                            <span className="text-[9px] text-muted-foreground">W{i + 1}</span>
-                                          </div>
-                                        );
-                                      })}
-                                    </div>
-                                    <div className="mt-2 flex items-center justify-between">
-                                      <span className="text-[10px] text-muted-foreground">Trend</span>
-                                      <MiniTrendChart
-                                        points={product.weeklyUnits}
-                                        change={product.trendChange}
-                                        label="vs prev week"
-                                        compact
-                                      />
-                                    </div>
-                                  </div>
-
-                                  {/* Weekly Revenue Trend */}
-                                  <div className="bg-card border rounded-lg p-3">
-                                    <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-2">
-                                      Weekly Revenue (Last 8 Weeks)
-                                    </p>
-                                    <div className="flex items-end gap-1 h-16">
-                                      {product.weeklyRevenue.map((val, i) => {
-                                        const max = Math.max(...product.weeklyRevenue, 1);
-                                        const pct = (val / max) * 100;
-                                        return (
-                                          <div key={i} className="flex-1 flex flex-col items-center gap-0.5">
-                                            <span className="text-[9px] text-muted-foreground tabular-nums">{compactNumber.format(val)}</span>
-                                            <div
-                                              className="w-full rounded-sm bg-emerald-500/60 transition-all min-h-[2px]"
-                                              style={{ height: `${Math.max(pct, 3)}%` }}
-                                            />
-                                            <span className="text-[9px] text-muted-foreground">W{i + 1}</span>
-                                          </div>
-                                        );
-                                      })}
-                                    </div>
-                                    <div className="mt-2 flex items-center justify-between">
-                                      <span className="text-[10px] text-muted-foreground">Trend</span>
-                                      <MiniTrendChart
-                                        points={product.weeklyRevenue}
-                                        change={percentChange(product.weeklyRevenue)}
-                                        label="vs prev week"
-                                        compact
-                                      />
-                                    </div>
-                                  </div>
-
-                                  {/* Health Breakdown */}
+                              <td colSpan={7} className="px-4 py-4">
+                                <div className="grid grid-cols-1 gap-4">
                                   <div className="bg-card border rounded-lg p-3">
                                     <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-3">
                                       Health Factors
+                                    </p>
+                                    <p className="text-xs text-muted-foreground mb-3">
+                                      Health is based on margin and product movement in the selected period.
+                                      Velocity becomes critical only after 1 month with no movement.
                                     </p>
                                     <div className="space-y-2.5">
                                       {/* Margin Factor */}
@@ -1007,33 +931,27 @@ export default function AdminSalesAnalytics({
                                       {/* Velocity Factor */}
                                       <div className="flex items-center justify-between">
                                         <span className="text-xs text-muted-foreground">Velocity</span>
+                                        {(() => {
+                                          const velocityHealth = getVelocityHealth(
+                                            product.velocity,
+                                            productHealthData.medianVelocity,
+                                            weeksInPeriod,
+                                          );
+                                          return (
                                         <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                                          product.velocity >= productHealthData.medianVelocity && product.velocity > 0
-                                            ? HEALTH_CONFIG.healthy.bg
-                                            : product.velocity > 0
-                                              ? HEALTH_CONFIG.watch.bg
-                                              : HEALTH_CONFIG.critical.bg
+                                          HEALTH_CONFIG[velocityHealth].bg
                                         }`}>
-                                          {product.velocity.toFixed(1)}/wk
-                                          {product.velocity >= productHealthData.medianVelocity && product.velocity > 0
+                                          {formatVelocityForOwner(product.velocity)}
+                                          {velocityHealth === "healthy"
                                             ? " (above median)"
                                             : product.velocity > 0
                                               ? " (below median)"
-                                              : " (no sales)"}
+                                              : weeksInPeriod >= VELOCITY_CRITICAL_WEEKS
+                                                ? " (no sales in 4+ weeks)"
+                                                : " (monitoring no-sales period)"}
                                         </span>
-                                      </div>
-                                      {/* Trend Factor */}
-                                      <div className="flex items-center justify-between">
-                                        <span className="text-xs text-muted-foreground">Trend</span>
-                                        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                                          product.trendChange >= -5
-                                            ? HEALTH_CONFIG.healthy.bg
-                                            : product.trendChange >= -25
-                                              ? HEALTH_CONFIG.watch.bg
-                                              : HEALTH_CONFIG.critical.bg
-                                        }`}>
-                                          {product.trendChange > 0 ? "+" : ""}{product.trendChange.toFixed(1)}%
-                                        </span>
+                                          );
+                                        })()}
                                       </div>
                                       {/* Overall */}
                                       <div className="pt-2 border-t flex items-center justify-between">
@@ -1104,14 +1022,14 @@ export default function AdminSalesAnalytics({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {deliveredOrders.length === 0 ? (
+                  {filteredDeliveredOrders.length === 0 ? (
                     <tr>
                       <td colSpan={4} className="h-32 text-center text-sm text-muted-foreground">
                         No delivered orders yet.
                       </td>
                     </tr>
                   ) : (
-                    [...deliveredOrders]
+                    [...filteredDeliveredOrders]
                       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
                       .slice(0, 8)
                       .map((order) => (
