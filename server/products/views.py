@@ -7,7 +7,7 @@ from rest_framework.views import APIView
 from django.shortcuts import get_object_or_404
 from django.db import transaction
 from django.db.models import (
-    Count, DecimalField, F, IntegerField, Q, Subquery, Sum,
+    Count, DecimalField, F, IntegerField, OuterRef, Q, Subquery, Sum,
 )
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -437,7 +437,7 @@ class ProductViewSet(viewsets.ModelViewSet):
         ]
         total_sold_subquery = Subquery(
             OrderItem.objects.filter(
-                product_id=models.OuterRef('pk'),
+                product_id=OuterRef('pk'),
                 order__status__in=checkout_statuses,
             )
             .values('product_id')
