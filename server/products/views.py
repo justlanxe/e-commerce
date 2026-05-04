@@ -6,7 +6,10 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.views import APIView
 from django.shortcuts import get_object_or_404
 from django.db import transaction
-from django.db.models import DecimalField, F, Sum
+from django.db.models import (
+    Count, DecimalField, F, IntegerField, Q, Subquery, Sum,
+)
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 import uuid
 import cloudinary
@@ -183,11 +186,20 @@ class CategoryViewSet(viewsets.ModelViewSet):
     ordering = ['display_order', 'name']
     
     def get_queryset(self):
-        """Filter to active categories for non-admin users"""
+        """Filter to active categories for non-admin users.
+
+        Annotates product_count at the DB level so the serializer never
+        has to execute a per-category query.
+        """
         queryset = Category.objects.all()
-        # Show only active categories to non-admin users
         if not (self.request.user and self.request.user.is_staff):
             queryset = queryset.filter(is_active=True)
+        queryset = queryset.annotate(
+            _product_count=Count(
+                'products',
+                filter=Q(products__is_active=True),
+            ),
+        )
         return queryset
     
     def get_permissions(self):
@@ -298,18 +310,22 @@ class CategoryViewSet(viewsets.ModelViewSet):
     
     @action(detail=True, methods=['get'], url_path='products', permission_classes=[AllowAny])
     def products(self, request, slug=None):
-        """Get all products in this category"""
+        """Get all products in this category (with prefetch + annotations)."""
         category = self.get_object()
-        products = category.products.filter(is_active=True)
-        
-        # Apply pagination
+        products = (
+            category.products
+            .filter(is_active=True)
+            .select_related('category')
+            .prefetch_related('variants', 'images')
+        )
+
         paginator = ProductPagination()
         page = paginator.paginate_queryset(products, request)
-        
+
         if page is not None:
             serializer = ProductListSerializer(page, many=True)
             return paginator.get_paginated_response(serializer.data)
-        
+
         serializer = ProductListSerializer(products, many=True)
         return Response(serializer.data)
 
@@ -325,8 +341,21 @@ class ProductViewSet(viewsets.ModelViewSet):
     pagination_class = ProductPagination
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['name', 'description', 'category']
-    ordering_fields = ['base_price', 'created_at', 'rating', 'name']
+    ordering_fields = ['base_price', 'created_at', 'rating', 'name', 'total_sold']
     ordering = ['-created_at']  # Default ordering by newest
+
+    def get_ordering(self):
+        """Map public ordering names to internal annotation names."""
+        ordering = super().get_ordering() or ['-created_at']
+        mapped = []
+        for field in ordering:
+            bare = field.lstrip('-')
+            prefix = '-' if field.startswith('-') else ''
+            if bare == 'total_sold':
+                mapped.append(f'{prefix}_total_sold')
+            else:
+                mapped.append(field)
+        return mapped
     
     def get_permissions(self):
         """
@@ -368,18 +397,29 @@ class ProductViewSet(viewsets.ModelViewSet):
         return ProductListSerializer
     
     def get_queryset(self):
-        """Filter products by category if specified"""
-        queryset = Product.objects.select_related('category')
+        """Filter products by category if specified.
+
+        Applies prefetch_related for variants/images and DB-level annotations
+        for variant_count, total_stock, has_stock, and total_sold so the
+        serializer layer never issues per-object queries (eliminates N+1).
+        """
+        from orders.models import OrderItem
+
+        queryset = (
+            Product.objects
+            .select_related('category')
+            .prefetch_related(
+                'variants',
+                'images',
+            )
+        )
+
         if not (self.request.user and self.request.user.is_staff):
             queryset = queryset.filter(is_active=True)
 
         category = self.request.query_params.get('category', None)
         if category:
-            # Try to filter by category slug first, fall back to ID
-            try:
-                queryset = queryset.filter(category__slug=category)
-            except:
-                queryset = queryset.filter(category_id=category)
+            queryset = queryset.filter(category__slug=category)
 
         customization_product_type = self.request.query_params.get('customization_product_type', None)
         if customization_product_type:
@@ -389,6 +429,38 @@ class ProductViewSet(viewsets.ModelViewSet):
         if is_customizable is not None:
             value = str(is_customizable).lower() in ['1', 'true', 'yes']
             queryset = queryset.filter(is_customizable=value)
+
+        # ── DB-level annotations (computed in SQL, not Python) ──
+        checkout_statuses = [
+            'pending', 'confirmed', 'paid',
+            'processing', 'shipped', 'delivered',
+        ]
+        total_sold_subquery = Subquery(
+            OrderItem.objects.filter(
+                product_id=models.OuterRef('pk'),
+                order__status__in=checkout_statuses,
+            )
+            .values('product_id')
+            .annotate(_sum=Sum('quantity'))
+            .values('_sum')[:1],
+            output_field=IntegerField(),
+        )
+
+        queryset = queryset.annotate(
+            _variant_count=Count('variants', distinct=True),
+            _total_stock=Coalesce(
+                Sum('variants__stock_quantity'), 0,
+                output_field=IntegerField(),
+            ),
+            _has_stock=Count(
+                'variants',
+                filter=Q(
+                    variants__is_available=True,
+                    variants__stock_quantity__gt=0,
+                ),
+            ),
+            _total_sold=Coalesce(total_sold_subquery, 0, output_field=IntegerField()),
+        )
 
         return queryset
 
@@ -429,7 +501,12 @@ class ProductViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'], url_path='customizable', permission_classes=[AllowAny])
     def customizable(self, request):
         """Return active products enabled for customization editor."""
-        queryset = Product.objects.filter(is_active=True, is_customizable=True).select_related('category')
+        queryset = (
+            Product.objects
+            .filter(is_active=True, is_customizable=True)
+            .select_related('category')
+            .prefetch_related('variants', 'images')
+        )
 
         category = request.query_params.get('category')
         if category:

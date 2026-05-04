@@ -698,7 +698,7 @@ const Home: React.FC = () => {
           customizableProductsData,
           storefrontSettings,
         ] = await Promise.all([
-          apiService.getProducts({ page_size: 1000 }),
+          apiService.getProducts({ page_size: 50, ordering: '-total_sold' }),
           apiService.getCategories(),
           apiService.reviews.getTestimonials().catch(() => []),
           apiService.reviews.getAll().catch(() => []),

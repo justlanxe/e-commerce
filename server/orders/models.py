@@ -278,6 +278,10 @@ class OrderItem(models.Model):
     class Meta:
         db_table = 'orders_orderitem'
         ordering = ['id']
+        indexes = [
+            models.Index(fields=['product', 'order']),
+            models.Index(fields=['order']),
+        ]
     
     def save(self, *args, **kwargs):
         """Calculate line total before saving"""

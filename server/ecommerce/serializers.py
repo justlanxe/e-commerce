@@ -56,7 +56,13 @@ class UserSerializer(serializers.ModelSerializer):
 
 class CategorySerializer(serializers.ModelSerializer):
     """Serializer for product categories"""
-    product_count = serializers.IntegerField(read_only=True)
+    product_count = serializers.SerializerMethodField()
+
+    def get_product_count(self, obj):
+        """Use DB annotation when available, fall back to model property."""
+        if hasattr(obj, '_product_count'):
+            return obj._product_count
+        return obj.product_count
     
     class Meta:
         model = Category
@@ -236,10 +242,16 @@ class ProductImageSerializer(serializers.ModelSerializer):
 
 
 class ProductListSerializer(serializers.ModelSerializer):
-    """Serializer for product list view with aggregated variant data"""
+    """Serializer for product list view with aggregated variant data.
+
+    Designed to work with DB-level annotations (_variant_count, _total_stock,
+    _has_stock, _total_sold) and prefetch_related('variants', 'images') so
+    that zero per-object queries are needed during serialization.
+    """
     price = serializers.DecimalField(source='base_price', max_digits=10, decimal_places=2)
     variant_attributes = serializers.SerializerMethodField()
-    available_attribute_values = serializers.DictField(read_only=True)
+    available_attribute_values = serializers.SerializerMethodField()
+    in_stock = serializers.SerializerMethodField()
     images = ProductImageSerializer(many=True, read_only=True)
     variants = ProductVariantSerializer(many=True, read_only=True)
     variant_count = serializers.SerializerMethodField()
@@ -248,9 +260,38 @@ class ProductListSerializer(serializers.ModelSerializer):
     category_id = serializers.IntegerField(source='category.id', read_only=True)
     category_name = serializers.CharField(source='category.name', read_only=True)
     category_slug = serializers.CharField(source='category.slug', read_only=True)
-    
+
+    # ── annotation-aware getters ──
+
+    def get_in_stock(self, obj):
+        if hasattr(obj, '_has_stock'):
+            return obj._has_stock > 0
+        return obj.in_stock
+
     def get_variant_count(self, obj):
+        if hasattr(obj, '_variant_count'):
+            return obj._variant_count
         return obj.variants.count()
+
+    def get_total_stock(self, obj):
+        if hasattr(obj, '_total_stock'):
+            return obj._total_stock or 0
+        return sum(v.stock_quantity for v in obj.variants.all())
+
+    def get_total_sold(self, obj):
+        if hasattr(obj, '_total_sold'):
+            return obj._total_sold or 0
+        from orders.models import OrderItem
+        from django.db.models import Sum
+        checkout_statuses = [
+            'pending', 'confirmed', 'paid',
+            'processing', 'shipped', 'delivered',
+        ]
+        total = OrderItem.objects.filter(
+            product=obj,
+            order__status__in=checkout_statuses,
+        ).aggregate(total=Sum('quantity'))['total']
+        return total or 0
 
     def get_variant_attributes(self, obj):
         if obj.variant_attributes:
@@ -269,32 +310,27 @@ class ProductListSerializer(serializers.ModelSerializer):
             {'name': name, 'values': sorted(values)}
             for name, values in sorted(inferred.items())
         ]
-    
-    def get_total_stock(self, obj):
-        """Calculate total stock across all variants"""
-        return sum(variant.stock_quantity for variant in obj.variants.all())
-    
-    def get_total_sold(self, obj):
-        """Calculate total units from checkout-created orders."""
-        from orders.models import OrderItem
-        from django.db.models import Sum
-        
-        checkout_statuses = [
-            'pending',
-            'confirmed',
-            'paid',
-            'processing',
-            'shipped',
-            'delivered',
-        ]
 
-        total = OrderItem.objects.filter(
-            product=obj,
-            order__status__in=checkout_statuses,
-        ).aggregate(total=Sum('quantity'))['total']
-        
-        return total or 0
-    
+    def get_available_attribute_values(self, obj):
+        """Filter from prefetched variants in Python instead of hitting the DB."""
+        result = {}
+        for variant in obj.variants.all():
+            if not variant.is_available:
+                continue
+            for key, value in (variant.attributes or {}).items():
+                if value:
+                    result.setdefault(key, set()).add(value)
+
+        attr_defs = {d['name']: d.get('values', []) for d in (obj.variant_attributes or [])}
+        ordered = {}
+        for attr_name, values in result.items():
+            defined_order = attr_defs.get(attr_name, [])
+            ordered[attr_name] = sorted(
+                values,
+                key=lambda v: defined_order.index(v) if v in defined_order else 999
+            )
+        return ordered
+
     class Meta:
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'price', 'category_id', 'category_name', 
@@ -570,10 +606,14 @@ class ProductCreateSerializer(serializers.ModelSerializer):
 
 
 class ProductDetailSerializer(serializers.ModelSerializer):
-    """Detailed serializer with all variants and images"""
+    """Detailed serializer with all variants and images.
+
+    Re-uses the same annotation-aware pattern as ProductListSerializer.
+    """
     price = serializers.DecimalField(source='base_price', max_digits=10, decimal_places=2)
     variant_attributes = serializers.SerializerMethodField()
-    available_attribute_values = serializers.DictField(read_only=True)
+    available_attribute_values = serializers.SerializerMethodField()
+    in_stock = serializers.SerializerMethodField()
     variants = ProductVariantSerializer(many=True, read_only=True)
     images = ProductImageSerializer(many=True, read_only=True)
     total_stock = serializers.SerializerMethodField()
@@ -581,10 +621,16 @@ class ProductDetailSerializer(serializers.ModelSerializer):
     category_id = serializers.IntegerField(source='category.id', read_only=True)
     category_name = serializers.CharField(source='category.name', read_only=True)
     category_slug = serializers.CharField(source='category.slug', read_only=True)
-    
+
+    def get_in_stock(self, obj):
+        if hasattr(obj, '_has_stock'):
+            return obj._has_stock > 0
+        return obj.in_stock
+
     def get_total_stock(self, obj):
-        """Calculate total stock across all variants"""
-        return sum(variant.stock_quantity for variant in obj.variants.all())
+        if hasattr(obj, '_total_stock'):
+            return obj._total_stock or 0
+        return sum(v.stock_quantity for v in obj.variants.all())
 
     def get_variant_attributes(self, obj):
         if obj.variant_attributes:
@@ -603,28 +649,41 @@ class ProductDetailSerializer(serializers.ModelSerializer):
             {'name': name, 'values': sorted(values)}
             for name, values in sorted(inferred.items())
         ]
-    
+
+    def get_available_attribute_values(self, obj):
+        result = {}
+        for variant in obj.variants.all():
+            if not variant.is_available:
+                continue
+            for key, value in (variant.attributes or {}).items():
+                if value:
+                    result.setdefault(key, set()).add(value)
+
+        attr_defs = {d['name']: d.get('values', []) for d in (obj.variant_attributes or [])}
+        ordered = {}
+        for attr_name, values in result.items():
+            defined_order = attr_defs.get(attr_name, [])
+            ordered[attr_name] = sorted(
+                values,
+                key=lambda v: defined_order.index(v) if v in defined_order else 999
+            )
+        return ordered
+
     def get_total_sold(self, obj):
-        """Calculate total units from checkout-created orders."""
+        if hasattr(obj, '_total_sold'):
+            return obj._total_sold or 0
         from orders.models import OrderItem
         from django.db.models import Sum
-        
         checkout_statuses = [
-            'pending',
-            'confirmed',
-            'paid',
-            'processing',
-            'shipped',
-            'delivered',
+            'pending', 'confirmed', 'paid',
+            'processing', 'shipped', 'delivered',
         ]
-
         total = OrderItem.objects.filter(
             product=obj,
             order__status__in=checkout_statuses,
         ).aggregate(total=Sum('quantity'))['total']
-        
         return total or 0
-    
+
     class Meta:
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'price', 'category_id', 'category_name', 

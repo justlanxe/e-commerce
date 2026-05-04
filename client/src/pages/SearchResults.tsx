@@ -30,14 +30,14 @@ const SearchResults: React.FC = () => {
       try {
         setLoading(true);
 
-        const apiResults = await apiService.getProducts({ search: trimmedQuery });
+        const apiResults = await apiService.getProducts({ search: trimmedQuery, page_size: 50 });
 
         if (apiResults.length > 0) {
           setResults(apiResults);
           return;
         }
 
-        const allProducts = await apiService.getProducts({ page_size: 1000 });
+        const allProducts = await apiService.getProducts({ page_size: 100 });
         const normalizedQuery = trimmedQuery.toLowerCase();
 
         const filteredProducts = allProducts.filter((product) => {
@@ -52,7 +52,7 @@ const SearchResults: React.FC = () => {
         setResults(filteredProducts);
       } catch {
         try {
-          const allProducts = await apiService.getProducts({ page_size: 1000 });
+          const allProducts = await apiService.getProducts({ page_size: 100 });
           const normalizedQuery = trimmedQuery.toLowerCase();
 
           const filteredProducts = allProducts.filter((product) => {

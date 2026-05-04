@@ -32,8 +32,20 @@ class CartViewSet(viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
     serializer_class = CartSerializer
     
-    def get_cart(self, user):
-        """Get or create cart for user"""
+    def get_cart(self, user, prefetch=False):
+        """Get or create cart for user.
+
+        When *prefetch* is True the cart's items, their products and variants
+        are eagerly loaded so the serializer never issues per-item queries.
+        """
+        if prefetch:
+            cart = (
+                Cart.objects.filter(user=user)
+                .prefetch_related('items__product', 'items__variant')
+                .first()
+            )
+            if cart:
+                return cart
         cart, _ = Cart.objects.get_or_create(user=user)
         return cart
 
@@ -115,7 +127,7 @@ class CartViewSet(viewsets.GenericViewSet):
     
     def list(self, request):
         """Get the user's cart with all items"""
-        cart = self.get_cart(request.user)
+        cart = self.get_cart(request.user, prefetch=True)
         serializer = CartSerializer(cart)
         return Response(serializer.data)
     
@@ -588,8 +600,13 @@ class OrderViewSet(viewsets.GenericViewSet):
             return locked_order
     
     def get_queryset(self):
-        """Get orders for the current user"""
-        return Order.objects.filter(user=self.request.user).order_by('-created_at')
+        """Get orders for the current user with prefetched items."""
+        return (
+            Order.objects
+            .filter(user=self.request.user)
+            .prefetch_related('items')
+            .order_by('-created_at')
+        )
     
     def list(self, request):
         """List all orders for the user"""
@@ -623,7 +640,7 @@ class OrderViewSet(viewsets.GenericViewSet):
     def retrieve(self, request, pk=None):
         """Get a specific order"""
         try:
-            order = Order.objects.get(id=pk, user=request.user)
+            order = self.get_queryset().get(id=pk)
         except Order.DoesNotExist:
             return Response(
                 {'error': 'Order not found'},

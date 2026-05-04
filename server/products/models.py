@@ -193,6 +193,9 @@ class Product(models.Model):
             models.Index(fields=['slug']),
             models.Index(fields=['category']),
             models.Index(fields=['is_active']),
+            models.Index(fields=['is_active', '-created_at']),
+            models.Index(fields=['category', 'is_active']),
+            models.Index(fields=['-created_at']),
         ]
     
     def __str__(self):
