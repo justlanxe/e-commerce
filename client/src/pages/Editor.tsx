@@ -6,6 +6,7 @@ import React, {
   useEffect,
 } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
+import { usePageTitle } from "../hooks/usePageTitle";
 import {
   Upload,
   Trash2,
@@ -3659,6 +3660,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
 // ---------------------------------------------------------------------------
 
 const Editor: React.FC = () => {
+  usePageTitle("Design Editor");
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();

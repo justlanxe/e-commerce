@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useParams, Link, useSearchParams } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
+import { usePageTitle } from "../hooks/usePageTitle";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import { apiService } from "../services/api";
@@ -20,6 +21,7 @@ import { Heart } from "lucide-react";
 
 const Category: React.FC = () => {
   const { categoryName } = useParams<{ categoryName: string }>();
+  usePageTitle(categoryName === "all" ? "All Products" : categoryName ? categoryName.charAt(0).toUpperCase() + categoryName.slice(1) : "Shop");
   const [searchParams, setSearchParams] = useSearchParams();
   const { addToCart, cartItems } = useCart();
   const { addToast } = useToast();

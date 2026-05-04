@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
+import { usePageTitle } from "../hooks/usePageTitle";
 import { Breadcrumb } from "../components/Breadcrumb";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
@@ -210,6 +211,7 @@ const Product: React.FC = () => {
 
 
   const [product, setProduct] = useState<ProductType | null>(null);
+  usePageTitle(product?.name || "Product");
   const [relatedProducts, setRelatedProducts] = useState<ProductType[]>([]);
   const [reviews, setReviews] = useState<ReviewResponse[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(true);

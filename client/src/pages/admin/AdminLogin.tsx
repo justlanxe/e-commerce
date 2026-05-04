@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { Shield, AlertCircle } from "lucide-react";
+import { usePageTitle } from "../../hooks/usePageTitle";
 import { useToast } from "../../context/ToastContext";
 import { useAuth } from "../../context/AuthContext";
 import { Spinner } from "../../components/ui/Loading";
@@ -8,6 +9,7 @@ import { Button } from "../../components/ui/button";
 import boatLogo from "../../assets/KST LOGO.png";
 
 const AdminLogin: React.FC = () => {
+  usePageTitle("Admin Login");
   const [isLoading, setIsLoading] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
 

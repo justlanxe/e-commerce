@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useSearchParams, Link } from "react-router-dom";
+import { usePageTitle } from "../hooks/usePageTitle";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { ArrowLeft, Search, Loader2 } from "lucide-react";
@@ -9,6 +10,7 @@ import type { Product } from "../services/api";
 const SearchResults: React.FC = () => {
   const [searchParams] = useSearchParams();
   const query = searchParams.get("q") || "";
+  usePageTitle(query ? `Search: ${query}` : "Search");
   const [results, setResults] = useState<Product[]>([]);
   const [loading, setLoading] = useState(false);
 

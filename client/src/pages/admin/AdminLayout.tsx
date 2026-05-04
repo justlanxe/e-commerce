@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { usePageTitle } from "../../hooks/usePageTitle";
 import { Search, Bell, Moon, Sun } from "lucide-react";
 import { AdminSidebar } from "../../components/admin/AdminSidebar";
 import { AdminDashboard } from "./AdminDashboard";
@@ -124,6 +125,7 @@ const readRecentlyDeletedProducts = (): RecentlyDeletedProductEntry[] => {
 };
 
 export function AdminLayout() {
+  usePageTitle("Admin Dashboard");
   const useMockData = import.meta.env.VITE_USE_MOCK_DATA === "true";
   const location = useLocation();
   const navigate = useNavigate();

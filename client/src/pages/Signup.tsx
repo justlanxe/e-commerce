@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { ArrowLeft, Phone, Mail } from "lucide-react";
+import { usePageTitle } from "../hooks/usePageTitle";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import { Spinner } from "../components/ui/Loading";
@@ -31,6 +32,7 @@ interface SignupNavigationState {
 }
 
 const Signup: React.FC = () => {
+  usePageTitle("Sign Up");
   const [authMethod, setAuthMethod] = useState<AuthMethod>("email");
   const [formData, setFormData] = useState({
     firstName: "",

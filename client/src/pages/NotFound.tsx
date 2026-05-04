@@ -2,9 +2,11 @@ import React from "react";
 import { Link } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
+import { usePageTitle } from "../hooks/usePageTitle";
 import { Home, ArrowLeft, Search } from "lucide-react";
 
 const NotFound: React.FC = () => {
+  usePageTitle("Page Not Found");
   return (
     <div className="relative flex min-h-screen flex-col">
       <Header />

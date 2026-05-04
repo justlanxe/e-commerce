@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { usePageTitle } from "../hooks/usePageTitle";
 import {
   ArrowLeft,
   CreditCard,
@@ -102,6 +103,7 @@ const splitFullName = (fullName: string): { firstName: string; lastName: string 
 };
 
 const Checkout: React.FC = () => {
+  usePageTitle("Checkout");
   const {
     cartItems,
     selectedCartItemIds,

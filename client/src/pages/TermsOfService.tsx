@@ -1,10 +1,12 @@
 import React from "react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
+import { usePageTitle } from "../hooks/usePageTitle";
 import { ArrowLeft, FileText } from "lucide-react";
 import { Link } from "react-router-dom";
 
 const TermsOfService: React.FC = () => {
+  usePageTitle("Terms of Service");
   return (
     <div className="relative flex min-h-screen flex-col">
       <Header />

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { usePageTitle } from "../hooks/usePageTitle";
 import {
   LogOut,
   Edit3,
@@ -67,6 +68,7 @@ const buildOrderSignature = (
     .join("|");
 
 export default function Dashboard() {
+  usePageTitle("My Account");
   const navigate = useNavigate();
   const location = useLocation();
   const { user, signOut, resetPassword, loading } = useAuth();
