@@ -344,18 +344,6 @@ class ProductViewSet(viewsets.ModelViewSet):
     ordering_fields = ['base_price', 'created_at', 'rating', 'name', 'total_sold']
     ordering = ['-created_at']  # Default ordering by newest
 
-    def get_ordering(self):
-        """Map public ordering names to internal annotation names."""
-        ordering = super().get_ordering() or ['-created_at']
-        mapped = []
-        for field in ordering:
-            bare = field.lstrip('-')
-            prefix = '-' if field.startswith('-') else ''
-            if bare == 'total_sold':
-                mapped.append(f'{prefix}_total_sold')
-            else:
-                mapped.append(field)
-        return mapped
     
     def get_permissions(self):
         """
@@ -459,7 +447,7 @@ class ProductViewSet(viewsets.ModelViewSet):
                     variants__stock_quantity__gt=0,
                 ),
             ),
-            _total_sold=Coalesce(total_sold_subquery, 0, output_field=IntegerField()),
+            total_sold=Coalesce(total_sold_subquery, 0, output_field=IntegerField()),
         )
 
         return queryset

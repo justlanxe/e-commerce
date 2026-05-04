@@ -245,7 +245,7 @@ class ProductListSerializer(serializers.ModelSerializer):
     """Serializer for product list view with aggregated variant data.
 
     Designed to work with DB-level annotations (_variant_count, _total_stock,
-    _has_stock, _total_sold) and prefetch_related('variants', 'images') so
+    _has_stock, total_sold) and prefetch_related('variants', 'images') so
     that zero per-object queries are needed during serialization.
     """
     price = serializers.DecimalField(source='base_price', max_digits=10, decimal_places=2)
@@ -279,8 +279,8 @@ class ProductListSerializer(serializers.ModelSerializer):
         return sum(v.stock_quantity for v in obj.variants.all())
 
     def get_total_sold(self, obj):
-        if hasattr(obj, '_total_sold'):
-            return obj._total_sold or 0
+        if hasattr(obj, 'total_sold'):
+            return obj.total_sold or 0
         from orders.models import OrderItem
         from django.db.models import Sum
         checkout_statuses = [
@@ -670,8 +670,8 @@ class ProductDetailSerializer(serializers.ModelSerializer):
         return ordered
 
     def get_total_sold(self, obj):
-        if hasattr(obj, '_total_sold'):
-            return obj._total_sold or 0
+        if hasattr(obj, 'total_sold'):
+            return obj.total_sold or 0
         from orders.models import OrderItem
         from django.db.models import Sum
         checkout_statuses = [
