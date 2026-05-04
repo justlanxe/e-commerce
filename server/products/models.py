@@ -193,6 +193,9 @@ class Product(models.Model):
             models.Index(fields=['slug']),
             models.Index(fields=['category']),
             models.Index(fields=['is_active']),
+            models.Index(fields=['is_active', '-created_at']),
+            models.Index(fields=['category', 'is_active']),
+            models.Index(fields=['-created_at']),
         ]
     
     def __str__(self):
@@ -471,10 +474,9 @@ class WishlistItem(models.Model):
 class Warehouse(models.Model):
     """Physical warehouse locations used by admin inventory workflows."""
 
-    WAREHOUSE_TYPE_CHOICES = [
-        ('mighty-mart', 'Mighty Mart'),
-        ('kst', 'KST'),
-        ('storage', 'General Storage'),
+    WAREHOUSE_ROLE_CHOICES = [
+        ('supply', 'Supply Hub'),
+        ('fulfillment', 'Fulfillment'),
     ]
 
     STATUS_CHOICES = [
@@ -484,7 +486,12 @@ class Warehouse(models.Model):
     ]
 
     name = models.CharField(max_length=120, unique=True)
-    warehouse_type = models.CharField(max_length=20, choices=WAREHOUSE_TYPE_CHOICES, default='storage')
+    warehouse_role = models.CharField(
+        max_length=20,
+        choices=WAREHOUSE_ROLE_CHOICES,
+        default='fulfillment',
+        help_text='supply = primary storage hub that receives supplier stock; fulfillment = selling/dispatch point.',
+    )
     description = models.TextField(blank=True, default='')
 
     address = models.CharField(max_length=255)
@@ -518,7 +525,7 @@ class Warehouse(models.Model):
         indexes = [
             models.Index(fields=['name']),
             models.Index(fields=['status']),
-            models.Index(fields=['warehouse_type']),
+            models.Index(fields=['warehouse_role']),
             models.Index(fields=['flow_position']),
         ]
 

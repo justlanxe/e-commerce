@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
+import { usePageTitle } from "../hooks/usePageTitle";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Flame, Heart } from "lucide-react";
 import { useCart } from "../context/CartContext";
@@ -92,6 +93,7 @@ function buildCategoryCarouselCards(
 }
 
 const Home: React.FC = () => {
+  usePageTitle("Home");
   const CUSTOMIZABLE_MIN_PRODUCTS = 6;
   const CUSTOMIZABLE_MIN_COLLECTIONS = 3;
 
@@ -698,7 +700,7 @@ const Home: React.FC = () => {
           customizableProductsData,
           storefrontSettings,
         ] = await Promise.all([
-          apiService.getProducts({ page_size: 1000 }),
+          apiService.getProducts({ page_size: 50, ordering: '-total_sold' }),
           apiService.getCategories(),
           apiService.reviews.getTestimonials().catch(() => []),
           apiService.reviews.getAll().catch(() => []),

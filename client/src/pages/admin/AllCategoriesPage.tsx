@@ -11,7 +11,7 @@ import {
   X,
   Package,
 } from "lucide-react";
-import api, { invalidateCategoriesCache } from "../../services/api";
+import api, { apiService, invalidateCategoriesCache } from "../../services/api";
 
 interface Category {
   id: number;
@@ -73,6 +73,7 @@ const AllCategoriesPage = () => {
 
   const [submitting, setSubmitting] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
 
   // Fetch categories
   const fetchCategories = useCallback(async () => {
@@ -294,24 +295,22 @@ const AllCategoriesPage = () => {
       return;
     }
 
-    const maxSizeBytes = 10 * 1024 * 1024;
+    const maxSizeBytes = 5 * 1024 * 1024;
     if (file.size > maxSizeBytes) {
-      setError("Image must be 10MB or smaller.");
+      setError("Image must be 5MB or smaller.");
       return;
     }
 
     setUploadingImage(true);
+    setUploadProgress(0);
     setError(null);
 
     try {
-      const payload = new FormData();
-      payload.append("image", file);
-
-      const response = await api.post("/categories/upload-image/", payload);
+      const response = await apiService.uploadCategoryImage(file, (progress) => {
+        setUploadProgress(progress);
+      });
       const uploadedUrl =
-        typeof response.data?.image_url === "string"
-          ? response.data.image_url
-          : "";
+        typeof response?.image_url === "string" ? response.image_url : "";
 
       if (!uploadedUrl) {
         setError("Upload succeeded but no image URL was returned.");
@@ -322,9 +321,23 @@ const AllCategoriesPage = () => {
       setSuccess("Category image uploaded.");
     } catch (err: unknown) {
       console.error("Failed to upload category image", err);
-      setError("Failed to upload category image.");
+      const maybeResponse =
+        err && typeof err === "object" && "response" in err
+          ? (err as { response?: { data?: unknown } }).response
+          : undefined;
+      const responseData = maybeResponse?.data;
+      const backendError =
+        responseData &&
+        typeof responseData === "object" &&
+        "error" in responseData &&
+        typeof (responseData as { error?: unknown }).error === "string"
+          ? (responseData as { error: string }).error
+          : null;
+
+      setError(backendError || "Failed to upload category image.");
     } finally {
       setUploadingImage(false);
+      setUploadProgress(0);
     }
   };
 
@@ -584,8 +597,21 @@ const AllCategoriesPage = () => {
                       }}
                     />
                     <p className="mt-2 text-xs text-muted-foreground">
-                      JPG, PNG, WEBP up to 10MB.
+                      JPG, PNG, WEBP up to 5MB.
                     </p>
+                    {uploadingImage ? (
+                      <div className="mt-3">
+                        <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                          <div
+                            className="h-full bg-primary transition-all duration-200"
+                            style={{ width: `${Math.max(uploadProgress, 6)}%` }}
+                          />
+                        </div>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Uploading image... {uploadProgress}%
+                        </p>
+                      </div>
+                    ) : null}
                   </div>
 
                   {formData.image_url ? (

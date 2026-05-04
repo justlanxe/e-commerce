@@ -1,10 +1,12 @@
 import React from "react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
+import { usePageTitle } from "../hooks/usePageTitle";
 import { ArrowLeft, RotateCcw, Clock, Package } from "lucide-react";
 import { Link } from "react-router-dom";
 
 const Returns: React.FC = () => {
+  usePageTitle("Returns & Exchanges");
   return (
     <div className="relative flex min-h-screen flex-col">
       <Header />

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
+import { usePageTitle } from "../hooks/usePageTitle";
 import { Link } from "react-router-dom";
 import {
   Trash2,
@@ -19,6 +20,7 @@ import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 
 const Cart: React.FC = () => {
+  usePageTitle("Cart");
   const {
     cartItems,
     selectedCartItemIds,

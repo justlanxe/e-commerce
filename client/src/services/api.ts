@@ -1,4 +1,5 @@
 import axios from "axios";
+import type { AxiosProgressEvent } from "axios";
 import { auth } from "../config/firebase";
 import type {
   Product as AdminProduct,
@@ -27,6 +28,70 @@ const BACKEND_ORIGIN = (() => {
   }
 })();
 
+const DEFAULT_API_TIMEOUT_MS = Number(import.meta.env.VITE_API_TIMEOUT_MS || 30000);
+const UPLOAD_REQUEST_TIMEOUT_MS = Number(import.meta.env.VITE_UPLOAD_TIMEOUT_MS || 90000);
+const UPLOAD_URL_PATTERN = /\/upload-(image|asset)\/?$/;
+const RETRYABLE_STATUS_CODES = new Set([502, 503, 504]);
+const MAX_RETRY_ATTEMPTS = Number(import.meta.env.VITE_API_MAX_RETRIES || 1);
+const MAX_FILE_UPLOAD_BYTES = 5 * 1024 * 1024;
+
+type UploadProgressHandler = (progressPercent: number) => void;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const validateFileUploadSize = (file: File, limitBytes = MAX_FILE_UPLOAD_BYTES) => {
+  if (file.size > limitBytes) {
+    throw new Error("File must be 5MB or smaller.");
+  }
+};
+
+const toProgressPercent = (event: AxiosProgressEvent): number => {
+  if (!event.total || event.total <= 0) {
+    return 0;
+  }
+  return Math.min(100, Math.max(0, Math.round((event.loaded / event.total) * 100)));
+};
+
+const createUploadProgressConfig = (onProgress?: UploadProgressHandler) => {
+  if (!onProgress) {
+    return undefined;
+  }
+
+  return {
+    onUploadProgress: (event: AxiosProgressEvent) => {
+      onProgress(toProgressPercent(event));
+    },
+  };
+};
+
+function optimizeCloudinaryImageUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const isCloudinaryImage =
+      parsed.hostname === "res.cloudinary.com" &&
+      parsed.pathname.includes("/image/upload/");
+
+    if (!isCloudinaryImage) {
+      return rawUrl;
+    }
+
+    if (
+      parsed.pathname.includes("/image/upload/f_auto") ||
+      parsed.pathname.includes("/image/upload/q_auto")
+    ) {
+      return rawUrl;
+    }
+
+    parsed.pathname = parsed.pathname.replace(
+      "/image/upload/",
+      "/image/upload/f_auto,q_auto/",
+    );
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
 function resolveBackendAssetUrl(value?: string): string {
   const raw = (value || "").trim();
   if (!raw) return "";
@@ -37,7 +102,7 @@ function resolveBackendAssetUrl(value?: string): string {
     raw.startsWith("data:") ||
     raw.startsWith("blob:")
   ) {
-    return raw;
+    return optimizeCloudinaryImageUrl(raw);
   }
 
   const normalizedPath = raw.startsWith("/") ? raw : `/${raw}`;
@@ -46,7 +111,7 @@ function resolveBackendAssetUrl(value?: string): string {
 
 const api = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 10000,
+  timeout: DEFAULT_API_TIMEOUT_MS,
   headers: {
     "Content-Type": "application/json",
   },
@@ -55,6 +120,15 @@ const api = axios.create({
 // Request interceptor to add Firebase auth token
 api.interceptors.request.use(
   async (config) => {
+    if (
+      typeof config.url === "string" &&
+      UPLOAD_URL_PATTERN.test(config.url) &&
+      (typeof config.timeout !== "number" || config.timeout < UPLOAD_REQUEST_TIMEOUT_MS)
+    ) {
+      // Cloud uploads can exceed cold-start latency on hosted backends.
+      config.timeout = UPLOAD_REQUEST_TIMEOUT_MS;
+    }
+
     // Let browser set multipart boundaries for FormData requests.
     if (config.data instanceof FormData && config.headers) {
       delete (config.headers as Record<string, unknown>)["Content-Type"];
@@ -100,6 +174,34 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
+
+    if (!originalRequest) {
+      return Promise.reject(error);
+    }
+
+    const method = String(originalRequest.method || "get").toLowerCase();
+    const statusCode = Number(error?.response?.status || 0);
+    const isTimeout = error?.code === "ECONNABORTED";
+    const isNetworkIssue = !error?.response;
+    const isRetryableStatus = RETRYABLE_STATUS_CODES.has(statusCode);
+    const isUploadRequest =
+      typeof originalRequest.url === "string" &&
+      UPLOAD_URL_PATTERN.test(originalRequest.url);
+    const isSafeRetryMethod = ["get", "head", "options"].includes(method);
+    const canRetryRequest = isSafeRetryMethod || isUploadRequest;
+    const currentRetryCount = Number((originalRequest as { _networkRetryCount?: number })._networkRetryCount || 0);
+
+    if (
+      canRetryRequest &&
+      (isTimeout || isNetworkIssue || isRetryableStatus) &&
+      currentRetryCount < MAX_RETRY_ATTEMPTS
+    ) {
+      (originalRequest as { _networkRetryCount?: number })._networkRetryCount =
+        currentRetryCount + 1;
+      const waitMs = 1200 * (currentRetryCount + 1);
+      await sleep(waitMs);
+      return api(originalRequest);
+    }
 
     if (error.response?.status === 401 && !originalRequest._retry) {
       originalRequest._retry = true;
@@ -481,17 +583,13 @@ function transformRecentActivity(activity: any): RecentActivity {
 
 function transformAdminWarehouse(raw: any): Warehouse {
   const location = raw?.location || {};
-  const warehouseType =
-    raw?.warehouse_type === "mighty-mart" ||
-    raw?.warehouse_type === "kst" ||
-    raw?.warehouse_type === "storage"
-      ? raw.warehouse_type
-      : "storage";
+  const warehouseRole: "supply" | "fulfillment" =
+    raw?.warehouse_role === "supply" ? "supply" : "fulfillment";
 
   return {
     id: String(raw?.id ?? ""),
     name: String(raw?.name ?? ""),
-    warehouseType,
+    warehouseRole,
     description: String(raw?.description ?? ""),
     flowPosition: Number(raw?.flow_position ?? 100),
     flowStage: String(raw?.flow_stage ?? ""),
@@ -1194,24 +1292,54 @@ export const apiService = {
     return response.data;
   },
 
-  uploadProfileAvatar: async (file: File): Promise<unknown> => {
+  uploadCategoryImage: async (
+    file: File,
+    onProgress?: UploadProgressHandler,
+  ): Promise<{ image_url: string }> => {
+    validateFileUploadSize(file);
+    const formData = new FormData();
+    formData.append("image", file);
+    const response = await api.post(
+      "/categories/upload-image/",
+      formData,
+      {
+        headers: {
+          "Content-Type": "multipart/form-data",
+        },
+        ...createUploadProgressConfig(onProgress),
+      },
+    );
+    return response.data;
+  },
+
+  uploadProfileAvatar: async (
+    file: File,
+    onProgress?: UploadProgressHandler,
+  ): Promise<unknown> => {
+    validateFileUploadSize(file);
     const formData = new FormData();
     formData.append("avatar", file);
     const response = await api.post("/auth/profile/avatar/", formData, {
       headers: {
         "Content-Type": "multipart/form-data",
       },
+      ...createUploadProgressConfig(onProgress),
     });
     return response.data;
   },
 
-  uploadVariantImage: async (file: File): Promise<{ image_url: string }> => {
+  uploadVariantImage: async (
+    file: File,
+    onProgress?: UploadProgressHandler,
+  ): Promise<{ image_url: string }> => {
+    validateFileUploadSize(file);
     const formData = new FormData();
     formData.append("image", file);
     const response = await api.post("/variants/upload-image/", formData, {
       headers: {
         "Content-Type": "multipart/form-data",
       },
+      ...createUploadProgressConfig(onProgress),
     });
     return response.data;
   },
@@ -1219,12 +1347,14 @@ export const apiService = {
   uploadProductAsset: async (
     file: File,
     assetType: "image" | "model" = "image",
+    onProgress?: UploadProgressHandler,
   ): Promise<{
     asset_url: string;
     asset_type: "image" | "model";
     image_url?: string;
     model_url?: string;
   }> => {
+    validateFileUploadSize(file);
     const formData = new FormData();
     formData.append("file", file);
     formData.append("asset_type", assetType);
@@ -1232,17 +1362,23 @@ export const apiService = {
       headers: {
         "Content-Type": "multipart/form-data",
       },
+      ...createUploadProgressConfig(onProgress),
     });
     return response.data;
   },
 
-  uploadProductImage: async (file: File): Promise<{ image_url: string }> => {
+  uploadProductImage: async (
+    file: File,
+    onProgress?: UploadProgressHandler,
+  ): Promise<{ image_url: string }> => {
+    validateFileUploadSize(file);
     const formData = new FormData();
     formData.append("image", file);
     const response = await api.post("/products/upload-image/", formData, {
       headers: {
         "Content-Type": "multipart/form-data",
       },
+      ...createUploadProgressConfig(onProgress),
     });
     return response.data;
   },

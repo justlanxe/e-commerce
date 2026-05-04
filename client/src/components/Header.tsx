@@ -135,7 +135,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
   useEffect(() => {
     const loadProducts = async () => {
       try {
-        const products = await apiService.getProducts({ page_size: 1000 });
+        const products = await apiService.getProducts({ page_size: 100 });
         setAllProducts(products);
       } catch (error) {
         console.error("Error loading products for search:", error);

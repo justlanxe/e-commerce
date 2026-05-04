@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { ArrowLeft, Phone, Mail, Shield } from "lucide-react";
+import { usePageTitle } from "../hooks/usePageTitle";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import { apiService } from "../services/api";
@@ -27,6 +28,7 @@ interface AuthNavigationState {
 }
 
 const Login: React.FC = () => {
+  usePageTitle("Login");
   const [authMethod, setAuthMethod] = useState<AuthMethod>("email");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

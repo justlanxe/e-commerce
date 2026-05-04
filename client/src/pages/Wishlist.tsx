@@ -1,5 +1,6 @@
 import React, { useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { usePageTitle } from "../hooks/usePageTitle";
 import { Trash2, ShoppingCart, Heart } from "lucide-react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
@@ -10,6 +11,7 @@ import type { WishlistItem } from "../services/api";
 import { getCategoryImage } from "../lib/categoryDisplay";
 
 const Wishlist: React.FC = () => {
+  usePageTitle("Wishlist");
   const { wishlistItems, removeFromWishlist, isLoading } = useWishlist();
   const { addToCart } = useCart();
   const { addToast } = useToast();

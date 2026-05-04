@@ -194,7 +194,7 @@ export const mockWarehouses: Warehouse[] = [
   {
     id: "1",
     name: "Mighty Mart",
-    warehouseType: "mighty-mart",
+    warehouseRole: "supply",
     description: "Supplier storage hub for upstream inventory staging.",
     flowStage: "Supplier Storage",
     flowPosition: 1,
@@ -220,7 +220,7 @@ export const mockWarehouses: Warehouse[] = [
   {
     id: "2",
     name: "KST Main",
-    warehouseType: "kst",
+    warehouseRole: "fulfillment",
     description: "Primary fulfillment center for customer-ready stock.",
     flowStage: "Fulfillment Hub",
     flowPosition: 2,
@@ -246,7 +246,7 @@ export const mockWarehouses: Warehouse[] = [
   {
     id: "3",
     name: "Central Storage",
-    warehouseType: "storage",
+    warehouseRole: "fulfillment",
     description: "Overflow storage for seasonal and slow-moving inventory.",
     flowStage: "Buffer Storage",
     flowPosition: 3,

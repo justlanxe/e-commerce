@@ -11,7 +11,6 @@ import {
   Ban,
   CheckCircle,
   Calendar,
-  DollarSign,
   ShoppingBag,
   ChevronLeft,
   ChevronRight,
@@ -160,9 +159,9 @@ export function UserTable({
   };
 
   const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat("en-US", {
+    return new Intl.NumberFormat("en-PH", {
       style: "currency",
-      currency: "USD",
+      currency: "PHP",
     }).format(amount);
   };
 
@@ -334,12 +333,9 @@ export function UserTable({
                 </td>
                 {canViewSpendData ? (
                   <td className="p-4">
-                    <div className="flex items-center gap-1">
-                      <DollarSign className="w-4 h-4 text-muted-foreground" />
-                      <span className="font-medium">
+                    <span className="font-medium">
                         {formatCurrency(user.totalSpent)}
                       </span>
-                    </div>
                   </td>
                 ) : null}
                 <td className="p-4">

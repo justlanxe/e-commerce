@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useSearchParams, Link } from "react-router-dom";
+import { usePageTitle } from "../hooks/usePageTitle";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { ArrowLeft, Search, Loader2 } from "lucide-react";
@@ -9,6 +10,7 @@ import type { Product } from "../services/api";
 const SearchResults: React.FC = () => {
   const [searchParams] = useSearchParams();
   const query = searchParams.get("q") || "";
+  usePageTitle(query ? `Search: ${query}` : "Search");
   const [results, setResults] = useState<Product[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -30,14 +32,14 @@ const SearchResults: React.FC = () => {
       try {
         setLoading(true);
 
-        const apiResults = await apiService.getProducts({ search: trimmedQuery });
+        const apiResults = await apiService.getProducts({ search: trimmedQuery, page_size: 50 });
 
         if (apiResults.length > 0) {
           setResults(apiResults);
           return;
         }
 
-        const allProducts = await apiService.getProducts({ page_size: 1000 });
+        const allProducts = await apiService.getProducts({ page_size: 100 });
         const normalizedQuery = trimmedQuery.toLowerCase();
 
         const filteredProducts = allProducts.filter((product) => {
@@ -52,7 +54,7 @@ const SearchResults: React.FC = () => {
         setResults(filteredProducts);
       } catch {
         try {
-          const allProducts = await apiService.getProducts({ page_size: 1000 });
+          const allProducts = await apiService.getProducts({ page_size: 100 });
           const normalizedQuery = trimmedQuery.toLowerCase();
 
           const filteredProducts = allProducts.filter((product) => {

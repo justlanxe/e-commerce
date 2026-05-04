@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
+import { usePageTitle } from "../hooks/usePageTitle";
 import { Mail, Phone, MapPin, ArrowLeft } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useToast } from "../context/ToastContext";
@@ -14,6 +15,7 @@ interface FormErrors {
 }
 
 const ContactUs: React.FC = () => {
+  usePageTitle("Contact Us");
   const [formData, setFormData] = useState({
     name: "",
     email: "",

@@ -1,10 +1,12 @@
 import React, { useState } from "react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
+import { usePageTitle } from "../hooks/usePageTitle";
 import { ArrowLeft, HelpCircle, ChevronDown } from "lucide-react";
 import { Link } from "react-router-dom";
 
 const FAQ: React.FC = () => {
+  usePageTitle("FAQ");
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
   const faqs = [

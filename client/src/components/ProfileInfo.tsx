@@ -70,6 +70,7 @@ export default function ProfileInfo() {
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState("");
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarUploadProgress, setAvatarUploadProgress] = useState(0);
   const [updatingProfile, setUpdatingProfile] = useState(false);
   const [firstNameError, setFirstNameError] = useState("");
   const [lastNameError, setLastNameError] = useState("");
@@ -293,6 +294,7 @@ export default function ProfileInfo() {
         return;
       }
       setAvatarFile(file);
+      setAvatarUploadProgress(0);
       const preview = URL.createObjectURL(file);
       setAvatarPreview(preview);
     }
@@ -302,8 +304,12 @@ export default function ProfileInfo() {
     if (!avatarFile || !user) return;
 
     setUploadingAvatar(true);
+    setAvatarUploadProgress(0);
     try {
-      const uploadResponse = (await apiService.uploadProfileAvatar(avatarFile)) as ProfileResponse;
+      const uploadResponse = (await apiService.uploadProfileAvatar(
+        avatarFile,
+        (progress) => setAvatarUploadProgress(progress),
+      )) as ProfileResponse;
       const downloadURL = uploadResponse.photo_url || uploadResponse.avatar_url || "";
 
       // Update Firebase user
@@ -322,9 +328,23 @@ export default function ProfileInfo() {
       addToast("Avatar uploaded successfully!", "success");
     } catch (error) {
       console.error("Avatar upload failed:", error);
-      addToast("Failed to upload avatar", "error");
+      const maybeResponse =
+        error && typeof error === "object" && "response" in error
+          ? (error as { response?: { data?: unknown } }).response
+          : undefined;
+      const responseData = maybeResponse?.data;
+      const backendError =
+        responseData &&
+        typeof responseData === "object" &&
+        "error" in responseData &&
+        typeof (responseData as { error?: unknown }).error === "string"
+          ? (responseData as { error: string }).error
+          : null;
+
+      addToast(backendError || "Failed to upload avatar", "error");
     } finally {
       setUploadingAvatar(false);
+      setAvatarUploadProgress(0);
       setAvatarFile(null);
       setAvatarPreview("");
     }
@@ -719,20 +739,35 @@ const handleVerifyEmail = async () => {
                         className="hidden"
                       />
                       {avatarFile && (
-                        <button
-                          onClick={handleUploadAvatar}
-                          disabled={uploadingAvatar}
-                          className="w-full max-w-sm h-12 rounded-xl bg-primary text-primary-foreground font-semibold hover:brightness-95 disabled:opacity-50 transition-all flex items-center justify-center gap-2 px-6"
-                        >
+                        <div className="w-full max-w-sm space-y-2">
+                          <button
+                            onClick={handleUploadAvatar}
+                            disabled={uploadingAvatar}
+                            className="w-full h-12 rounded-xl bg-primary text-primary-foreground font-semibold hover:brightness-95 disabled:opacity-50 transition-all flex items-center justify-center gap-2 px-6"
+                          >
+                            {uploadingAvatar ? (
+                              <>
+                                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+                                Uploading...
+                              </>
+                            ) : (
+                              "Upload Avatar"
+                            )}
+                          </button>
                           {uploadingAvatar ? (
-                            <>
-                              <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
-                              Uploading...
-                            </>
-                          ) : (
-                            "Upload Avatar"
-                          )}
-                        </button>
+                            <div>
+                              <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                                <div
+                                  className="h-full bg-primary transition-all duration-200"
+                                  style={{ width: `${Math.max(avatarUploadProgress, 8)}%` }}
+                                />
+                              </div>
+                              <p className="mt-1 text-xs text-muted-foreground text-center">
+                                Uploading avatar... {avatarUploadProgress}%
+                              </p>
+                            </div>
+                          ) : null}
+                        </div>
                       )}
                     </div>
                   </div>

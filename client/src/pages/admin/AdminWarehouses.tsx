@@ -69,6 +69,7 @@ interface WarehouseNavigationState {
 interface AdminWarehouseFormData {
   name?: string;
   type?: string;
+  warehouseRole?: string;
   description?: string;
   flowStage?: string;
   flowPosition?: string;
@@ -159,31 +160,27 @@ const getNextFlowPosition = (warehouseList: Warehouse[]) => {
   return Math.max(...validPositions) + 1;
 };
 
-const getDefaultWarehouseFlowStage = (warehouseType?: Warehouse["warehouseType"] | string) => {
-  if (warehouseType === "mighty-mart") {
+const getDefaultWarehouseFlowStage = (role?: Warehouse["warehouseRole"] | string) => {
+  if (role === "supply") {
     return "Intake Stage";
   }
 
-  if (warehouseType === "kst") {
+  if (role === "fulfillment") {
     return "Fulfillment Stage";
   }
 
   return "Transfer Stage";
 };
 
-const getWarehouseTypeLabel = (
-  warehouseType?: Warehouse["warehouseType"],
+const getWarehouseRoleLabel = (
+  role?: Warehouse["warehouseRole"],
   detailed = false,
 ) => {
-  if (warehouseType === "mighty-mart") {
-    return detailed ? "Mighty Mart (Supplier Storage)" : "Mighty Mart";
+  if (role === "supply") {
+    return detailed ? "Supply Hub (Supplier Storage)" : "Supply Hub";
   }
 
-  if (warehouseType === "kst") {
-    return detailed ? "KST (Ready for Selling)" : "KST";
-  }
-
-  return detailed ? "General Storage" : "Storage";
+  return detailed ? "Fulfillment (Selling & Dispatch)" : "Fulfillment";
 };
 
 const resolveWarehouseFlowRole = (
@@ -215,11 +212,11 @@ const getWarehouseFlowPurpose = (warehouse: Warehouse, role: WarehouseFlowRole) 
     return warehouse.description.trim();
   }
 
-  if (warehouse.warehouseType === "mighty-mart") {
+  if (warehouse.warehouseRole === "supply") {
     return "Initial receiving warehouse for incoming supplier stock before processing.";
   }
 
-  if (warehouse.warehouseType === "kst") {
+  if (warehouse.warehouseRole === "fulfillment") {
     return "Processing and fulfillment center where stock is prepared for customer orders.";
   }
 
@@ -278,11 +275,11 @@ const getWarehouseFlowStageTitle = (warehouse: Warehouse, role: WarehouseFlowRol
     return warehouse.flowStage.trim();
   }
 
-  if (warehouse.warehouseType === "mighty-mart") {
+  if (warehouse.warehouseRole === "supply") {
     return "Intake Stage";
   }
 
-  if (warehouse.warehouseType === "kst") {
+  if (warehouse.warehouseRole === "fulfillment") {
     return "Fulfillment Stage";
   }
 
@@ -298,11 +295,11 @@ const getWarehouseFlowStageTitle = (warehouse: Warehouse, role: WarehouseFlowRol
 };
 
 const getWarehouseFlowIcon = (warehouse: Warehouse, role: WarehouseFlowRole) => {
-  if (warehouse.warehouseType === "mighty-mart") {
+  if (warehouse.warehouseRole === "supply") {
     return Truck;
   }
 
-  if (warehouse.warehouseType === "kst") {
+  if (warehouse.warehouseRole === "fulfillment") {
     return ClipboardCheck;
   }
 
@@ -967,10 +964,10 @@ export default function AdminWarehouses({
     setEditingInventoryId(null);
     setFormData({
       name: warehouse.name,
-      type: warehouse.warehouseType || "storage",
+      warehouseRole: warehouse.warehouseRole || "fulfillment",
       description: warehouse.description || "",
       flowStage:
-        warehouse.flowStage || getDefaultWarehouseFlowStage(warehouse.warehouseType),
+        warehouse.flowStage || getDefaultWarehouseFlowStage(warehouse.warehouseRole),
       flowPosition: String(warehouse.flowPosition ?? ""),
       location:
         warehouse.location.address ||
@@ -1045,8 +1042,8 @@ export default function AdminWarehouses({
     setEditingWarehouseId(null);
     setEditingInventoryId(null);
     setFormData({
-      type: "mighty-mart",
-      flowStage: getDefaultWarehouseFlowStage("mighty-mart"),
+      warehouseRole: "fulfillment",
+      flowStage: getDefaultWarehouseFlowStage("fulfillment"),
       flowPosition: String(getNextFlowPosition(warehouses)),
     });
     setActiveModal("warehouse");
@@ -1146,10 +1143,6 @@ export default function AdminWarehouses({
 
     try {
       const location = parseLocation(formData.location);
-      const warehouseType: "mighty-mart" | "kst" | "storage" =
-        formData.type === "mighty-mart" || formData.type === "kst"
-          ? formData.type
-          : "storage";
       const parsedFlowPosition = Number.parseInt(formData.flowPosition || "", 10);
       const fallbackFlowPosition = editingWarehouseId
         ? Number(
@@ -1160,13 +1153,15 @@ export default function AdminWarehouses({
       const flowPosition = Number.isFinite(parsedFlowPosition)
         ? Math.max(0, parsedFlowPosition)
         : Math.max(0, fallbackFlowPosition);
+      const warehouseRole: "supply" | "fulfillment" =
+        formData.warehouseRole === "supply" ? "supply" : "fulfillment";
       const payload = {
         name: (formData.name || "").trim(),
-        warehouse_type: warehouseType,
+        warehouse_role: warehouseRole,
         description: trimWarehouseDescription(formData.description),
         flow_stage:
           (formData.flowStage || "").trim() ||
-          getDefaultWarehouseFlowStage(warehouseType),
+          getDefaultWarehouseFlowStage(warehouseRole),
         address: location.address,
         city: location.city,
         state: location.state,
@@ -1382,7 +1377,7 @@ export default function AdminWarehouses({
           warehouse.name,
           warehouse.location.city,
           warehouse.location.address,
-          warehouse.warehouseType || "",
+          warehouse.warehouseRole || "",
         ]
           .join(" ")
           .toLowerCase();
@@ -1496,12 +1491,9 @@ export default function AdminWarehouses({
     );
   }, [selectedInventory, selectedWarehouseEconomics]);
 
-  const flowSourceWarehouse = useMemo(
-    () =>
-      warehouses.find(
-        (warehouse) => String(warehouse.id) === String(flowSourceWarehouseId),
-      ) || null,
-    [flowSourceWarehouseId, warehouses],
+  const supplyHubWarehouse = useMemo(
+    () => warehouses.find((warehouse) => warehouse.warehouseRole === "supply") || null,
+    [warehouses],
   );
 
   const flowOrderedWarehouses = useMemo(
@@ -1559,7 +1551,7 @@ export default function AdminWarehouses({
       FlowIcon,
       stageTitle,
       orderLabel: String(draggedIndex + 1).padStart(2, "0"),
-      roleLabel: getWarehouseTypeLabel(warehouse.warehouseType),
+      roleLabel: getWarehouseRoleLabel(warehouse.warehouseRole),
     };
   }, [draggedFlowWarehouseId, flowRenderedWarehouses]);
 
@@ -1824,11 +1816,10 @@ export default function AdminWarehouses({
           changedWarehouses.map(({ warehouse, nextFlowPosition }) =>
             apiService.admin.warehouses.update(warehouse.id, {
               name: warehouse.name,
-              warehouse_type: warehouse.warehouseType,
               description: trimWarehouseDescription(warehouse.description),
               flow_stage:
                 (warehouse.flowStage || "").trim() ||
-                getDefaultWarehouseFlowStage(warehouse.warehouseType),
+                getDefaultWarehouseFlowStage(warehouse.warehouseRole),
               address: warehouse.location.address,
               city: warehouse.location.city,
               state: warehouse.location.state,
@@ -1868,40 +1859,32 @@ export default function AdminWarehouses({
     }
   }, [flowPreviewWarehouseId, flowWarehouseSequence]);
 
-  const isSelectedWarehouseFlowSource = useMemo(
-    () =>
-      Boolean(
-        selectedWarehouse &&
-          String(selectedWarehouse.id) === String(flowSourceWarehouseId),
-      ),
-    [selectedWarehouse, flowSourceWarehouseId],
+  const isSelectedWarehouseSupplyHub = useMemo(
+    () => Boolean(selectedWarehouse && selectedWarehouse.warehouseRole === "supply"),
+    [selectedWarehouse],
   );
 
   const transferDestinationOptions = useMemo(() => {
-    if (!selectedWarehouse || !isSelectedWarehouseFlowSource) {
+    if (!selectedWarehouse || !isSelectedWarehouseSupplyHub) {
       return [] as Warehouse[];
     }
 
     return warehouses.filter(
-      (warehouse) => String(warehouse.id) === String(flowDestinationWarehouseId),
+      (warehouse) =>
+        warehouse.warehouseRole === "fulfillment" &&
+        String(warehouse.id) !== String(selectedWarehouse.id),
     );
   }, [
     selectedWarehouse,
-    isSelectedWarehouseFlowSource,
+    isSelectedWarehouseSupplyHub,
     warehouses,
-    flowDestinationWarehouseId,
   ]);
 
   useEffect(() => {
-    if (!isSelectedWarehouseFlowSource) {
+    if (!isSelectedWarehouseSupplyHub) {
       setTransferDestinationWarehouseId("");
-      return;
     }
-
-    if (flowDestinationWarehouseId) {
-      setTransferDestinationWarehouseId(String(flowDestinationWarehouseId));
-    }
-  }, [isSelectedWarehouseFlowSource, flowDestinationWarehouseId, selectedWarehouseId]);
+  }, [isSelectedWarehouseSupplyHub, selectedWarehouseId]);
 
   useEffect(() => {
     setWarehouseListPage(1);
@@ -2214,9 +2197,9 @@ export default function AdminWarehouses({
       return;
     }
 
-    if (!isSelectedWarehouseFlowSource) {
+    if (movementType === "restock" && !isSelectedWarehouseSupplyHub) {
       window.alert(
-        `Item movements are only allowed from the configured source warehouse (${flowSourceWarehouse?.name || "Mighty Mart"}).`,
+        `Receipts can only be posted to the Supply Hub warehouse (${supplyHubWarehouse?.name || "Mightee Mart"}).`,
       );
       return;
     }
@@ -2278,9 +2261,9 @@ export default function AdminWarehouses({
       return;
     }
 
-    if (!isSelectedWarehouseFlowSource) {
+    if (!isSelectedWarehouseSupplyHub) {
       window.alert(
-        `Transfers can only be created from the configured source warehouse (${flowSourceWarehouse?.name || "Mighty Mart"}).`,
+        `Transfers can only be created from the Supply Hub warehouse (${supplyHubWarehouse?.name || "Mightee Mart"}).`,
       );
       return;
     }
@@ -2491,34 +2474,23 @@ export default function AdminWarehouses({
 
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-2">
-                    Type *
+                    Warehouse Role *
                   </label>
                   <select
                     required
-                    aria-label="Warehouse type"
+                    aria-label="Warehouse role"
                     className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-                    value={formData.type || ""}
-                    onChange={(e) => {
-                      const nextType = e.target.value;
-                      const nextDefaultStage = getDefaultWarehouseFlowStage(nextType);
-                      setFormData((current) => ({
-                        ...current,
-                        type: nextType,
-                        flowStage:
-                          !(current.flowStage || "").trim() ||
-                          current.flowStage === getDefaultWarehouseFlowStage(current.type)
-                            ? nextDefaultStage
-                            : current.flowStage,
-                      }));
-                    }}
+                    value={formData.warehouseRole || "fulfillment"}
+                    onChange={(e) =>
+                      setFormData({ ...formData, warehouseRole: e.target.value })
+                    }
                   >
-                    <option value="">Select warehouse type</option>
-                    <option value="mighty-mart">
-                      Mighty Mart (Supplier Storage)
-                    </option>
-                    <option value="kst">KST (Ready for Selling)</option>
-                    <option value="storage">General Storage</option>
+                    <option value="fulfillment">Fulfillment — selling &amp; dispatch point</option>
+                    <option value="supply">Supply Hub — receives supplier stock &amp; sends to fulfillment</option>
                   </select>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Only one Supply Hub should exist at a time. All others should be Fulfillment.
+                  </p>
                 </div>
 
                 <div>
@@ -2828,8 +2800,8 @@ export default function AdminWarehouses({
       return null;
     }
 
-    const warehouseTypeLabel = getWarehouseTypeLabel(
-      flowPreviewWarehouse.warehouseType,
+    const warehouseRoleLabel = getWarehouseRoleLabel(
+      flowPreviewWarehouse.warehouseRole,
       true,
     );
 
@@ -2870,7 +2842,7 @@ export default function AdminWarehouses({
                       <strong>Stage:</strong> {getWarehouseFlowStageTitle(flowPreviewWarehouse, flowPreviewRole)}
                     </li>
                     <li>
-                      <strong>Type:</strong> {warehouseTypeLabel}
+                      <strong>Role:</strong> {warehouseRoleLabel}
                     </li>
                   </ul>
                 </div>
@@ -2899,7 +2871,7 @@ export default function AdminWarehouses({
                 <input
                   type="text"
                   readOnly
-                  value={warehouseTypeLabel}
+                  value={warehouseRoleLabel}
                   className="w-full px-4 py-2 border border-input rounded-lg bg-background text-foreground"
                 />
               </div>
@@ -3269,8 +3241,8 @@ export default function AdminWarehouses({
                           setEditingWarehouseId(null);
                           setEditingInventoryId(null);
                           setFormData({
-                            type: "mighty-mart",
-                            flowStage: getDefaultWarehouseFlowStage("mighty-mart"),
+                            warehouseRole: "fulfillment",
+                            flowStage: getDefaultWarehouseFlowStage("fulfillment"),
                             flowPosition: String(getNextFlowPosition(warehouses)),
                           });
                           setActiveModal("warehouse");
@@ -3334,7 +3306,7 @@ export default function AdminWarehouses({
                         index,
                         flowRenderedWarehouses.length,
                       );
-                      const roleLabel = getWarehouseTypeLabel(warehouse.warehouseType);
+                      const roleLabel = getWarehouseRoleLabel(warehouse.warehouseRole);
                       const roleTone = getWarehouseFlowTone(index);
                       const FlowIcon = getWarehouseFlowIcon(warehouse, role);
                       const stageTitle = getWarehouseFlowStageTitle(warehouse, role);
@@ -3435,11 +3407,22 @@ export default function AdminWarehouses({
                                   <p className="truncate text-base font-semibold text-foreground">
                                     {warehouse.name}
                                   </p>
-                                  <span
-                                    className={`mt-1 inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] uppercase tracking-wide ${roleTone.inner} ${roleTone.icon}`}
-                                  >
-                                    {roleLabel}
-                                  </span>
+                                  <div className="mt-1 flex items-center gap-1 flex-wrap">
+                                    <span
+                                      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] uppercase tracking-wide ${roleTone.inner} ${roleTone.icon}`}
+                                    >
+                                      {roleLabel}
+                                    </span>
+                                    {warehouse.warehouseRole === "supply" ? (
+                                      <span className="inline-flex items-center rounded-md border border-violet-300 bg-violet-50 dark:bg-violet-900/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-violet-700 dark:text-violet-300">
+                                        Supply Hub
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center rounded-md border border-sky-300 bg-sky-50 dark:bg-sky-900/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-300">
+                                        Fulfillment
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
                             </div>
@@ -3614,7 +3597,19 @@ export default function AdminWarehouses({
                               <p className="font-semibold text-foreground">{warehouse.name}</p>
                               <p className="text-xs text-muted-foreground mt-1">{warehouse.manager || "No manager"}</p>
                             </td>
-                            <td className="px-4 py-3 text-xs uppercase">{warehouse.warehouseType || "storage"}</td>
+                            <td className="px-4 py-3 text-xs">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {warehouse.warehouseRole === "supply" ? (
+                                  <span className="inline-flex items-center rounded-full border border-violet-300 bg-violet-50 dark:bg-violet-900/20 px-2 py-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">
+                                    Supply Hub
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center rounded-full border border-sky-300 bg-sky-50 dark:bg-sky-900/20 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                                    Fulfillment
+                                  </span>
+                                )}
+                              </div>
+                            </td>
                             <td className="px-4 py-3">
                               <div className="flex items-start gap-1.5 text-muted-foreground">
                                 <MapPin className="w-3.5 h-3.5 mt-0.5" />
@@ -3783,8 +3778,8 @@ export default function AdminWarehouses({
                   {showInventoryTable && (
                     <WarehouseInventoryPanel
                       selectedWarehouse={selectedWarehouse}
-                      isSelectedWarehouseFlowSource={isSelectedWarehouseFlowSource}
-                      flowSourceWarehouse={flowSourceWarehouse}
+                      isSelectedWarehouseFlowSource={isSelectedWarehouseSupplyHub}
+                      flowSourceWarehouse={supplyHubWarehouse}
                       transferDestinationOptions={transferDestinationOptions}
                       filteredEconomics={filteredSelectedWarehouseEconomics}
                       paginatedEconomics={paginatedSelectedWarehouseEconomics}

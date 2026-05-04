@@ -4,6 +4,8 @@ Firebase Authentication Middleware for Django REST Framework.
 This middleware verifies Firebase ID tokens and attaches the Firebase user
 information to the request object.
 """
+import logging
+
 from django.http import JsonResponse
 from django.conf import settings
 from django.contrib.auth.models import User
@@ -13,6 +15,8 @@ from rest_framework.exceptions import AuthenticationFailed
 from firebase_admin import auth as firebase_auth
 from .firebase import verify_id_token, get_firebase_app
 from users.models import UserProfile
+
+logger = logging.getLogger(__name__)
 
 
 class FirebaseUser:
@@ -65,23 +69,22 @@ class FirebaseAuthentication(BaseAuthentication):
             return (user, existing_decoded)
         
         if not auth_header:
-            print(f"[FirebaseAuth] No Authorization header found for {request.path}")
+            logger.debug("No Authorization header for %s", request.path)
             return None
         
         # Check for Bearer token
         parts = auth_header.split()
         if len(parts) != 2 or parts[0].lower() != 'bearer':
-            print(f"[FirebaseAuth] Invalid auth header format for {request.path}")
+            logger.debug("Invalid auth header format for %s", request.path)
             return None
         
         id_token = parts[1]
-        print(f"[FirebaseAuth] Attempting to verify token for {request.path}")
-        print(f"[FirebaseAuth] Token (first 20 chars): {id_token[:20]}...")
+        logger.debug("Verifying token for %s", request.path)
         
         try:
             # Verify the Firebase ID token
             decoded_token = verify_id_token(id_token)
-            print(f"[FirebaseAuth] Token verified successfully for user: {decoded_token.get('email') or decoded_token.get('uid')}")
+            logger.debug("Token verified for %s", decoded_token.get('email') or decoded_token.get('uid'))
             
             # Try to get or create the Django user
             user = self.get_or_create_user(decoded_token)
@@ -92,24 +95,22 @@ class FirebaseAuthentication(BaseAuthentication):
             return (user, decoded_token)
             
         except firebase_auth.InvalidIdTokenError as e:
-            print(f"[FirebaseAuth] Invalid token: {str(e)}")
+            logger.warning("Invalid token: %s", e)
             if getattr(settings, "FIREBASE_STRICT_AUTH", False):
                 raise AuthenticationFailed("Invalid authentication token.")
             return None
         except firebase_auth.ExpiredIdTokenError as e:
-            print(f"[FirebaseAuth] Expired token: {str(e)}")
+            logger.warning("Expired token: %s", e)
             if getattr(settings, "FIREBASE_STRICT_AUTH", False):
                 raise AuthenticationFailed("Authentication token has expired.")
             return None
         except firebase_auth.RevokedIdTokenError as e:
-            print(f"[FirebaseAuth] Revoked token: {str(e)}")
+            logger.warning("Revoked token: %s", e)
             if getattr(settings, "FIREBASE_STRICT_AUTH", False):
                 raise AuthenticationFailed("Authentication token has been revoked.")
             return None
         except Exception as e:
-            print(f"[FirebaseAuth] Authentication error: {type(e).__name__}: {str(e)}")
-            import traceback
-            traceback.print_exc()
+            logger.exception("Authentication error: %s", e)
             if getattr(settings, "FIREBASE_STRICT_AUTH", False):
                 raise AuthenticationFailed(f"Authentication failed: {str(e)}")
             return None
@@ -145,11 +146,11 @@ class FirebaseAuthentication(BaseAuthentication):
             if updated:
                 profile.save()
             
-            print(f"[FirebaseAuth] Found existing user via UserProfile: {user.username}")
+            logger.debug("Found user via UserProfile: %s", user.username)
             return user
             
         except UserProfile.DoesNotExist:
-            print(f"[FirebaseAuth] No UserProfile found for Firebase UID: {uid}")
+            logger.debug("No UserProfile for UID %s", uid)
             
             # Step 2: Try to find existing Django user by username (migration path)
             # Determine username (email or phone or uid)
@@ -162,7 +163,7 @@ class FirebaseAuthentication(BaseAuthentication):
             
             try:
                 user = User.objects.get(username=username)
-                print(f"[FirebaseAuth] Found legacy user by username: {username}")
+                logger.debug("Found legacy user: %s", username)
                 
                 # Create UserProfile to link Firebase UID
                 try:
@@ -172,12 +173,12 @@ class FirebaseAuthentication(BaseAuthentication):
                         phone_number=phone_number or '',
                         photo_url=picture or ''
                     )
-                    print(f"[FirebaseAuth] Created UserProfile for existing user: {username}")
+                    logger.debug("Created UserProfile for: %s", username)
                 except IntegrityError:
                     # Either created concurrently, or user already has a profile with an older UID.
                     profile = UserProfile.objects.filter(firebase_uid=uid).first()
                     if profile:
-                        print(f"[FirebaseAuth] Reused existing UserProfile by Firebase UID for: {profile.user.username}")
+                        logger.debug("Reused UserProfile for: %s", profile.user.username)
                         return profile.user
 
                     profile = UserProfile.objects.filter(user=user).first()
@@ -188,7 +189,7 @@ class FirebaseAuthentication(BaseAuthentication):
                         if picture:
                             profile.photo_url = picture
                         profile.save()
-                        print(f"[FirebaseAuth] Updated existing UserProfile UID for user: {username}")
+                        logger.debug("Updated UserProfile UID for: %s", username)
                     else:
                         # Final fallback for rare race cases.
                         profile = UserProfile.objects.create(
@@ -197,13 +198,13 @@ class FirebaseAuthentication(BaseAuthentication):
                             phone_number=phone_number or '',
                             photo_url=picture or ''
                         )
-                        print(f"[FirebaseAuth] Created UserProfile in fallback path for user: {username}")
+                        logger.debug("Created UserProfile (fallback) for: %s", username)
                 
                 return user
                 
             except User.DoesNotExist:
                 # Step 3: Create new user and profile
-                print(f"[FirebaseAuth] Creating new user for Firebase UID: {uid}")
+                logger.info("Creating new user for Firebase UID: %s", uid)
                 
                 try:
                     # Create Django user
@@ -222,12 +223,12 @@ class FirebaseAuthentication(BaseAuthentication):
                         photo_url=picture or ''
                     )
                     
-                    print(f"[FirebaseAuth] Created new Django user and profile: {username}")
+                    logger.info("Created new user and profile: %s", username)
                     return user
                     
                 except IntegrityError as e:
                     # Handle concurrent creation attempts
-                    print(f"[FirebaseAuth] IntegrityError during user creation: {e}")
+                    logger.warning("IntegrityError during user creation: %s", e)
                     
                     # Try to get the user that was created concurrently
                     try:
@@ -268,7 +269,7 @@ class FirebaseAuthentication(BaseAuthentication):
                                 phone_number=phone_number or '',
                                 photo_url=picture or ''
                             )
-                            print(f"[FirebaseAuth] Created user with fallback username: firebase_{uid}")
+                            logger.info("Created user with fallback username: firebase_%s", uid)
                             return user
     
     def authenticate_header(self, request):
@@ -296,7 +297,7 @@ class FirebaseAuthMiddleware:
         try:
             get_firebase_app()
         except Exception as e:
-            print(f"Warning: Firebase initialization failed: {e}")
+            logger.warning("Firebase initialization failed: %s", e)
     
     def __call__(self, request):
         # API requests are authenticated by DRF's FirebaseAuthentication.

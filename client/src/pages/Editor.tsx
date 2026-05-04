@@ -6,6 +6,7 @@ import React, {
   useEffect,
 } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
+import { usePageTitle } from "../hooks/usePageTitle";
 import {
   Upload,
   Trash2,
@@ -3662,6 +3663,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
 // ---------------------------------------------------------------------------
 
 const Editor: React.FC = () => {
+  usePageTitle("Design Editor");
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
@@ -3768,11 +3770,11 @@ const Editor: React.FC = () => {
   } | null>(null);
   const [savedDesignSignature, setSavedDesignSignature] = useState<string | null>(null);
   const [savedDesignId, setSavedDesignId] = useState<number | string | null>(designId);
-  const [designTemplates, setDesignTemplates] = useState<DesignTemplateResponse[]>([]);
-  const [templateKindFilter, setTemplateKindFilter] = useState<
+  const [_designTemplates, setDesignTemplates] = useState<DesignTemplateResponse[]>([]);
+  const [_templateKindFilter, _setTemplateKindFilter] = useState<
     "all" | DesignTemplateKind
   >("all");
-  const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
+  const [_isLoadingTemplates, setIsLoadingTemplates] = useState(false);
   const [designElements, setDesignElements] = useState<DesignElementResponse[]>([]);
   const [, setIsLoadingElements] = useState(false);
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
@@ -4878,6 +4880,7 @@ const Editor: React.FC = () => {
         label: element.name,
         category: element.category,
         iconifyIcon: element.iconify_icon,
+        value: element.name,
       })),
     [designElements],
   );
