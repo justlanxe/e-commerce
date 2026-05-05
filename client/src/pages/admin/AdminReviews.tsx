@@ -4,13 +4,29 @@ import {
   Trash2,
   Check,
   X,
-  Filter,
-  Search,
-  ChevronLeft,
-  ChevronRight,
   MessageSquare,
+  Eye,
 } from "lucide-react";
+import AdminReviewDetailModal from "../../components/admin/AdminReviewDetailModal";
 import type { Review } from "../../types/admin";
+import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
+import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
+import AdminPagination from "../../components/admin/AdminPagination";
+
+const RATING_FILTER_OPTIONS = [
+  { value: "all", label: "All Ratings" },
+  { value: "5", label: "5 Stars" },
+  { value: "4", label: "4 Stars" },
+  { value: "3", label: "3 Stars" },
+  { value: "2", label: "2 Stars" },
+  { value: "1", label: "1 Star" },
+];
+
+const STATUS_FILTER_OPTIONS = [
+  { value: "all", label: "All Status" },
+  { value: "approved", label: "Approved" },
+  { value: "rejected", label: "Pending / Rejected" },
+];
 
 interface AdminReviewsProps {
   reviews: Review[];
@@ -28,9 +44,10 @@ export default function AdminReviews({
   onDelete,
 }: AdminReviewsProps) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [filterRating, setFilterRating] = useState<number | "all">("all");
-  const [filterStatus, setFilterStatus] = useState<"all" | "approved" | "rejected">("all");
+  const [filterRating, setFilterRating] = useState<string>("all");
+  const [filterStatus, setFilterStatus] = useState<string>("all");
   const [currentPage, setCurrentPage] = useState(1);
+  const [viewingReview, setViewingReview] = useState<Review | null>(null);
   const itemsPerPage = 10;
 
   const filteredReviews = reviews.filter((review) => {
@@ -42,7 +59,7 @@ export default function AdminReviews({
       (review.orderNumber || "").toLowerCase().includes(searchQuery.toLowerCase());
 
     const matchesRating =
-      filterRating === "all" || review.rating === filterRating;
+      filterRating === "all" || review.rating === Number(filterRating);
 
     const matchesStatus =
       filterStatus === "all" ||
@@ -81,6 +98,25 @@ export default function AdminReviews({
     </div>
   );
 
+  const filterRows: FilterRow[] = [
+    {
+      key: "rating",
+      label: "Rating",
+      options: RATING_FILTER_OPTIONS,
+      value: filterRating,
+      onChange: (v) => setFilterRating(v),
+      resetValue: "all",
+    },
+    {
+      key: "status",
+      label: "Status",
+      options: STATUS_FILTER_OPTIONS,
+      value: filterStatus,
+      onChange: (v) => setFilterStatus(v),
+      resetValue: "all",
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <section className="bg-card/95 backdrop-blur-md rounded-2xl border border-border/50 shadow-xl overflow-hidden">
@@ -112,51 +148,17 @@ export default function AdminReviews({
             ))}
           </div>
 
-          <div className="bg-card rounded-xl border p-4">
-            <div className="flex items-center gap-2 mb-3">
-              <Filter className="w-4 h-4 text-muted-foreground" />
-              <span className="font-semibold text-sm text-foreground">Filters</span>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <input
-                  type="text"
-                  placeholder="Search user, product, order, comment..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 text-sm border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-                />
-              </div>
-              <select
-                value={filterRating}
-                onChange={(e) =>
-                  setFilterRating(e.target.value === "all" ? "all" : Number(e.target.value))
-                }
-                className="w-full px-3 py-2 text-sm border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-              >
-                <option value="all">All Ratings</option>
-                {[5, 4, 3, 2, 1].map((r) => (
-                  <option key={r} value={r}>
-                    {r} Star{r !== 1 ? "s" : ""}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={filterStatus}
-                onChange={(e) =>
-                  setFilterStatus(e.target.value as "all" | "approved" | "rejected")
-                }
-                className="w-full px-3 py-2 text-sm border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-              >
-                <option value="all">All Status</option>
-                <option value="approved">Approved</option>
-                <option value="rejected">Pending / Rejected</option>
-              </select>
-            </div>
-          </div>
-
           <div className="bg-card rounded-xl border overflow-hidden">
+            <AdminSearchFilterBar
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              searchPlaceholder="Search user, product, order, comment…"
+              filters={filterRows}
+              title="All Reviews"
+              titleIcon={<MessageSquare className="w-4 h-4 text-primary" />}
+              countLabel={`${filteredReviews.length} review${filteredReviews.length !== 1 ? "s" : ""}`}
+            />
+
             {isLoading ? (
               <div className="flex items-center justify-center h-48">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
@@ -171,15 +173,15 @@ export default function AdminReviews({
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="border-b bg-muted/40 text-muted-foreground text-xs uppercase tracking-wide">
-                        <th className="px-4 py-3 text-left">Customer</th>
-                        <th className="px-4 py-3 text-left">Product</th>
-                        <th className="px-4 py-3 text-left">Order</th>
-                        <th className="px-4 py-3 text-left">Rating</th>
-                        <th className="px-4 py-3 text-left">Review</th>
-                        <th className="px-4 py-3 text-left">Status</th>
-                        <th className="px-4 py-3 text-left">Date</th>
-                        <th className="px-4 py-3 text-left">Actions</th>
+                      <tr className="border-b bg-muted/20 text-[11px] uppercase tracking-wide text-muted-foreground">
+                        <th className="px-4 py-3 text-left font-medium">Customer</th>
+                        <th className="px-4 py-3 text-left font-medium">Product</th>
+                        <th className="px-4 py-3 text-left font-medium">Order</th>
+                        <th className="px-4 py-3 text-left font-medium">Rating</th>
+                        <th className="px-4 py-3 text-left font-medium">Review</th>
+                        <th className="px-4 py-3 text-left font-medium">Status</th>
+                        <th className="px-4 py-3 text-left font-medium">Date</th>
+                        <th className="px-4 py-3 text-left font-medium">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
@@ -187,11 +189,19 @@ export default function AdminReviews({
                         <tr key={review.id} className="hover:bg-muted/30 transition-colors">
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2">
-                              <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-                                <span className="text-xs font-semibold text-primary">
-                                  {review.userName.charAt(0).toUpperCase()}
-                                </span>
-                              </div>
+                              {review.userAvatarUrl ? (
+                                <img
+                                  src={review.userAvatarUrl}
+                                  alt={review.userName}
+                                  className="w-8 h-8 rounded-full object-cover flex-shrink-0 border border-border"
+                                />
+                              ) : (
+                                <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
+                                  <span className="text-xs font-semibold text-primary">
+                                    {review.userName.charAt(0).toUpperCase()}
+                                  </span>
+                                </div>
+                              )}
                               <span className="font-medium text-foreground truncate max-w-[120px]">
                                 {review.userName}
                               </span>
@@ -210,7 +220,7 @@ export default function AdminReviews({
                                 {review.orderNumber}
                               </span>
                             ) : (
-                              <span className="text-muted-foreground text-xs">â€”</span>
+                              <span className="text-muted-foreground text-xs">—</span>
                             )}
                           </td>
 
@@ -230,6 +240,12 @@ export default function AdminReviews({
                             <p className="text-muted-foreground text-xs line-clamp-2">
                               {review.comment}
                             </p>
+                            {(review.imageUrls?.length || review.imageUrl) && (
+                              <span className="inline-flex items-center gap-1 mt-1 text-[10px] text-muted-foreground">
+                                <Eye className="w-3 h-3" />
+                                {review.imageUrls?.length || 1} photo{(review.imageUrls?.length || 1) > 1 ? "s" : ""}
+                              </span>
+                            )}
                           </td>
 
                           <td className="px-4 py-3">
@@ -250,6 +266,13 @@ export default function AdminReviews({
 
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-1">
+                              <button
+                                onClick={() => setViewingReview(review)}
+                                className="p-1.5 rounded-lg text-primary hover:bg-primary/10 transition-colors"
+                                title="View Details"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
                               {!review.isApproved ? (
                                 <button
                                   onClick={() => onApprove(review.id)}
@@ -282,48 +305,43 @@ export default function AdminReviews({
                   </table>
                 </div>
 
-                {totalPages > 1 && (
-                  <div className="flex items-center justify-between px-4 py-3 border-t text-sm text-muted-foreground">
-                    <span>
-                      Showing {startIndex + 1}â€“{Math.min(startIndex + itemsPerPage, filteredReviews.length)} of{" "}
-                      {filteredReviews.length}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => setCurrentPage((p) => p - 1)}
-                        disabled={currentPage === 1}
-                        className="p-1.5 rounded border border-input bg-background hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                        <button
-                          key={page}
-                          onClick={() => setCurrentPage(page)}
-                          className={`min-w-[2rem] h-8 px-2 rounded border transition-colors ${
-                            currentPage === page
-                              ? "bg-primary text-primary-foreground border-primary"
-                              : "bg-background border-input hover:bg-muted"
-                          }`}
-                        >
-                          {page}
-                        </button>
-                      ))}
-                      <button
-                        onClick={() => setCurrentPage((p) => p + 1)}
-                        disabled={currentPage === totalPages}
-                        className="p-1.5 rounded border border-input bg-background hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                )}
+                <AdminPagination
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  totalItems={filteredReviews.length}
+                  onPageChange={setCurrentPage}
+                  itemsPerPage={itemsPerPage}
+                  noun="reviews"
+                />
               </>
             )}
           </div>
         </div>
       </section>
+
+      <AdminReviewDetailModal
+        isOpen={viewingReview !== null}
+        onClose={() => setViewingReview(null)}
+        review={
+          viewingReview
+            ? {
+                userName: viewingReview.userName,
+                userAvatarUrl: viewingReview.userAvatarUrl,
+                productName: viewingReview.productName,
+                orderNumber: viewingReview.orderNumber,
+                rating: viewingReview.rating,
+                title: viewingReview.title,
+                comment: viewingReview.comment,
+                imageUrl: viewingReview.imageUrl,
+                imageUrls: viewingReview.imageUrls,
+                isApproved: viewingReview.isApproved,
+                showOnLanding: viewingReview.showOnLanding,
+                createdAt: viewingReview.createdAt,
+                updatedAt: viewingReview.updatedAt,
+              }
+            : null
+        }
+      />
     </div>
   );
 }

@@ -4,22 +4,20 @@ import {
   ArrowUp,
   ArrowUpDown,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   ChevronUp,
   Download,
-  Filter,
   PackageCheck,
   Percent,
   RefreshCw,
-  Search,
   ShoppingBag,
   TrendingUp,
-  X,
   Zap,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import type { AdminOrderResponse } from "../../services/api";
+import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
+import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
+import AdminPagination from "../../components/admin/AdminPagination";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -189,7 +187,6 @@ export default function AdminSalesAnalytics({
   const [expandedProduct, setExpandedProduct] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [showFilters, setShowFilters] = useState(false);
 
   // ─── Delivered orders base ─────────────────────────────────────────────────
 
@@ -662,127 +659,32 @@ export default function AdminSalesAnalytics({
 
           {/* ── Product Health Scorecard ── */}
           <div className="bg-card border rounded-xl overflow-hidden">
-            {/* Scorecard Header */}
-            <div className="px-4 py-3 border-b bg-muted/10 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4 text-primary" />
-                <h3 className="text-sm font-semibold text-foreground">Product Health Scorecard</h3>
-                <span className="text-xs text-muted-foreground">
-                  ({filteredProducts.length} product{filteredProducts.length !== 1 ? "s" : ""})
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {/* Search */}
-                <div className="relative flex-1 md:w-56">
-                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
-                    placeholder="Search products…"
-                    className="w-full pl-9 pr-3 py-2 text-xs border border-input rounded-lg bg-background focus:border-primary focus:ring-1 focus:ring-primary/20 transition-colors"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => { setSearchQuery(""); setCurrentPage(1); }}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-full hover:bg-muted text-muted-foreground"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-                {/* Filter Toggle */}
-                <button
-                  type="button"
-                  onClick={() => setShowFilters(!showFilters)}
-                  className={`p-2 rounded-lg border transition-colors ${
-                    showFilters || healthFilter || periodFilter !== "all"
-                      ? "border-primary bg-primary/10 text-primary"
-                      : "border-input text-muted-foreground hover:text-foreground hover:border-foreground/20"
-                  }`}
-                  title="Toggle filters"
-                >
-                  <Filter className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Filter Row */}
-            {showFilters && (
-              <div className="px-4 py-2.5 border-b bg-muted/5 space-y-2">
-                {/* Health Filter */}
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide shrink-0 w-14">Health</span>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {HEALTH_FILTER_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => { setHealthFilter(healthFilter === opt.value ? "" : opt.value as HealthStatus | ""); setCurrentPage(1); }}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors ${
-                          healthFilter === opt.value
-                            ? "border-primary bg-primary/10 text-primary"
-                            : "border-transparent bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                {/* Period Filter */}
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide shrink-0 w-14">Period</span>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {PERIOD_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => { setPeriodFilter(opt.value as typeof periodFilter); setCurrentPage(1); }}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors ${
-                          periodFilter === opt.value
-                            ? "border-primary bg-primary/10 text-primary"
-                            : "border-transparent bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                {/* Active Filters */}
-                {(healthFilter || periodFilter !== "all" || searchQuery) && (
-                  <div className="flex items-center gap-2 pt-0.5">
-                    <span className="text-[11px] text-muted-foreground">Active filters:</span>
-                    {healthFilter && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[11px] font-medium">
-                        {HEALTH_CONFIG[healthFilter].label}
-                        <button type="button" onClick={() => setHealthFilter("")} className="hover:text-foreground">
-                          <X className="w-2.5 h-2.5" />
-                        </button>
-                      </span>
-                    )}
-                    {periodFilter !== "all" && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[11px] font-medium">
-                        {PERIOD_OPTIONS.find((o) => o.value === periodFilter)?.label}
-                        <button type="button" onClick={() => setPeriodFilter("all")} className="hover:text-foreground">
-                          <X className="w-2.5 h-2.5" />
-                        </button>
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => { setHealthFilter(""); setPeriodFilter("all"); setSearchQuery(""); setCurrentPage(1); }}
-                      className="text-[11px] text-muted-foreground hover:text-foreground underline"
-                    >
-                      Clear all
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
+            <AdminSearchFilterBar
+              searchQuery={searchQuery}
+              onSearchChange={(q) => { setSearchQuery(q); setCurrentPage(1); }}
+              searchPlaceholder="Search products…"
+              title="Product Health Scorecard"
+              titleIcon={<ShoppingBag className="w-4 h-4 text-primary" />}
+              countLabel={`${filteredProducts.length} product${filteredProducts.length !== 1 ? "s" : ""}`}
+              filters={[
+                {
+                  key: "health",
+                  label: "Health",
+                  options: HEALTH_FILTER_OPTIONS,
+                  value: healthFilter,
+                  onChange: (v) => { setHealthFilter(v as HealthStatus | ""); setCurrentPage(1); },
+                  resetValue: "",
+                },
+                {
+                  key: "period",
+                  label: "Period",
+                  options: PERIOD_OPTIONS,
+                  value: periodFilter,
+                  onChange: (v) => { setPeriodFilter(v as PeriodFilter); setCurrentPage(1); },
+                  resetValue: "all",
+                },
+              ] satisfies FilterRow[]}
+            />
 
             {/* Table */}
             <div className="overflow-x-auto">
@@ -975,34 +877,15 @@ export default function AdminSalesAnalytics({
             </div>
 
             {/* Pagination Footer */}
-            {sortedProducts.length > 0 && (
-              <div className="px-4 py-2 border-t bg-muted/10 flex items-center justify-between text-xs shrink-0">
-                <p className="text-muted-foreground">
-                  {pageStart + 1}–{Math.min(pageStart + ITEMS_PER_PAGE, sortedProducts.length)} of {sortedProducts.length} products
-                </p>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={safePage <= 1}
-                    onClick={() => setCurrentPage(safePage - 1)}
-                    className="p-1.5 rounded-md border border-input hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                  </button>
-                  <span className="px-2 text-muted-foreground font-medium">
-                    {safePage} / {totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={safePage >= totalPages}
-                    onClick={() => setCurrentPage(safePage + 1)}
-                    className="p-1.5 rounded-md border border-input hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                  >
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
+            <AdminPagination
+              currentPage={safePage}
+              totalPages={totalPages}
+              totalItems={sortedProducts.length}
+              onPageChange={setCurrentPage}
+              itemsPerPage={ITEMS_PER_PAGE}
+              noun="products"
+              variant="compact"
+            />
           </div>
 
           {/* ── Recent Delivered Orders (compact) ── */}

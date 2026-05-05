@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import Cart, CartItem, Order, OrderItem, Activity
+from .models import Cart, CartItem, Order, OrderItem, Activity, AdminNotification
 from products.models import Product, ProductVariant
 from users.models import UserAddress
 
@@ -249,6 +249,24 @@ class ActivitySerializer(serializers.ModelSerializer):
         if not obj.user:
             return 'System'
         return obj.user.get_full_name().strip() or obj.user.username
+
+
+# ============ Admin Notification Serializers ============
+
+class AdminNotificationSerializer(serializers.ModelSerializer):
+    """Serializer for admin notifications"""
+    notification_type_display = serializers.CharField(
+        source='get_notification_type_display', read_only=True,
+    )
+
+    class Meta:
+        model = AdminNotification
+        fields = [
+            'id', 'notification_type', 'notification_type_display',
+            'severity', 'title', 'message', 'is_read',
+            'target_type', 'target_id', 'created_at',
+        ]
+        read_only_fields = fields
 
 
 class OrderCreateSerializer(serializers.Serializer):

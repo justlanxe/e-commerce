@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  Search,
   Plus,
   Edit,
   Trash2,
@@ -12,12 +11,12 @@ import {
   CheckCircle,
   Calendar,
   ShoppingBag,
-  ChevronLeft,
-  ChevronRight,
-  MoreHorizontal,
 } from "lucide-react";
 import type { User } from "../../types/admin";
 import Avatar from "../../components/Avatar";
+import AdminSearchFilterBar from "./AdminSearchFilterBar";
+import type { FilterRow } from "./AdminSearchFilterBar";
+import AdminPagination from "./AdminPagination";
 
 interface UserTableProps {
   users: User[];
@@ -71,22 +70,50 @@ export function UserTable({
   const endIndex = startIndex + itemsPerPage;
   const paginatedUsers = filteredUsers.slice(startIndex, endIndex);
 
-  // Reset to first page when filters change
-  const handleFilterChange = (type: string, value: string) => {
-    setCurrentPage(1);
-    if (type === "search") setSearchTerm(value);
-    if (type === "role") setSelectedRole(value);
-    if (type === "status") setSelectedStatus(value);
-  };
-
   const handlePageChange = (page: number) => {
     setCurrentPage(Math.max(1, Math.min(page, totalPages)));
   };
 
-  const handleItemsPerPageChange = (value: number) => {
-    setItemsPerPage(value);
-    setCurrentPage(1);
-  };
+  const filterRows: FilterRow[] = [
+    {
+      key: "role",
+      label: "Role",
+      options: [
+        { value: "all", label: "All Roles" },
+        ...roles.map((r) => ({
+          value: r,
+          label: r.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" "),
+        })),
+      ],
+      value: selectedRole,
+      onChange: (v) => { setSelectedRole(v); setCurrentPage(1); },
+      resetValue: "all",
+    },
+    {
+      key: "status",
+      label: "Status",
+      options: [
+        { value: "all", label: "All Statuses" },
+        ...statuses.map((s) => ({ value: s, label: s.charAt(0).toUpperCase() + s.slice(1) })),
+      ],
+      value: selectedStatus,
+      onChange: (v) => { setSelectedStatus(v); setCurrentPage(1); },
+      resetValue: "all",
+    },
+    {
+      key: "perPage",
+      label: "Per Page",
+      options: [
+        { value: "5", label: "5" },
+        { value: "10", label: "10" },
+        { value: "25", label: "25" },
+        { value: "50", label: "50" },
+      ],
+      value: String(itemsPerPage),
+      onChange: (v) => { setItemsPerPage(Number(v)); setCurrentPage(1); },
+      resetValue: "8",
+    },
+  ];
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -193,75 +220,15 @@ export function UserTable({
       </div>
 
       {/* Filters */}
-      <div className="p-6 border-b border-border/30 bg-muted/10">
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground w-4 h-4" />
-            <input
-              type="text"
-              placeholder="Search users..."
-              value={searchTerm}
-              onChange={(e) => handleFilterChange("search", e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring text-sm"
-            />
-          </div>
-
-          <select
-            value={selectedRole}
-            onChange={(e) => handleFilterChange("role", e.target.value)}
-            title="Filter by role"
-            className="px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring text-sm"
-          >
-            <option value="all">All Roles</option>
-            {roles.map((role) => (
-              <option key={role} value={role}>
-                {role
-                  .split("-")
-                  .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-                  .join(" ")}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={selectedStatus}
-            onChange={(e) => handleFilterChange("status", e.target.value)}
-            title="Filter by status"
-            className="px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring text-sm"
-          >
-            <option value="all">All Statuses</option>
-            {statuses.map((status) => (
-              <option key={status} value={status}>
-                {status.charAt(0).toUpperCase() + status.slice(1)}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={itemsPerPage}
-            onChange={(e) => handleItemsPerPageChange(Number(e.target.value))}
-            title="Items per page"
-            className="px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring text-sm"
-          >
-            <option value={5}>5 per page</option>
-            <option value={10}>10 per page</option>
-            <option value={25}>25 per page</option>
-            <option value={50}>50 per page</option>
-          </select>
-
-          <div className="text-sm text-muted-foreground flex items-center justify-end">
-            {filteredUsers.length > 0 ? (
-              <>
-                Showing {startIndex + 1}-
-                {Math.min(endIndex, filteredUsers.length)} of{" "}
-                {filteredUsers.length}
-              </>
-            ) : (
-              "No users found"
-            )}
-          </div>
-        </div>
-      </div>
+      <AdminSearchFilterBar
+        searchQuery={searchTerm}
+        onSearchChange={(v) => { setSearchTerm(v); setCurrentPage(1); }}
+        searchPlaceholder="Search users…"
+        title="All Users"
+        titleIcon={<Users className="w-4 h-4 text-primary" />}
+        countLabel={`${filteredUsers.length} user${filteredUsers.length !== 1 ? "s" : ""}`}
+        filters={filterRows}
+      />
 
       {/* Table */}
       <div className="overflow-x-auto">
@@ -423,72 +390,14 @@ export function UserTable({
       )}
 
       {/* Pagination */}
-      {filteredUsers.length > 0 && (
-        <div className="flex items-center justify-between px-6 py-4 border-t border-border">
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <span>
-              Showing {startIndex + 1} to{" "}
-              {Math.min(endIndex, filteredUsers.length)} of{" "}
-              {filteredUsers.length} users
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => handlePageChange(currentPage - 1)}
-              disabled={currentPage === 1}
-              className="flex items-center gap-2 px-3 py-2 text-sm border border-input rounded-lg hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
-              <ChevronLeft className="w-4 h-4" />
-              Previous
-            </button>
-
-            <div className="flex items-center gap-1">
-              {Array.from({ length: totalPages }, (_, i) => i + 1)
-                .filter((page) => {
-                  const showPage =
-                    page === 1 ||
-                    page === totalPages ||
-                    (page >= currentPage - 1 && page <= currentPage + 1);
-                  return showPage;
-                })
-                .map((page, index, array) => {
-                  const prevPage = array[index - 1];
-                  const showEllipsis = prevPage && page - prevPage > 1;
-
-                  return (
-                    <div key={page} className="flex items-center">
-                      {showEllipsis && (
-                        <span className="px-2 py-2 text-sm text-muted-foreground">
-                          <MoreHorizontal className="w-4 h-4" />
-                        </span>
-                      )}
-                      <button
-                        onClick={() => handlePageChange(page)}
-                        className={`px-3 py-2 text-sm rounded-lg transition-colors ${
-                          currentPage === page
-                            ? "bg-primary text-primary-foreground"
-                            : "hover:bg-muted"
-                        }`}
-                      >
-                        {page}
-                      </button>
-                    </div>
-                  );
-                })}
-            </div>
-
-            <button
-              onClick={() => handlePageChange(currentPage + 1)}
-              disabled={currentPage === totalPages}
-              className="flex items-center gap-2 px-3 py-2 text-sm border border-input rounded-lg hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
-              Next
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
+      <AdminPagination
+        currentPage={currentPage}
+        totalPages={totalPages}
+        totalItems={filteredUsers.length}
+        onPageChange={handlePageChange}
+        itemsPerPage={itemsPerPage}
+        noun="users"
+      />
     </div>
   );
 }

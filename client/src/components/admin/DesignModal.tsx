@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useRef } from "react";
 import { X, Upload, Image as ImageIcon } from "lucide-react";
 import type { Design, DesignFormData } from "../../types/admin";
 
@@ -27,25 +27,30 @@ export function DesignModal({
   const [formData, setFormData] = useState<DesignFormData>(defaultFormData);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [prevSyncKey, setPrevSyncKey] = useState("");
 
   const isReadOnly = mode === "view";
 
-  useEffect(() => {
-    if (isOpen) {
-      if (design && (mode === "edit" || mode === "view")) {
-        setFormData({
-          name: design.name,
-          description: design.description,
-          image: design.image,
-          status: design.status,
-        });
-        setImagePreview(design.image || null);
-      } else if (mode === "add") {
-        setFormData(defaultFormData);
-        setImagePreview(null);
-      }
+  // Sync form data from props when modal opens or design/mode changes
+  const syncKey = isOpen ? `${design?.name ?? ""}|${mode}` : "";
+  if (syncKey && syncKey !== prevSyncKey) {
+    setPrevSyncKey(syncKey);
+    if (design && (mode === "edit" || mode === "view")) {
+      setFormData({
+        name: design.name,
+        description: design.description,
+        image: design.image,
+        status: design.status,
+      });
+      setImagePreview(design.image || null);
+    } else if (mode === "add") {
+      setFormData(defaultFormData);
+      setImagePreview(null);
     }
-  }, [isOpen, design, mode]);
+  }
+  if (!isOpen && prevSyncKey) {
+    setPrevSyncKey("");
+  }
 
   if (!isOpen) return null;
 

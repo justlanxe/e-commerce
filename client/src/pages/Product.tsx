@@ -750,7 +750,7 @@ const Product: React.FC = () => {
     const currentReview = reviews.find((review) => review.id === reviewId);
     if (!currentReview) return;
 
-    const optimisticLiked = !Boolean(currentReview.liked_by_current_user);
+    const optimisticLiked = !currentReview.liked_by_current_user;
     const currentLikes = Number(currentReview.likes_count || 0);
     const optimisticLikes = Math.max(0, currentLikes + (optimisticLiked ? 1 : -1));
 

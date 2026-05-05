@@ -542,16 +542,16 @@ export const useFabricCanvas = (
                 return;
               }
               const grp = fabric.util.groupSVGElements(
-                objArray as any,
-                _options as any,
+                objArray as any, // eslint-disable-line @typescript-eslint/no-explicit-any
+                _options as any, // eslint-disable-line @typescript-eslint/no-explicit-any
               );
-              resolve(grp as any);
+              resolve(grp as any); // eslint-disable-line @typescript-eslint/no-explicit-any
             });
           },
         ).catch(() => null);
 
-        if (group && (group as any).toCanvasElement) {
-          const canvasEl = (group as any).toCanvasElement();
+        if (group && (group as any).toCanvasElement) { // eslint-disable-line @typescript-eslint/no-explicit-any
+          const canvasEl = (group as any).toCanvasElement(); // eslint-disable-line @typescript-eslint/no-explicit-any
           img = new fabric.Image(canvasEl, { objectCaching: false });
         }
       } else {
@@ -700,7 +700,9 @@ export const useFabricCanvas = (
     }
   }, [canvas]);
 
+  // eslint-disable-next-line react-hooks/immutability -- refs are intentionally kept in sync with latest callbacks
   undoRef.current = performUndo;
+  // eslint-disable-next-line react-hooks/immutability -- refs are intentionally kept in sync with latest callbacks
   redoRef.current = performRedo;
 
   const bringForward = useCallback(
@@ -727,6 +729,7 @@ export const useFabricCanvas = (
     const multiplier = 300 / 96; // 300 DPI from default 96 DPI
     const originalBg = c.backgroundColor;
 
+    // eslint-disable-next-line react-hooks/immutability -- Fabric.js canvas property mutation is required for export
     c.backgroundColor = "";
     c.renderAll();
 

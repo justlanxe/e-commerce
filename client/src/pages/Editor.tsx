@@ -2234,11 +2234,13 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
     { width: number; height: number } | null
   >(null);
 
+  // Clear intrinsic size when URL is removed — derived from props, no effect needed.
+  if (!productImageUrl && imageIntrinsicSize !== null) {
+    setImageIntrinsicSize(null);
+  }
+
   useEffect(() => {
-    if (!productImageUrl) {
-      setImageIntrinsicSize(null);
-      return;
-    }
+    if (!productImageUrl) return;
 
     let cancelled = false;
     const img = new Image();
@@ -2393,11 +2395,10 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
     [getClosestPositionForDrop, onElementPresetDrop, onPlacementZoneSelect, previewCanAcceptElementDrop],
   );
 
-  useEffect(() => {
-    if (!previewCanAcceptElementDrop && isElementDragOver) {
-      setIsElementDragOver(false);
-    }
-  }, [isElementDragOver, previewCanAcceptElementDrop]);
+  // Reset drag-over state when preview can no longer accept drops — derived state.
+  if (!previewCanAcceptElementDrop && isElementDragOver) {
+    setIsElementDragOver(false);
+  }
 
   const handleDragStart = useCallback(
     (type: DragType, e: React.MouseEvent) => {
@@ -5502,7 +5503,7 @@ const Editor: React.FC = () => {
           setTabs((prev) =>
             prev.map((tab, i) => {
               if (i !== activeTabIndex) return tab;
-              let newLayers = [...tab.layers];
+              const newLayers = [...tab.layers];
               let layerIdx = tab.activeLayerIndex;
               const currentLayer = newLayers[layerIdx];
 
@@ -5581,7 +5582,6 @@ const Editor: React.FC = () => {
     },
     [
       activeLayer.curveAmount,
-      activeLayer.isLocked,
       activeLayer.textColor,
       activeTabIndex,
       addToast,
@@ -6227,7 +6227,7 @@ const Editor: React.FC = () => {
               (item): item is { id: string; name: string; source: string } =>
                 Boolean(item) &&
                 typeof item === "object" &&
-                typeof (item as any).source === "string",
+                typeof (item as Record<string, unknown>).source === "string",
             );
             if (valid.length > 0) {
               setUploadedImages(valid);
@@ -7170,7 +7170,7 @@ const Editor: React.FC = () => {
       setTabs((prev) =>
         prev.map((tab, i) => {
           if (i !== activeTabIndex) return tab;
-          let newLayers = [...tab.layers];
+          const newLayers = [...tab.layers];
           let layerIdx = tab.activeLayerIndex;
           const currentLayer = newLayers[layerIdx];
 
@@ -7895,7 +7895,6 @@ const Editor: React.FC = () => {
     activeTabIndex,
     activeTab,
     activeEditorProduct?.previewImageUrl,
-    activeTab.productType,
     designId,
     savedDesignId,
     savedDesignSignature,
@@ -8289,7 +8288,6 @@ const Editor: React.FC = () => {
     productId,
     selectedEditorProductId,
     selectedProductCategory,
-    activeTab.productType,
     tabs,
     activeTabIndex,
     activeTab,
@@ -9644,7 +9642,7 @@ const Editor: React.FC = () => {
                                   setTabs((prev) =>
                                     prev.map((tab, i) => {
                                       if (i !== activeTabIndex) return tab;
-                                      let newLayers = [...tab.layers];
+                                      const newLayers = [...tab.layers];
                                       let layerIdx = tab.activeLayerIndex;
                                       const currentLayer = newLayers[layerIdx];
 

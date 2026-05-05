@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, Download, RefreshCcw, RotateCcw, Search } from "lucide-react";
+import { Activity, Download, RefreshCcw } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { apiService } from "../../services/api";
 import type { Warehouse, WarehouseInventoryMovement } from "../../types/admin";
+import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
+import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
+import AdminPagination from "../../components/admin/AdminPagination";
 
 type DateRangeFilter = "all" | "24h" | "7d" | "30d";
 type EventTypeFilter =
@@ -280,14 +283,6 @@ export default function AdminWarehousesActivity({
     onSelectedWarehouseChange(warehouseFilter);
   }, [warehouseFilter, onSelectedWarehouseChange]);
 
-  const resetFilters = () => {
-    setSearch("");
-    setWarehouseFilter("all");
-    setEventTypeFilter("all");
-    setDirectionFilter("all");
-    setDateRangeFilter("30d");
-  };
-
   const handleExportCsv = () => {
     const headers = [
       "Date & Time",
@@ -346,11 +341,6 @@ export default function AdminWarehousesActivity({
   const pageSize = 10;
   const totalPages = Math.max(1, Math.ceil(filteredLogs.length / pageSize));
   const safePage = Math.min(page, totalPages);
-  const pageStart = filteredLogs.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
-  const pageEnd =
-    filteredLogs.length === 0
-      ? 0
-      : Math.min(safePage * pageSize, filteredLogs.length);
   const paginatedLogs = filteredLogs.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return (
@@ -417,81 +407,48 @@ export default function AdminWarehousesActivity({
           </div>
 
           <div className="rounded-xl border bg-card overflow-hidden">
-            <div className="px-4 py-4 border-b bg-muted/30 space-y-3">
-              <div className="flex flex-col xl:flex-row xl:items-center gap-3">
-                <div className="relative flex-1 min-w-[260px]">
-                  <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Search reference, warehouse, product, actor"
-                    className="w-full pl-9 pr-3 py-2 border border-input rounded-lg bg-background text-sm"
-                  />
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button type="button" size="sm" variant="outline" onClick={resetFilters}>
-                    <RotateCcw className="w-4 h-4 mr-2" />
-                    Reset Filters
-                  </Button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-                <select
-                  value={warehouseFilter}
-                  onChange={(event) => setWarehouseFilter(event.target.value)}
-                  className="w-full px-3 py-2 border border-input rounded-lg bg-background text-sm"
-                  aria-label="Filter logs by warehouse"
-                >
-                  {warehouseOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={eventTypeFilter}
-                  onChange={(event) => setEventTypeFilter(event.target.value as EventTypeFilter)}
-                  className="w-full px-3 py-2 border border-input rounded-lg bg-background text-sm"
-                  aria-label="Filter logs by event type"
-                >
-                  {eventTypeOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={directionFilter}
-                  onChange={(event) => setDirectionFilter(event.target.value as DirectionFilter)}
-                  className="w-full px-3 py-2 border border-input rounded-lg bg-background text-sm"
-                  aria-label="Filter logs by quantity direction"
-                >
-                  {directionOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={dateRangeFilter}
-                  onChange={(event) => setDateRangeFilter(event.target.value as DateRangeFilter)}
-                  className="w-full px-3 py-2 border border-input rounded-lg bg-background text-sm"
-                  aria-label="Filter logs by date range"
-                >
-                  {dateRangeOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-            </div>
+            <AdminSearchFilterBar
+              searchQuery={search}
+              onSearchChange={setSearch}
+              searchPlaceholder="Search reference, warehouse, product, actor…"
+              title="Activity Logs"
+              titleIcon={<Activity className="w-4 h-4 text-primary" />}
+              countLabel={`${filteredLogs.length} log${filteredLogs.length !== 1 ? "s" : ""}`}
+              filters={[
+                {
+                  key: "warehouse",
+                  label: "Warehouse",
+                  options: warehouseOptions,
+                  value: warehouseFilter,
+                  onChange: (v) => setWarehouseFilter(v),
+                  resetValue: "all",
+                },
+                {
+                  key: "eventType",
+                  label: "Event",
+                  options: eventTypeOptions,
+                  value: eventTypeFilter,
+                  onChange: (v) => setEventTypeFilter(v as EventTypeFilter),
+                  resetValue: "all",
+                },
+                {
+                  key: "direction",
+                  label: "Direction",
+                  options: directionOptions,
+                  value: directionFilter,
+                  onChange: (v) => setDirectionFilter(v as DirectionFilter),
+                  resetValue: "all",
+                },
+                {
+                  key: "dateRange",
+                  label: "Period",
+                  options: dateRangeOptions,
+                  value: dateRangeFilter,
+                  onChange: (v) => setDateRangeFilter(v as DateRangeFilter),
+                  resetValue: "all",
+                },
+              ] satisfies FilterRow[]}
+            />
 
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -567,34 +524,14 @@ export default function AdminWarehousesActivity({
               </table>
             </div>
 
-            <div className="px-4 py-3 border-t bg-muted/10 flex items-center justify-between text-xs">
-              <p className="text-muted-foreground">
-                Showing {pageStart}-{pageEnd} of {filteredLogs.length} logs
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setPage((current) => Math.max(1, current - 1))}
-                  disabled={safePage <= 1}
-                >
-                  Prev
-                </Button>
-                <span className="min-w-[56px] text-center text-muted-foreground">
-                  {safePage} / {totalPages}
-                </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-                  disabled={safePage >= totalPages}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
+            <AdminPagination
+              currentPage={safePage}
+              totalPages={totalPages}
+              totalItems={filteredLogs.length}
+              onPageChange={setPage}
+              itemsPerPage={pageSize}
+              noun="logs"
+            />
           </div>
         </div>
       </section>

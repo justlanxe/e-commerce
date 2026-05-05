@@ -394,6 +394,8 @@ export interface Testimonial {
   comment: string;
   productId?: string;
   productName?: string;
+  imageUrl?: string;
+  imageUrls?: string[];
   isApproved: boolean;
   showOnLandingPage: boolean;
   createdAt: string;
@@ -410,6 +412,7 @@ export interface Review {
   id: string;
   userId: number;
   userName: string;
+  userAvatarUrl?: string;
   productId: number;
   productName: string;
   orderItemId: number | null;

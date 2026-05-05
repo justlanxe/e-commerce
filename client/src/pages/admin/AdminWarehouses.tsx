@@ -496,7 +496,7 @@ const getVisiblePageNumbers = (currentPage: number, totalPages: number, windowSi
 
   const half = Math.floor(windowSize / 2);
   let start = Math.max(1, currentPage - half);
-  let end = Math.min(totalPages, start + windowSize - 1);
+  const end = Math.min(totalPages, start + windowSize - 1);
 
   if (end - start + 1 < windowSize) {
     start = Math.max(1, end - windowSize + 1);
@@ -803,6 +803,7 @@ export default function AdminWarehouses({
 
   useEffect(() => {
     loadWarehouseData();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional mount-only fetch
   }, []);
 
   useEffect(() => {
@@ -865,10 +866,12 @@ export default function AdminWarehouses({
     }
 
     loadWarehouseMovements(selectedWarehouseId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- loadWarehouseMovements is stable, only re-run on warehouse change
   }, [selectedWarehouseId]);
 
   useEffect(() => {
     loadTransferOrders();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional mount-only fetch
   }, []);
 
   useEffect(() => {
@@ -1001,6 +1004,7 @@ export default function AdminWarehouses({
     );
     setSelectedInventoryId(firstInventory?.id ?? null);
     navigate(location.pathname, { replace: true, state: null });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- setWarehouseContext is a local non-memoized helper
   }, [
     workspacePanel,
     navigationState?.warehouseId,
@@ -1209,11 +1213,11 @@ export default function AdminWarehouses({
       }
 
       closeModal();
-    } catch (createError: any) {
+    } catch (createError: unknown) {
       console.error("Failed to create warehouse:", createError);
-      const maybeErrors = createError?.response?.data;
+      const maybeErrors = (createError as { response?: { data?: Record<string, unknown> } })?.response?.data;
       window.alert(
-        maybeErrors?.error ||
+        (typeof maybeErrors?.error === "string" ? maybeErrors.error : "") ||
           "Failed to create warehouse. Please check the form and try again.",
       );
     } finally {
@@ -1263,13 +1267,13 @@ export default function AdminWarehouses({
       }
 
       closeModal();
-    } catch (createError: any) {
+    } catch (createError: unknown) {
       console.error("Failed to save inventory item:", createError);
-      const data = createError?.response?.data;
+      const data = (createError as { response?: { data?: Record<string, unknown> } })?.response?.data;
       const msg =
-        (typeof data === "string" && data) ||
-        data?.error ||
-        data?.detail ||
+        (typeof data === "string" ? data : "") ||
+        (typeof data?.error === "string" ? data.error : "") ||
+        (typeof data?.detail === "string" ? data.detail : "") ||
         (data && typeof data === "object"
           ? Object.entries(data)
               .map(([k, v]) =>
@@ -1442,6 +1446,7 @@ export default function AdminWarehouses({
         marginPct,
       };
     });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- resolveLinkedProduct's actual data deps (productsById, productsByName, products) are listed
   }, [selectedWarehouseInventory, productsById, productsByName, products]);
 
   const filteredSelectedWarehouseEconomics = useMemo(() => {
@@ -1924,6 +1929,7 @@ export default function AdminWarehouses({
         setWarehouseContext(warehouses[0].id);
       }
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- setWarehouseContext is a local non-memoized helper
   }, [workspacePanel, warehouses, selectedWarehouseId]);
 
   const selectedWarehouseTransferOrders = useMemo(() => {
@@ -2240,9 +2246,9 @@ export default function AdminWarehouses({
       setMovementQuantity("0");
       setMovementCost("");
       setActionNotes("");
-    } catch (actionError: any) {
+    } catch (actionError: unknown) {
       console.error("Failed to save movement:", actionError);
-      window.alert(actionError?.response?.data?.error || "Failed to save movement.");
+      window.alert((actionError as { response?: { data?: { error?: string } } })?.response?.data?.error || "Failed to save movement.");
     } finally {
       setIsActionSubmitting(false);
     }
@@ -2316,10 +2322,10 @@ export default function AdminWarehouses({
       setTransferQuantity("0");
       setTransferReasonCode("rebalancing");
       setTransferNotes("");
-    } catch (transferError: any) {
+    } catch (transferError: unknown) {
       console.error("Failed to create product movement:", transferError);
       window.alert(
-        transferError?.response?.data?.error ||
+        (transferError as { response?: { data?: { error?: string } } })?.response?.data?.error ||
           "Failed to create product movement.",
       );
     } finally {
@@ -2372,10 +2378,10 @@ export default function AdminWarehouses({
       }
 
       await refreshWorkspaceData();
-    } catch (transferActionError: any) {
+    } catch (transferActionError: unknown) {
       console.error("Failed to run product movement action:", transferActionError);
       window.alert(
-        transferActionError?.response?.data?.error ||
+        (transferActionError as { response?: { data?: { error?: string } } })?.response?.data?.error ||
           "Failed to run product movement action.",
       );
     } finally {

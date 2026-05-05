@@ -219,6 +219,7 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
     if (!isOpen) {
       closeCamera();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- closeCamera is a stable function; only re-run when isOpen changes
   }, [isOpen]);
 
   if (!isOpen) return null;

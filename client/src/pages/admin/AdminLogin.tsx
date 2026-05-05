@@ -26,35 +26,29 @@ const AdminLogin: React.FC = () => {
 
   // Redirect if already logged in as admin
   useEffect(() => {
-    if (user) {
-      if (user.isAdmin) {
-        // Admin user - redirect to admin panel
-        const from =
-          (location.state as { from?: { pathname: string } })?.from?.pathname ||
-          "/admin";
-        navigate(from, { replace: true });
-      } else {
-        // Non-admin user tried to access admin panel - handled via state update
-        if (!accessDenied) {
-          setAccessDenied(true);
-        }
-        if (isLoading) {
-          setIsLoading(false);
-        }
-      }
+    if (user?.isAdmin) {
+      const from =
+        (location.state as { from?: { pathname: string } })?.from?.pathname ||
+        "/admin";
+      navigate(from, { replace: true });
     }
-  }, [user, navigate, location, accessDenied, isLoading]);
+  }, [user, navigate, location]);
+
+  // Derive access-denied / loading state from auth state during render
+  if (user && !user.isAdmin && !accessDenied) {
+    setAccessDenied(true);
+  }
+  if ((user && !user.isAdmin && isLoading) || (authError && isLoading)) {
+    setIsLoading(false);
+  }
 
   // Show auth errors as toasts
   useEffect(() => {
     if (authError) {
       addToast(authError, "error");
       clearError();
-      if (isLoading) {
-        setIsLoading(false);
-      }
     }
-  }, [authError, addToast, clearError, isLoading]);
+  }, [authError, addToast, clearError]);
 
   const handleGoogleSignIn = async () => {
     try {

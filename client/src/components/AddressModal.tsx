@@ -192,6 +192,7 @@ export default function AddressModal({
       setCities([]);
       setBarangays([]);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- toE164Phone is a stable pure function with no external deps
   }, [isOpen, editingAddress]);
 
   // Handle region change

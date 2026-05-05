@@ -35,6 +35,13 @@ interface OrderDetailsProps {
 }
 
 const paymentMethodLabels: Record<string, string> = {
+  paymongo: "PayMongo",
+  paymongo_gcash: "GCash (via PayMongo)",
+  paymongo_grab_pay: "GrabPay (via PayMongo)",
+  paymongo_paymaya: "Maya (via PayMongo)",
+  paymongo_card: "Card (via PayMongo)",
+  paymongo_dob: "BPI Online (via PayMongo)",
+  paymongo_dob_ubp: "UnionBank (via PayMongo)",
   gcash: "GCash",
   paymaya: "PayMaya",
   bpi: "BPI Online",
@@ -158,17 +165,15 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
   const handlePayNow = async () => {
     setProcessingOrderAction(true);
     try {
-      await apiService.payOrderNow(order.id, {
-        payment_method: order.payment_method || "gcash",
-      });
-      addToast("Payment recorded successfully. Order moved to To Ship.", "success");
-      if (onOrderUpdated) {
-        onOrderUpdated();
+      const result = await apiService.payOrderNow(order.id);
+      if (result.checkout_url) {
+        window.location.href = result.checkout_url;
+        return;
       }
-      onClose();
+      addToast("Redirecting to payment...", "info");
     } catch (err) {
-      console.error("Failed to process payment:", err);
-      addToast("Unable to process payment for this order.", "error");
+      console.error("Failed to create payment session:", err);
+      addToast("Unable to start payment. Please try again later.", "error");
     } finally {
       setProcessingOrderAction(false);
     }

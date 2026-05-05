@@ -3,11 +3,9 @@ import { Link, useNavigate } from "react-router-dom";
 import { usePageTitle } from "../hooks/usePageTitle";
 import {
   ArrowLeft,
-  CreditCard,
-  Building,
-  Smartphone,
   Lock,
   Loader2,
+  ShieldCheck,
 } from "lucide-react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
@@ -147,7 +145,6 @@ const Checkout: React.FC = () => {
   const [addressMode, setAddressMode] = useState<AddressMode>("custom");
   const [customAddressLabel, setCustomAddressLabel] = useState<AddressLabel>("other");
   const [addressLoading, setAddressLoading] = useState(true);
-  const [paymentMethod, setPaymentMethod] = useState("gcash");
   const [isProcessing, setIsProcessing] = useState(false);
   const orderPlacedRef = useRef(false);
   const cartRefreshedRef = useRef(false);
@@ -739,7 +736,6 @@ const Checkout: React.FC = () => {
 
       const order = await apiService.createOrder({
         address_id: addressIdForOrder,
-        payment_method: paymentMethod,
         customer_notes: "",
         cart_item_ids: checkoutItems
           .map((item) => item.backendId)
@@ -751,10 +747,6 @@ const Checkout: React.FC = () => {
 
       await refreshCart();
 
-      addToast(
-        `Order ${order.order_number} placed successfully!`,
-        "success",
-      );
       if (order.preorder_confirmation) {
         addToast(order.preorder_confirmation, "info");
       }
@@ -770,6 +762,20 @@ const Checkout: React.FC = () => {
         window.localStorage.setItem(unreadFlagKey, "1");
       }
 
+      // Redirect to PayMongo checkout if URL is available
+      if (order.checkout_url) {
+        window.location.href = order.checkout_url;
+        return;
+      }
+
+      // Fallback: PayMongo not configured or session creation failed
+      if (order.payment_error) {
+        addToast(order.payment_error, "info");
+      }
+      addToast(
+        `Order ${order.order_number} placed successfully!`,
+        "success",
+      );
       navigate("/dashboard");
     } catch (err: unknown) {
       console.error("[Checkout] Order error:", err);
@@ -815,45 +821,6 @@ const Checkout: React.FC = () => {
     }
   };
 
-  const philippinePaymentMethods = [
-    {
-      id: "gcash",
-      name: "GCash",
-      icon: Smartphone,
-      description: "Pay with your GCash wallet",
-      popular: true,
-    },
-    {
-      id: "paymaya",
-      name: "PayMaya",
-      icon: CreditCard,
-      description: "PayMaya digital wallet",
-    },
-    {
-      id: "bpi",
-      name: "BPI Online",
-      icon: Building,
-      description: "Bank of the Philippine Islands",
-    },
-    {
-      id: "bdo",
-      name: "BDO Online",
-      icon: Building,
-      description: "Banco de Oro",
-    },
-    {
-      id: "unionbank",
-      name: "UnionBank",
-      icon: Building,
-      description: "UnionBank of the Philippines",
-    },
-    {
-      id: "card",
-      name: "Credit/Debit Card",
-      icon: CreditCard,
-      description: "Visa, Mastercard, JCB",
-    },
-  ];
 
   const selectedProvince = getProvinceByName(billingInfo.province, provinceOptions);
   const shouldIncludeCurrentProvinceOption =
@@ -1307,58 +1274,32 @@ const Checkout: React.FC = () => {
                   )}
                 </div>
 
-                {/* Payment Method */}
+                {/* Payment Method — PayMongo */}
                 <div className="bg-card border border-border rounded-2xl p-6">
                   <h2 className="text-xl font-bold text-foreground mb-6">
                     Payment Method
                   </h2>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {philippinePaymentMethods.map((method) => {
-                      const IconComponent = method.icon;
-                      return (
-                        <div
-                          key={method.id}
-                          className={`relative p-4 border-2 rounded-xl cursor-pointer transition-all ${
-                            paymentMethod === method.id
-                              ? "border-primary bg-primary/5"
-                              : "border-border hover:border-primary/50"
-                          }`}
-                          onClick={() => setPaymentMethod(method.id)}
-                        >
-                          {method.popular && (
-                            <div className="absolute -top-2 -right-2 bg-primary text-primary-foreground text-xs px-2 py-1 rounded-full">
-                              Popular
-                            </div>
-                          )}
-
-                          <div className="flex items-center gap-3">
-                            <IconComponent className="w-6 h-6 text-primary" />
-                            <div className="flex-1">
-                              <p className="font-semibold text-foreground">
-                                {method.name}
-                              </p>
-                              <p className="text-sm text-muted-foreground">
-                                {method.description}
-                              </p>
-                            </div>
-                            <div
-                              className={`w-4 h-4 rounded-full border-2 ${
-                                paymentMethod === method.id
-                                  ? "border-primary bg-primary"
-                                  : "border-gray-300"
-                              }`}
-                            >
-                              {paymentMethod === method.id && (
-                                <div className="w-full h-full rounded-full bg-primary flex items-center justify-center">
-                                  <div className="w-1.5 h-1.5 bg-white rounded-full"></div>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
+                  <div className="flex items-start gap-4 p-4 rounded-xl border border-primary/30 bg-primary/5">
+                    <ShieldCheck className="w-8 h-8 text-primary flex-shrink-0 mt-0.5" />
+                    <div className="space-y-2">
+                      <p className="font-semibold text-foreground">
+                        Secure Online Payment via PayMongo
+                      </p>
+                      <p className="text-sm text-muted-foreground">
+                        After placing your order, you will be redirected to PayMongo&apos;s secure payment page where you can pay using:
+                      </p>
+                      <div className="flex flex-wrap gap-2 mt-2">
+                        {["GCash", "Maya", "GrabPay", "Visa / Mastercard", "BPI", "UnionBank"].map((method) => (
+                          <span
+                            key={method}
+                            className="inline-flex items-center px-2.5 py-1 rounded-full bg-background border border-border text-xs font-medium text-foreground"
+                          >
+                            {method}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -1499,7 +1440,7 @@ const Checkout: React.FC = () => {
                       Processing...
                     </div>
                   ) : (
-                    `Place Order - ₱${total.toFixed(2)}`
+                    `Proceed to Payment - ₱${total.toFixed(2)}`
                   )}
                 </button>
 

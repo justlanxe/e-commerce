@@ -43,19 +43,22 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
           const parsedRaw = JSON.parse(raw);
           // Ensure parsed value is an array
           if (Array.isArray(parsedRaw)) {
-            const normalized = (parsedRaw as WishlistItem[]).map((it) => ({
-              ...it,
-              product_price: Number((it as any).product_price) || 0,
-              product_description: (it as any).product_description || undefined,
-              product_in_stock:
-                typeof (it as any).product_in_stock === "boolean"
-                  ? (it as any).product_in_stock
-                  : undefined,
-              product_total_stock:
-                typeof (it as any).product_total_stock === "number"
-                  ? (it as any).product_total_stock
-                  : undefined,
-            }));
+            const normalized = (parsedRaw as WishlistItem[]).map((it) => {
+              const rec = it as unknown as Record<string, unknown>;
+              return {
+                ...it,
+                product_price: Number(rec.product_price) || 0,
+                product_description: (rec.product_description as string) || undefined,
+                product_in_stock:
+                  typeof rec.product_in_stock === "boolean"
+                    ? rec.product_in_stock
+                    : undefined,
+                product_total_stock:
+                  typeof rec.product_total_stock === "number"
+                    ? rec.product_total_stock
+                    : undefined,
+              };
+            });
             const itemsNeedingHydration = normalized.filter(
               (item) =>
                 !item.product_image ||
@@ -121,10 +124,11 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
           } else if (
             parsedRaw &&
             typeof parsedRaw === "object" &&
-            Array.isArray((parsedRaw as any).items)
+            Array.isArray((parsedRaw as Record<string, unknown>).items)
           ) {
             // older shape { items: [...] }
-            const normalized = (parsedRaw as any).items.map((it: any) => ({
+            const rawItems = (parsedRaw as Record<string, unknown>).items as Record<string, unknown>[];
+            const normalized = rawItems.map((it) => ({
               ...it,
               product_price: Number(it.product_price) || 0,
               product_description: it.product_description || undefined,
@@ -338,6 +342,7 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useWishlist = () => {
   const context = useContext(WishlistContext);
   if (context === undefined) {

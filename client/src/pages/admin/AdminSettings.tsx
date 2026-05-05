@@ -262,7 +262,7 @@ export default function AdminSettings() {
 
       const responseData =
         error && typeof error === "object" && "response" in error
-          ? (error as { response?: { data?: any } }).response?.data
+          ? (error as { response?: { data?: Record<string, unknown> } }).response?.data
           : undefined;
 
       const apiMessage =

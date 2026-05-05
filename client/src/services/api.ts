@@ -399,11 +399,11 @@ export function transformProduct(
     inStock: backendProduct.in_stock,
     variantAttributes:
       "variant_attributes" in backendProduct
-        ? (backendProduct as any).variant_attributes
+        ? (backendProduct as unknown as Record<string, unknown>).variant_attributes as Product["variantAttributes"]
         : undefined,
     availableAttributeValues:
       "available_attribute_values" in backendProduct
-        ? (backendProduct as any).available_attribute_values
+        ? (backendProduct as unknown as Record<string, unknown>).available_attribute_values as Product["availableAttributeValues"]
         : undefined,
     slug: backendProduct.slug,
     variants:
@@ -426,12 +426,12 @@ export function transformProduct(
 
 // Transform backend product to admin format
 function transformAdminProduct(
-  backendProduct: Record<string, any>,
+  backendProduct: Record<string, any>, // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
 ): AdminProduct {
   // Transform images array if it exists (array of objects with url property)
   const images = backendProduct.images
-    ? backendProduct.images.map((img: any) => 
-        resolveBackendAssetUrl(typeof img === "string" ? img : img.url || img)
+    ? backendProduct.images.map((img: string | Record<string, string>) => 
+        resolveBackendAssetUrl(typeof img === "string" ? img : img.url || String(img))
       )
     : [];
 
@@ -536,7 +536,7 @@ function transformAdminProduct(
 }
 
 // Helper function to safely parse decimal fields (Django DecimalField sends as string)
-function parseDecimal(value: any): number {
+function parseDecimal(value: unknown): number {
   if (typeof value === "string") {
     return parseFloat(value);
   }
@@ -544,7 +544,7 @@ function parseDecimal(value: any): number {
 }
 
 // Transform cart item response to ensure numeric prices
-function transformCartItem(item: any): CartItemResponse {
+function transformCartItem(item: any): CartItemResponse { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   return {
     ...item,
     product_image: resolveBackendAssetUrl(item.product_image),
@@ -557,7 +557,7 @@ function transformCartItem(item: any): CartItemResponse {
 }
 
 // Transform cart response to ensure numeric prices
-function transformCart(cart: any): CartResponse {
+function transformCart(cart: any): CartResponse { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   return {
     ...cart,
     items: cart.items ? cart.items.map(transformCartItem) : [],
@@ -566,7 +566,7 @@ function transformCart(cart: any): CartResponse {
 }
 
 // Transform order item response to ensure numeric prices
-function transformOrderItem(item: any): OrderItemResponse {
+function transformOrderItem(item: any): OrderItemResponse { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   return {
     ...item,
     product_image: resolveBackendAssetUrl(item.product_image),
@@ -586,7 +586,7 @@ function transformOrderItem(item: any): OrderItemResponse {
 }
 
 // Transform order response to ensure numeric prices
-function transformOrder(order: any): OrderResponse {
+function transformOrder(order: any): OrderResponse { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   return {
     ...order,
     items: order.items ? order.items.map(transformOrderItem) : [],
@@ -596,7 +596,7 @@ function transformOrder(order: any): OrderResponse {
   };
 }
 
-function transformRecentActivity(activity: any): RecentActivity {
+function transformRecentActivity(activity: any): RecentActivity { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   const normalizedType =
     activity?.type === "order" ||
     activity?.type === "product" ||
@@ -630,7 +630,7 @@ function transformRecentActivity(activity: any): RecentActivity {
   };
 }
 
-function transformAdminWarehouse(raw: any): Warehouse {
+function transformAdminWarehouse(raw: any): Warehouse { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   const location = raw?.location || {};
   const warehouseRole: "supply" | "fulfillment" =
     raw?.warehouse_role === "supply" ? "supply" : "fulfillment";
@@ -673,7 +673,7 @@ function transformAdminWarehouse(raw: any): Warehouse {
   };
 }
 
-function transformAdminInventoryItem(raw: any): InventoryItem {
+function transformAdminInventoryItem(raw: any): InventoryItem { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   const quantity = Number(raw?.quantity ?? 0);
   const reservedQuantity = Number(raw?.reserved_quantity ?? 0);
 
@@ -811,6 +811,9 @@ export interface OrderResponse {
   in_stock_items_count?: number;
   fulfillment_split?: "in_stock_only" | "preorder_only" | "mixed";
   preorder_confirmation?: string;
+  checkout_url?: string;
+  checkout_session_id?: string;
+  payment_error?: string;
   created_at: string;
   paid_at: string | null;
   shipped_at: string | null;
@@ -833,6 +836,25 @@ export interface AdminOrderResponse extends OrderResponse {
   user_name: string;
   admin_notes: string;
   updated_at: string;
+}
+
+// Admin notification types
+export interface AdminNotificationItem {
+  id: number;
+  notification_type: string;
+  notification_type_display: string;
+  severity: "info" | "success" | "warning" | "error";
+  title: string;
+  message: string;
+  is_read: boolean;
+  target_type: string;
+  target_id: string;
+  created_at: string;
+}
+
+export interface AdminNotificationsResponse {
+  results: AdminNotificationItem[];
+  unread_count: number;
 }
 
 export interface ShippingInfo {
@@ -1039,7 +1061,7 @@ const serializeQueryParams = (
     .join("|");
 };
 
-function normalizeStorefrontSettings(data: any): StorefrontSettingsResponse {
+function normalizeStorefrontSettings(data: any): StorefrontSettingsResponse { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   return {
     hero_category_limit:
       typeof data?.hero_category_limit === "number" && data.hero_category_limit > 0
@@ -1566,9 +1588,15 @@ export const apiService = {
 
   payOrderNow: async (
     orderId: number,
-    payload?: { payment_method?: string; payment_id?: string },
-  ): Promise<OrderResponse> => {
-    const response = await api.post(`/orders/${orderId}/pay-now/`, payload || {});
+  ): Promise<{ checkout_url: string; checkout_session_id: string }> => {
+    const response = await api.post(`/orders/${orderId}/pay-now/`, {});
+    return response.data;
+  },
+
+  verifyPaymongoPayment: async (sessionId: string): Promise<OrderResponse> => {
+    const response = await api.get(`/payments/verify/`, {
+      params: { session_id: sessionId },
+    });
     return transformOrder(response.data);
   },
 
@@ -2435,6 +2463,37 @@ export const apiService = {
           : [];
       },
     },
+
+    // Admin notifications (bell icon)
+    notifications: {
+      getAll: async (params?: {
+        type?: string;
+        is_read?: boolean;
+        limit?: number;
+      }): Promise<AdminNotificationsResponse> => {
+        const response = await api.get("/admin-notifications/", { params });
+        const data = response.data;
+        return {
+          results: Array.isArray(data?.results) ? data.results : [],
+          unread_count: typeof data?.unread_count === "number" ? data.unread_count : 0,
+        };
+      },
+
+      getUnreadCount: async (): Promise<number> => {
+        const response = await api.get("/admin-notifications/unread-count/");
+        return response.data?.unread_count ?? 0;
+      },
+
+      markRead: async (id: number): Promise<AdminNotificationItem> => {
+        const response = await api.post(`/admin-notifications/${id}/mark-read/`);
+        return response.data;
+      },
+
+      markAllRead: async (): Promise<{ updated: number }> => {
+        const response = await api.post("/admin-notifications/mark-all-read/");
+        return response.data;
+      },
+    },
   },
 
   // User Addresses
@@ -2538,12 +2597,12 @@ export const apiService = {
     list: async (params?: {
       page?: number;
       page_size?: number;
-    }): Promise<any> => {
+    }): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.get("/designs/", { params });
       return response.data;
     },
 
-    get: async (id: number | string): Promise<any> => {
+    get: async (id: number | string): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.get(`/designs/${id}/`);
       return response.data;
     },
@@ -2557,7 +2616,7 @@ export const apiService = {
       thumbnail_url?: string;
       is_draft?: boolean;
       is_public?: boolean;
-    }): Promise<any> => {
+    }): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.post("/designs/", data, {
         timeout: 60000,
       });
@@ -2576,7 +2635,7 @@ export const apiService = {
         is_draft: boolean;
         is_public: boolean;
       }>,
-    ): Promise<any> => {
+    ): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.patch(`/designs/${id}/`, data);
       return response.data;
     },
@@ -2588,7 +2647,7 @@ export const apiService = {
     getDrafts: async (params?: {
       page?: number;
       page_size?: number;
-    }): Promise<any> => {
+    }): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.get("/designs/drafts/", { params });
       return response.data;
     },
@@ -2596,17 +2655,17 @@ export const apiService = {
     getPublished: async (params?: {
       page?: number;
       page_size?: number;
-    }): Promise<any> => {
+    }): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.get("/designs/published/", { params });
       return response.data;
     },
 
-    publish: async (id: number | string): Promise<any> => {
+    publish: async (id: number | string): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.post(`/designs/${id}/publish/`);
       return response.data;
     },
 
-    unpublish: async (id: number | string): Promise<any> => {
+    unpublish: async (id: number | string): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.post(`/designs/${id}/unpublish/`);
       return response.data;
     },

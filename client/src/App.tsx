@@ -17,6 +17,8 @@ import Editor from "./pages/Editor";
 import Cart from "./pages/Cart";
 import Wishlist from "./pages/Wishlist";
 import Checkout from "./pages/Checkout";
+import PaymentSuccess from "./pages/PaymentSuccess";
+import PaymentCancelled from "./pages/PaymentCancelled";
 import Dashboard from "./pages/Dashboard";
 import ContactUs from "./pages/ContactUs";
 import ShippingInfo from "./pages/ShippingInfo";
@@ -204,6 +206,8 @@ function App() {
                 <Route path="/cart" element={<Cart />} />
                 <Route path="/wishlist" element={<Wishlist />} />
                 <Route path="/checkout" element={<Checkout />} />
+                <Route path="/payment/success" element={<PaymentSuccess />} />
+                <Route path="/payment/cancelled" element={<PaymentCancelled />} />
                 <Route path="/contact" element={<ContactUs />} />
                 <Route path="/shipping" element={<ShippingInfo />} />
                 <Route path="/returns" element={<Returns />} />
