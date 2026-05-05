@@ -3770,11 +3770,11 @@ const Editor: React.FC = () => {
   } | null>(null);
   const [savedDesignSignature, setSavedDesignSignature] = useState<string | null>(null);
   const [savedDesignId, setSavedDesignId] = useState<number | string | null>(designId);
-  const [_designTemplates, setDesignTemplates] = useState<DesignTemplateResponse[]>([]);
-  const [_templateKindFilter, _setTemplateKindFilter] = useState<
+  const [designTemplates, setDesignTemplates] = useState<DesignTemplateResponse[]>([]);
+  const [templateKindFilter, setTemplateKindFilter] = useState<
     "all" | DesignTemplateKind
   >("all");
-  const [_isLoadingTemplates, setIsLoadingTemplates] = useState(false);
+  const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
   const [designElements, setDesignElements] = useState<DesignElementResponse[]>([]);
   const [, setIsLoadingElements] = useState(false);
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
