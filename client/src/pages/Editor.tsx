@@ -104,6 +104,8 @@ interface EditorProductOption {
   categorySlug: string;
   previewImageUrl: string;
   supports3d: boolean;
+  placements: PositionConfig[];
+  imageRotation: number;
   inStock?: boolean;
   minimumQuantity?: number;
   maximumQuantity?: number;
@@ -2143,6 +2145,8 @@ interface WoodProductPreviewProps {
     presetId: string,
     position: DesignPosition | null,
   ) => void;
+  placementsOverride?: PositionConfig[];
+  imageRotationDeg?: number;
 }
 
 const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
@@ -2198,10 +2202,20 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
   onLayerSelect,
   onLayerContextMenu,
   onElementPresetDrop,
+  placementsOverride,
+  imageRotationDeg = 0,
 }) => {
   const basePositions = useMemo(
-    () => getProductPositions(productType, knifeOrientation),
-    [productType, knifeOrientation],
+    () => {
+      const defaults = getProductPositions(productType, knifeOrientation);
+      // If admin has defined placements, use only those (don't merge with defaults)
+      if (placementsOverride && placementsOverride.length > 0) {
+        return placementsOverride;
+      }
+      // Otherwise, use defaults
+      return defaults;
+    },
+    [productType, knifeOrientation, placementsOverride],
   );
 
   // Derive active-layer values for drag / zone display
@@ -2524,7 +2538,9 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
   }, [imageIntrinsicSize, imgLayout.height, imgLayout.rotate, imgLayout.width, imgLayout.x, imgLayout.y]);
 
   const positions = useMemo(() => {
-    if (!productImageUrl || productType === "knife-handle") {
+    // Skip anchor ratio application when admin overrides are present
+    const hasAdminOverrides = placementsOverride && placementsOverride.length > 0;
+    if (!productImageUrl || productType === "knife-handle" || hasAdminOverrides) {
       return basePositions;
     }
 
@@ -2539,7 +2555,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
         svgY: containedImageBounds.y + containedImageBounds.height * ratio.y,
       };
     });
-  }, [basePositions, containedImageBounds.height, containedImageBounds.width, containedImageBounds.x, containedImageBounds.y, productImageUrl, productType]);
+  }, [basePositions, containedImageBounds.height, containedImageBounds.width, containedImageBounds.x, containedImageBounds.y, productImageUrl, productType, placementsOverride]);
 
   const activePos = positions.find((position) => position.id === designPosition) ?? positions[0];
 
@@ -2643,15 +2659,24 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
       />
     );
 
-    return (
-      <g filter="url(#product-shadow)">
-        {imgLayout.rotate === 90 ? (
-          <g transform="rotate(90 400 330)">{imageNode}</g>
-        ) : (
-          imageNode
-        )}
-      </g>
-    );
+    const baseRotatedNode =
+      imgLayout.rotate === 90 ? (
+        <g transform="rotate(90 400 330)">{imageNode}</g>
+      ) : (
+        imageNode
+      );
+
+    const normalizedAdminRotation = ((imageRotationDeg % 360) + 360) % 360;
+    const finalNode =
+      normalizedAdminRotation !== 0 ? (
+        <g transform={`rotate(${normalizedAdminRotation} 400 330)`}>
+          {baseRotatedNode}
+        </g>
+      ) : (
+        baseRotatedNode
+      );
+
+    return <g filter="url(#product-shadow)">{finalNode}</g>;
   };
 
   const renderFloatingShadow = () => {
@@ -3777,7 +3802,7 @@ const Editor: React.FC = () => {
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
   const [designElements, setDesignElements] = useState<DesignElementResponse[]>([]);
   const [, setIsLoadingElements] = useState(false);
-  const [isSavingTemplate, setIsSavingTemplate] = useState(false);
+  const [, setIsSavingTemplate] = useState(false);
 
   useEffect(() => {
     if (editorStage !== "canvas" || isCanvasPreviewOpen) {
@@ -4306,6 +4331,14 @@ const Editor: React.FC = () => {
       categorySlug: item.categorySlug,
       previewImageUrl: item.previewImageUrl,
       supports3d: item.supports3d,
+      placements: item.placements.map((zone) => ({
+        id: zone.id as DesignPosition,
+        label: zone.label,
+        description: zone.description ?? "",
+        svgX: zone.svgX,
+        svgY: zone.svgY,
+      })),
+      imageRotation: item.imageRotation,
       inStock: item.inStock,
       minimumQuantity: item.minimumQuantity,
       maximumQuantity: item.maximumQuantity,
@@ -4622,8 +4655,17 @@ const Editor: React.FC = () => {
   );
 
   const shapePositions = useMemo(
-    () => getProductPositions(activeTab.productType, activeTab.knifeOrientation),
-    [activeTab.productType, activeTab.knifeOrientation],
+    () => {
+      const defaults = getProductPositions(activeTab.productType, activeTab.knifeOrientation);
+      const overrides = activeEditorProduct?.placements;
+      // If admin has defined placements, use only those (don't merge with defaults)
+      if (overrides && overrides.length > 0) {
+        return overrides;
+      }
+      // Otherwise, use defaults
+      return defaults;
+    },
+    [activeTab.productType, activeTab.knifeOrientation, activeEditorProduct?.placements],
   );
 
   const canvasPlacementPositions = useMemo(() => {
@@ -7862,7 +7904,9 @@ const Editor: React.FC = () => {
     draftStorageKey,
   ]);
 
-  const handleSaveTemplate = useCallback(async () => {
+  // @ts-expect-error reserved for future admin Save Template action
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const _handleSaveTemplate = useCallback(async () => {
     if (authLoading) {
       addToast("Checking your account. Please try again in a moment.", "info");
       return;
@@ -8708,20 +8752,6 @@ const Editor: React.FC = () => {
                           <Eye className="h-4 w-4" />
                           {previewMode === "3d" ? "Flat Preview" : "3D Preview"}
                         </button>
-                        {user?.isAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsCanvasActionMenuOpen(false);
-                              void handleSaveTemplate();
-                            }}
-                            disabled={!hasAvailableEditorProducts || isLoadingDesign || isSavingTemplate}
-                            className="flex h-11 w-full items-center gap-2 rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-zinc-900"
-                          >
-                            <Save className="h-4 w-4" />
-                            {isSavingTemplate ? "Saving Template..." : "Save Template"}
-                          </button>
-                        )}
                       </div>
                     </>
                   )}
@@ -8876,17 +8906,6 @@ const Editor: React.FC = () => {
                   {isSavingDesign ? "Saving..." : "Save My Design"}
                 </Button>
 
-                {user?.isAdmin && (
-                  <Button
-                    onClick={() => void handleSaveTemplate()}
-                    disabled={!hasAvailableEditorProducts || isLoadingDesign || isSavingTemplate}
-                    className="h-9 min-w-[96px] rounded-full border border-zinc-900 bg-transparent px-3 text-xs text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.12)] hover:bg-black/5 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed sm:h-11 sm:min-w-[124px] sm:text-sm"
-                  >
-                    <Save className="mr-1.5 h-3.5 w-3.5" />
-                    {isSavingTemplate ? "Saving Template..." : "Save Template"}
-                  </Button>
-                )}
-
                 <Button
                   onClick={() => setIsCanvasPreviewOpen(true)}
                   disabled={!hasAvailableEditorProducts}
@@ -8924,6 +8943,8 @@ const Editor: React.FC = () => {
                   <WoodProductPreview
                     productType={activeTab.productType}
                     productImageUrl={activeEditorProduct?.previewImageUrl}
+                    placementsOverride={activeEditorProduct?.placements}
+                    imageRotationDeg={activeEditorProduct?.imageRotation ?? 0}
                     knifeOrientation={activeTab.knifeOrientation}
                     layers={visibleLayers}
                     activeLayerIndex={activeVisibleLayerIndex}
@@ -11320,16 +11341,6 @@ const Editor: React.FC = () => {
                   ? "Save to My Designs"
                   : "Log in to Save Designs"}
             </Button>
-            {user?.isAdmin && (
-              <Button
-                onClick={() => void handleSaveTemplate()}
-                disabled={isLoadingDesign || isSavingTemplate}
-                variant="outline"
-                className="w-full h-10 rounded-lg text-sm font-semibold"
-              >
-                {isSavingTemplate ? "Saving Template..." : "Save Template"}
-              </Button>
-            )}
             <Button
               onClick={handleSave}
               disabled={
@@ -11572,6 +11583,8 @@ const Editor: React.FC = () => {
                   <WoodProductPreview
                     productType={activeTab.productType}
                     productImageUrl={activeEditorProduct?.previewImageUrl}
+                    placementsOverride={activeEditorProduct?.placements}
+                    imageRotationDeg={activeEditorProduct?.imageRotation ?? 0}
                     knifeOrientation={activeTab.knifeOrientation}
                     layers={visibleLayers}
                     activeLayerIndex={activeVisibleLayerIndex}

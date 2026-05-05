@@ -260,6 +260,22 @@ export interface BackendProduct {
   customization_preview_image_url?: string;
   customization_supports_3d?: boolean;
   customization_3d_model_url?: string;
+  customization_placements?: Array<{
+    id: string;
+    label: string;
+    description?: string;
+    svgX: number;
+    svgY: number;
+  }>;
+  customization_image_rotation?: number;
+}
+
+export interface CustomizationPlacementZone {
+  id: string;
+  label: string;
+  description?: string;
+  svgX: number;
+  svgY: number;
 }
 
 export interface CustomizableProductOption {
@@ -273,6 +289,8 @@ export interface CustomizableProductOption {
   previewImageUrl: string;
   supports3d: boolean;
   model3dUrl: string;
+  placements: CustomizationPlacementZone[];
+  imageRotation: number;
   inStock?: boolean;
   minimumQuantity?: number;
   maximumQuantity?: number;
@@ -477,6 +495,37 @@ function transformAdminProduct(
       typeof backendProduct.customization_3d_model_url === "string"
         ? backendProduct.customization_3d_model_url
         : "",
+    customizationPlacements: Array.isArray(backendProduct.customization_placements)
+      ? (backendProduct.customization_placements as Array<{
+          id?: unknown;
+          label?: unknown;
+          description?: unknown;
+          svgX?: unknown;
+          svgY?: unknown;
+        }>)
+          .filter(
+            (entry) =>
+              entry &&
+              typeof entry.id === "string" &&
+              typeof entry.label === "string" &&
+              Number.isFinite(Number(entry.svgX)) &&
+              Number.isFinite(Number(entry.svgY)),
+          )
+          .map((entry) => ({
+            id: String(entry.id),
+            label: String(entry.label),
+            description:
+              typeof entry.description === "string" ? entry.description : undefined,
+            svgX: Number(entry.svgX),
+            svgY: Number(entry.svgY),
+          }))
+      : [],
+    customizationImageRotation: ((): number => {
+      const raw = Number(backendProduct.customization_image_rotation);
+      if (!Number.isFinite(raw)) return 0;
+      const normalized = ((raw % 360) + 360) % 360;
+      return [0, 90, 180, 270].includes(normalized) ? normalized : 0;
+    })(),
     variantAttributes: Array.isArray(backendProduct.variant_attributes)
       ? backendProduct.variant_attributes
       : undefined,
@@ -1224,32 +1273,60 @@ export const apiService = {
 
     return list
       .filter((item) => Boolean(item.customization_product_type))
-      .map((item) => ({
-        id: item.id,
-        name: item.name,
-        categorySlug: item.category_slug || item.category || "",
-        productType: (item.customization_product_type || "chopping-board") as
-          | "chopping-board"
-          | "knife-handle"
-          | "mug-lid",
-        displayName:
-          item.customization_display_name?.trim() || item.name,
-        description: item.description || "Personalized product ready for custom engraving.",
-        price: Number(item.price || 0),
-        previewImageUrl:
-          resolveBackendAssetUrl(item.customization_preview_image_url?.trim()) ||
-          resolveBackendAssetUrl(item.image_url) ||
-          "",
-        supports3d: Boolean(item.customization_supports_3d),
-        model3dUrl: item.customization_3d_model_url || "",
-        inStock: item.in_stock,
-        minimumQuantity: item.minimum_quantity,
-        maximumQuantity: item.maximum_quantity,
-        totalStock:
-          typeof (item as BackendProductDetail).total_stock === "number"
-            ? (item as BackendProductDetail).total_stock
-            : undefined,
-      }));
+      .map((item) => {
+        const mapped = {
+          id: item.id,
+          name: item.name,
+          categorySlug: item.category_slug || item.category || "",
+          productType: (item.customization_product_type || "chopping-board") as
+            | "chopping-board"
+            | "knife-handle"
+            | "mug-lid",
+          displayName:
+            item.customization_display_name?.trim() || item.name,
+          description: item.description || "Personalized product ready for custom engraving.",
+          price: Number(item.price || 0),
+          previewImageUrl:
+            resolveBackendAssetUrl(item.customization_preview_image_url?.trim()) ||
+            resolveBackendAssetUrl(item.image_url) ||
+            "",
+          supports3d: Boolean(item.customization_supports_3d),
+          model3dUrl: item.customization_3d_model_url || "",
+          placements: Array.isArray(item.customization_placements)
+            ? item.customization_placements
+                .filter(
+                  (zone) =>
+                    zone &&
+                    typeof zone.id === "string" &&
+                    typeof zone.label === "string" &&
+                    Number.isFinite(Number(zone.svgX)) &&
+                    Number.isFinite(Number(zone.svgY)),
+                )
+                .map((zone) => ({
+                  id: String(zone.id),
+                  label: String(zone.label),
+                  description:
+                    typeof zone.description === "string" ? zone.description : undefined,
+                  svgX: Number(zone.svgX),
+                  svgY: Number(zone.svgY),
+                }))
+            : [],
+          imageRotation: ((): number => {
+            const raw = Number(item.customization_image_rotation);
+            if (!Number.isFinite(raw)) return 0;
+            const normalized = ((raw % 360) + 360) % 360;
+            return [0, 90, 180, 270].includes(normalized) ? normalized : 0;
+          })(),
+          inStock: item.in_stock,
+          minimumQuantity: item.minimum_quantity,
+          maximumQuantity: item.maximum_quantity,
+          totalStock:
+            typeof (item as BackendProductDetail).total_stock === "number"
+              ? (item as BackendProductDetail).total_stock
+              : undefined,
+        };
+        return mapped;
+      });
   },
 
   // Auth - Sync user profile with backend

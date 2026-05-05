@@ -341,6 +341,7 @@ class ProductListSerializer(serializers.ModelSerializer):
                   'total_stock', 'total_sold', 'is_customizable', 'customization_product_type',
                   'customization_display_name', 'customization_preview_image_url',
                   'customization_supports_3d', 'customization_3d_model_url',
+                  'customization_placements', 'customization_image_rotation',
                   'created_at', 'updated_at']
         read_only_fields = ['id', 'slug', 'in_stock', 'variant_attributes',
                            'available_attribute_values', 'images', 'variants', 'variant_count',
@@ -385,7 +386,8 @@ class ProductCreateSerializer(serializers.ModelSerializer):
                   'is_active', 'variant_attributes',
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
-                  'customization_3d_model_url', 'initial_inventory']
+                  'customization_3d_model_url', 'customization_placements',
+                  'customization_image_rotation', 'initial_inventory']
         read_only_fields = ['id', 'slug']
     
     def validate_category_id(self, value):
@@ -694,7 +696,8 @@ class ProductDetailSerializer(serializers.ModelSerializer):
                   'total_stock', 'total_sold', 'created_at', 'updated_at',
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
-                  'customization_3d_model_url']
+                  'customization_3d_model_url', 'customization_placements',
+                  'customization_image_rotation']
         read_only_fields = ['id', 'slug', 'in_stock', 'variant_attributes',
                            'available_attribute_values', 
                            'total_stock', 'total_sold', 'created_at', 'updated_at',
