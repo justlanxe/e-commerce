@@ -115,7 +115,10 @@ export function AdminSidebar({
         ? ([{ id: "designs", label: "Elements" }] as const)
         : []),
       ...(isSectionAllowed("user-uploaded-designs")
-        ? ([{ id: "user-uploaded-designs", label: "User Uploaded Design" }] as const)
+        ? ([{ id: "user-uploaded-designs", label: "User Uploads" }] as const)
+        : []),
+      ...(isSectionAllowed("personalization-layout")
+        ? ([{ id: "personalization-layout", label: "Personalization Layout" }] as const)
         : []),
     ],
     [allowedSectionSet],

@@ -67,6 +67,14 @@ export interface Product {
   customizationPreviewImageUrl?: string;
   customizationSupports3d?: boolean;
   customization3dModelUrl?: string;
+  customizationPlacements?: Array<{
+    id: string;
+    label: string;
+    description?: string;
+    svgX: number;
+    svgY: number;
+  }>;
+  customizationImageRotation?: number;
   variantAttributes?: Array<{ name: string; values: string[] }>;
   variants?: Array<{
     id: number;
