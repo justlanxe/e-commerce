@@ -173,7 +173,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         const isAdmin = response.is_admin || false;
         syncedAdminStatus.set(firebaseUser.uid, isAdmin);
         return isAdmin;
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error("Failed to sync user with backend:", err);
         // Don't throw - auth still succeeded even if sync failed
         return false;
@@ -523,6 +523,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 };
 
 // Custom hook to use auth context
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (context === undefined) {
@@ -586,5 +587,3 @@ function getFirebaseErrorMessage(errorCode: string): string {
       return "An error occurred. Please try again.";
   }
 }
-
-export default AuthContext;

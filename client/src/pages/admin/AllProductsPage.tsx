@@ -1,4 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import AdminPagination from "../../components/admin/AdminPagination";
+import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
+import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
 import { useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -701,84 +704,64 @@ const AllProductsPage = () => {
         </div>
       ) : null}
 
-      <section className="rounded-xl border border-border/60 bg-card shadow-sm">
-        <div className="grid gap-4 px-4 py-4 md:grid-cols-4">
-          <div className="space-y-1">
-            <label className="text-sm font-medium text-foreground">
-              Search
-            </label>
-            <Input
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setCurrentPage(1);
-              }}
-              placeholder="Search products..."
-            />
-          </div>
-          <div className="space-y-1">
-            <label className="text-sm font-medium text-foreground">
-              Category
-            </label>
-            <Select
-              value={categoryFilter}
-              onChange={(e) => {
-                setCategoryFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              options={categories}
-            />
-          </div>
-          <div className="space-y-1">
-            <label className="text-sm font-medium text-foreground">
-              Status
-            </label>
-            <Select
-              value={activeFilter}
-              onChange={(e) => {
-                setActiveFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              options={STATUS_OPTIONS}
-            />
-          </div>
-          <div className="space-y-1">
-            <label className="text-sm font-medium text-foreground">Sort</label>
-            <Select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              options={SORT_OPTIONS}
-            />
-          </div>
-          <div className="md:col-span-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/50 px-3 py-3">
+      <section className="rounded-xl border border-border/60 bg-card shadow-sm overflow-hidden">
+        <AdminSearchFilterBar
+          searchQuery={searchQuery}
+          onSearchChange={(v) => { setSearchQuery(v); setCurrentPage(1); }}
+          searchPlaceholder="Search products…"
+          title="All Products"
+          countLabel={`${filteredProducts.length} of ${totalItems} products`}
+          filters={[
+            {
+              key: "category",
+              label: "Category",
+              options: categories.map((c) => ({ value: c.value, label: c.label })),
+              value: categoryFilter,
+              onChange: (v) => { setCategoryFilter(v); setCurrentPage(1); },
+              resetValue: "",
+            },
+            {
+              key: "status",
+              label: "Status",
+              options: STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
+              value: activeFilter,
+              onChange: (v) => { setActiveFilter(v); setCurrentPage(1); },
+              resetValue: "",
+            },
+            {
+              key: "sort",
+              label: "Sort",
+              options: SORT_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
+              value: sortBy,
+              onChange: (v) => setSortBy(v),
+              resetValue: "-created_at",
+            },
+          ] satisfies FilterRow[]}
+        />
+
+        {selectedProducts.length > 0 && (
+          <div className="px-4 py-2.5 border-b bg-muted/30 flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">
-              {filteredProducts.length} showing of {totalItems} -{" "}
               {selectedProducts.length} selected
             </p>
-            {selectedProducts.length > 0 ? (
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => handleBulkUpdateStatus(true)}
-                >
-                  Activate ({selectedProducts.length})
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => handleBulkUpdateStatus(false)}
-                >
-                  Deactivate ({selectedProducts.length})
-                </Button>
-              </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                Select rows to bulk activate/deactivate.
-              </p>
-            )}
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => handleBulkUpdateStatus(true)}
+              >
+                Activate ({selectedProducts.length})
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => handleBulkUpdateStatus(false)}
+              >
+                Deactivate ({selectedProducts.length})
+              </Button>
+            </div>
           </div>
-        </div>
+        )}
       </section>
 
       <section className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm">
@@ -1700,68 +1683,14 @@ const AllProductsPage = () => {
         )}
       </section>
 
-      {totalPages > 1 ? (
-        <div className="flex items-center justify-between rounded-xl border border-border/60 bg-card px-6 py-4 shadow-sm">
-          <div className="text-sm text-muted-foreground">
-            Page{" "}
-            <span className="font-medium text-foreground">{currentPage}</span>{" "}
-            of <span className="font-medium text-foreground">{totalPages}</span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
-              disabled={currentPage === 1}
-              className="px-3 py-2 rounded-lg border border-input bg-background hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
-              Previous
-            </button>
-
-            <div className="flex items-center gap-1">
-              {Array.from({ length: totalPages }, (_, i) => i + 1)
-                .filter((page) => {
-                  return (
-                    page === 1 ||
-                    page === totalPages ||
-                    Math.abs(currentPage - page) <= 1
-                  );
-                })
-                .map((page, index, array) => {
-                  const prevPage = index > 0 ? array[index - 1] : 0;
-                  const showEllipsis = prevPage > 0 && page - prevPage > 1;
-
-                  return (
-                    <Fragment key={page}>
-                      {showEllipsis && (
-                        <span className="px-2 text-muted-foreground">...</span>
-                      )}
-                      <button
-                        onClick={() => setCurrentPage(page)}
-                        className={`min-w-[2.5rem] h-10 px-3 rounded-lg border transition-all ${
-                          currentPage === page
-                            ? "bg-primary text-primary-foreground border-primary shadow-md"
-                            : "bg-background border-input hover:bg-muted"
-                        }`}
-                      >
-                        {page}
-                      </button>
-                    </Fragment>
-                  );
-                })}
-            </div>
-
-            <button
-              onClick={() =>
-                setCurrentPage(Math.min(totalPages, currentPage + 1))
-              }
-              disabled={currentPage === totalPages}
-              className="px-3 py-2 rounded-lg border border-input bg-background hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
-              Next
-            </button>
-          </div>
-        </div>
-      ) : null}
+      <AdminPagination
+        currentPage={currentPage}
+        totalPages={totalPages}
+        totalItems={totalItems}
+        onPageChange={setCurrentPage}
+        itemsPerPage={PAGE_SIZE}
+        noun="products"
+      />
     </div>
   );
 };

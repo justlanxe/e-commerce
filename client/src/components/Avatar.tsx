@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 
 interface AvatarProps {
   src?: string | null;
@@ -15,10 +15,10 @@ const Avatar: React.FC<AvatarProps> = ({
 }) => {
   const [imageError, setImageError] = useState(false);
 
-  useEffect(() => {
-    // Reset error state whenever avatar source changes.
+  // Reset error state whenever avatar source changes — derived from props.
+  if (src && imageError) {
     setImageError(false);
-  }, [src]);
+  }
 
   const getInitial = useCallback(() => {
     if (!name) return 'U';

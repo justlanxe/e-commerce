@@ -95,6 +95,7 @@ const normalizeDateRange = (range: AnalyticsDateRange | null): AnalyticsDateRang
   };
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const resolvePresetDateRange = (
   preset: AnalyticsDatePreset,
   customRange: AnalyticsDateRange | null,
@@ -144,6 +145,7 @@ export const resolvePresetDateRange = (
   }
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const analyticsFiltersToQueryParams = (
   state: AdminAnalyticsFiltersState,
 ): URLSearchParams => {
@@ -182,6 +184,7 @@ const isValidGranularity = (value: string): value is AnalyticsGranularity =>
 const isValidWeekStart = (value: string): value is AnalyticsWeekStart =>
   ["monday", "sunday"].includes(value);
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const analyticsFiltersFromQueryParams = (
   params: URLSearchParams,
 ): AdminAnalyticsFiltersState => {
@@ -294,6 +297,7 @@ export function AdminAnalyticsFiltersProvider({ children }: { children: ReactNod
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAdminAnalyticsFilters() {
   const context = useContext(AdminAnalyticsFiltersContext);
   if (!context) {

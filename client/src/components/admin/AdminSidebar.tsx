@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -82,8 +82,10 @@ export function AdminSidebar({
     [allowedSectionIds],
   );
 
-  const isSectionAllowed = (sectionId: string) =>
-    !allowedSectionSet || allowedSectionSet.has(sectionId);
+  const isSectionAllowed = useCallback(
+    (sectionId: string) => !allowedSectionSet || allowedSectionSet.has(sectionId),
+    [allowedSectionSet],
+  );
 
   const productSections = useMemo(
     () => [
@@ -101,7 +103,7 @@ export function AdminSidebar({
         ? ([{ id: "recently-deleted", label: "Recently Deleted" }] as const)
         : []),
     ],
-    [canAccessRecentlyDeleted, allowedSectionSet],
+    [canAccessRecentlyDeleted, isSectionAllowed],
   );
 
   const productSectionIds = useMemo(
@@ -118,7 +120,7 @@ export function AdminSidebar({
         ? ([{ id: "user-uploaded-designs", label: "User Uploaded Design" }] as const)
         : []),
     ],
-    [allowedSectionSet],
+    [isSectionAllowed],
   );
 
   const designElementsSectionIds = useMemo(
@@ -141,7 +143,7 @@ export function AdminSidebar({
         ? ([{ id: "warehouses-activity", label: "Activity" }] as const)
         : []),
     ],
-    [allowedSectionSet],
+    [isSectionAllowed],
   );
   const warehouseSectionIds = useMemo(
     () => warehouseSections.map((section) => section.id),
@@ -168,37 +170,33 @@ export function AdminSidebar({
           items: group.items.filter((item) => isSectionAllowed(item.id)),
         }))
         .filter((group) => group.items.length > 0),
-    [allowedSectionSet],
+    [isSectionAllowed],
   );
 
   const navigate = useNavigate();
   const { signOut } = useAuth();
 
-  useEffect(() => {
-    if (productSectionIds.some((id) => id === activeSection)) {
-      setIsProductsOpen(true);
-    }
-  }, [activeSection, productSectionIds]);
-
-  useEffect(() => {
-    if (designElementsSectionIds.some((id) => id === activeSection)) {
-      setIsDesignElementsOpen(true);
-    }
-  }, [activeSection, designElementsSectionIds]);
-
-  useEffect(() => {
-    if (warehouseSectionIds.some((id) => id === activeSection)) {
-      setIsWarehousesOpen(true);
-    }
-  }, [activeSection, warehouseSectionIds]);
+  // Keep accordion sections open when the active section changes into them.
+  // Derived from props/memos — no effect needed.
+  if (productSectionIds.some((id) => id === activeSection) && !isProductsOpen) {
+    setIsProductsOpen(true);
+  }
+  if (designElementsSectionIds.some((id) => id === activeSection) && !isDesignElementsOpen) {
+    setIsDesignElementsOpen(true);
+  }
+  if (warehouseSectionIds.some((id) => id === activeSection) && !isWarehousesOpen) {
+    setIsWarehousesOpen(true);
+  }
 
   const handleToggleCollapse = () => {
-    setIsCollapsed((prev) => {
-      const next = !prev;
-      onCollapseChange?.(next);
-      return next;
-    });
+    setIsCollapsed((prev) => !prev);
   };
+
+  // Notify parent of collapse state changes after render to avoid
+  // updating AdminLayout while AdminSidebar is rendering.
+  useEffect(() => {
+    onCollapseChange?.(isCollapsed);
+  }, [isCollapsed, onCollapseChange]);
 
   const handleLogout = async () => {
     try {

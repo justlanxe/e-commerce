@@ -2,11 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
-  Filter,
   Info,
   Package,
   RefreshCw,
-  Search,
   User,
   Download,
 } from "lucide-react";
@@ -14,6 +12,9 @@ import { apiService } from "../../services/api";
 import type { RecentActivity } from "../../types/admin";
 import { cn } from "../../lib/utils";
 import { Button } from "../../components/ui/button";
+import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
+import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
+import AdminPagination from "../../components/admin/AdminPagination";
 
 const activityTypes = ["all", "order", "product", "user", "system"] as const;
 const activityStatuses = ["all", "success", "warning", "error", "info"] as const;
@@ -53,6 +54,8 @@ export default function AdminSystemActivities() {
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<(typeof activityTypes)[number]>("all");
   const [statusFilter, setStatusFilter] = useState<(typeof activityStatuses)[number]>("all");
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 15;
 
   const fetchActivities = useCallback(async () => {
     try {
@@ -75,6 +78,7 @@ export default function AdminSystemActivities() {
   }, [search, statusFilter, typeFilter]);
 
   useEffect(() => {
+    setCurrentPage(1);
     void fetchActivities();
   }, [fetchActivities]);
 
@@ -173,66 +177,48 @@ export default function AdminSystemActivities() {
             </div>
           </div>
 
-          <div className="bg-card border rounded-xl p-4 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-              <Filter className="w-4 h-4" />
-              Filters
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-              <div className="relative md:col-span-2">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <input
-                  type="text"
-                  placeholder="Search message, user, status..."
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  className="w-full pl-9 pr-4 py-2 text-sm border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-                />
-              </div>
-
-              <select
-                value={typeFilter}
-                onChange={(event) =>
-                  setTypeFilter(event.target.value as (typeof activityTypes)[number])
-                }
-                title="Filter by activity type"
-                className="px-3 py-2 text-sm border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-              >
-                {activityTypes.map((type) => (
-                  <option key={type} value={type}>
-                    {type === "all" ? "All Types" : type[0].toUpperCase() + type.slice(1)}
-                  </option>
-                ))}
-              </select>
-
-              <div className="flex gap-2">
-                <select
-                  value={statusFilter}
-                  onChange={(event) =>
-                    setStatusFilter(event.target.value as (typeof activityStatuses)[number])
-                  }
-                  title="Filter by activity status"
-                  className="w-full px-3 py-2 text-sm border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-                >
-                  {activityStatuses.map((status) => (
-                    <option key={status} value={status}>
-                      {status === "all"
-                        ? "All Statuses"
-                        : status[0].toUpperCase() + status.slice(1)}
-                    </option>
-                  ))}
-                </select>
-
+          <div className="bg-card border rounded-xl overflow-hidden">
+            <AdminSearchFilterBar
+              searchQuery={search}
+              onSearchChange={setSearch}
+              searchPlaceholder="Search message, user, status…"
+              title="Activity Log"
+              titleIcon={<Activity className="w-4 h-4 text-primary" />}
+              countLabel={`${activities.length} activit${activities.length !== 1 ? "ies" : "y"}`}
+              filters={[
+                {
+                  key: "type",
+                  label: "Type",
+                  options: activityTypes.map((t) => ({
+                    value: t,
+                    label: t === "all" ? "All Types" : t[0].toUpperCase() + t.slice(1),
+                  })),
+                  value: typeFilter,
+                  onChange: (v) => setTypeFilter(v as (typeof activityTypes)[number]),
+                  resetValue: "all",
+                },
+                {
+                  key: "status",
+                  label: "Status",
+                  options: activityStatuses.map((s) => ({
+                    value: s,
+                    label: s === "all" ? "All Statuses" : s[0].toUpperCase() + s.slice(1),
+                  })),
+                  value: statusFilter,
+                  onChange: (v) => setStatusFilter(v as (typeof activityStatuses)[number]),
+                  resetValue: "all",
+                },
+              ] satisfies FilterRow[]}
+              trailing={
                 <button
                   onClick={handleRefresh}
-                  className="px-3 py-2 rounded-lg border border-input hover:bg-muted/40 transition-colors"
+                  className="p-2 rounded-lg border border-input hover:bg-muted/40 transition-colors"
                   title="Refresh activities"
                 >
                   <RefreshCw className={cn("w-4 h-4", refreshing && "animate-spin")} />
                 </button>
-              </div>
-            </div>
+              }
+            />
           </div>
 
           <div className="bg-card border rounded-xl overflow-hidden">
@@ -250,6 +236,7 @@ export default function AdminSystemActivities() {
                 <p className="text-sm">No activities found for current filters</p>
               </div>
             ) : (
+              <>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
@@ -262,7 +249,7 @@ export default function AdminSystemActivities() {
                     </tr>
                   </thead>
                   <tbody>
-                    {activities.map((activity) => (
+                    {activities.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage).map((activity) => (
                       <tr key={activity.id} className="border-b last:border-0 hover:bg-muted/20">
                         <td className="px-4 py-3 max-w-md">
                           <div className="flex items-start gap-3">
@@ -307,6 +294,15 @@ export default function AdminSystemActivities() {
                   </tbody>
                 </table>
               </div>
+              <AdminPagination
+                currentPage={currentPage}
+                totalPages={Math.ceil(activities.length / itemsPerPage)}
+                totalItems={activities.length}
+                onPageChange={setCurrentPage}
+                itemsPerPage={itemsPerPage}
+                noun="activities"
+              />
+              </>
             )}
           </div>
         </div>

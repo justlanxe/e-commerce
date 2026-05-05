@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { usePageTitle } from "../../hooks/usePageTitle";
-import { Search, Bell, Moon, Sun } from "lucide-react";
+import { Search, Moon, Sun } from "lucide-react";
+import AdminNotificationsPanel from "../../components/admin/AdminNotificationsPanel";
 import { AdminSidebar } from "../../components/admin/AdminSidebar";
 import { AdminDashboard } from "./AdminDashboard";
 import { AdminProducts } from "./AdminProducts";
@@ -29,7 +30,6 @@ import type { AdminOrderResponse, ReviewResponse } from "../../services/api";
 import {
   mockAdminOrders,
   mockConnectedDashboardStats,
-  mockConnectedNotifications,
   mockConnectedUsers,
   mockProducts,
 } from "../../data/mockAdminData";
@@ -159,7 +159,6 @@ export function AdminLayout() {
     usersGrowth: 0,
   });
   const [loading, setLoading] = useState(true);
-  const [showNotifications, setShowNotifications] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [isGlobalSearchLoading, setIsGlobalSearchLoading] = useState(false);
@@ -179,6 +178,7 @@ export function AdminLayout() {
     id: review.id.toString(),
     userId: review.user,
     userName: review.user_display_name,
+    userAvatarUrl: review.user_avatar_url || undefined,
     productId: review.product,
     productName: review.product_name,
     orderItemId: review.order_item,
@@ -200,12 +200,14 @@ export function AdminLayout() {
         id: review.id,
         customerName: review.userName,
         customerEmail: `User #${review.userId}`,
-        customerAvatar: undefined,
+        customerAvatar: review.userAvatarUrl || undefined,
         rating: review.rating,
         title: review.title || "Customer Review",
         comment: review.comment,
         productId: review.productId ? String(review.productId) : undefined,
         productName: review.productName,
+        imageUrl: review.imageUrl || undefined,
+        imageUrls: review.imageUrls?.length ? review.imageUrls : undefined,
         isApproved: review.isApproved,
         showOnLandingPage: Boolean(review.showOnLanding),
         createdAt: review.createdAt,
@@ -650,12 +652,14 @@ export function AdminLayout() {
     if (activeSection === "reviews" || activeSection === "testimonials") {
       void fetchReviews();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchReviews is stable, only re-fetch on section change
   }, [activeSection]);
 
   useEffect(() => {
     if (activeSection === "orders" || activeSection === "sales-analytics") {
       fetchOrders();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchOrders is stable, only re-fetch on section change
   }, [activeSection]);
 
   useEffect(() => {
@@ -664,6 +668,7 @@ export function AdminLayout() {
         void fetchUsers();
       }
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchUsers is stable, only re-fetch on section/permissions change
   }, [activeSection, permissions.canAccessUsers]);
 
   useEffect(() => {
@@ -711,6 +716,7 @@ export function AdminLayout() {
     return () => {
       isCancelled = true;
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchOrders/fetchUsers are stable; only re-run when search query or data state changes
   }, [
     normalizedSearchQuery,
     users.length,
@@ -1520,63 +1526,7 @@ export function AdminLayout() {
             </button>
 
             {/* Notifications */}
-            <div className="relative">
-              <button
-                onClick={() => setShowNotifications(!showNotifications)}
-                className="relative p-2 hover:bg-muted/50 rounded-lg transition-all duration-200 group"
-              >
-                <Bell className="w-5 h-5 text-muted-foreground group-hover:text-blue-500 transition-colors" />
-                {mockConnectedNotifications.filter((n) => !n.read).length > 0 && (
-                  <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-xs rounded-full flex items-center justify-center font-semibold">
-                    {mockConnectedNotifications.filter((n) => !n.read).length > 9
-                      ? "9+"
-                      : mockConnectedNotifications.filter((n) => !n.read).length}
-                  </span>
-                )}
-              </button>
-
-              {/* Notifications Dropdown */}
-              {showNotifications && (
-                <div className="absolute right-0 top-full mt-2 w-80 bg-card border border-border rounded-lg shadow-lg z-50">
-                  <div className="p-4 border-b border-border">
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-semibold text-foreground">
-                        Notifications
-                      </h3>
-                      <span className="text-xs bg-red-100 text-red-700 dark:bg-red-900/20 dark:text-red-400 px-2 py-1 rounded-full">
-                        {mockConnectedNotifications.filter((n) => !n.read).length} new
-                      </span>
-                    </div>
-                  </div>
-                  <div className="max-h-96 overflow-y-auto">
-                    {mockConnectedNotifications.slice(0, 5).map((notification) => (
-                      <div
-                        key={notification.id}
-                        className="p-4 border-b border-border/30 last:border-0 hover:bg-muted/30"
-                      >
-                        <div className="flex items-start gap-3">
-                          <div
-                            className={`w-2 h-2 rounded-full mt-2 ${
-                              notification.read ? "bg-muted" : "bg-blue-500"
-                            }`}
-                          />
-                          <div className="flex-1">
-                            <p className="text-sm text-foreground">
-                              {notification.message}
-                            </p>
-                            <p className="text-xs text-muted-foreground mt-1">
-                              {new Date(
-                                notification.timestamp,
-                              ).toLocaleTimeString()}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
+            <AdminNotificationsPanel onNavigate={handleSectionChange} />
           </div>
         </div>
 

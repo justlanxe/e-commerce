@@ -179,3 +179,8 @@ EMAIL_ACTION_BASE_URL = config('EMAIL_ACTION_BASE_URL', default='').strip().rstr
 # Public frontend URL used for redirecting users after email-link actions.
 # Example production value: https://kst-merchandising.com
 FRONTEND_BASE_URL = config('FRONTEND_BASE_URL', default='http://localhost:5173').strip().rstrip('/')
+
+# PayMongo Payment Gateway
+PAYMONGO_SECRET_KEY = config('PAYMONGO_SECRET_KEY', default='')
+PAYMONGO_PUBLIC_KEY = config('PAYMONGO_PUBLIC_KEY', default='')
+PAYMONGO_WEBHOOK_SECRET = config('PAYMONGO_WEBHOOK_SECRET', default='')

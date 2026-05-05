@@ -58,6 +58,7 @@ const Category: React.FC = () => {
   useEffect(() => {
     setCurrentPage(1);
     setSortValue(getSortFromSearch());
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- getSortFromSearch reads searchParams already listed
   }, [categoryName, searchParams]);
 
   // Scroll to top when category changes or page changes
