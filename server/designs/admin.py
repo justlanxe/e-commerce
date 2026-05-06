@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import SavedDesign, DesignTemplate
+from .models import SavedDesign, DesignTemplate, SystemFont
 
 
 @admin.register(SavedDesign)
@@ -53,3 +53,11 @@ class DesignTemplateAdmin(admin.ModelAdmin):
 			'classes': ('collapse',)
 		}),
 	)
+
+
+@admin.register(SystemFont)
+class SystemFontAdmin(admin.ModelAdmin):
+	list_display = ('name', 'category', 'is_active', 'uploaded_by', 'created_at')
+	list_filter = ('category', 'is_active')
+	search_fields = ('name',)
+	readonly_fields = ('created_at', 'updated_at')

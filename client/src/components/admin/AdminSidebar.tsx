@@ -47,7 +47,7 @@ const menuGroups = [
     items: [
       { id: "products", label: "Products", icon: Package },
       { id: "categories", label: "Categories", icon: FolderOpen },
-      { id: "designs", label: "Design Elements", icon: Palette },
+      { id: "designs", label: "Design", icon: Palette },
       { id: "warehouses", label: "Warehouses", icon: Warehouse },
     ],
   },
@@ -113,14 +113,17 @@ export function AdminSidebar({
   
   const designElementsSections = useMemo(
     () => [
+      ...(isSectionAllowed("system-fonts")
+        ? ([{ id: "system-fonts", label: "Fonts" }] as const)
+        : []),
       ...(isSectionAllowed("designs")
         ? ([{ id: "designs", label: "Elements" }] as const)
         : []),
-      ...(isSectionAllowed("user-uploaded-designs")
-        ? ([{ id: "user-uploaded-designs", label: "User Uploads" }] as const)
-        : []),
       ...(isSectionAllowed("personalization-layout")
-        ? ([{ id: "personalization-layout", label: "Personalization Layout" }] as const)
+        ? ([{ id: "personalization-layout", label: "Product Layouts" }] as const)
+        : []),
+      ...(isSectionAllowed("user-uploaded-designs")
+        ? ([{ id: "user-uploaded-designs", label: "Customer Uploads" }] as const)
         : []),
     ],
     [isSectionAllowed],

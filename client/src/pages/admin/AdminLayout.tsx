@@ -24,6 +24,7 @@ import AdminRecentlyDeletedProducts from "./AdminRecentlyDeletedProducts";
 import AllCategoriesPage from "./AllCategoriesPage";
 import AdminUserUploadedDesigns from "./AdminUserUploadedDesigns";
 import AdminPersonalizationLayout from "./AdminPersonalizationLayout.tsx";
+import AdminFonts from "./AdminFonts";
 import { apiService } from "../../services/api";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
@@ -247,6 +248,7 @@ export function AdminLayout() {
           "designs",
           "user-uploaded-designs",
           "personalization-layout",
+          "system-fonts",
           "warehouses",
           "warehouses-overview",
           "warehouses-operating-flow",
@@ -305,6 +307,7 @@ export function AdminLayout() {
         "designs",
         "user-uploaded-designs",
         "personalization-layout",
+        "system-fonts",
         "warehouses",
         "warehouses-overview",
         "warehouses-operating-flow",
@@ -504,6 +507,7 @@ export function AdminLayout() {
       "designs",
       "user-uploaded-designs",
       "personalization-layout",
+      "system-fonts",
       "testimonials",
       "reviews",
       "settings",
@@ -1407,6 +1411,8 @@ export function AdminLayout() {
         return <AdminUserUploadedDesigns />;
       case "personalization-layout":
         return <AdminPersonalizationLayout />;
+      case "system-fonts":
+        return <AdminFonts />;
       case "testimonials":
         return (
           <AdminTestimonials

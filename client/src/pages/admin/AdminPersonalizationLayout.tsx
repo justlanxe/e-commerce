@@ -332,11 +332,11 @@ const AdminPersonalizationLayout: React.FC = () => {
         customization_image_scale: draftScale,
       };
       await api.patch(`/products/${activeProduct.id}/`, payload);
-      addToast("Personalization layout saved.", "success");
+      addToast("Product layout saved.", "success");
       await fetchProducts();
     } catch (error) {
-      console.error("Failed to save personalization layout:", error);
-      addToast("Failed to save personalization layout.", "error");
+      console.error("Failed to save product layout:", error);
+      addToast("Failed to save product layout.", "error");
     } finally {
       setIsSaving(false);
     }
@@ -761,7 +761,7 @@ const AdminPersonalizationLayout: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-foreground">
-            Personalization Layout
+            Product Layouts
           </h1>
           <p className="text-sm text-muted-foreground">
             Configure default text placement and product image rotation for the

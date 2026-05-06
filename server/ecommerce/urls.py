@@ -23,7 +23,7 @@ from products.views import (
 )
 from orders.views import CartViewSet, OrderViewSet, ActivityViewSet, AdminNotificationViewSet, paymongo_webhook, verify_paymongo_payment
 from reviews.views import ReviewViewSet
-from designs.views import SavedDesignViewSet, DesignTemplateViewSet, DesignElementViewSet
+from designs.views import SavedDesignViewSet, DesignTemplateViewSet, DesignElementViewSet, SystemFontViewSet
 
 # Create router and register viewsets
 router = DefaultRouter()
@@ -38,6 +38,7 @@ router.register(r'reviews', ReviewViewSet, basename='review')
 router.register(r'designs', SavedDesignViewSet, basename='design')
 router.register(r'design-templates', DesignTemplateViewSet, basename='design-template')
 router.register(r'design-elements', DesignElementViewSet, basename='design-element')
+router.register(r'system-fonts', SystemFontViewSet, basename='system-font')
 router.register(r'activities', ActivityViewSet, basename='activity')
 router.register(r'warehouses', WarehouseViewSet, basename='warehouse')
 router.register(r'warehouse-inventory', WarehouseInventoryViewSet, basename='warehouse-inventory')

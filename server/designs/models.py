@@ -12,11 +12,10 @@ PRODUCT_TYPE_CHOICES = [
 TEMPLATE_KIND_CHOICES = [
 	('kst-design', 'KST Design'),
 	('kst-pre-design', 'KST Pre-Design'),
+	('kst-ready-made', 'KST Ready-Made'),
 ]
 
 ELEMENT_CATEGORY_CHOICES = [
-	('icons', 'Icons'),
-	('badges', 'Geo Badges'),
 	('graphics', 'Graphics'),
 ]
 
@@ -212,8 +211,64 @@ class DesignTemplate(models.Model):
 				self.slug = f"{base_slug[: max(1, 255 - len(suffix))]}{suffix}"
 				counter += 1
 
-		self.is_editable = self.template_kind == 'kst-design'
+		self.is_editable = self.template_kind in ('kst-design', 'kst-ready-made')
 		super().save(*args, **kwargs)
+
+
+class SystemFont(models.Model):
+	"""Admin-managed font library for the Design Your Own editor."""
+
+	name = models.CharField(
+		max_length=255,
+		unique=True,
+		help_text='Font display name (e.g. Allura, Trajan)'
+	)
+
+	font_data = models.TextField(
+		help_text='Base64-encoded font file data (data:font/... URL)'
+	)
+
+	category = models.CharField(
+		max_length=32,
+		choices=[
+			('script', 'Script / Cursive'),
+			('serif', 'Serif / Classic'),
+			('sans', 'Sans-Serif / Modern'),
+			('handwritten', 'Handwritten'),
+			('display', 'Display / Decorative'),
+		],
+		default='script',
+		help_text='Font style category for filtering'
+	)
+
+	is_active = models.BooleanField(
+		default=True,
+		help_text='Inactive fonts are hidden from the editor'
+	)
+
+	uploaded_by = models.ForeignKey(
+		User,
+		on_delete=models.SET_NULL,
+		related_name='uploaded_system_fonts',
+		null=True,
+		blank=True,
+		help_text='Admin who uploaded this font'
+	)
+
+	created_at = models.DateTimeField(auto_now_add=True)
+	updated_at = models.DateTimeField(auto_now=True)
+
+	class Meta:
+		ordering = ['name']
+		indexes = [
+			models.Index(fields=['is_active']),
+			models.Index(fields=['category', 'is_active']),
+		]
+		verbose_name = 'System Font'
+		verbose_name_plural = 'System Fonts'
+
+	def __str__(self):
+		return f"{self.name} ({self.get_category_display()})"
 
 
 class DesignElement(models.Model):
@@ -233,7 +288,7 @@ class DesignElement(models.Model):
 	category = models.CharField(
 		max_length=32,
 		choices=ELEMENT_CATEGORY_CHOICES,
-		default='icons',
+		default='graphics',
 		help_text='Editor element grouping'
 	)
 
