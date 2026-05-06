@@ -212,6 +212,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
     channel.onmessage = (event) => {
       if (event.data.type === "LOGOUT") {
+        // While the admin preview iframe is open, the iframe runs its own
+        // copy of the app and may broadcast a LOGOUT (e.g. session timeout
+        // because the user isn't interacting with the iframe). Ignore it
+        // so the parent admin session stays logged in.
+        const isAdminPreviewActive =
+          typeof window !== "undefined" &&
+          window.localStorage?.getItem("__kst_admin_preview_active") === "1";
+        if (isAdminPreviewActive) {
+          return;
+        }
         // Logout in this tab when another tab logs out
         firebaseSignOut(auth);
       } else if (event.data.type === "LOGIN") {

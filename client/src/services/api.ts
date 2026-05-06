@@ -206,12 +206,19 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && !originalRequest._retry) {
       originalRequest._retry = true;
 
+      // If the admin preview iframe is active, skip global sign-out so that
+      // a 401 triggered by the embedded customer page doesn't log the admin
+      // out of their session.
+      const isAdminPreviewActive =
+        typeof window !== "undefined" &&
+        window.localStorage?.getItem("__kst_admin_preview_active") === "1";
+
       try {
         const newToken = await refreshToken();
         if (newToken) {
           originalRequest.headers.Authorization = `Bearer ${newToken}`;
           return api(originalRequest);
-        } else {
+        } else if (!isAdminPreviewActive) {
           // If refresh fails, sign out user
           try {
             await auth.signOut();
@@ -220,10 +227,12 @@ api.interceptors.response.use(
           }
         }
       } catch {
-        try {
-          await auth.signOut();
-        } catch (signOutError) {
-          console.error("Error signing out:", signOutError);
+        if (!isAdminPreviewActive) {
+          try {
+            await auth.signOut();
+          } catch (signOutError) {
+            console.error("Error signing out:", signOutError);
+          }
         }
       }
     }
@@ -268,6 +277,7 @@ export interface BackendProduct {
     svgY: number;
   }>;
   customization_image_rotation?: number;
+  customization_image_scale?: number;
 }
 
 export interface CustomizationPlacementZone {
@@ -276,6 +286,7 @@ export interface CustomizationPlacementZone {
   description?: string;
   svgX: number;
   svgY: number;
+  rotation?: number;
 }
 
 export interface CustomizableProductOption {
@@ -291,6 +302,7 @@ export interface CustomizableProductOption {
   model3dUrl: string;
   placements: CustomizationPlacementZone[];
   imageRotation: number;
+  imageScale: number;
   inStock?: boolean;
   minimumQuantity?: number;
   maximumQuantity?: number;
@@ -502,6 +514,7 @@ function transformAdminProduct(
           description?: unknown;
           svgX?: unknown;
           svgY?: unknown;
+          rotation?: unknown;
         }>)
           .filter(
             (entry) =>
@@ -511,14 +524,18 @@ function transformAdminProduct(
               Number.isFinite(Number(entry.svgX)) &&
               Number.isFinite(Number(entry.svgY)),
           )
-          .map((entry) => ({
-            id: String(entry.id),
-            label: String(entry.label),
-            description:
-              typeof entry.description === "string" ? entry.description : undefined,
-            svgX: Number(entry.svgX),
-            svgY: Number(entry.svgY),
-          }))
+          .map((entry) => {
+            const rotation = Number.isFinite(Number(entry.rotation)) ? Number(entry.rotation) : 0;
+            return {
+              id: String(entry.id),
+              label: String(entry.label),
+              description:
+                typeof entry.description === "string" ? entry.description : undefined,
+              svgX: Number(entry.svgX),
+              svgY: Number(entry.svgY),
+              rotation,
+            };
+          })
       : [],
     customizationImageRotation: ((): number => {
       const raw = Number(backendProduct.customization_image_rotation);
@@ -1331,6 +1348,7 @@ export const apiService = {
                     typeof zone.description === "string" ? zone.description : undefined,
                   svgX: Number(zone.svgX),
                   svgY: Number(zone.svgY),
+                  rotation: Number.isFinite(Number((zone as { rotation?: unknown }).rotation)) ? Number((zone as { rotation?: unknown }).rotation) : 0,
                 }))
             : [],
           imageRotation: ((): number => {
@@ -1338,6 +1356,13 @@ export const apiService = {
             if (!Number.isFinite(raw)) return 0;
             const normalized = ((raw % 360) + 360) % 360;
             return [0, 90, 180, 270].includes(normalized) ? normalized : 0;
+          })(),
+          imageScale: ((): number => {
+            const raw = Number(item.customization_image_scale);
+            if (!Number.isFinite(raw)) return 1;
+            if (raw < 0.5) return 0.5;
+            if (raw > 2) return 2;
+            return raw;
           })(),
           inStock: item.in_stock,
           minimumQuantity: item.minimum_quantity,

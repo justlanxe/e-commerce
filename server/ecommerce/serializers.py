@@ -333,15 +333,16 @@ class ProductListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Product
-        fields = ['id', 'name', 'slug', 'description', 'price', 'category_id', 'category_name', 
+        fields = ['id', 'name', 'slug', 'description', 'price', 'category_id', 'category_name',
                   'category_slug', 'image_url', 'images', 'in_stock', 'variant_attributes',
-                  'available_attribute_values', 'variants', 'rating', 'review_count', 
+                  'available_attribute_values', 'variants', 'rating', 'review_count',
                   'is_active', 'is_personalized', 'minimum_quantity', 'maximum_quantity', 'variant_count',
                   'allow_preorder', 'preorder_message',
                   'total_stock', 'total_sold', 'is_customizable', 'customization_product_type',
                   'customization_display_name', 'customization_preview_image_url',
                   'customization_supports_3d', 'customization_3d_model_url',
                   'customization_placements', 'customization_image_rotation',
+                  'customization_image_scale',
                   'created_at', 'updated_at']
         read_only_fields = ['id', 'slug', 'in_stock', 'variant_attributes',
                            'available_attribute_values', 'images', 'variants', 'variant_count',
@@ -380,14 +381,14 @@ class ProductCreateSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Product
-        fields = ['id', 'name', 'slug', 'description', 'base_price', 'category_id', 
+        fields = ['id', 'name', 'slug', 'description', 'base_price', 'category_id',
                   'category_slug', 'image_url', 'image_urls', 'rating', 'review_count', 'is_personalized',
                   'minimum_quantity', 'maximum_quantity', 'allow_preorder', 'preorder_message',
                   'is_active', 'variant_attributes',
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
                   'customization_3d_model_url', 'customization_placements',
-                  'customization_image_rotation', 'initial_inventory']
+                  'customization_image_rotation', 'customization_image_scale', 'initial_inventory']
         read_only_fields = ['id', 'slug']
     
     def validate_category_id(self, value):
@@ -688,18 +689,18 @@ class ProductDetailSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Product
-        fields = ['id', 'name', 'slug', 'description', 'price', 'category_id', 'category_name', 
+        fields = ['id', 'name', 'slug', 'description', 'price', 'category_id', 'category_name',
                   'category_slug', 'image_url', 'images', 'in_stock', 'variant_attributes',
-                  'available_attribute_values', 'rating', 
-                  'review_count', 'is_personalized', 'minimum_quantity', 'maximum_quantity', 'variants', 
+                  'available_attribute_values', 'rating',
+                  'review_count', 'is_personalized', 'minimum_quantity', 'maximum_quantity', 'variants',
                   'allow_preorder', 'preorder_message',
                   'total_stock', 'total_sold', 'created_at', 'updated_at',
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
                   'customization_3d_model_url', 'customization_placements',
-                  'customization_image_rotation']
+                  'customization_image_rotation', 'customization_image_scale']
         read_only_fields = ['id', 'slug', 'in_stock', 'variant_attributes',
-                           'available_attribute_values', 
+                           'available_attribute_values',
                            'total_stock', 'total_sold', 'created_at', 'updated_at',
                            'category_id', 'category_name', 'category_slug']
 

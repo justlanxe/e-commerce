@@ -106,6 +106,7 @@ interface EditorProductOption {
   supports3d: boolean;
   placements: PositionConfig[];
   imageRotation: number;
+  imageScale: number;
   inStock?: boolean;
   minimumQuantity?: number;
   maximumQuantity?: number;
@@ -118,6 +119,7 @@ interface PositionConfig {
   description: string;
   svgX: number;
   svgY: number;
+  rotation?: number;
 }
 
 interface PremadeTextLayer {
@@ -1913,8 +1915,17 @@ const generateDesignPreviewDataUrl = async (
     const stackOffset = layer.textPosition ? 0 : stackOffsets.get(layer.id) ?? 0;
     const x = layer.textPosition?.x ?? anchor.svgX;
     const y = layer.textPosition?.y ?? baseY + stackOffset;
+    const rotation = anchor.rotation ?? 0;
 
     ctx.save();
+    
+    // Apply rotation transform if rotation is set
+    if (rotation !== 0) {
+      ctx.translate(x, y);
+      ctx.rotate((rotation * Math.PI) / 180);
+      ctx.translate(-x, -y);
+    }
+    
     ctx.font = `${layer.fontStyle} ${layer.fontWeight} ${Math.max(10, Math.min(120, layer.fontSize))}px ${getFontStack(layer.font)}`;
     ctx.textBaseline = "middle";
     ctx.textAlign =
@@ -1957,6 +1968,7 @@ const PRODUCT_SHAPES: Record<WoodProductType, ProductShapeConfig> = {
         description: "Bottom-left area",
         svgX: 250,
         svgY: 480,
+        rotation: 0,
       },
       {
         id: "lower-right",
@@ -1964,6 +1976,7 @@ const PRODUCT_SHAPES: Record<WoodProductType, ProductShapeConfig> = {
         description: "Bottom-right area",
         svgX: 550,
         svgY: 480,
+        rotation: 0,
       },
       {
         id: "center",
@@ -1971,6 +1984,7 @@ const PRODUCT_SHAPES: Record<WoodProductType, ProductShapeConfig> = {
         description: "Center of the board",
         svgX: 400,
         svgY: 350,
+        rotation: 0,
       },
     ],
     premadeText: [
@@ -2004,6 +2018,7 @@ const PRODUCT_SHAPES: Record<WoodProductType, ProductShapeConfig> = {
         description: "Center area of the handle",
         svgX: 400,
         svgY: 548,
+        rotation: 0,
       },
     ],
     premadeText: [
@@ -2037,6 +2052,7 @@ const PRODUCT_SHAPES: Record<WoodProductType, ProductShapeConfig> = {
         description: "Center of the lid",
         svgX: 400,
         svgY: 330,
+        rotation: 0,
       },
     ],
     premadeText: [
@@ -2147,6 +2163,7 @@ interface WoodProductPreviewProps {
   ) => void;
   placementsOverride?: PositionConfig[];
   imageRotationDeg?: number;
+  imageScale?: number;
 }
 
 const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
@@ -2204,6 +2221,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
   onElementPresetDrop,
   placementsOverride,
   imageRotationDeg = 0,
+  imageScale = 1,
 }) => {
   const basePositions = useMemo(
     () => {
@@ -2581,11 +2599,16 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
       "lower-left": -8,
       "lower-right": -12,
     };
-    const verticalOffsetByPosition: Partial<Record<DesignPosition, number>> = {
-      center: -44,
-      "lower-left": 28,
-      "lower-right": 28,
-    };
+    // Auto-detect which side of the placement zone has more vertical room
+    // and flip the bubble accordingly so it never gets clipped by either the
+    // top header or the bottom Font Combinations toolbar.
+    // SVG canvas is 660 tall; we treat 33% / 66% as the upper / lower thirds.
+    const SVG_TOP_SAFE_AREA = 14;
+    const SVG_BOTTOM_SAFE_AREA = 14;
+    const SVG_HEIGHT = 660;
+    const zoneY = selectedPosition.svgY;
+    const isZoneInLowerHalf = zoneY > SVG_HEIGHT * 0.5;
+    const isZoneInUpperHalf = zoneY < SVG_HEIGHT * 0.34;
     const connectorGap = connectorGapByPosition[selectedPosition.id] ?? 56;
     const horizontalNudge = horizontalNudgeByPosition[selectedPosition.id] ?? 0;
 
@@ -2598,9 +2621,22 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
       Math.min(800 - bubbleWidth + 170, rawBubbleX),
     );
 
-    const rawBubbleY =
-      selectedPosition.svgY - bubbleHeight / 2 + (verticalOffsetByPosition[selectedPosition.id] ?? 10);
-    const bubbleY = Math.max(14, Math.min(660 - bubbleHeight - 14, rawBubbleY));
+    // Bubble vertical placement strategy:
+    // - Lower-half zone  -> bubble above  (avoids bottom toolbar)
+    // - Upper-half zone  -> bubble below  (avoids top header)
+    // - Mid-canvas zone  -> bubble beside (centered with the zone)
+    let rawBubbleY: number;
+    if (isZoneInLowerHalf) {
+      rawBubbleY = zoneY - bubbleHeight - 60;
+    } else if (isZoneInUpperHalf) {
+      rawBubbleY = zoneY + 60;
+    } else {
+      rawBubbleY = zoneY - bubbleHeight / 2;
+    }
+    const bubbleY = Math.max(
+      SVG_TOP_SAFE_AREA,
+      Math.min(SVG_HEIGHT - bubbleHeight - SVG_BOTTOM_SAFE_AREA, rawBubbleY),
+    );
 
     const lineStartX = selectedPosition.svgX + (side === "right" ? 16 : -16);
     const lineStartY = selectedPosition.svgY + 10;
@@ -2669,8 +2705,8 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
 
     const normalizedAdminRotation = ((imageRotationDeg % 360) + 360) % 360;
     const finalNode =
-      normalizedAdminRotation !== 0 ? (
-        <g transform={`rotate(${normalizedAdminRotation} 400 330)`}>
+      normalizedAdminRotation !== 0 || imageScale !== 1 ? (
+        <g transform={`translate(400 330) scale(${imageScale}) rotate(${normalizedAdminRotation}) translate(-400 -330)`}>
           {baseRotatedNode}
         </g>
       ) : (
@@ -3381,7 +3417,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
               )}
 
               {layer.text && (
-                <g>
+                <g transform={`rotate(${layerPos.rotation ?? 0}, ${textX}, ${textY})`}>
                   {hasCurve ? (
                     <>
                       <defs>
@@ -4338,8 +4374,10 @@ const Editor: React.FC = () => {
         description: zone.description ?? "",
         svgX: zone.svgX,
         svgY: zone.svgY,
+        rotation: zone.rotation ?? 0,
       })),
       imageRotation: item.imageRotation,
+      imageScale: item.imageScale,
       inStock: item.inStock,
       minimumQuantity: item.minimumQuantity,
       maximumQuantity: item.maximumQuantity,
@@ -8943,6 +8981,7 @@ const Editor: React.FC = () => {
                     productImageUrl={activeEditorProduct?.previewImageUrl}
                     placementsOverride={activeEditorProduct?.placements}
                     imageRotationDeg={activeEditorProduct?.imageRotation ?? 0}
+                    imageScale={activeEditorProduct?.imageScale ?? 1}
                     knifeOrientation={activeTab.knifeOrientation}
                     layers={visibleLayers}
                     activeLayerIndex={activeVisibleLayerIndex}
@@ -11583,6 +11622,7 @@ const Editor: React.FC = () => {
                     productImageUrl={activeEditorProduct?.previewImageUrl}
                     placementsOverride={activeEditorProduct?.placements}
                     imageRotationDeg={activeEditorProduct?.imageRotation ?? 0}
+                    imageScale={activeEditorProduct?.imageScale ?? 1}
                     knifeOrientation={activeTab.knifeOrientation}
                     layers={visibleLayers}
                     activeLayerIndex={activeVisibleLayerIndex}
