@@ -182,6 +182,13 @@ class Product(models.Model):
             "Allowed values: 0, 90, 180, 270."
         ),
     )
+    customization_image_scale = models.FloatField(
+        default=1.0,
+        help_text=(
+            "Scale factor applied to the product preview image in the editor. "
+            "Allowed values: 0.5 to 2.0."
+        ),
+    )
     
     # Variant attribute definitions (dynamic, admin-defined)
     variant_attributes = models.JSONField(

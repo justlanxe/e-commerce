@@ -17,6 +17,11 @@ class Migration(migrations.Migration):
         ),
         migrations.AddField(
             model_name='product',
+            name='customization_image_scale',
+            field=models.FloatField(default=1.0, help_text='Scale factor applied to the product preview image in the editor. Allowed values: 0.5 to 2.0.'),
+        ),
+        migrations.AddField(
+            model_name='product',
             name='customization_placements',
             field=models.JSONField(blank=True, default=list, help_text='Admin-defined placement zones used by the customer-facing editor. Each entry is {id, label, description?, svgX, svgY}. When empty, the editor falls back to built-in defaults for the product type.'),
         ),

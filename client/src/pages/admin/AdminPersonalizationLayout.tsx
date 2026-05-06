@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
+import { 
   ArrowLeft,
+  ChevronDown,
+  Heart,
   Loader2,
+  Moon,
   Plus,
   RotateCw,
   Save,
   Search,
+  ShoppingBag,
   Trash2,
   Undo2,
-  X,
 } from "lucide-react";
 import api, {
   apiService,
@@ -16,6 +19,7 @@ import api, {
   type CustomizationPlacementZone,
 } from "../../services/api";
 import { useToast } from "../../context/ToastContext";
+import boatLogo from "../../assets/KST LOGO.png";
 
 type ProductType = "chopping-board" | "knife-handle" | "mug-lid";
 
@@ -30,6 +34,7 @@ const DEFAULT_PLACEMENTS: Record<ProductType, CustomizationPlacementZone[]> = {
       description: "Bottom-left area",
       svgX: 250,
       svgY: 480,
+      rotation: 0,
     },
     {
       id: "lower-right",
@@ -37,6 +42,7 @@ const DEFAULT_PLACEMENTS: Record<ProductType, CustomizationPlacementZone[]> = {
       description: "Bottom-right area",
       svgX: 550,
       svgY: 480,
+      rotation: 0,
     },
     {
       id: "center",
@@ -44,6 +50,7 @@ const DEFAULT_PLACEMENTS: Record<ProductType, CustomizationPlacementZone[]> = {
       description: "Center of the board",
       svgX: 400,
       svgY: 350,
+      rotation: 0,
     },
   ],
   "knife-handle": [
@@ -53,6 +60,7 @@ const DEFAULT_PLACEMENTS: Record<ProductType, CustomizationPlacementZone[]> = {
       description: "Center area of the handle",
       svgX: 400,
       svgY: 548,
+      rotation: 0,
     },
   ],
   "mug-lid": [
@@ -62,11 +70,13 @@ const DEFAULT_PLACEMENTS: Record<ProductType, CustomizationPlacementZone[]> = {
       description: "Center of the lid",
       svgX: 400,
       svgY: 330,
+      rotation: 0,
     },
   ],
 };
 
 const ROTATION_OPTIONS = [0, 90, 180, 270] as const;
+
 
 // Must match the imgLayout used by WoodProductPreview in Editor.tsx so that
 // svgX/svgY coordinates captured here land on the same visual spot in the
@@ -95,7 +105,8 @@ const arePlacementsEqual = (
       x.id !== y.id ||
       x.label !== y.label ||
       Math.round(x.svgX) !== Math.round(y.svgX) ||
-      Math.round(x.svgY) !== Math.round(y.svgY)
+      Math.round(x.svgY) !== Math.round(y.svgY) ||
+      (x.rotation ?? 0) !== (y.rotation ?? 0)
     ) {
       return false;
     }
@@ -113,11 +124,11 @@ const AdminPersonalizationLayout: React.FC = () => {
     CustomizationPlacementZone[]
   >([]);
   const [draftRotation, setDraftRotation] = useState<number>(0);
+  const [draftScale, setDraftScale] = useState<number>(1);
   const [draggingZoneId, setDraggingZoneId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [renamingZoneId, setRenamingZoneId] = useState<string | null>(null);
-  const [renameLabel, setRenameLabel] = useState("");
-  const [renameDescription, setRenameDescription] = useState("");
+  const [editingZoneId, setEditingZoneId] = useState<string | null>(null);
+  const [editingLabel, setEditingLabel] = useState("");
 
   const svgRef = useRef<SVGSVGElement | null>(null);
 
@@ -159,10 +170,12 @@ const AdminPersonalizationLayout: React.FC = () => {
     if (!activeProduct) {
       setDraftPlacements([]);
       setDraftRotation(0);
+      setDraftScale(1);
       return;
     }
     setDraftPlacements(effectiveSavedPlacements.map((zone) => ({ ...zone })));
     setDraftRotation(activeProduct.imageRotation || 0);
+    setDraftScale(activeProduct.imageScale || 1);
   }, [activeProduct, effectiveSavedPlacements]);
 
   const filteredProducts = useMemo(() => {
@@ -178,10 +191,12 @@ const AdminPersonalizationLayout: React.FC = () => {
   const isDirty = useMemo(() => {
     if (!activeProduct) return false;
     if ((activeProduct.imageRotation || 0) !== draftRotation) return true;
+    if ((activeProduct.imageScale || 1) !== draftScale) return true;
     return !arePlacementsEqual(effectiveSavedPlacements, draftPlacements);
   }, [
     activeProduct,
     draftRotation,
+    draftScale,
     effectiveSavedPlacements,
     draftPlacements,
   ]);
@@ -233,12 +248,14 @@ const AdminPersonalizationLayout: React.FC = () => {
     if (!activeProduct) return;
     setDraftPlacements(baseDefaults.map((zone) => ({ ...zone })));
     setDraftRotation(0);
+    setDraftScale(1);
   }, [activeProduct, baseDefaults]);
 
   const handleRevert = useCallback(() => {
     if (!activeProduct) return;
     setDraftPlacements(effectiveSavedPlacements.map((zone) => ({ ...zone })));
     setDraftRotation(activeProduct.imageRotation || 0);
+    setDraftScale(activeProduct.imageScale || 1);
   }, [activeProduct, effectiveSavedPlacements]);
 
   const handleAddPlacement = useCallback(() => {
@@ -249,6 +266,7 @@ const AdminPersonalizationLayout: React.FC = () => {
       description: "Custom placement zone",
       svgX: SVG_VIEWBOX_WIDTH / 2,
       svgY: SVG_VIEWBOX_HEIGHT / 2,
+      rotation: 0,
     };
     setDraftPlacements((prev) => [...prev, newZone]);
   }, [draftPlacements.length]);
@@ -264,32 +282,38 @@ const AdminPersonalizationLayout: React.FC = () => {
     (zoneId: string) => {
       const zone = draftPlacements.find((z) => z.id === zoneId);
       if (!zone) return;
-      setRenamingZoneId(zoneId);
-      setRenameLabel(zone.label);
-      setRenameDescription(zone.description || "");
+      setEditingZoneId(zoneId);
+      setEditingLabel(zone.label);
     },
     [draftPlacements],
   );
 
-  const handleSaveRename = useCallback(() => {
-    if (!renamingZoneId || !renameLabel.trim()) return;
+  const handleSaveInlineEdit = useCallback(() => {
+    if (!editingZoneId || !editingLabel.trim()) return;
     setDraftPlacements((prev) =>
       prev.map((z) =>
-        z.id === renamingZoneId
-          ? { ...z, label: renameLabel.trim(), description: renameDescription.trim() || undefined }
-          : z,
+        z.id === editingZoneId ? { ...z, label: editingLabel.trim() } : z,
       ),
     );
-    setRenamingZoneId(null);
-    setRenameLabel("");
-    setRenameDescription("");
-  }, [renamingZoneId, renameLabel, renameDescription]);
+    setEditingZoneId(null);
+    setEditingLabel("");
+  }, [editingZoneId, editingLabel]);
 
-  const handleCancelRename = useCallback(() => {
-    setRenamingZoneId(null);
-    setRenameLabel("");
-    setRenameDescription("");
+  const handleCancelInlineEdit = useCallback(() => {
+    setEditingZoneId(null);
+    setEditingLabel("");
   }, []);
+
+  const handleZoneRotationChange = useCallback(
+    (zoneId: string, rotation: number) => {
+      setDraftPlacements((prev) =>
+        prev.map((zone) =>
+          zone.id === zoneId ? { ...zone, rotation } : zone,
+        ),
+      );
+    },
+    [],
+  );
 
   const handleSave = useCallback(async () => {
     if (!activeProduct || !isDirty || isSaving) return;
@@ -302,8 +326,10 @@ const AdminPersonalizationLayout: React.FC = () => {
           description: zone.description ?? "",
           svgX: Math.round(zone.svgX),
           svgY: Math.round(zone.svgY),
+          rotation: zone.rotation ?? 0,
         })),
         customization_image_rotation: draftRotation,
+        customization_image_scale: draftScale,
       };
       await api.patch(`/products/${activeProduct.id}/`, payload);
       addToast("Personalization layout saved.", "success");
@@ -319,6 +345,7 @@ const AdminPersonalizationLayout: React.FC = () => {
     addToast,
     draftPlacements,
     draftRotation,
+    draftScale,
     fetchProducts,
     isDirty,
     isSaving,
@@ -409,15 +436,71 @@ const AdminPersonalizationLayout: React.FC = () => {
                 })}
               </div>
             </div>
+
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
+                Scale
+              </span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="range"
+                  min="0.5"
+                  max="2"
+                  step="0.05"
+                  value={draftScale}
+                  onChange={(e) => setDraftScale(Number(e.target.value))}
+                  className="w-32 h-1.5 bg-muted rounded-lg appearance-none cursor-pointer accent-primary"
+                />
+                <span className="text-xs font-medium text-foreground w-12">
+                  {draftScale.toFixed(2)}x
+                </span>
+              </div>
+            </div>
           </div>
 
           <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
-            <div className="rounded-xl border border-border bg-zinc-50 p-3 dark:bg-zinc-900/40">
+            <div
+              aria-label="Design Your Own page mockup — realtime preview of customer layout"
+              className="relative flex flex-col overflow-hidden rounded-xl bg-background"
+            >
+              {/* Faux header — stacked above the canvas, like the real
+                  customer Design Your Own page. */}
+              <div className="flex h-14 shrink-0 items-center gap-4 border-b border-border bg-card px-4">
+                <div className="flex items-center gap-2">
+                  <img src={boatLogo} alt="KST" className="h-7 w-7 shrink-0" />
+                  <span className="hidden text-sm font-bold tracking-tight text-foreground md:inline">
+                    KST Merchandising
+                  </span>
+                </div>
+                <nav className="hidden items-center gap-3 text-xs font-medium text-muted-foreground md:flex">
+                  <span className="flex items-center gap-0.5">
+                    Products <ChevronDown className="h-3 w-3" />
+                  </span>
+                  <span>Design Your Own</span>
+                </nav>
+                <div className="ml-auto flex flex-1 items-center justify-end gap-2">
+                  <div className="hidden h-7 max-w-[180px] flex-1 items-center gap-1.5 rounded-full border border-border bg-muted/40 px-3 text-[11px] text-muted-foreground sm:flex">
+                    <Search className="h-3 w-3" />
+                    <span className="truncate">Search products...</span>
+                  </div>
+                  <Moon className="h-4 w-4 text-muted-foreground" />
+                  <ShoppingBag className="h-4 w-4 text-muted-foreground" />
+                  <Heart className="h-4 w-4 text-muted-foreground" />
+                  <div className="h-6 w-6 rounded-full bg-zinc-300 dark:bg-zinc-700" />
+                </div>
+              </div>
+
+              {/* Gray canvas — matches customer Design Your Own background.
+                  Uses an aspect ratio close to the real customer's visible
+                  canvas area (between header & Font Combinations strip), so
+                  the product image clips at top/bottom at scale 1.00x just
+                  like the real page. */}
+              <div className="relative aspect-[16/9] overflow-hidden bg-zinc-200 dark:bg-zinc-900/35">
               <svg
                 ref={svgRef}
                 viewBox={`0 0 ${SVG_VIEWBOX_WIDTH} ${SVG_VIEWBOX_HEIGHT}`}
                 preserveAspectRatio="xMidYMid meet"
-                className="block w-full max-h-[60vh] touch-none select-none"
+                className="absolute left-1/2 top-1/2 block w-[min(656px,90%)] -translate-x-1/2 -translate-y-1/2 touch-none select-none"
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
                 onPointerLeave={handlePointerUp}
@@ -433,7 +516,7 @@ const AdminPersonalizationLayout: React.FC = () => {
 
                 {activeProduct.previewImageUrl ? (
                   <g
-                    transform={`rotate(${draftRotation} 400 330)`}
+                    transform={`translate(400 330) scale(${draftScale}) rotate(${draftRotation}) translate(-400 -330)`}
                   >
                     <image
                       href={activeProduct.previewImageUrl}
@@ -469,10 +552,11 @@ const AdminPersonalizationLayout: React.FC = () => {
 
                 {draftPlacements.map((zone) => {
                   const isDragging = zone.id === draggingZoneId;
+                  const rotation = zone.rotation ?? 0;
                   return (
                     <g
                       key={zone.id}
-                      transform={`translate(${zone.svgX} ${zone.svgY})`}
+                      transform={`translate(${zone.svgX} ${zone.svgY}) rotate(${rotation})`}
                       style={{ cursor: isDragging ? "grabbing" : "grab" }}
                       onPointerDown={handlePointerDown(zone.id)}
                     >
@@ -500,17 +584,54 @@ const AdminPersonalizationLayout: React.FC = () => {
                       >
                         {zone.label}
                       </text>
-                      <circle
-                        cx={0}
-                        cy={0}
-                        r={6}
-                        fill="#0f172a"
-                        style={{ pointerEvents: "none" }}
-                      />
                     </g>
                   );
                 })}
               </svg>
+              </div>
+
+              {/* Faux bottom toolbar — stacked below the canvas. */}
+              <div className="border-t border-border bg-card/95 px-4 pt-3 pb-4">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <div className="flex h-7 max-w-[140px] flex-1 items-center gap-1.5 rounded-md border border-border bg-background px-2 text-[11px] text-muted-foreground">
+                    <Search className="h-3 w-3" />
+                    <span>Search Fonts</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-border text-[10px] text-muted-foreground">
+                      ‹
+                    </span>
+                    <p className="text-xs font-bold text-foreground">
+                      Font Combinations
+                    </p>
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-border text-[10px] text-muted-foreground">
+                      ›
+                    </span>
+                  </div>
+                  <div className="w-[140px]" aria-hidden />
+                </div>
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
+                  {[
+                    { title: "GOLDEN HOUR", subtitle: "CRAFTED KITCHEN" },
+                    { title: "KITCHEN STUDIO", subtitle: "BATCH 01" },
+                    { title: "THE CRAFT HOUSE", subtitle: "WOOD & STEEL EDIT" },
+                    { title: "COASTAL CLUB", subtitle: "EST. 2026" },
+                    { title: "AUBURN & OAK", subtitle: "KITCHEN COLLECTION" },
+                  ].map((combo) => (
+                    <div
+                      key={combo.title}
+                      className="rounded-md border border-border bg-background px-2 py-2"
+                    >
+                      <p className="text-[10px] font-extrabold leading-tight text-foreground">
+                        {combo.title}
+                      </p>
+                      <p className="mt-0.5 text-[8px] uppercase tracking-wide text-muted-foreground">
+                        {combo.subtitle}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="space-y-3 rounded-xl border border-border bg-background p-4">
@@ -532,41 +653,93 @@ const AdminPersonalizationLayout: React.FC = () => {
                   No placement zones defined for this product type.
                 </p>
               ) : (
-                <ul className="space-y-2">
+                <ul className="max-h-[400px] space-y-2 overflow-y-auto pr-1">
                   {draftPlacements.map((zone) => (
                     <li
                       key={zone.id}
                       className="flex items-start justify-between rounded-lg border border-border bg-muted/30 p-3"
                     >
                       <div className="flex-1">
-                        <p className="text-sm font-semibold text-foreground">
-                          {zone.label}
-                        </p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          {zone.description ?? zone.id}
-                        </p>
-                        <p className="mt-2 font-mono text-[11px] text-muted-foreground">
-                          x: {Math.round(zone.svgX)} · y: {Math.round(zone.svgY)}
-                        </p>
+                        {editingZoneId === zone.id ? (
+                          <div className="flex flex-col gap-2">
+                            <input
+                              type="text"
+                              value={editingLabel}
+                              onChange={(e) => setEditingLabel(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") handleSaveInlineEdit();
+                                if (e.key === "Escape") handleCancelInlineEdit();
+                              }}
+                              className="w-full rounded-md border border-input bg-background px-2 py-1 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+                              autoFocus
+                            />
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={handleSaveInlineEdit}
+                                className="flex-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleCancelInlineEdit}
+                                className="flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <p className="text-sm font-semibold text-foreground">
+                              {zone.label}
+                            </p>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              {zone.description ?? zone.id}
+                            </p>
+                            <p className="mt-2 font-mono text-[11px] text-muted-foreground">
+                              x: {Math.round(zone.svgX)} · y: {Math.round(zone.svgY)}
+                            </p>
+                            <div className="mt-2">
+                              <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                                Rotation: {Math.round(zone.rotation ?? 0)}°
+                              </label>
+                              <input
+                                type="range"
+                                min="0"
+                                max="360"
+                                step="1"
+                                value={zone.rotation ?? 0}
+                                onChange={(e) =>
+                                  handleZoneRotationChange(zone.id, Number(e.target.value))
+                                }
+                                className="w-full h-1.5 bg-muted rounded-lg appearance-none cursor-pointer accent-primary"
+                              />
+                            </div>
+                          </>
+                        )}
                       </div>
-                      <div className="flex gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleRenamePlacement(zone.id)}
-                          className="mt-1 inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-                          title="Rename zone"
-                        >
-                          Rename
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeletePlacement(zone.id)}
-                          className="mt-1 inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10"
-                          title="Delete zone"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      </div>
+                      {editingZoneId !== zone.id && (
+                        <div className="flex gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleRenamePlacement(zone.id)}
+                            className="mt-1 inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                            title="Rename zone"
+                          >
+                            Rename
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePlacement(zone.id)}
+                            className="mt-1 inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10"
+                            title="Delete zone"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -578,6 +751,7 @@ const AdminPersonalizationLayout: React.FC = () => {
             </div>
           </div>
         </div>
+
       </div>
     );
   }
@@ -680,88 +854,6 @@ const AdminPersonalizationLayout: React.FC = () => {
         )}
       </div>
 
-      {/* Rename Modal */}
-      {renamingZoneId && (
-        <div
-          className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-          onClick={handleCancelRename}
-        >
-          <div
-            className="w-full max-w-2xl rounded-2xl border border-border bg-card shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div className="flex items-start justify-between border-b border-border bg-gradient-to-r from-primary/5 to-transparent p-6">
-              <div className="space-y-1">
-                <h2 className="text-2xl font-bold text-foreground">
-                  Rename Placement Zone
-                </h2>
-                <p className="text-sm text-muted-foreground leading-relaxed">
-                  Update the label and description for this placement zone
-                </p>
-              </div>
-              <button
-                onClick={handleCancelRename}
-                className="rounded-xl p-3 text-muted-foreground transition-all duration-200 hover:scale-105 hover:bg-muted/80 hover:text-foreground"
-                title="Close modal"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {/* Modal Form */}
-            <div className="space-y-6 p-6">
-              <div className="space-y-4">
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">
-                    Label *
-                  </label>
-                  <input
-                    type="text"
-                    value={renameLabel}
-                    onChange={(e) => setRenameLabel(e.target.value)}
-                    placeholder="e.g., Lower Left, Center"
-                    className="w-full rounded-xl border border-input bg-background px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
-                    autoFocus
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">
-                    Description (optional)
-                  </label>
-                  <textarea
-                    value={renameDescription}
-                    onChange={(e) => setRenameDescription(e.target.value)}
-                    placeholder="Brief description of this placement zone"
-                    rows={3}
-                    className="w-full rounded-xl border border-input bg-background px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 resize-none"
-                  />
-                </div>
-              </div>
-
-              {/* Modal Actions */}
-              <div className="flex justify-end gap-3 border-t border-border pt-6">
-                <button
-                  type="button"
-                  onClick={handleCancelRename}
-                  className="rounded-xl border border-border bg-background px-6 py-2.5 text-sm font-medium text-foreground transition-all duration-200 hover:bg-muted"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveRename}
-                  disabled={!renameLabel.trim()}
-                  className="rounded-xl bg-primary px-6 py-2.5 text-sm font-semibold text-primary-foreground transition-all duration-200 hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Save Changes
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
