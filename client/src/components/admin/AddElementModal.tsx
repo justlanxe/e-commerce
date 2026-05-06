@@ -12,8 +12,6 @@ interface AddElementModalProps {
 }
 
 const ELEMENT_CATEGORY_OPTIONS: Array<{ value: DesignElementCategory; label: string }> = [
-  { value: "icons", label: "Icons" },
-  { value: "badges", label: "Geo Badges" },
   { value: "graphics", label: "Graphics" },
 ];
 
@@ -31,7 +29,7 @@ export function AddElementModal({
   const { user } = useAuth();
 
   const [name, setName] = useState("");
-  const [category, setCategory] = useState<DesignElementCategory>("icons");
+  const [category, setCategory] = useState<DesignElementCategory>("graphics");
   const [iconifyIcon, setIconifyIcon] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
@@ -46,7 +44,7 @@ export function AddElementModal({
   useEffect(() => {
     if (!isOpen) {
       setName("");
-      setCategory("icons");
+      setCategory("graphics");
       setIconifyIcon("");
       setIsSaving(false);
     }

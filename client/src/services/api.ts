@@ -910,9 +910,33 @@ export interface ReviewUpdateInput {
   image_urls?: string[];
 }
 
-export type DesignTemplateKind = "kst-design" | "kst-pre-design";
+export type DesignTemplateKind = "kst-design" | "kst-pre-design" | "kst-ready-made";
 
-export type DesignElementCategory = "icons" | "badges" | "graphics";
+export type DesignElementCategory = "graphics";
+
+export interface ReadyMadeEditableField {
+  id: string;
+  label: string;
+  placeholder: string;
+  font_family: string;
+  font_size: number;
+  font_weight: string;
+  font_style: string;
+  color: string;
+  x_percent: number;
+  y_percent: number;
+  text_anchor: "start" | "middle" | "end";
+  letter_spacing: number;
+  max_chars: number;
+  required: boolean;
+}
+
+export interface ReadyMadeDesignPayload {
+  background_url: string;
+  width: number;
+  height: number;
+  editable_fields: ReadyMadeEditableField[];
+}
 
 export interface DesignTemplateResponse {
   id: number;
@@ -960,6 +984,27 @@ export interface DesignElementCreateInput {
   name: string;
   category: DesignElementCategory;
   iconify_icon: string;
+  is_active?: boolean;
+}
+
+export type SystemFontCategory = "script" | "serif" | "sans" | "handwritten" | "display";
+
+export interface SystemFontResponse {
+  id: number;
+  name: string;
+  font_data?: string;
+  category: SystemFontCategory;
+  is_active: boolean;
+  uploaded_by?: number | null;
+  uploaded_by_username?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SystemFontCreateInput {
+  name: string;
+  font_data: string;
+  category: SystemFontCategory;
   is_active?: boolean;
 }
 
@@ -2757,6 +2802,50 @@ export const apiService = {
 
     delete: async (id: number | string): Promise<void> => {
       await api.delete(`/design-elements/${id}/`);
+    },
+  },
+
+  // System fonts API (admin font management + editor loading)
+  systemFonts: {
+    list: async (params?: {
+      category?: SystemFontCategory;
+      include_inactive?: 0 | 1;
+      include_data?: 0 | 1;
+    }): Promise<SystemFontResponse[]> => {
+      const response = await api.get("/system-fonts/", { params });
+      const data = response.data;
+      return Array.isArray(data) ? data : [];
+    },
+
+    get: async (id: number | string): Promise<SystemFontResponse> => {
+      const response = await api.get(`/system-fonts/${id}/`);
+      return response.data;
+    },
+
+    getFontData: async (id: number | string): Promise<{ id: number; name: string; font_data: string }> => {
+      const response = await api.get(`/system-fonts/${id}/font-data/`);
+      return response.data;
+    },
+
+    create: async (
+      payload: SystemFontCreateInput,
+    ): Promise<SystemFontResponse> => {
+      const response = await api.post("/system-fonts/", payload, {
+        timeout: 120000,
+      });
+      return response.data;
+    },
+
+    update: async (
+      id: number | string,
+      payload: Partial<SystemFontCreateInput>,
+    ): Promise<SystemFontResponse> => {
+      const response = await api.patch(`/system-fonts/${id}/`, payload);
+      return response.data;
+    },
+
+    delete: async (id: number | string): Promise<void> => {
+      await api.delete(`/system-fonts/${id}/`);
     },
   },
 };

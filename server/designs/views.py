@@ -4,7 +4,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
 from rest_framework.pagination import PageNumberPagination
 from django.shortcuts import get_object_or_404
-from .models import SavedDesign, DesignTemplate, DesignElement
+from .models import SavedDesign, DesignTemplate, DesignElement, SystemFont
 from .serializers import (
 	SavedDesignSerializer,
 	SavedDesignListSerializer,
@@ -14,6 +14,9 @@ from .serializers import (
 	DesignTemplateCreateUpdateSerializer,
 	DesignElementSerializer,
 	DesignElementCreateUpdateSerializer,
+	SystemFontSerializer,
+	SystemFontListSerializer,
+	SystemFontCreateSerializer,
 )
 
 
@@ -309,4 +312,82 @@ class DesignElementViewSet(viewsets.ViewSet):
 	def destroy(self, request, pk=None):
 		element = get_object_or_404(DesignElement.objects.all(), pk=pk)
 		element.delete()
+		return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class SystemFontViewSet(viewsets.ViewSet):
+	"""
+	ViewSet for system-wide font management.
+	GET list is public (editor needs fonts). Create/update/delete are admin-only.
+	"""
+
+	def get_permissions(self):
+		if self.action in ['list', 'retrieve', 'font_data']:
+			return [AllowAny()]
+		return [IsAuthenticated(), IsAdminUser()]
+
+	def get_queryset(self):
+		queryset = SystemFont.objects.all().order_by('name')
+
+		include_inactive = self.request.query_params.get('include_inactive') == '1'
+		if not include_inactive or not self.request.user.is_authenticated or not self.request.user.is_staff:
+			queryset = queryset.filter(is_active=True)
+
+		category = (self.request.query_params.get('category') or '').strip()
+		if category:
+			queryset = queryset.filter(category=category)
+
+		return queryset
+
+	def list(self, request):
+		"""List all system fonts (metadata only, no font_data for performance)."""
+		queryset = self.get_queryset()
+
+		include_data = request.query_params.get('include_data') == '1'
+		if include_data:
+			serializer = SystemFontSerializer(queryset, many=True)
+		else:
+			serializer = SystemFontListSerializer(queryset, many=True)
+		return Response(serializer.data)
+
+	def retrieve(self, request, pk=None):
+		"""Retrieve a single font with full data."""
+		font = get_object_or_404(self.get_queryset(), pk=pk)
+		serializer = SystemFontSerializer(font)
+		return Response(serializer.data)
+
+	@action(detail=True, methods=['get'], url_path='font-data')
+	def font_data(self, request, pk=None):
+		"""Return just the font_data for a single font (for lazy loading)."""
+		font = get_object_or_404(SystemFont.objects.filter(is_active=True), pk=pk)
+		return Response({'id': font.id, 'name': font.name, 'font_data': font.font_data})
+
+	def create(self, request):
+		serializer = SystemFontCreateSerializer(data=request.data)
+		if serializer.is_valid():
+			font = SystemFont.objects.create(
+				uploaded_by=request.user,
+				**serializer.validated_data,
+			)
+			return Response(
+				SystemFontSerializer(font).data,
+				status=status.HTTP_201_CREATED,
+			)
+		return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+	def partial_update(self, request, pk=None):
+		font = get_object_or_404(SystemFont.objects.all(), pk=pk)
+		serializer = SystemFontCreateSerializer(
+			font,
+			data=request.data,
+			partial=True,
+		)
+		if serializer.is_valid():
+			serializer.save()
+			return Response(SystemFontSerializer(font).data)
+		return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+	def destroy(self, request, pk=None):
+		font = get_object_or_404(SystemFont.objects.all(), pk=pk)
+		font.delete()
 		return Response(status=status.HTTP_204_NO_CONTENT)

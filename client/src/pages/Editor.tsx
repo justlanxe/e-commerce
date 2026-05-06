@@ -55,8 +55,12 @@ import type {
   DesignElementResponse,
   DesignTemplateKind,
   DesignTemplateResponse,
+  ReadyMadeDesignPayload,
+  SystemFontResponse,
 } from "../services/api";
 import ChoppingBoard3DPreview from "../components/ChoppingBoard3DPreview";
+import { renderReadyMadeBlobUrl } from "../utils/readyMadeSvg";
+import type { ReadyMadeFieldValue } from "../utils/readyMadeSvg";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -192,6 +196,9 @@ interface DesignLayer {
   designImagePreview: string | null;
   designImageTransform: ImageTransform | null;
   premadeFont: string;
+  readyMadeTemplateId?: number | null;
+  readyMadePayload?: ReadyMadeDesignPayload | null;
+  readyMadeValues?: ReadyMadeFieldValue[] | null;
 }
 
 interface FontCombination {
@@ -263,6 +270,9 @@ interface EditorDraftLayer {
   designImagePreview: string | null;
   designImageTransform: ImageTransform | null;
   premadeFont: string;
+  readyMadeTemplateId?: number | null;
+  readyMadePayload?: ReadyMadeDesignPayload | null;
+  readyMadeValues?: ReadyMadeFieldValue[] | null;
 }
 
 interface EditorDraftTab {
@@ -348,6 +358,9 @@ const createNewLayer = (position: DesignPosition = "center"): DesignLayer => ({
   designImagePreview: null,
   designImageTransform: null,
   premadeFont: "Inter",
+  readyMadeTemplateId: null,
+  readyMadePayload: null,
+  readyMadeValues: null,
 });
 
 const createNewTab = (
@@ -395,6 +408,9 @@ const hydrateTabsFromPayload = (rawPayload: unknown): DesignTab[] | null => {
         elementPresetId?: string | null;
         premadeFont?: string;
         imageTransform?: ImageTransform | null;
+        readyMadeTemplateId?: number | null;
+        readyMadePayload?: ReadyMadeDesignPayload | null;
+        readyMadeValues?: ReadyMadeFieldValue[] | null;
       }>;
     }>;
   };
@@ -439,6 +455,9 @@ const hydrateTabsFromPayload = (rawPayload: unknown): DesignTab[] | null => {
         designImagePreview: layer.designImage ?? null,
         designImageTransform: layer.imageTransform ?? null,
         premadeFont: layer.premadeFont ?? "Inter",
+        readyMadeTemplateId: layer.readyMadeTemplateId ?? null,
+        readyMadePayload: layer.readyMadePayload ?? null,
+        readyMadeValues: layer.readyMadeValues ?? null,
       })) ?? [createNewLayer()],
   }));
 };
@@ -1253,16 +1272,16 @@ const getDefaultTextYOffset = (
 const FONT_COMBINATION_LINE_GAP = 6;
 
 const POPULAR_FONT_VALUES = [
-  "Inter",
-  "DM Sans",
+  "Allura",
+  "Great Vibes",
+  "Dancing Script",
+  "Pacifico",
+  "Cinzel",
   "Montserrat",
-  "Open Sans",
-  "Poppins",
-  "Roboto",
   "Playfair Display",
-  "Space Grotesk",
-  "Raleway",
-  "Merriweather",
+  "Lobster",
+  "Kaushan Script",
+  "Sacramento",
 ] as const;
 
 const EDITOR_TOOL_ITEMS: Array<{
@@ -1286,16 +1305,11 @@ const CANVAS_BOTTOM_TOOLS: Array<{ id: CanvasBottomTool; label: string }> = [
 ];
 
 const CANVAS_NORMAL_FONT_STYLES: Array<{ label: string; stack: string }> = [
-  { label: "Arial", stack: "Arial, Helvetica, sans-serif" },
-  { label: "Calibri", stack: "Calibri, Candara, Segoe, sans-serif" },
-  { label: "Helvetica", stack: "Helvetica, Arial, sans-serif" },
-  { label: "Verdana", stack: "Verdana, Geneva, sans-serif" },
-  { label: "Tahoma", stack: "Tahoma, Geneva, sans-serif" },
-  { label: "Trebuchet MS", stack: "Trebuchet MS, Tahoma, sans-serif" },
-  { label: "Times New Roman", stack: "Times New Roman, Times, serif" },
-  { label: "Georgia", stack: "Georgia, Times, serif" },
-  { label: "Garamond", stack: "Garamond, Georgia, serif" },
-  { label: "Courier New", stack: "Courier New, Courier, monospace" },
+  // Exact catalog fonts available on Google Fonts
+  { label: "Allura", stack: "'Allura', cursive" },
+  { label: "Gaegu", stack: "'Gaegu', cursive" },
+  { label: "Atma", stack: "'Atma', display" },
+  { label: "Spicy Rice", stack: "'Spicy Rice', display" },
 ];
 
 const SIDEBAR_WIDTH_CLASSES = [
@@ -1323,7 +1337,7 @@ const EDITOR_HISTORY_LABEL_BY_TOOL: Record<EditorTool, string> = {
   uploads: "Image change",
 };
 
-type ElementCategory = "icons" | "badges" | "graphics";
+type ElementCategory = "graphics" | "ready-made";
 
 interface ElementPreset {
   id: string;
@@ -1335,25 +1349,24 @@ interface ElementPreset {
 }
 
 const ELEMENT_CATEGORY_LABELS: Record<ElementCategory, string> = {
-  icons: "Icons",
-  badges: "Geo Badges",
   graphics: "Graphics",
+  "ready-made": "Ready-Made",
 };
 
 const ELEMENT_PRESETS: ElementPreset[] = [
-  { id: "icon-knife", label: "Chef Knife", category: "icons", iconifyIcon: "mdi:knife" },
-  { id: "icon-coffee", label: "Coffee", category: "icons", iconifyIcon: "mdi:coffee" },
-  { id: "icon-leaf", label: "Leaf", category: "icons", iconifyIcon: "mdi:leaf" },
-  { id: "icon-cupcake", label: "Cupcake", category: "icons", iconifyIcon: "mdi:cupcake" },
-  { id: "icon-chef-hat", label: "Chef Hat", category: "icons", iconifyIcon: "mdi:chef-hat" },
-  { id: "icon-fire", label: "Flame", category: "icons", iconifyIcon: "mdi:fire" },
-  { id: "icon-cutlery", label: "Cutlery", category: "icons", iconifyIcon: "mdi:silverware-fork-knife" },
-  { id: "badge-hex", label: "Hex Badge", category: "badges", iconifyIcon: "mdi:hexagon-outline", suggestedCurve: 0 },
-  { id: "badge-ribbon", label: "Ribbon Badge", category: "badges", iconifyIcon: "mdi:ribbon-outline", suggestedCurve: 0 },
-  { id: "badge-seal", label: "Seal Badge", category: "badges", iconifyIcon: "mdi:seal-variant", suggestedCurve: 0 },
-  { id: "badge-star-circle", label: "Star Circle", category: "badges", iconifyIcon: "mdi:star-circle-outline", suggestedCurve: 0 },
-  { id: "badge-octagon", label: "Octagon Badge", category: "badges", iconifyIcon: "mdi:octagon-outline", suggestedCurve: 0 },
-  { id: "badge-bookmark", label: "Bookmark Badge", category: "badges", iconifyIcon: "mdi:bookmark-box-outline", suggestedCurve: 0 },
+  { id: "icon-knife", label: "Chef Knife", category: "graphics", iconifyIcon: "mdi:knife" },
+  { id: "icon-coffee", label: "Coffee", category: "graphics", iconifyIcon: "mdi:coffee" },
+  { id: "icon-leaf", label: "Leaf", category: "graphics", iconifyIcon: "mdi:leaf" },
+  { id: "icon-cupcake", label: "Cupcake", category: "graphics", iconifyIcon: "mdi:cupcake" },
+  { id: "icon-chef-hat", label: "Chef Hat", category: "graphics", iconifyIcon: "mdi:chef-hat" },
+  { id: "icon-fire", label: "Flame", category: "graphics", iconifyIcon: "mdi:fire" },
+  { id: "icon-cutlery", label: "Cutlery", category: "graphics", iconifyIcon: "mdi:silverware-fork-knife" },
+  { id: "badge-hex", label: "Hex Badge", category: "graphics", iconifyIcon: "mdi:hexagon-outline", suggestedCurve: 0 },
+  { id: "badge-ribbon", label: "Ribbon Badge", category: "graphics", iconifyIcon: "mdi:ribbon-outline", suggestedCurve: 0 },
+  { id: "badge-seal", label: "Seal Badge", category: "graphics", iconifyIcon: "mdi:seal-variant", suggestedCurve: 0 },
+  { id: "badge-star-circle", label: "Star Circle", category: "graphics", iconifyIcon: "mdi:star-circle-outline", suggestedCurve: 0 },
+  { id: "badge-octagon", label: "Octagon Badge", category: "graphics", iconifyIcon: "mdi:octagon-outline", suggestedCurve: 0 },
+  { id: "badge-bookmark", label: "Bookmark Badge", category: "graphics", iconifyIcon: "mdi:bookmark-box-outline", suggestedCurve: 0 },
   { id: "graphic-flower", label: "Floral", category: "graphics", iconifyIcon: "mdi:flower" },
   { id: "graphic-star", label: "Star", category: "graphics", iconifyIcon: "mdi:star-four-points-outline" },
   { id: "graphic-sparkles", label: "Sparkles", category: "graphics", iconifyIcon: "mdi:sparkles" },
@@ -3782,11 +3795,12 @@ const Editor: React.FC = () => {
   const [recentFontValues, setRecentFontValues] = useState<string[]>([]);
   const [uploadedFonts, setUploadedFonts] = useState<UploadedFontItem[]>([]);
   const [hasHydratedAccountFonts, setHasHydratedAccountFonts] = useState(false);
+  const [systemFonts, setSystemFonts] = useState<SystemFontResponse[]>([]);
   const [uploadedImages, setUploadedImages] = useState<{ id: string; name: string; source: string }[]>([]);
   const [fontSizeInput, setFontSizeInput] = useState("16");
   const [isLoadingDesign, setIsLoadingDesign] = useState(false);
   const [selectedElementCategory, setSelectedElementCategory] =
-    useState<ElementCategory>("icons");
+    useState<ElementCategory>("graphics");
   const [showUnsavedLeaveDialog, setShowUnsavedLeaveDialog] = useState(false);
   const pendingLeaveActionRef = useRef<(() => void) | null>(null);
   const [layerContextMenu, setLayerContextMenu] = useState<{
@@ -4786,6 +4800,15 @@ const Editor: React.FC = () => {
     );
   }, [fontSearch, uploadedFonts]);
 
+  const systemFontCards = useMemo(
+    () =>
+      systemFonts.map((font) => ({
+        label: font.name,
+        stack: getFontStack(font.name),
+      })),
+    [systemFonts],
+  );
+
   const canvasTextStyleFonts = useMemo(() => {
     const query = fontSearch.trim().toLowerCase();
     const uploadedFontCards = uploadedFonts.map((font) => ({
@@ -4796,7 +4819,7 @@ const Editor: React.FC = () => {
     const sourceFonts =
       canvasTextFontFilter === "downloaded"
         ? uploadedFontCards
-        : [...uploadedFontCards, ...CANVAS_NORMAL_FONT_STYLES];
+        : [...uploadedFontCards, ...systemFontCards, ...CANVAS_NORMAL_FONT_STYLES];
 
     const seen = new Set<string>();
     const unique = sourceFonts.filter((font) => {
@@ -4809,7 +4832,7 @@ const Editor: React.FC = () => {
     if (!query) return unique;
 
     return unique.filter((font) => font.label.toLowerCase().includes(query));
-  }, [canvasTextFontFilter, fontSearch, uploadedFonts]);
+  }, [canvasTextFontFilter, fontSearch, systemFontCards, uploadedFonts]);
 
   const uploadedFontPreviewPrimaryText = useMemo(() => {
     const current = activeLayer?.text?.trim() || "";
@@ -4948,6 +4971,14 @@ const Editor: React.FC = () => {
       item.label.toLowerCase().includes(query),
     );
   }, [canvasElementSearch, filteredElementPresets]);
+
+  const readyMadeTemplates = useMemo(
+    () =>
+      designTemplates.filter(
+        (t) => t.template_kind === "kst-ready-made",
+      ),
+    [designTemplates],
+  );
 
   const layerDisplayItems = useMemo(
     () =>
@@ -5589,6 +5620,120 @@ const Editor: React.FC = () => {
     ],
   );
 
+  const applyReadyMadeTemplate = useCallback(
+    (template: DesignTemplateResponse) => {
+      const payload = template.design_payload as unknown as ReadyMadeDesignPayload | undefined;
+      if (
+        !payload ||
+        !payload.background_url ||
+        !Array.isArray(payload.editable_fields) ||
+        payload.editable_fields.length === 0
+      ) {
+        addToast("This ready-made design has no editable content.", "info");
+        return;
+      }
+
+      const initialValues: ReadyMadeFieldValue[] = payload.editable_fields.map((f) => ({
+        id: f.id,
+        value: "",
+      }));
+
+      const blobUrl = renderReadyMadeBlobUrl(payload, initialValues);
+
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+          const newLayers = [...tab.layers];
+          let layerIdx = tab.activeLayerIndex;
+          const currentLayer = newLayers[layerIdx];
+
+          if (!currentLayer) {
+            const fallbackPosition =
+              (getProductPositions(tab.productType, tab.knifeOrientation)[0]?.id as
+                | DesignPosition
+                | undefined) ?? "center";
+            newLayers.push(createNewLayer(fallbackPosition));
+            layerIdx = newLayers.length - 1;
+          } else {
+            const shouldCreateLayer =
+              currentLayer.isLocked === true ||
+              currentLayer.hasOwnDesign ||
+              Boolean(currentLayer.designImagePreview) ||
+              currentLayer.text.trim().length > 0;
+
+            if (shouldCreateLayer) {
+              newLayers.push(createNewLayer(currentLayer.designPosition));
+              layerIdx = newLayers.length - 1;
+            }
+          }
+
+          const targetLayer = newLayers[layerIdx];
+          if (!targetLayer || targetLayer.isLocked) return tab;
+
+          newLayers[layerIdx] = {
+            ...targetLayer,
+            name: template.name,
+            hasOwnDesign: true,
+            designImageSource: "element" as const,
+            elementPresetId: `ready-made-${template.id}`,
+            designImageFile: null,
+            designImagePreview: blobUrl,
+            designImageTransform: getDefaultTransform(
+              tab.productType,
+              targetLayer.designPosition,
+              tab.knifeOrientation,
+            ),
+            readyMadeTemplateId: template.id,
+            readyMadePayload: payload,
+            readyMadeValues: initialValues,
+          };
+
+          return {
+            ...tab,
+            layers: newLayers,
+            activeLayerIndex: layerIdx,
+          };
+        }),
+      );
+
+      addToast(`"${template.name}" added — edit text in the panel below`, "success");
+      setShowCanvasDesignOverlay(true);
+      setActiveTool("elements");
+    },
+    [activeTabIndex, addToast],
+  );
+
+  const updateReadyMadeFieldValue = useCallback(
+    (fieldId: string, newValue: string) => {
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+          const layer = tab.layers[tab.activeLayerIndex];
+          if (!layer?.readyMadePayload || !layer.readyMadeValues) return tab;
+
+          const nextValues = layer.readyMadeValues.map((v) =>
+            v.id === fieldId ? { ...v, value: newValue } : v,
+          );
+
+          const newBlobUrl = renderReadyMadeBlobUrl(
+            layer.readyMadePayload,
+            nextValues,
+            layer.designImagePreview,
+          );
+
+          const newLayers = [...tab.layers];
+          newLayers[tab.activeLayerIndex] = {
+            ...layer,
+            readyMadeValues: nextValues,
+            designImagePreview: newBlobUrl,
+          };
+          return { ...tab, layers: newLayers };
+        }),
+      );
+    },
+    [activeTabIndex],
+  );
+
   const handleElementPresetDragStart = useCallback(
     (event: React.DragEvent<HTMLButtonElement>, preset: ElementPreset) => {
       if (activeLayerLocked) {
@@ -6087,6 +6232,42 @@ const Editor: React.FC = () => {
     }
   }, []);
 
+  // Fetch system fonts from backend and register them via FontFace API
+  useEffect(() => {
+    let mounted = true;
+
+    const loadSystemFonts = async () => {
+      try {
+        const fonts = await apiService.systemFonts.list({ include_data: 1 });
+        if (!mounted) return;
+
+        for (const font of fonts) {
+          if (font.font_data) {
+            try {
+              const fontFace = new FontFace(font.name, `url(${font.font_data})`);
+              await fontFace.load();
+              document.fonts.add(fontFace);
+            } catch (err) {
+              console.warn(`Failed to register system font "${font.name}"`, err);
+            }
+          }
+        }
+
+        if (mounted) {
+          setSystemFonts(fonts);
+        }
+      } catch (error) {
+        console.warn("Failed to load system fonts", error);
+      }
+    };
+
+    void loadSystemFonts();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   const normalizeUploadedFonts = useCallback((raw: unknown): UploadedFontItem[] => {
     if (!Array.isArray(raw)) return [];
 
@@ -6403,6 +6584,9 @@ const Editor: React.FC = () => {
               designImagePreview: preview,
               designImageTransform: layer.designImageTransform,
               premadeFont: layer.premadeFont,
+              readyMadeTemplateId: layer.readyMadeTemplateId ?? null,
+              readyMadePayload: layer.readyMadePayload ?? null,
+              readyMadeValues: layer.readyMadeValues ?? null,
             };
           }),
         );
@@ -6518,6 +6702,9 @@ const Editor: React.FC = () => {
                     : layer.designImagePreview,
                   designImageTransform: layer.designImageTransform,
                   premadeFont: layer.premadeFont,
+                  readyMadeTemplateId: layer.readyMadeTemplateId ?? null,
+                  readyMadePayload: layer.readyMadePayload ?? null,
+                  readyMadeValues: layer.readyMadeValues ?? null,
                 } satisfies DesignLayer;
               })
             : [createNewLayer()],
@@ -7434,6 +7621,7 @@ const Editor: React.FC = () => {
 
   const visibleTemplates = useMemo(() => {
     return designTemplates.filter((template) => {
+      if (template.template_kind === "kst-ready-made") return false;
       const matchesProduct = template.product_type === activeTab.productType;
       const matchesKind =
         templateKindFilter === "all" || template.template_kind === templateKindFilter;
@@ -7756,6 +7944,9 @@ const Editor: React.FC = () => {
                 elementPresetId: layer.elementPresetId ?? null,
                 premadeFont: layer.premadeFont,
                 imageTransform: layer.designImageTransform,
+                readyMadeTemplateId: layer.readyMadeTemplateId ?? null,
+                readyMadePayload: layer.readyMadePayload ?? null,
+                readyMadeValues: layer.readyMadeValues ?? null,
               };
             }),
           ),
@@ -7953,6 +8144,9 @@ const Editor: React.FC = () => {
                 elementPresetId: layer.elementPresetId ?? null,
                 premadeFont: layer.premadeFont,
                 imageTransform: layer.designImageTransform,
+                readyMadeTemplateId: layer.readyMadeTemplateId ?? null,
+                readyMadePayload: layer.readyMadePayload ?? null,
+                readyMadeValues: layer.readyMadeValues ?? null,
               };
             }),
           ),
@@ -8170,6 +8364,9 @@ const Editor: React.FC = () => {
             elementPresetId: layer.elementPresetId ?? null,
             premadeFont: layer.premadeFont,
             imageTransform: layer.designImageTransform,
+            readyMadeTemplateId: layer.readyMadeTemplateId ?? null,
+            readyMadePayload: layer.readyMadePayload ?? null,
+            readyMadeValues: layer.readyMadeValues ?? null,
           })),
         ),
         productId,
@@ -9487,40 +9684,102 @@ const Editor: React.FC = () => {
                       ))}
                     </div>
 
-                    <div
-                      className="flex cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-1"
-                      onWheel={handleHorizontalWheelScroll}
-                      onMouseDown={handleHorizontalDragStart}
-                      onClickCapture={handleHorizontalDragClickCapture}
-                    >
-                      {filteredCanvasElementPresets.map((preset) => (
-                        <button
-                          key={`canvas-element-${preset.id}`}
-                          type="button"
-                          draggable={!activeLayerLocked}
-                          onDragStart={(event) => handleElementPresetDragStart(event, preset)}
-                          onClick={() => {
-                            void applyElementPreset(preset);
-                          }}
-                          disabled={activeLayerLocked}
-                          className="min-w-[140px] rounded-xl border border-border bg-background px-3 py-3 transition-colors hover:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-50"
-                          title={`Drag ${preset.label} to canvas or click to insert`}
-                        >
-                          {preset.iconifyIcon ? (
-                            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-border bg-zinc-50 dark:bg-zinc-900/50">
-                              <img
-                                src={buildIconifySvgUrl(preset.iconifyIcon, "#d4d4d8")}
-                                alt={preset.label}
-                                className="h-7 w-7 object-contain"
-                              />
-                            </div>
-                          ) : (
-                            <p className="text-sm font-semibold text-foreground">{(preset as { value?: string }).value}</p>
-                          )}
-                          <p className="mt-2 truncate text-[11px] text-muted-foreground">{preset.label}</p>
-                        </button>
-                      ))}
-                    </div>
+                    {selectedElementCategory === "ready-made" ? (
+                      <>
+                        {readyMadeTemplates.length > 0 ? (
+                          <div
+                            className="flex cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-1"
+                            onWheel={handleHorizontalWheelScroll}
+                            onMouseDown={handleHorizontalDragStart}
+                            onClickCapture={handleHorizontalDragClickCapture}
+                          >
+                            {readyMadeTemplates.map((tpl) => (
+                              <button
+                                key={`canvas-rm-${tpl.id}`}
+                                type="button"
+                                onClick={() => applyReadyMadeTemplate(tpl)}
+                                className="min-w-[140px] rounded-xl border border-border bg-background px-3 py-3 transition-colors hover:border-zinc-400"
+                                title={`Click to add "${tpl.name}"`}
+                              >
+                                {tpl.thumbnail_url || tpl.preview_url ? (
+                                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-border bg-zinc-50 dark:bg-zinc-900/50 overflow-hidden">
+                                    <img
+                                      src={tpl.thumbnail_url || tpl.preview_url}
+                                      alt={tpl.name}
+                                      className="h-full w-full object-cover"
+                                    />
+                                  </div>
+                                ) : (
+                                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-dashed border-border bg-zinc-50 dark:bg-zinc-900/50">
+                                    <Layers className="h-5 w-5 text-muted-foreground" />
+                                  </div>
+                                )}
+                                <p className="mt-2 truncate text-[11px] text-muted-foreground">{tpl.name}</p>
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="py-4 text-center text-xs text-muted-foreground">No ready-made designs available for this product.</p>
+                        )}
+
+                        {activeLayer.readyMadePayload && activeLayer.readyMadeValues && (
+                          <div className="mt-3 space-y-2 border-t border-border pt-3">
+                            <p className="text-xs font-semibold text-foreground">Edit Text Fields</p>
+                            {activeLayer.readyMadePayload.editable_fields.map((field) => {
+                              const fieldValue = activeLayer.readyMadeValues?.find((v) => v.id === field.id);
+                              return (
+                                <div key={field.id}>
+                                  <label className="block text-[11px] text-muted-foreground mb-1">{field.label}</label>
+                                  <input
+                                    type="text"
+                                    value={fieldValue?.value ?? ""}
+                                    onChange={(e) => updateReadyMadeFieldValue(field.id, e.target.value)}
+                                    placeholder={field.placeholder}
+                                    maxLength={field.max_chars ?? 100}
+                                    className="w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm text-foreground outline-none focus:border-primary"
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div
+                        className="flex cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-1"
+                        onWheel={handleHorizontalWheelScroll}
+                        onMouseDown={handleHorizontalDragStart}
+                        onClickCapture={handleHorizontalDragClickCapture}
+                      >
+                        {filteredCanvasElementPresets.map((preset) => (
+                          <button
+                            key={`canvas-element-${preset.id}`}
+                            type="button"
+                            draggable={!activeLayerLocked}
+                            onDragStart={(event) => handleElementPresetDragStart(event, preset)}
+                            onClick={() => {
+                              void applyElementPreset(preset);
+                            }}
+                            disabled={activeLayerLocked}
+                            className="min-w-[140px] rounded-xl border border-border bg-background px-3 py-3 transition-colors hover:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-50"
+                            title={`Drag ${preset.label} to canvas or click to insert`}
+                          >
+                            {preset.iconifyIcon ? (
+                              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-border bg-zinc-50 dark:bg-zinc-900/50">
+                                <img
+                                  src={buildIconifySvgUrl(preset.iconifyIcon, "#d4d4d8")}
+                                  alt={preset.label}
+                                  className="h-7 w-7 object-contain"
+                                />
+                              </div>
+                            ) : (
+                              <p className="text-sm font-semibold text-foreground">{(preset as { value?: string }).value}</p>
+                            )}
+                            <p className="mt-2 truncate text-[11px] text-muted-foreground">{preset.label}</p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -11105,51 +11364,108 @@ const Editor: React.FC = () => {
                       ))}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={clearActiveLayerContent}
-                        disabled={activeLayerLocked || (activeLayer.text.trim().length === 0 && !activeLayer.designImagePreview)}
-                        className="rounded-lg border border-border px-2 py-2 transition-all hover:border-zinc-400 disabled:opacity-50 disabled:cursor-not-allowed"
-                        title="None / clear content"
-                      >
-                        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-dashed border-border/80 bg-zinc-50/50 dark:bg-zinc-900/40">
-                          <X className="h-5 w-5 text-muted-foreground" />
-                        </div>
-                      </button>
-                      {filteredElementPresets.map((preset) => (
+                    {selectedElementCategory === "ready-made" ? (
+                      <div className="space-y-3">
+                        {readyMadeTemplates.length > 0 ? (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {readyMadeTemplates.map((tpl) => (
+                              <button
+                                key={`sidebar-rm-${tpl.id}`}
+                                type="button"
+                                onClick={() => applyReadyMadeTemplate(tpl)}
+                                className="rounded-lg border border-border px-2 py-2 transition-all hover:border-zinc-400"
+                                title={`Click to add "${tpl.name}"`}
+                              >
+                                {tpl.thumbnail_url || tpl.preview_url ? (
+                                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-border/80 bg-zinc-50 dark:bg-zinc-900/50 overflow-hidden">
+                                    <img
+                                      src={tpl.thumbnail_url || tpl.preview_url}
+                                      alt={tpl.name}
+                                      className="h-full w-full object-cover"
+                                    />
+                                  </div>
+                                ) : (
+                                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-dashed border-border/80 bg-zinc-50/50 dark:bg-zinc-900/40">
+                                    <Layers className="h-5 w-5 text-muted-foreground" />
+                                  </div>
+                                )}
+                                <p className="mt-1 truncate text-[10px] text-muted-foreground text-center">{tpl.name}</p>
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="py-4 text-center text-xs text-muted-foreground">No ready-made designs for this product.</p>
+                        )}
+
+                        {activeLayer.readyMadePayload && activeLayer.readyMadeValues && (
+                          <div className="space-y-2 border-t border-border pt-3">
+                            <p className="text-[10px] font-semibold text-foreground">Edit Text Fields</p>
+                            {activeLayer.readyMadePayload.editable_fields.map((field) => {
+                              const fieldValue = activeLayer.readyMadeValues?.find((v) => v.id === field.id);
+                              return (
+                                <div key={field.id}>
+                                  <label className="block text-[10px] text-muted-foreground mb-0.5">{field.label}</label>
+                                  <input
+                                    type="text"
+                                    value={fieldValue?.value ?? ""}
+                                    onChange={(e) => updateReadyMadeFieldValue(field.id, e.target.value)}
+                                    placeholder={field.placeholder}
+                                    maxLength={field.max_chars ?? 100}
+                                    className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-1.5">
                         <button
-                          key={preset.id}
                           type="button"
-                          draggable={!activeLayerLocked}
-                          onDragStart={(event) => handleElementPresetDragStart(event, preset)}
-                          onClick={() => {
-                            void applyElementPreset(preset);
-                          }}
-                          disabled={activeLayerLocked}
+                          onClick={clearActiveLayerContent}
+                          disabled={activeLayerLocked || (activeLayer.text.trim().length === 0 && !activeLayer.designImagePreview)}
                           className="rounded-lg border border-border px-2 py-2 transition-all hover:border-zinc-400 disabled:opacity-50 disabled:cursor-not-allowed"
-                          title={`Drag ${preset.label} to canvas or click to insert`}
+                          title="None / clear content"
                         >
-                          {preset.iconifyIcon ? (
-                            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-border/80 bg-zinc-50 dark:bg-zinc-900/50">
-                              <img
-                                src={buildIconifySvgUrl(preset.iconifyIcon, "#d4d4d8")}
-                                alt={`${preset.label} graphic`}
-                                title={preset.label}
-                                className="h-7 w-7 object-contain"
-                              />
-                            </div>
-                          ) : (
-                            <p
-                              className="text-sm font-semibold text-foreground leading-tight text-center"
-                              style={{ fontFamily: getFontStack(activeLayer.font) }}
-                            >
-                              {(preset as { value?: string }).value}
-                            </p>
-                          )}
+                          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-dashed border-border/80 bg-zinc-50/50 dark:bg-zinc-900/40">
+                            <X className="h-5 w-5 text-muted-foreground" />
+                          </div>
                         </button>
-                      ))}
-                    </div>
+                        {filteredElementPresets.map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            draggable={!activeLayerLocked}
+                            onDragStart={(event) => handleElementPresetDragStart(event, preset)}
+                            onClick={() => {
+                              void applyElementPreset(preset);
+                            }}
+                            disabled={activeLayerLocked}
+                            className="rounded-lg border border-border px-2 py-2 transition-all hover:border-zinc-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                            title={`Drag ${preset.label} to canvas or click to insert`}
+                          >
+                            {preset.iconifyIcon ? (
+                              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-border/80 bg-zinc-50 dark:bg-zinc-900/50">
+                                <img
+                                  src={buildIconifySvgUrl(preset.iconifyIcon, "#d4d4d8")}
+                                  alt={`${preset.label} graphic`}
+                                  title={preset.label}
+                                  className="h-7 w-7 object-contain"
+                                />
+                              </div>
+                            ) : (
+                              <p
+                                className="text-sm font-semibold text-foreground leading-tight text-center"
+                                style={{ fontFamily: getFontStack(activeLayer.font) }}
+                              >
+                                {(preset as { value?: string }).value}
+                              </p>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               </Section>

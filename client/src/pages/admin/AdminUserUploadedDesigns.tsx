@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw, Download, Trash2, Eye, X } from "lucide-react";
+import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
+import AdminPagination from "../../components/admin/AdminPagination";
 import { apiService } from "../../services/api";
+
+const ITEMS_PER_PAGE = 20;
 
 interface UploadedFontItem {
   name: string;
@@ -28,6 +32,7 @@ export function AdminUserUploadedDesigns() {
   const [previewFont, setPreviewFont] = useState<UploadedFontItem | null>(null);
   const [previewImage, setPreviewImage] = useState<UploadedImageItem | null>(null);
   const [activeTab, setActiveTab] = useState<"fonts" | "images">("fonts");
+  const [page, setPage] = useState(1);
 
   // Load font dynamically when preview modal opens
   useEffect(() => {
@@ -84,7 +89,7 @@ export function AdminUserUploadedDesigns() {
     void fetchUserUploadedDesigns();
   }, [fetchUserUploadedDesigns]);
 
-  const filteredUsers = usersWithFonts.filter((user) => {
+  const filteredUsers = useMemo(() => usersWithFonts.filter((user) => {
     const hasContent =
       activeTab === "fonts"
         ? user.uploadedFonts.length > 0
@@ -96,7 +101,17 @@ export function AdminUserUploadedDesigns() {
       user.name.toLowerCase().includes(query) ||
       user.email.toLowerCase().includes(query)
     );
-  });
+  }), [usersWithFonts, activeTab, searchTerm]);
+
+  // Reset page when filters change
+  useEffect(() => { setPage(1); }, [searchTerm, activeTab]);
+
+  // Pagination
+  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / ITEMS_PER_PAGE));
+  const paginatedUsers = useMemo(() => {
+    const start = (page - 1) * ITEMS_PER_PAGE;
+    return filteredUsers.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredUsers, page]);
 
   const handleDownloadImage = (image: UploadedImageItem, userName: string) => {
     try {
@@ -184,9 +199,9 @@ export function AdminUserUploadedDesigns() {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-foreground">User Uploads</h1>
+          <h1 className="text-3xl font-bold text-foreground">Customer Uploads</h1>
           <p className="text-muted-foreground">
-            View and manage fonts and elements uploaded by users.
+            View and manage fonts and images uploaded by customers.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -226,17 +241,14 @@ export function AdminUserUploadedDesigns() {
         </button>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-3">
-        <input
-          type="text"
-          value={searchTerm}
-          onChange={(event) => setSearchTerm(event.target.value)}
-          placeholder="Search by user name or email..."
-          className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
-        />
-      </div>
-
       <div className="overflow-hidden rounded-xl border border-border">
+        <AdminSearchFilterBar
+          searchQuery={searchTerm}
+          onSearchChange={setSearchTerm}
+          searchPlaceholder="Search by user name or email..."
+          filters={[]}
+          countLabel={`${filteredUsers.length} user${filteredUsers.length !== 1 ? "s" : ""}`}
+        />
         <div className="overflow-x-auto">
           <table className="w-full min-w-[780px]">
             <thead className="border-b border-border bg-muted/30">
@@ -262,17 +274,17 @@ export function AdminUserUploadedDesigns() {
               {isLoading ? (
                 <tr>
                   <td colSpan={5} className="px-4 py-8 text-center text-sm text-muted-foreground">
-                    Loading user uploaded designs...
+                    Loading customer uploads...
                   </td>
                 </tr>
               ) : filteredUsers.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-4 py-8 text-center text-sm text-muted-foreground">
-                    {searchTerm ? "No users found matching your search." : `No user uploaded ${activeTab} found.`}
+                    {searchTerm ? "No customers found matching your search." : `No customer uploaded ${activeTab} found.`}
                   </td>
                 </tr>
               ) : (
-                filteredUsers.map((user) => (
+                paginatedUsers.map((user) => (
                   <tr key={user.id} className="hover:bg-muted/20">
                     <td className="px-4 py-3">
                       <p className="text-sm font-semibold text-foreground">
@@ -397,6 +409,15 @@ export function AdminUserUploadedDesigns() {
             </tbody>
           </table>
         </div>
+        <AdminPagination
+          currentPage={page}
+          totalPages={totalPages}
+          totalItems={filteredUsers.length}
+          onPageChange={setPage}
+          itemsPerPage={ITEMS_PER_PAGE}
+          noun="users"
+          variant="compact"
+        />
       </div>
 
       {/* Image Preview Modal */}
