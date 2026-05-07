@@ -43,7 +43,18 @@ class SavedDesignViewSet(viewsets.ViewSet):
 	def list(self, request):
 		"""List all designs for the authenticated user"""
 		queryset = self.get_queryset().order_by('-updated_at')
-        
+
+		product_type = (request.query_params.get('product_type') or '').strip()
+		if product_type:
+			queryset = queryset.filter(product_type=product_type)
+
+		product_id = (request.query_params.get('product') or '').strip()
+		if product_id:
+			try:
+				queryset = queryset.filter(product_id=int(product_id))
+			except (TypeError, ValueError):
+				queryset = queryset.none()
+
 		paginator = DesignPagination()
 		page = paginator.paginate_queryset(queryset, request)
 		if page is not None:

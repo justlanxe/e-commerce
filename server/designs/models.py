@@ -53,6 +53,15 @@ class SavedDesign(models.Model):
 		choices=PRODUCT_TYPE_CHOICES,
 		help_text="Type of product this design is for"
 	)
+
+	product = models.ForeignKey(
+		'products.Product',
+		on_delete=models.SET_NULL,
+		null=True,
+		blank=True,
+		related_name='saved_designs',
+		help_text='Specific product this design was created for'
+	)
     
 	design_payload = models.JSONField(
 		default=dict,

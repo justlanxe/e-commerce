@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { 
+import {
   ArrowLeft,
   ChevronDown,
+  Eye,
   Heart,
   Loader2,
   Moon,
+  Pencil,
   Plus,
   RotateCw,
   Save,
   Search,
   ShoppingBag,
+  Redo2,
   Trash2,
   Undo2,
 } from "lucide-react";
@@ -114,7 +117,11 @@ const arePlacementsEqual = (
   return true;
 };
 
-const AdminPersonalizationLayout: React.FC = () => {
+interface AdminPersonalizationLayoutProps {
+  onDirtyChange?: (dirty: boolean) => void;
+}
+
+const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({ onDirtyChange }) => {
   const { addToast } = useToast();
   const [products, setProducts] = useState<CustomizableProductOption[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -126,11 +133,93 @@ const AdminPersonalizationLayout: React.FC = () => {
   const [draftRotation, setDraftRotation] = useState<number>(0);
   const [draftScale, setDraftScale] = useState<number>(1);
   const [draggingZoneId, setDraggingZoneId] = useState<string | null>(null);
+  const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [editingZoneId, setEditingZoneId] = useState<string | null>(null);
   const [editingLabel, setEditingLabel] = useState("");
 
   const svgRef = useRef<SVGSVGElement | null>(null);
+
+  // Undo/Redo history
+  type LayoutSnapshot = {
+    placements: CustomizationPlacementZone[];
+    rotation: number;
+    scale: number;
+  };
+  const [history, setHistory] = useState<LayoutSnapshot[]>([]);
+  const [historyIndex, setHistoryIndex] = useState(-1);
+  const isUndoRedoRef = useRef(false);
+
+  const pushHistory = useCallback((snapshot: LayoutSnapshot) => {
+    if (isUndoRedoRef.current) return;
+    setHistory((prev) => {
+      const trimmed = prev.slice(0, historyIndex + 1);
+      return [...trimmed, snapshot];
+    });
+    setHistoryIndex((prev) => prev + 1);
+  }, [historyIndex]);
+
+  const canUndo = historyIndex > 0;
+  const canRedo = historyIndex < history.length - 1;
+
+  const handleUndo = useCallback(() => {
+    if (!canUndo) return;
+    const prevIndex = historyIndex - 1;
+    const snapshot = history[prevIndex];
+    isUndoRedoRef.current = true;
+    setDraftPlacements(snapshot.placements.map((z) => ({ ...z })));
+    setDraftRotation(snapshot.rotation);
+    setDraftScale(snapshot.scale);
+    setHistoryIndex(prevIndex);
+    setTimeout(() => { isUndoRedoRef.current = false; }, 0);
+  }, [canUndo, historyIndex, history]);
+
+  const handleRedo = useCallback(() => {
+    if (!canRedo) return;
+    const nextIndex = historyIndex + 1;
+    const snapshot = history[nextIndex];
+    isUndoRedoRef.current = true;
+    setDraftPlacements(snapshot.placements.map((z) => ({ ...z })));
+    setDraftRotation(snapshot.rotation);
+    setDraftScale(snapshot.scale);
+    setHistoryIndex(nextIndex);
+    setTimeout(() => { isUndoRedoRef.current = false; }, 0);
+  }, [canRedo, historyIndex, history]);
+
+  // Push to history whenever draft state changes (debounced for drag)
+  const historyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (isUndoRedoRef.current) return;
+    if (!activeId) return;
+    if (historyTimerRef.current) clearTimeout(historyTimerRef.current);
+    historyTimerRef.current = setTimeout(() => {
+      pushHistory({
+        placements: draftPlacements.map((z) => ({ ...z })),
+        rotation: draftRotation,
+        scale: draftScale,
+      });
+    }, 300);
+    return () => {
+      if (historyTimerRef.current) clearTimeout(historyTimerRef.current);
+    };
+  }, [draftPlacements, draftRotation, draftScale, activeId]);
+
+  // Ctrl+Z / Ctrl+Shift+Z keyboard shortcuts
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (editingZoneId) return;
+      if ((e.metaKey || e.ctrlKey) && e.key === "z") {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [handleUndo, handleRedo, editingZoneId]);
 
   const fetchProducts = useCallback(async () => {
     setIsLoading(true);
@@ -165,17 +254,25 @@ const AdminPersonalizationLayout: React.FC = () => {
     return baseDefaults;
   }, [activeProduct, baseDefaults]);
 
-  // Reset draft when switching products.
+  // Reset draft and history when switching products.
   useEffect(() => {
     if (!activeProduct) {
       setDraftPlacements([]);
       setDraftRotation(0);
       setDraftScale(1);
+      setHistory([]);
+      setHistoryIndex(-1);
       return;
     }
-    setDraftPlacements(effectiveSavedPlacements.map((zone) => ({ ...zone })));
-    setDraftRotation(activeProduct.imageRotation || 0);
-    setDraftScale(activeProduct.imageScale || 1);
+    const initialPlacements = effectiveSavedPlacements.map((zone) => ({ ...zone }));
+    const initialRotation = activeProduct.imageRotation || 0;
+    const initialScale = activeProduct.imageScale || 1;
+    setDraftPlacements(initialPlacements);
+    setDraftRotation(initialRotation);
+    setDraftScale(initialScale);
+    // Seed history with initial state
+    setHistory([{ placements: initialPlacements, rotation: initialRotation, scale: initialScale }]);
+    setHistoryIndex(0);
   }, [activeProduct, effectiveSavedPlacements]);
 
   const filteredProducts = useMemo(() => {
@@ -200,6 +297,23 @@ const AdminPersonalizationLayout: React.FC = () => {
     effectiveSavedPlacements,
     draftPlacements,
   ]);
+
+  // Notify parent of dirty state changes
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  const [showLeaveModal, setShowLeaveModal] = useState(false);
+  const [pendingLeaveAction, setPendingLeaveAction] = useState<(() => void) | null>(null);
+
+  const confirmLeaveOrDo = useCallback((action: () => void) => {
+    if (isDirty) {
+      setPendingLeaveAction(() => action);
+      setShowLeaveModal(true);
+    } else {
+      action();
+    }
+  }, [isDirty]);
 
   const toSVGCoords = useCallback((clientX: number, clientY: number) => {
     const svg = svgRef.current;
@@ -244,19 +358,6 @@ const AdminPersonalizationLayout: React.FC = () => {
     setDraggingZoneId(null);
   }, []);
 
-  const handleResetDefaults = useCallback(() => {
-    if (!activeProduct) return;
-    setDraftPlacements(baseDefaults.map((zone) => ({ ...zone })));
-    setDraftRotation(0);
-    setDraftScale(1);
-  }, [activeProduct, baseDefaults]);
-
-  const handleRevert = useCallback(() => {
-    if (!activeProduct) return;
-    setDraftPlacements(effectiveSavedPlacements.map((zone) => ({ ...zone })));
-    setDraftRotation(activeProduct.imageRotation || 0);
-    setDraftScale(activeProduct.imageScale || 1);
-  }, [activeProduct, effectiveSavedPlacements]);
 
   const handleAddPlacement = useCallback(() => {
     const newId = `custom-${Date.now()}`;
@@ -277,6 +378,20 @@ const AdminPersonalizationLayout: React.FC = () => {
     },
     [],
   );
+
+  // Global keyboard listener: Backspace/Delete removes selected zone
+  useEffect(() => {
+    if (!selectedZoneId || editingZoneId) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Backspace" || e.key === "Delete") {
+        e.preventDefault();
+        handleDeletePlacement(selectedZoneId);
+        setSelectedZoneId(null);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [selectedZoneId, editingZoneId, handleDeletePlacement]);
 
   const handleRenamePlacement = useCallback(
     (zoneId: string) => {
@@ -357,7 +472,7 @@ const AdminPersonalizationLayout: React.FC = () => {
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <button
             type="button"
-            onClick={() => setActiveId(null)}
+            onClick={() => confirmLeaveOrDo(() => setActiveId(null))}
             className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -367,20 +482,23 @@ const AdminPersonalizationLayout: React.FC = () => {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={handleResetDefaults}
-              className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
-              title="Reset to built-in defaults"
+              onClick={handleUndo}
+              disabled={!canUndo}
+              className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+              title="Undo (Ctrl+Z)"
             >
               <Undo2 className="h-4 w-4" />
-              Reset to defaults
+              Undo
             </button>
             <button
               type="button"
-              onClick={handleRevert}
-              disabled={!isDirty || isSaving}
+              onClick={handleRedo}
+              disabled={!canRedo}
               className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+              title="Redo (Ctrl+Shift+Z)"
             >
-              Revert changes
+              <Redo2 className="h-4 w-4" />
+              Redo
             </button>
             <button
               type="button"
@@ -399,70 +517,26 @@ const AdminPersonalizationLayout: React.FC = () => {
         </div>
 
         <div className="rounded-2xl border border-border bg-background p-4">
-          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold text-foreground">
-                {activeProduct.displayName || activeProduct.name}
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                Drag the placement markers to fix where customer text appears.
-                Use rotation to orient the product image.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
-                <RotateCw className="h-4 w-4" />
-                Rotation
-              </span>
-              <div className="inline-flex rounded-lg border border-border bg-background p-1">
-                {ROTATION_OPTIONS.map((option) => {
-                  const isActive = draftRotation === option;
-                  return (
-                    <button
-                      key={`rotation-${option}`}
-                      type="button"
-                      onClick={() => setDraftRotation(option)}
-                      className={[
-                        "rounded-md px-3 py-1.5 text-xs font-semibold transition-colors",
-                        isActive
-                          ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
-                          : "text-muted-foreground hover:text-foreground",
-                      ].join(" ")}
-                    >
-                      {option}°
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
-                Scale
-              </span>
-              <div className="flex items-center gap-2">
-                <input
-                  type="range"
-                  min="0.5"
-                  max="2"
-                  step="0.05"
-                  value={draftScale}
-                  onChange={(e) => setDraftScale(Number(e.target.value))}
-                  className="w-32 h-1.5 bg-muted rounded-lg appearance-none cursor-pointer accent-primary"
-                />
-                <span className="text-xs font-medium text-foreground w-12">
-                  {draftScale.toFixed(2)}x
-                </span>
-              </div>
-            </div>
+          <div className="mb-4">
+            <h2 className="text-lg font-semibold text-foreground">
+              {activeProduct.displayName || activeProduct.name}
+            </h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Drag markers to set text placement. Use the tools on the right to configure.
+            </p>
           </div>
 
           <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
             <div
               aria-label="Design Your Own page mockup — realtime preview of customer layout"
-              className="relative flex flex-col overflow-hidden rounded-xl bg-background"
+              className="relative flex flex-col overflow-hidden rounded-xl bg-background border border-border"
             >
+              {/* Preview indicator badge */}
+              <div className="flex items-center justify-center gap-1.5 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200/60 dark:border-amber-800/40 px-3 py-1.5">
+                <Eye className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">Preview Only</span>
+                <span className="text-[10px] text-amber-600/70 dark:text-amber-400/60">— This is how the Design Your Own page will look to customers</span>
+              </div>
               {/* Faux header — stacked above the canvas, like the real
                   customer Design Your Own page. */}
               <div className="flex h-14 shrink-0 items-center gap-4 border-b border-border bg-card px-4">
@@ -552,38 +626,94 @@ const AdminPersonalizationLayout: React.FC = () => {
 
                 {draftPlacements.map((zone) => {
                   const isDragging = zone.id === draggingZoneId;
+                  const isSelected = zone.id === selectedZoneId;
                   const rotation = zone.rotation ?? 0;
                   return (
-                    <g
-                      key={zone.id}
-                      transform={`translate(${zone.svgX} ${zone.svgY}) rotate(${rotation})`}
-                      style={{ cursor: isDragging ? "grabbing" : "grab" }}
-                      onPointerDown={handlePointerDown(zone.id)}
-                    >
-                      <rect
-                        x={-90}
-                        y={-30}
-                        width={180}
-                        height={60}
-                        rx={10}
-                        ry={10}
-                        fill="rgba(255,255,255,0.92)"
-                        stroke={isDragging ? "#0f172a" : "#3f3f46"}
-                        strokeWidth={isDragging ? 3 : 2}
-                        strokeDasharray="6 4"
-                      />
-                      <text
-                        x={0}
-                        y={4}
-                        textAnchor="middle"
-                        dominantBaseline="middle"
-                        fontSize={20}
-                        fontWeight={600}
-                        fill="#18181b"
-                        style={{ pointerEvents: "none" }}
+                    <g key={zone.id} transform={`translate(${zone.svgX} ${zone.svgY})`}>
+                      {/* Main draggable marker (rotates) */}
+                      <g
+                        transform={`rotate(${rotation})`}
+                        style={{ cursor: isDragging ? "grabbing" : "grab" }}
+                        tabIndex={0}
+                        onPointerDown={(e) => {
+                          setSelectedZoneId(zone.id);
+                          handlePointerDown(zone.id)(e);
+                        }}
+                        onDoubleClick={() => handleRenamePlacement(zone.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Backspace" || e.key === "Delete") {
+                            e.preventDefault();
+                            handleDeletePlacement(zone.id);
+                            setSelectedZoneId(null);
+                          }
+                        }}
+                        onFocus={() => setSelectedZoneId(zone.id)}
+                        onBlur={() => setSelectedZoneId(null)}
                       >
-                        {zone.label}
-                      </text>
+                        <rect
+                          x={-90}
+                          y={-30}
+                          width={180}
+                          height={60}
+                          rx={10}
+                          ry={10}
+                          fill="rgba(255,255,255,0.92)"
+                          stroke={isSelected ? "#2563eb" : isDragging ? "#0f172a" : "#3f3f46"}
+                          strokeWidth={isSelected ? 2.5 : isDragging ? 3 : 2}
+                          strokeDasharray="6 4"
+                        />
+                        <text
+                          x={0}
+                          y={2}
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          fontSize={18}
+                          fontWeight={600}
+                          fill="#18181b"
+                          style={{ pointerEvents: "none" }}
+                        >
+                          {zone.label}
+                        </text>
+                        {/* Rotation badge (top center, inside rotation) */}
+                        <g>
+                          <rect
+                            x={-18}
+                            y={-48}
+                            width={36}
+                            height={16}
+                            rx={8}
+                            fill="#2563eb"
+                            opacity={rotation !== 0 ? 0.9 : 0.4}
+                          />
+                          <text
+                            x={0}
+                            y={-39}
+                            textAnchor="middle"
+                            dominantBaseline="middle"
+                            fontSize={9}
+                            fontWeight={700}
+                            fill="white"
+                            style={{ pointerEvents: "none" }}
+                          >
+                            {rotation}°
+                          </text>
+                        </g>
+                        {/* Delete button (top-right corner, inside rotation) */}
+                        <g
+                          transform="translate(88 -28)"
+                          style={{ cursor: "pointer" }}
+                          onPointerDown={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            handleDeletePlacement(zone.id);
+                          }}
+                        >
+                          <circle r={12} fill="white" stroke="#e5e7eb" strokeWidth={1} />
+                          <circle r={10} fill="#ef4444" />
+                          <line x1={-3.5} y1={-3.5} x2={3.5} y2={3.5} stroke="white" strokeWidth={2} strokeLinecap="round" />
+                          <line x1={3.5} y1={-3.5} x2={-3.5} y2={3.5} stroke="white" strokeWidth={2} strokeLinecap="round" />
+                        </g>
+                      </g>
                     </g>
                   );
                 })}
@@ -634,124 +764,241 @@ const AdminPersonalizationLayout: React.FC = () => {
               </div>
             </div>
 
-            <div className="space-y-3 rounded-xl border border-border bg-background p-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                  Placement zones
-                </h3>
+            <div className="space-y-3">
+              {/* Image Controls Panel */}
+              <div className="flex flex-col rounded-xl border border-border bg-background overflow-hidden">
+                <div className="flex items-center gap-2 px-4 py-2.5 bg-muted/20 border-b border-border/50">
+                  <div className="flex items-center justify-center w-6 h-6 rounded-md bg-primary/10">
+                    <RotateCw className="h-3 w-3 text-primary" />
+                  </div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                    Image Controls
+                  </h3>
+                </div>
+                <div className="px-4 py-3 space-y-3">
+                  {/* Rotation */}
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Rotation</label>
+                    <div className="inline-flex w-full rounded-md border border-border bg-muted/20 p-0.5">
+                      {ROTATION_OPTIONS.map((option) => {
+                        const isActive = draftRotation === option;
+                        return (
+                          <button
+                            key={`rotation-${option}`}
+                            type="button"
+                            onClick={() => setDraftRotation(option)}
+                            className={[
+                              "flex-1 rounded px-2 py-1.5 text-[11px] font-semibold transition-all text-center",
+                              isActive
+                                ? "bg-primary text-primary-foreground shadow-sm"
+                                : "text-muted-foreground hover:text-foreground hover:bg-background",
+                            ].join(" ")}
+                          >
+                            {option}°
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  {/* Scale */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Scale</label>
+                      <span className="text-[11px] font-bold tabular-nums text-foreground">
+                        {draftScale.toFixed(2)}x
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0.5"
+                      max="2"
+                      step="0.05"
+                      value={draftScale}
+                      onChange={(e) => setDraftScale(Number(e.target.value))}
+                      className="w-full h-1.5 bg-muted rounded-full appearance-none cursor-pointer accent-primary"
+                    />
+                    <div className="flex justify-between text-[9px] text-muted-foreground/60">
+                      <span>0.5x</span>
+                      <span>2.0x</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Placement Zones Panel */}
+              <div className="flex flex-col rounded-xl border border-border bg-background overflow-hidden">
+              {/* Panel Header */}
+              <div className="flex items-center justify-between px-4 py-3 bg-muted/20 border-b border-border/50">
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-center w-6 h-6 rounded-md bg-primary/10">
+                    <Plus className="h-3 w-3 text-primary" />
+                  </div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                    Zones
+                  </h3>
+                  <span className="text-[10px] font-medium text-muted-foreground bg-muted rounded-full px-1.5 py-0.5">
+                    {draftPlacements.length}
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={handleAddPlacement}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                  className="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-1 text-[11px] font-semibold text-primary-foreground transition-all hover:bg-primary/90 shadow-sm"
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  Add zone
+                  <Plus className="h-3 w-3" />
+                  Add
                 </button>
               </div>
+
+              {/* Zone List */}
               {draftPlacements.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No placement zones defined for this product type.
-                </p>
+                <div className="flex flex-col items-center justify-center py-8 px-4 text-center">
+                  <div className="w-10 h-10 rounded-full bg-muted/50 flex items-center justify-center mb-2">
+                    <Plus className="h-4 w-4 text-muted-foreground" />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    No zones yet. Add one to get started.
+                  </p>
+                </div>
               ) : (
-                <ul className="max-h-[400px] space-y-2 overflow-y-auto pr-1">
-                  {draftPlacements.map((zone) => (
+                <ul className="max-h-[280px] overflow-y-auto divide-y divide-border/40">
+                  {draftPlacements.map((zone, index) => (
                     <li
                       key={zone.id}
-                      className="flex items-start justify-between rounded-lg border border-border bg-muted/30 p-3"
+                      className="group px-3.5 py-3 transition-colors hover:bg-muted/15"
                     >
-                      <div className="flex-1">
-                        {editingZoneId === zone.id ? (
-                          <div className="flex flex-col gap-2">
-                            <input
-                              type="text"
-                              value={editingLabel}
-                              onChange={(e) => setEditingLabel(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") handleSaveInlineEdit();
-                                if (e.key === "Escape") handleCancelInlineEdit();
-                              }}
-                              className="w-full rounded-md border border-input bg-background px-2 py-1 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
-                              autoFocus
-                            />
-                            <div className="flex gap-2">
+                      {editingZoneId === zone.id ? (
+                        <div className="flex flex-col gap-2">
+                          <input
+                            type="text"
+                            value={editingLabel}
+                            onChange={(e) => setEditingLabel(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") handleSaveInlineEdit();
+                              if (e.key === "Escape") handleCancelInlineEdit();
+                            }}
+                            className="w-full rounded-md border border-primary/30 bg-background px-2.5 py-1.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                            autoFocus
+                          />
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={handleSaveInlineEdit}
+                              className="flex-1 rounded-md bg-primary px-2 py-1 text-[11px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleCancelInlineEdit}
+                              className="flex-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="flex items-center justify-center w-5 h-5 rounded-md bg-muted text-[10px] font-bold text-muted-foreground flex-shrink-0">
+                                {index + 1}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-[13px] font-semibold text-foreground truncate">
+                                  {zone.label}
+                                </p>
+                                <p className="text-[10px] text-muted-foreground truncate">
+                                  {zone.description ?? zone.id}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex gap-0.5 flex-shrink-0 opacity-60 group-hover:opacity-100 transition-opacity">
                               <button
                                 type="button"
-                                onClick={handleSaveInlineEdit}
-                                className="flex-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                                onClick={() => handleRenamePlacement(zone.id)}
+                                className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                                title="Rename zone"
                               >
-                                Save
+                                <Pencil className="h-3 w-3" />
                               </button>
                               <button
                                 type="button"
-                                onClick={handleCancelInlineEdit}
-                                className="flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                                onClick={() => handleDeletePlacement(zone.id)}
+                                className="p-1 rounded-md text-destructive hover:bg-destructive/10 transition-colors"
+                                title="Delete zone"
                               >
-                                Cancel
+                                <Trash2 className="h-3 w-3" />
                               </button>
                             </div>
                           </div>
-                        ) : (
-                          <>
-                            <p className="text-sm font-semibold text-foreground">
-                              {zone.label}
-                            </p>
-                            <p className="mt-0.5 text-xs text-muted-foreground">
-                              {zone.description ?? zone.id}
-                            </p>
-                            <p className="mt-2 font-mono text-[11px] text-muted-foreground">
-                              x: {Math.round(zone.svgX)} · y: {Math.round(zone.svgY)}
-                            </p>
-                            <div className="mt-2">
-                              <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
-                                Rotation: {Math.round(zone.rotation ?? 0)}°
-                              </label>
-                              <input
-                                type="range"
-                                min="0"
-                                max="360"
-                                step="1"
-                                value={zone.rotation ?? 0}
-                                onChange={(e) =>
-                                  handleZoneRotationChange(zone.id, Number(e.target.value))
-                                }
-                                className="w-full h-1.5 bg-muted rounded-lg appearance-none cursor-pointer accent-primary"
-                              />
-                            </div>
-                          </>
-                        )}
-                      </div>
-                      {editingZoneId !== zone.id && (
-                        <div className="flex gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleRenamePlacement(zone.id)}
-                            className="mt-1 inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-                            title="Rename zone"
-                          >
-                            Rename
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeletePlacement(zone.id)}
-                            className="mt-1 inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10"
-                            title="Delete zone"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <RotateCw className="h-3 w-3 text-muted-foreground flex-shrink-0" />
+                            <input
+                              type="range"
+                              min="0"
+                              max="360"
+                              step="1"
+                              value={zone.rotation ?? 0}
+                              onChange={(e) =>
+                                handleZoneRotationChange(zone.id, Number(e.target.value))
+                              }
+                              className="flex-1 h-1 bg-muted rounded-full appearance-none cursor-pointer accent-primary"
+                            />
+                            <span className="text-[10px] font-bold tabular-nums text-muted-foreground min-w-[2rem] text-right">
+                              {Math.round(zone.rotation ?? 0)}°
+                            </span>
+                          </div>
                         </div>
                       )}
                     </li>
                   ))}
                 </ul>
               )}
-              <p className="text-xs text-muted-foreground">
-                Tip: drag a marker on the canvas. Customers will see this exact
-                placement in the Design Your Own editor once you save.
-              </p>
+
+              {/* Panel Footer Tip */}
+              <div className="px-3.5 py-2.5 border-t border-border/40 bg-muted/10">
+                <p className="text-[10px] text-muted-foreground leading-relaxed">
+                  Drag markers on the canvas to position zones. Changes appear in the Design Your Own editor after saving.
+                </p>
+              </div>
+            </div>
             </div>
           </div>
         </div>
 
+        {/* Leave without saving modal */}
+        {showLeaveModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center">
+            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowLeaveModal(false)} />
+            <div className="relative bg-background rounded-xl border border-border shadow-2xl p-6 w-full max-w-sm mx-4">
+              <h3 className="text-lg font-semibold text-foreground">Leave without saving?</h3>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Unsaved design will be deleted if you don&apos;t save it.
+              </p>
+              <div className="mt-5 flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowLeaveModal(false)}
+                  className="px-4 py-2 text-sm font-medium text-foreground border border-border rounded-lg hover:bg-muted transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowLeaveModal(false);
+                    pendingLeaveAction?.();
+                    setPendingLeaveAction(null);
+                  }}
+                  className="px-4 py-2 text-sm font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 transition-colors"
+                >
+                  Leave
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }

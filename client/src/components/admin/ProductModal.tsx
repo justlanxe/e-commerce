@@ -37,6 +37,7 @@ const defaultFormData: ProductFormData = {
   customizationPreviewImageUrl: "",
   customizationSupports3d: false,
   customization3dModelUrl: "",
+  totalSold: 0,
 };
 
 export function ProductModal({
@@ -175,6 +176,7 @@ export function ProductModal({
           customizationPreviewImageUrl: String(product.customizationPreviewImageUrl || ""),
           customizationSupports3d: Boolean(product.customizationSupports3d),
           customization3dModelUrl: String(product.customization3dModelUrl || ""),
+          totalSold: Number(product.totalSold || 0),
         });
         // Set image URLs from existing images or use primary image
         if (product.images && product.images.length > 0) {
@@ -848,6 +850,30 @@ export function ProductModal({
                 <option value="inactive">Inactive</option>
                 <option value="out-of-stock">Out of Stock</option>
               </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Sold Count
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={formData.totalSold ?? 0}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    totalSold: parseInt(e.target.value) || 0,
+                  }))
+                }
+                className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                disabled={isReadOnly}
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                Displayed as &quot;X sold&quot; on the product page.
+              </p>
             </div>
           </div>
 
