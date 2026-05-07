@@ -6,9 +6,10 @@ import {
   X,
   MessageSquare,
   Eye,
+  Plus,
 } from "lucide-react";
 import AdminReviewDetailModal from "../../components/admin/AdminReviewDetailModal";
-import type { Review } from "../../types/admin";
+import type { Product, Review } from "../../types/admin";
 import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
 import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
 import AdminPagination from "../../components/admin/AdminPagination";
@@ -30,25 +31,47 @@ const STATUS_FILTER_OPTIONS = [
 
 interface AdminReviewsProps {
   reviews: Review[];
+  products?: Product[];
   isLoading?: boolean;
   onApprove: (id: string) => void;
   onReject: (id: string) => void;
   onDelete: (id: string) => void;
+  onAddReview?: (data: {
+    rating: number;
+    productName: string;
+    userName: string;
+    title?: string;
+    comment: string;
+  }) => void;
 }
 
 export default function AdminReviews({
   reviews,
+  products = [],
   isLoading = false,
   onApprove,
   onReject,
   onDelete,
+  onAddReview,
 }: AdminReviewsProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [filterRating, setFilterRating] = useState<string>("all");
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [currentPage, setCurrentPage] = useState(1);
   const [viewingReview, setViewingReview] = useState<Review | null>(null);
+  const [isAddReviewModalOpen, setIsAddReviewModalOpen] = useState(false);
+  const [newReviewRating, setNewReviewRating] = useState(5);
+  const [newReviewProductName, setNewReviewProductName] = useState("");
+  const [newReviewProductSearch, setNewReviewProductSearch] = useState("");
+  const [isProductDropdownOpen, setIsProductDropdownOpen] = useState(false);
+  const [newReviewUserName, setNewReviewUserName] = useState("");
+  const [newReviewTitle, setNewReviewTitle] = useState("");
+  const [newReviewComment, setNewReviewComment] = useState("");
   const itemsPerPage = 10;
+
+  const filteredProducts = products.filter((p) =>
+    p.name.toLowerCase().includes(newReviewProductSearch.toLowerCase())
+  );
 
   const filteredReviews = reviews.filter((review) => {
     const matchesSearch =
@@ -157,6 +180,16 @@ export default function AdminReviews({
               title="All Reviews"
               titleIcon={<MessageSquare className="w-4 h-4 text-primary" />}
               countLabel={`${filteredReviews.length} review${filteredReviews.length !== 1 ? "s" : ""}`}
+              trailing={
+                <button
+                  type="button"
+                  onClick={() => setIsAddReviewModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Review
+                </button>
+              }
             />
 
             {isLoading ? (
@@ -342,6 +375,248 @@ export default function AdminReviews({
             : null
         }
       />
+
+      {/* Add Review Modal */}
+      {isAddReviewModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className="bg-card rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            {/* Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
+              <div>
+                <h3 className="text-lg font-bold text-foreground">Add External Review</h3>
+                <p className="text-xs text-muted-foreground mt-0.5">From Lazada / Shopee</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAddReviewModalOpen(false);
+                  setNewReviewRating(5);
+                  setNewReviewProductName("");
+                  setNewReviewProductSearch("");
+                  setIsProductDropdownOpen(false);
+                  setNewReviewUserName("");
+                  setNewReviewTitle("");
+                  setNewReviewComment("");
+                }}
+                className="p-2 rounded-full hover:bg-muted transition-colors"
+              >
+                <X className="h-4 w-4 text-muted-foreground" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="px-6 py-5 space-y-5 max-h-[70vh] overflow-y-auto">
+              {/* Rating */}
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Rating</label>
+                <div className="flex gap-1 items-center">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setNewReviewRating(star)}
+                      className="p-0.5 rounded transition-transform hover:scale-110"
+                    >
+                      <Star
+                        className={`w-7 h-7 transition-colors ${star <= newReviewRating ? "fill-yellow-400 text-yellow-400" : "text-gray-300 dark:text-gray-600"}`}
+                      />
+                    </button>
+                  ))}
+                  <span className="ml-2 text-sm font-medium text-muted-foreground">{newReviewRating}/5</span>
+                </div>
+              </div>
+
+              {/* Two-column row */}
+              <div className="grid grid-cols-2 gap-4">
+                {/* Reviewer Name */}
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">Reviewer Name</label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={newReviewUserName}
+                      onChange={(e) => setNewReviewUserName(e.target.value)}
+                      className="w-full pl-10 pr-3 py-2.5 border border-border rounded-lg text-sm bg-muted/30 focus:bg-background focus:ring-2 focus:ring-primary/20 focus:border-primary/50 outline-none transition-all"
+                      placeholder="e.g. Juan Dela Cruz"
+                    />
+                    <div className="absolute left-3 top-1/2 -translate-y-1/2">
+                      {newReviewUserName ? (
+                        <div className="w-5 h-5 rounded-full bg-primary/15 flex items-center justify-center">
+                          <span className="text-[10px] font-bold text-primary">
+                            {newReviewUserName.charAt(0).toUpperCase()}
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center">
+                          <span className="text-[10px] text-muted-foreground">?</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Product Name */}
+                <div className="relative">
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">Product</label>
+                  <button
+                    type="button"
+                    onClick={() => setIsProductDropdownOpen(!isProductDropdownOpen)}
+                    className="w-full px-3 py-2.5 border border-border rounded-lg text-sm bg-muted/30 text-left flex items-center justify-between gap-2 hover:bg-muted/50 transition-all"
+                  >
+                    <span className={newReviewProductName ? "text-foreground truncate" : "text-muted-foreground truncate"}>
+                      {newReviewProductName || "Select product"}
+                    </span>
+                    <svg className={`w-4 h-4 text-muted-foreground flex-shrink-0 transition-transform ${isProductDropdownOpen ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+                  </button>
+                  {isProductDropdownOpen && (
+                    <div className="absolute z-10 mt-1 w-full bg-card border border-border rounded-lg shadow-lg overflow-hidden">
+                      <div className="p-2 border-b border-border">
+                        <input
+                          type="text"
+                          value={newReviewProductSearch}
+                          onChange={(e) => setNewReviewProductSearch(e.target.value)}
+                          className="w-full px-2.5 py-1.5 border border-border rounded-md text-xs bg-muted/30 focus:bg-background focus:ring-1 focus:ring-primary/20 outline-none"
+                          placeholder="Search products..."
+                          autoFocus
+                        />
+                      </div>
+                      <div className="max-h-40 overflow-y-auto">
+                        {filteredProducts.length === 0 ? (
+                          <p className="px-3 py-2 text-xs text-muted-foreground">No products found</p>
+                        ) : (
+                          filteredProducts.map((product) => (
+                            <button
+                              key={product.id}
+                              type="button"
+                              onClick={() => {
+                                setNewReviewProductName(product.name);
+                                setIsProductDropdownOpen(false);
+                                setNewReviewProductSearch("");
+                              }}
+                              className={`w-full px-3 py-2 text-left text-xs hover:bg-muted/50 transition-colors flex items-center gap-2 ${
+                                newReviewProductName === product.name ? "bg-primary/5 text-primary font-medium" : "text-foreground"
+                              }`}
+                            >
+                              {product.image && (
+                                <img src={product.image} alt="" className="w-6 h-6 rounded object-cover flex-shrink-0 border border-border" />
+                              )}
+                              <span className="truncate">{product.name}</span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Title */}
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">
+                  Title <span className="font-normal normal-case text-muted-foreground/60">(optional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={newReviewTitle}
+                  onChange={(e) => setNewReviewTitle(e.target.value)}
+                  className="w-full px-3 py-2.5 border border-border rounded-lg text-sm bg-muted/30 focus:bg-background focus:ring-2 focus:ring-primary/20 focus:border-primary/50 outline-none transition-all"
+                  placeholder="e.g. Great quality product!"
+                />
+              </div>
+
+              {/* Comment */}
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">Comment</label>
+                <textarea
+                  value={newReviewComment}
+                  onChange={(e) => setNewReviewComment(e.target.value)}
+                  className="w-full px-3 py-2.5 border border-border rounded-lg text-sm bg-muted/30 focus:bg-background focus:ring-2 focus:ring-primary/20 focus:border-primary/50 outline-none transition-all min-h-[90px] resize-none"
+                  placeholder="Paste the customer review here..."
+                />
+              </div>
+
+              {/* Live Preview Card */}
+              {(newReviewUserName || newReviewComment) && (
+                <div className="rounded-lg border border-dashed border-border/70 bg-muted/20 p-4">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60 mb-2">Preview</p>
+                  <div className="flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
+                      <span className="text-sm font-bold text-primary">
+                        {newReviewUserName ? newReviewUserName.charAt(0).toUpperCase() : "?"}
+                      </span>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold text-foreground truncate">
+                        {newReviewUserName || "Reviewer Name"}
+                      </p>
+                      <div className="flex items-center gap-1 mt-0.5">
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <Star
+                            key={star}
+                            className={`w-3 h-3 ${star <= newReviewRating ? "fill-yellow-400 text-yellow-400" : "text-gray-300"}`}
+                          />
+                        ))}
+                      </div>
+                      {newReviewTitle && (
+                        <p className="text-xs font-medium text-foreground mt-1 truncate">{newReviewTitle}</p>
+                      )}
+                      <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
+                        {newReviewComment || "Review comment will appear here..."}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-border/50 bg-muted/20">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsAddReviewModalOpen(false);
+                  setNewReviewRating(5);
+                  setNewReviewProductName("");
+                  setNewReviewProductSearch("");
+                  setIsProductDropdownOpen(false);
+                  setNewReviewUserName("");
+                  setNewReviewTitle("");
+                  setNewReviewComment("");
+                }}
+                className="px-4 py-2 text-sm font-medium text-foreground hover:bg-muted rounded-lg border border-border transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onAddReview && newReviewProductName && newReviewUserName && newReviewComment) {
+                    onAddReview({
+                      rating: newReviewRating,
+                      productName: newReviewProductName,
+                      userName: newReviewUserName,
+                      title: newReviewTitle || undefined,
+                      comment: newReviewComment,
+                    });
+                    setIsAddReviewModalOpen(false);
+                    setNewReviewRating(5);
+                    setNewReviewProductName("");
+                    setNewReviewProductSearch("");
+                    setIsProductDropdownOpen(false);
+                    setNewReviewUserName("");
+                    setNewReviewTitle("");
+                    setNewReviewComment("");
+                  }
+                }}
+                disabled={!newReviewProductName || !newReviewUserName || !newReviewComment}
+                className="px-5 py-2 text-sm font-medium text-primary-foreground bg-primary hover:bg-primary/90 rounded-lg shadow-sm transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none"
+              >
+                Add Review
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

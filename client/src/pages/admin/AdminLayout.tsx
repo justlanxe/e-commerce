@@ -542,17 +542,43 @@ export function AdminLayout() {
     }
   }, [location.pathname, permissions, navigate, hasResolvedAdminRole]);
 
+  // Personalization layout dirty state tracking
+  const [isPersonalizationDirty, setIsPersonalizationDirty] = useState(false);
+  const [showUnsavedModal, setShowUnsavedModal] = useState(false);
+  const [pendingSectionChange, setPendingSectionChange] = useState<string | null>(null);
+
   // Navigate when activeSection changes
   const handleSectionChange = (section: string) => {
     const nextSection = permissions.allowedSections.has(section)
       ? section
       : permissions.defaultSection;
 
+    // Block navigation if personalization layout has unsaved changes
+    if (activeSection === "personalization-layout" && isPersonalizationDirty && nextSection !== activeSection) {
+      setPendingSectionChange(nextSection);
+      setShowUnsavedModal(true);
+      return;
+    }
+
     setActiveSection(nextSection);
     if (nextSection === "dashboard") {
       navigate("/admin");
     } else {
       navigate(`/admin/${nextSection}`);
+    }
+  };
+
+  const handleConfirmLeaveSection = () => {
+    setShowUnsavedModal(false);
+    setIsPersonalizationDirty(false);
+    if (pendingSectionChange) {
+      setActiveSection(pendingSectionChange);
+      if (pendingSectionChange === "dashboard") {
+        navigate("/admin");
+      } else {
+        navigate(`/admin/${pendingSectionChange}`);
+      }
+      setPendingSectionChange(null);
     }
   };
 
@@ -886,6 +912,7 @@ export function AdminLayout() {
         preorder_message: productData.allowPreorder
           ? (productData.preorderMessage || "")
           : "",
+        total_sold: Number(productData.totalSold || 0),
       });
       setProducts((prev) => [...prev, newProduct]);
       // Navigate back to products after successful creation
@@ -934,6 +961,7 @@ export function AdminLayout() {
         customization_3d_model_url: productData.customizationSupports3d
           ? (productData.customization3dModelUrl || "")
           : "",
+        total_sold: Number(productData.totalSold || 0),
       });
 
       const desiredStock = Number(productData.stock);
@@ -1230,6 +1258,28 @@ export function AdminLayout() {
     }
   };
 
+  const handleAddReview = async (data: {
+    rating: number;
+    productName: string;
+    userName: string;
+    title?: string;
+    comment: string;
+  }) => {
+    try {
+      const newReview = await apiService.admin.reviews.createExternal({
+        rating: data.rating,
+        product_name: data.productName,
+        user_name: data.userName,
+        title: data.title,
+        comment: data.comment,
+      });
+      const transformedReview = mapReviewToAdminReview(newReview);
+      setReviews((prev) => [transformedReview, ...prev]);
+    } catch (error) {
+      console.error("Error adding review:", error);
+    }
+  };
+
   const handleUpdateOrderStatus = async (
     orderId: number,
     status: string,
@@ -1410,7 +1460,7 @@ export function AdminLayout() {
       case "user-uploaded-designs":
         return <AdminUserUploadedDesigns />;
       case "personalization-layout":
-        return <AdminPersonalizationLayout />;
+        return <AdminPersonalizationLayout onDirtyChange={setIsPersonalizationDirty} />;
       case "system-fonts":
         return <AdminFonts />;
       case "testimonials":
@@ -1427,10 +1477,12 @@ export function AdminLayout() {
         return (
           <AdminReviews
             reviews={reviews}
+            products={products}
             isLoading={reviewsLoading}
             onApprove={handleApproveReview}
             onReject={handleRejectReview}
             onDelete={handleDeleteReview}
+            onAddReview={handleAddReview}
           />
         );
       case "settings":
@@ -1547,6 +1599,35 @@ export function AdminLayout() {
           {renderContent()}
         </main>
       </div>
+
+      {/* Unsaved changes modal */}
+      {showUnsavedModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowUnsavedModal(false)} />
+          <div className="relative bg-background rounded-xl border border-border shadow-2xl p-6 w-full max-w-sm mx-4">
+            <h3 className="text-lg font-semibold text-foreground">Leave without saving?</h3>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Unsaved design will be deleted if you don&apos;t save it.
+            </p>
+            <div className="mt-5 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setShowUnsavedModal(false)}
+                className="px-4 py-2 text-sm font-medium text-foreground border border-border rounded-lg hover:bg-muted transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmLeaveSection}
+                className="px-4 py-2 text-sm font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 transition-colors"
+              >
+                Leave
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

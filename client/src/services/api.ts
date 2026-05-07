@@ -543,6 +543,11 @@ function transformAdminProduct(
       const normalized = ((raw % 360) + 360) % 360;
       return [0, 90, 180, 270].includes(normalized) ? normalized : 0;
     })(),
+    totalSold: typeof backendProduct.total_sold === "number"
+      ? backendProduct.total_sold
+      : typeof backendProduct.total_sold === "string"
+        ? parseInt(backendProduct.total_sold, 10) || 0
+        : 0,
     variantAttributes: Array.isArray(backendProduct.variant_attributes)
       ? backendProduct.variant_attributes
       : undefined,
@@ -2481,6 +2486,17 @@ export const apiService = {
         return response.data;
       },
 
+      createExternal: async (data: {
+        rating: number;
+        product_name: string;
+        user_name: string;
+        title?: string;
+        comment: string;
+      }): Promise<ReviewResponse> => {
+        const response = await api.post("/reviews/admin/create-external/", data);
+        return response.data;
+      },
+
       toggleLanding: async (id: number): Promise<ReviewResponse> => {
         const response = await api.post(`/reviews/${id}/admin/toggle-landing/`);
         return response.data;
@@ -2667,6 +2683,8 @@ export const apiService = {
     list: async (params?: {
       page?: number;
       page_size?: number;
+      product_type?: string;
+      product?: number | string;
     }): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.get("/designs/", { params });
       return response.data;
@@ -2681,6 +2699,7 @@ export const apiService = {
       name: string;
       description?: string;
       product_type: string;
+      product?: number | null;
       design_payload?: Record<string, unknown>;
       preview_url?: string;
       thumbnail_url?: string;
@@ -2699,6 +2718,7 @@ export const apiService = {
         name: string;
         description: string;
         product_type: string;
+        product: number | null;
         design_payload: Record<string, unknown>;
         preview_url: string;
         thumbnail_url: string;
