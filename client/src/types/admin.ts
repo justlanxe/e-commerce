@@ -62,7 +62,7 @@ export interface Product {
   tags: string[];
   isPersonalized?: boolean;
   isCustomizable?: boolean;
-  customizationProductType?: "chopping-board" | "knife-handle" | "mug-lid" | "";
+  customizationProductType?: string;
   customizationDisplayName?: string;
   customizationPreviewImageUrl?: string;
   customizationSupports3d?: boolean;

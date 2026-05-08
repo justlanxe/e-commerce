@@ -205,7 +205,7 @@ export function AdminDesigns() {
     return `https://api.iconify.design/${normalized}.svg?width=512&height=512&color=${encodeURIComponent(colorHex)}`;
   };
 
-  // -- Ready-Made Builder overlay --
+  // -- Ready-Made Builder inline view --
   if (showReadyMadeBuilder) {
     return (
       <ReadyMadeTemplateBuilder

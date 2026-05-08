@@ -12,7 +12,7 @@ import { apiService } from "../services/api";
 import type { Product as ProductType, ReviewResponse } from "../services/api";
 import { Star, MessageSquare, Heart, PenLine, X } from "lucide-react";
 
-type DesignProductType = "chopping-board" | "knife-handle" | "mug-lid";
+type DesignProductType = string;
 
 interface SavedDesignSummary {
   id: number;

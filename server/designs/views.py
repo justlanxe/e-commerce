@@ -188,12 +188,21 @@ class DesignTemplateViewSet(viewsets.ViewSet):
 
 		paginator = DesignPagination()
 		page = paginator.paginate_queryset(queryset, request)
-		if page is not None:
-			serializer = DesignTemplateListSerializer(page, many=True)
-			return paginator.get_paginated_response(serializer.data)
+		items = page if page is not None else list(queryset)
 
-		serializer = DesignTemplateListSerializer(queryset, many=True)
-		return Response(serializer.data)
+		# Ready-made templates need design_payload (editable_fields);
+		# others use the lightweight serializer to save bandwidth.
+		ready_made = [t for t in items if t.template_kind == 'kst-ready-made']
+		others = [t for t in items if t.template_kind != 'kst-ready-made']
+
+		data = (
+			DesignTemplateSerializer(ready_made, many=True).data
+			+ DesignTemplateListSerializer(others, many=True).data
+		)
+
+		if page is not None:
+			return paginator.get_paginated_response(data)
+		return Response(data)
 
 	def retrieve(self, request, pk=None):
 		template = get_object_or_404(self.get_queryset(), pk=pk)

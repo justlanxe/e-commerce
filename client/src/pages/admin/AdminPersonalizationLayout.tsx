@@ -24,7 +24,7 @@ import api, {
 import { useToast } from "../../context/ToastContext";
 import boatLogo from "../../assets/KST LOGO.png";
 
-type ProductType = "chopping-board" | "knife-handle" | "mug-lid";
+type ProductType = string;
 
 const SVG_VIEWBOX_WIDTH = 800;
 const SVG_VIEWBOX_HEIGHT = 660;
