@@ -264,7 +264,7 @@ export interface BackendProduct {
   is_active: boolean;
   is_personalized: boolean;
   is_customizable?: boolean;
-  customization_product_type?: "chopping-board" | "knife-handle" | "mug-lid" | "";
+  customization_product_type?: string;
   customization_display_name?: string;
   customization_preview_image_url?: string;
   customization_supports_3d?: boolean;
@@ -293,7 +293,7 @@ export interface CustomizableProductOption {
   id: number;
   name: string;
   categorySlug: string;
-  productType: "chopping-board" | "knife-handle" | "mug-lid";
+  productType: string;
   displayName: string;
   description: string;
   price: number;
@@ -365,7 +365,7 @@ export interface Product {
   preorderMessage?: string;
   isPersonalized: boolean;
   isCustomizable?: boolean;
-  customizationProductType?: "chopping-board" | "knife-handle" | "mug-lid" | "";
+  customizationProductType?: string;
   customizationDisplayName?: string;
   customizationSupports3d?: boolean;
   totalStock?: number;
@@ -960,7 +960,7 @@ export interface DesignTemplateResponse {
   name: string;
   slug: string;
   description: string;
-  product_type: "chopping-board" | "knife-handle" | "mug-lid";
+  product_type: string;
   template_kind: DesignTemplateKind;
   is_editable: boolean;
   design_payload: Record<string, unknown>;
@@ -976,7 +976,7 @@ export interface DesignTemplateResponse {
 export interface DesignTemplateCreateInput {
   name: string;
   description?: string;
-  product_type: "chopping-board" | "knife-handle" | "mug-lid";
+  product_type: string;
   template_kind: DesignTemplateKind;
   design_payload?: Record<string, unknown>;
   preview_url?: string;
@@ -1344,7 +1344,7 @@ export const apiService = {
 
   getCustomizableProducts: async (params?: {
     category?: string;
-    product_type?: "chopping-board" | "knife-handle" | "mug-lid";
+    product_type?: string;
     supports_3d?: boolean;
   }): Promise<CustomizableProductOption[]> => {
     const response = await api.get("/products/customizable/", { params });
@@ -2746,7 +2746,7 @@ export const apiService = {
     list: async (params?: {
       page?: number;
       page_size?: number;
-      product_type?: "chopping-board" | "knife-handle" | "mug-lid";
+      product_type?: string;
       template_kind?: DesignTemplateKind;
       include_inactive?: 0 | 1;
     }): Promise<DesignTemplateResponse[]> => {

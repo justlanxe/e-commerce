@@ -14,19 +14,13 @@ interface AddTemplateModalProps {
 }
 
 const PRODUCT_TYPE_OPTIONS: Array<{
-  value: "chopping-board" | "knife-handle" | "mug-lid";
+  value: string;
   label: string;
 }> = [
   { value: "chopping-board", label: "Chopping Board" },
   { value: "knife-handle", label: "Knife Handle" },
   { value: "mug-lid", label: "Mug Lid" },
 ];
-
-const PRODUCT_TYPE_TO_CATEGORY: Record<string, string> = {
-  "chopping-board": "chopping-boards",
-  "knife-handle": "kitchen-knives",
-  "mug-lid": "mugs",
-};
 
 const readFileAsDataUrl = (file: File): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -49,9 +43,7 @@ export function AddTemplateModal({
     useState<DesignTemplateKind>("kst-pre-design");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [productType, setProductType] = useState<
-    "chopping-board" | "knife-handle" | "mug-lid"
-  >("chopping-board");
+  const [productType, setProductType] = useState("chopping-board");
   const [previewImage, setPreviewImage] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
@@ -200,7 +192,7 @@ export function AddTemplateModal({
     params.set("templateMode", "1");
     params.set("templateKind", "kst-design");
     params.set("templateProductType", productType);
-    params.set("category", PRODUCT_TYPE_TO_CATEGORY[productType] || "");
+    params.set("category", productType);
 
     const resolvedName = name.trim();
     if (resolvedName) {

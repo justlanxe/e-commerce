@@ -4,7 +4,7 @@ import { ContactShadows, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import choppingBoardImg from "../assets/chopping-board.png";
 
-type DesignPosition = "lower-left" | "lower-right" | "center";
+type DesignPosition = string;
 
 interface ImageTransform {
   x: number;
@@ -22,9 +22,9 @@ interface DesignLayer3D {
   textPosition?: { x: number; y: number } | null;
   textColor?: string;
   fontStyle: "normal" | "italic";
-  fontWeight: "400" | "500" | "600" | "700";
-  letterSpacing: number;
-  designPosition: DesignPosition;
+  fontWeight: "400" | "700";
+  letterSpacing?: number;
+  designPosition: string;
   hasOwnDesign: boolean;
   designImagePreview: string | null;
   designImageTransform: ImageTransform | null;
@@ -310,7 +310,7 @@ const createBoardTextures = async (layers: DesignLayer3D[]) => {
       : defaultPoint.y + yOffset + stackOffset;
     const baseFontPx = Math.max(12, Math.min(120, layer.fontSize * textScale));
     const fontPx = hasImage ? baseFontPx * 0.88 : baseFontPx;
-    const letterSpacingPx = layer.letterSpacing * textScale;
+    const letterSpacingPx = (layer.letterSpacing ?? 0) * textScale;
     const fontFamily = fontFamilyFromValue(layer.font);
 
     colorCtx.save();
