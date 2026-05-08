@@ -110,7 +110,7 @@ body,
 @keyframes slideInDown {
   from {
     opacity: 0;
-    transform: translateY(-20px);
+    transform: translateY(-30px);
   }
   to {
     opacity: 1;
@@ -154,7 +154,7 @@ body,
 @keyframes scaleIn {
   from {
     opacity: 0;
-    transform: scale(0.95);
+    transform: scale(0.85);
   }
   to {
     opacity: 1;
@@ -181,7 +181,7 @@ body,
 }
 
 .animate-slideInDown {
-  animation: slideInDown 0.6s ease-out;
+  animation: slideInDown 0.8s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .animate-slideInLeft {
@@ -193,7 +193,7 @@ body,
 }
 
 .animate-scaleIn {
-  animation: scaleIn 0.6s ease-out;
+  animation: scaleIn 1s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .scroll-reveal-section {
