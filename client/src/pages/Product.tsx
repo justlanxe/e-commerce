@@ -32,6 +32,8 @@ const resolveDesignProductType = (
 ): DesignProductType | null => {
   if (!product) return null;
 
+  // Only use the explicit customizationProductType set by admin.
+  // If not set or not one of the supported types, no saved designs will show.
   if (
     product.customizationProductType === "chopping-board" ||
     product.customizationProductType === "knife-handle" ||
@@ -40,14 +42,7 @@ const resolveDesignProductType = (
     return product.customizationProductType;
   }
 
-    const categoryKey = (product.category || "").toLowerCase();
-  if (categoryKey.includes("knife") || categoryKey.includes("knive")) {
-    return "knife-handle";
-  }
-  if (categoryKey.includes("mug")) {
-    return "mug-lid";
-  }
-  return "chopping-board";
+  return null;
 };
 
 const inferAttributeDefinitions = (
@@ -355,9 +350,8 @@ const Product: React.FC = () => {
         return;
       }
 
-      if (!designProductType) {
+      if (!product?.id) {
         setSavedDesigns([]);
-        setSavedDesignsError("This product does not support saved designs yet.");
         return;
       }
 
@@ -373,7 +367,11 @@ const Product: React.FC = () => {
       setSavedDesignsError(null);
 
       try {
-        const response = await apiService.designs.list({ page_size: 50 });
+        const productIdNum = Number(product.id);
+        const response = await apiService.designs.list({
+          page_size: 50,
+          product: productIdNum,
+        });
         const rawList = Array.isArray(response?.results)
           ? response.results
           : Array.isArray(response)
@@ -383,12 +381,14 @@ const Product: React.FC = () => {
         const filtered: SavedDesignSummary[] = rawList
           .filter(
             (item: Record<string, unknown>) =>
-              item.product_type === designProductType,
+              Number(item.product) === productIdNum,
           )
           .map((item: Record<string, unknown>) => ({
             id: Number(item.id) || 0,
             name: typeof item.name === "string" ? item.name : "Untitled Design",
-            product_type: designProductType,
+            product_type:
+              (item.product_type as DesignProductType) ||
+              (designProductType ?? "chopping-board"),
             thumbnail_url:
               typeof item.thumbnail_url === "string" ? item.thumbnail_url : "",
             updated_at:
@@ -419,7 +419,7 @@ const Product: React.FC = () => {
     };
 
     loadSavedDesigns();
-  }, [selectedDesignType, designProductType, user]);
+  }, [selectedDesignType, product?.id, designProductType, user]);
 
   useEffect(() => {
     const loadSelectedDesignDetail = async () => {
@@ -583,8 +583,6 @@ const Product: React.FC = () => {
   }, [shouldUseVariantGallery, selectedVariant?.id]);
 
   const displayPrice = selectedVariant?.price ?? product?.price ?? 0;
-  const displayStock =
-    selectedVariant?.stock_quantity ?? (product?.totalStock || 0);
   const formatPrice = (value: number) => `₱${Number(value || 0).toFixed(2)}`;
 
   const hasValidVariantSelection = !hasVariantAttributes || Boolean(selectedVariant);
@@ -889,7 +887,14 @@ const Product: React.FC = () => {
                 </Link>
               )}
 
-              {activeGallery.length > 0 ? (
+              {selectedSavedDesign && (selectedSavedDesign.preview_url || selectedSavedDesign.thumbnail_url) ? (
+                <img
+                  src={selectedSavedDesign.preview_url || selectedSavedDesign.thumbnail_url}
+                  alt={selectedSavedDesign.name}
+                  className="w-full h-full object-cover"
+                  loading="lazy"
+                />
+              ) : activeGallery.length > 0 ? (
                 <img
                   src={activeGallery[safeSelectedImageIndex]}
                   alt={product.name}
@@ -961,8 +966,8 @@ const Product: React.FC = () => {
               </p>
             </div>
 
-            {/* Rating, Stocks, and Solds Stats */}
-            <div className="grid grid-cols-3 gap-6 bg-gradient-to-br from-gray-50 to-gray-25 dark:from-gray-900/30 dark:to-gray-900/20 rounded-xl p-6 border border-border shadow-sm">
+            {/* Rating and Solds Stats */}
+            <div className="grid grid-cols-2 gap-6 bg-gradient-to-br from-gray-50 to-gray-25 dark:from-gray-900/30 dark:to-gray-900/20 rounded-xl p-6 border border-border shadow-sm">
               {/* Rating */}
               <div className="flex flex-col gap-2.5 py-2">
                 <div className="flex items-center gap-2">
@@ -976,28 +981,8 @@ const Product: React.FC = () => {
                 </p>
               </div>
 
-              {/* Stocks Left */}
-              <div className="flex flex-col gap-2.5 border-l border-r border-border/30 px-6 py-2">
-                <p className="text-sm font-bold text-foreground">
-                  {product.inStock ? (
-                    <span className="text-green-600 dark:text-green-400 flex items-center gap-1.5">
-                      <span className="w-2 h-2 bg-green-600 dark:bg-green-400 rounded-full"></span>
-                      {displayStock} in stock
-                    </span>
-                  ) : (
-                    <span className="text-red-600 dark:text-red-400 flex items-center gap-1.5">
-                      <span className="w-2 h-2 bg-red-600 dark:bg-red-400 rounded-full"></span>
-                      Out of stock
-                    </span>
-                  )}
-                </p>
-                <p className="text-xs text-muted-foreground font-medium">
-                  Limited availability
-                </p>
-              </div>
-
               {/* Solds */}
-              <div className="flex flex-col gap-2.5 text-right py-2">
+              <div className="flex flex-col gap-2.5 border-l border-border/30 pl-6 text-right py-2">
                 <p className="text-sm font-bold text-foreground">
                   {product.totalSold || 0} sold
                 </p>
@@ -1208,16 +1193,18 @@ const Product: React.FC = () => {
                             <button
                               key={design.id}
                               onClick={() => {
+                                if (selectedSavedDesignId === design.id) {
+                                  // Toggle off if same design clicked again
+                                  setSelectedSavedDesignId(null);
+                                  setSelectedSavedDesign(null);
+                                  return;
+                                }
                                 setSelectedSavedDesignId(design.id);
-                                setSelectedSavedDesign((prev) =>
-                                  prev?.id === design.id
-                                    ? prev
-                                    : {
-                                        ...design,
-                                        preview_url: design.thumbnail_url,
-                                        design_payload: {},
-                                      },
-                                );
+                                setSelectedSavedDesign({
+                                  ...design,
+                                  preview_url: design.thumbnail_url,
+                                  design_payload: {},
+                                });
                               }}
                               className={`relative aspect-square rounded-lg border overflow-hidden transition-all duration-300 group ${
                                 isSelected

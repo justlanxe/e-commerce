@@ -5746,10 +5746,22 @@ const Editor: React.FC = () => {
         (firstLayerWithImage?.designImage as string | undefined) ||
         "";
 
+      // Resolve the specific product this design was created for
+      let designProductId: number | null = null;
+      if (selectedEditorProductId && Number.isFinite(selectedEditorProductId)) {
+        designProductId = selectedEditorProductId;
+      } else if (productId) {
+        const parsedProductId = Number(productId);
+        if (Number.isFinite(parsedProductId)) {
+          designProductId = parsedProductId;
+        }
+      }
+
       const savePayload = {
         name: resolvedDesignName,
         description: "",
         product_type: activeTab.productType,
+        product: designProductId ?? undefined,
         design_payload: {
           source: "editor",
           tabs: allDesigns,
@@ -6573,8 +6585,8 @@ const Editor: React.FC = () => {
           className={[
             "shrink-0 transition-all duration-500 ease-in-out",
             isCanvasPreviewOpen
-              ? "max-h-0 -translate-y-10 opacity-0 pointer-events-none overflow-hidden"
-              : "max-h-24 translate-y-0 opacity-100 overflow-visible z-50",
+              ? "max-h-0 opacity-0 pointer-events-none overflow-hidden"
+              : "max-h-24 opacity-100 overflow-visible z-50",
           ].join(" ")}
         >
           <Header onNavigateAttempt={handleHeaderNavigateAttempt} />
@@ -6592,7 +6604,10 @@ const Editor: React.FC = () => {
             </button>
           )}
 
-          <section className="relative flex-1 min-h-0 overflow-hidden pb-[340px] pt-5 sm:pb-[286px] sm:pt-6">
+          <section className={[
+            "relative flex-1 min-h-0 overflow-hidden pb-[340px] pt-5 sm:pb-[286px] sm:pt-6",
+            isCanvasPreviewOpen ? "items-center justify-center" : "",
+          ].join(" ")}>
             <div className="relative mx-auto h-full w-full max-w-7xl px-4 md:px-10">
             <button
               type="button"
@@ -7098,8 +7113,8 @@ const Editor: React.FC = () => {
           {hasAvailableEditorProducts && (
             <section
               className={[
-                "animate-slideInUp absolute inset-x-0 bottom-0 z-30 h-[320px] border-t border-border bg-background/98 px-3 py-3 shadow-[0_-16px_38px_rgba(0,0,0,0.14)] backdrop-blur-md transition-all duration-500 ease-in-out sm:h-[260px] sm:px-6 sm:py-4",
-                isCanvasPreviewOpen ? "translate-y-16 opacity-0 pointer-events-none" : "translate-y-0 opacity-100",
+                "animate-slideInUp absolute inset-x-0 bottom-0 z-30 h-[320px] border-t border-border bg-background/98 px-3 py-3 shadow-[0_-16px_38px_rgba(0,0,0,0.14)] backdrop-blur-md sm:h-[260px] sm:px-6 sm:py-4",
+                isCanvasPreviewOpen ? "opacity-0 pointer-events-none" : "opacity-100",
               ].join(" ")}
               style={{ animationDelay: "120ms", animationFillMode: "backwards" }}
             >

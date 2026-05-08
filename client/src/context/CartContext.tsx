@@ -201,6 +201,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   const [selectedCartItemIds, setSelectedCartItemIds] = useState<Set<string>>(
     new Set(),
   );
+  // Tracks cart item IDs we've already seen so we only auto-select genuinely new items.
+  // This prevents re-selecting items the user has explicitly deselected when cartItems
+  // changes (e.g., on refreshCart).
+  const knownCartItemIdsRef = useRef<Set<string>>(new Set());
   const [isLoading, setIsLoading] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
   const { user: currentUser, loading: authLoading } = useAuth();
@@ -435,11 +439,13 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [cartItems, currentUserId, authLoading, saveLocalCart]);
 
   useEffect(() => {
+    const allCurrentIds = cartItems.map((item) => item.id);
+    const eligibleIds = cartItems
+      .filter(isItemCheckoutEligible)
+      .map((item) => item.id);
+
     setSelectedCartItemIds((prev) => {
       const next = new Set<string>();
-      const eligibleIds = cartItems
-        .filter(isItemCheckoutEligible)
-        .map((item) => item.id);
 
       // Keep explicit user selections that are still valid.
       for (const id of prev) {
@@ -448,15 +454,20 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         }
       }
 
-      // Auto-select new eligible items.
+      // Auto-select only genuinely new eligible items (not seen before).
+      // This prevents re-selecting items the user has previously deselected.
       for (const id of eligibleIds) {
-        if (!prev.has(id)) {
+        if (!knownCartItemIdsRef.current.has(id)) {
           next.add(id);
         }
       }
 
       return next;
     });
+
+    // Update the known set AFTER computing selections so the next run treats
+    // current items as already-seen.
+    knownCartItemIdsRef.current = new Set(allCurrentIds);
   }, [cartItems, isItemCheckoutEligible]);
 
   const addToCart = async (item: CartItem) => {
