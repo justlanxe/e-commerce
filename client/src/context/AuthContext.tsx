@@ -285,8 +285,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       await updateProfile(result.user, { displayName });
 
       // Persist primary phone number in backend profile during signup.
+      // Must sync first so the backend creates the user record before we patch it.
       const normalizedPhone = (phoneNumber || "").trim();
       if (normalizedPhone) {
+        const idToken = await result.user.getIdToken();
+        await apiService.syncUserProfile(idToken);
         await apiService.updateUserProfile({ phone_number: normalizedPhone });
       }
 
