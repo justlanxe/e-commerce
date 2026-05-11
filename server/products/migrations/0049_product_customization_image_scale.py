@@ -10,12 +10,18 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AddField(
-            model_name='product',
-            name='customization_image_scale',
-            field=models.FloatField(
-                default=1.0,
-                help_text='Scale factor applied to the product preview image in the editor. Allowed values: 0.5 to 2.0.'
-            ),
+        migrations.RunSQL(
+            sql="ALTER TABLE products_product ADD COLUMN IF NOT EXISTS customization_image_scale double precision NOT NULL DEFAULT 1.0;",
+            reverse_sql=migrations.RunSQL.noop,
+            state_operations=[
+                migrations.AddField(
+                    model_name='product',
+                    name='customization_image_scale',
+                    field=models.FloatField(
+                        default=1.0,
+                        help_text='Scale factor applied to the product preview image in the editor. Allowed values: 0.5 to 2.0.'
+                    ),
+                ),
+            ],
         ),
     ]
