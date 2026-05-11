@@ -923,7 +923,7 @@ const handleVerifyEmail = async () => {
                       </div>
                     )}
 
-                    {!isEmailVerified && (
+                    {currentEmail && !isEmailVerified && (
                       <div className="mt-3">
                         <button
                           onClick={handleVerifyEmail}

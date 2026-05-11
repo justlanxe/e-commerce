@@ -330,7 +330,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setIsPhoneVerificationSent(true);
     } catch (err: unknown) {
       const errorCode = isFirebaseError(err) ? err.code : "unknown";
-      const errorMessage = getFirebaseErrorMessage(errorCode);
+      const errorMessage =
+        errorCode === "auth/operation-not-allowed"
+          ? "Phone sign-up is currently unavailable. Please use email or Google to create an account."
+          : getFirebaseErrorMessage(errorCode);
       setError(errorMessage);
       // Reset reCAPTCHA on error
       if (recaptchaVerifier) {

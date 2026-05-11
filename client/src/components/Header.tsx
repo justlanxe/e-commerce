@@ -853,7 +853,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                         <span className="ml-auto size-2 rounded-full bg-red-500" />
                       )}
                     </Link>
-                    {!user?.emailVerified && (
+                    {user?.email && !user?.emailVerified && (
                       <button
                         onClick={handleVerifyEmail}
                         className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-orange-50 dark:hover:bg-orange-900/20 transition-colors w-full text-left"
@@ -1046,7 +1046,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                       <span className="absolute top-1.5 right-2 size-2 rounded-full bg-red-500" />
                     )}
                   </Link>
-                  {!user?.emailVerified && (
+                  {user?.email && !user?.emailVerified && (
                     <button
                       onClick={handleVerifyEmail}
                       className="flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 text-sm font-medium text-orange-700 dark:text-orange-300 hover:bg-orange-100 dark:hover:bg-orange-900/30 transition-colors"
