@@ -1154,10 +1154,11 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
   }
 
   const handleDragStart = useCallback(
-    (type: DragType, e: React.MouseEvent) => {
+    (type: DragType, e: React.PointerEvent<SVGElement>) => {
       e.preventDefault();
       e.stopPropagation();
       if (!currentTransform) return;
+      (e.currentTarget as SVGElement).setPointerCapture(e.pointerId);
       const mouse = toSVGCoords(e.clientX, e.clientY);
       setDragState({
         type,
@@ -1171,7 +1172,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
   useEffect(() => {
     if (!dragState) return;
 
-    const handleMouseMove = (e: MouseEvent) => {
+    const handleMouseMove = (e: PointerEvent) => {
       const mouse = toSVGCoords(e.clientX, e.clientY);
       const { type, startMouse, startTransform } = dragState;
       let next: ImageTransform;
@@ -1219,7 +1220,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
       setLiveTransform(next);
     };
 
-    const handleMouseUp = () => {
+    const handleMouseUp = (_e: PointerEvent) => {
       if (latestTransformRef.current && onImageTransformChange) {
         onImageTransformChange(latestTransformRef.current);
       }
@@ -1228,11 +1229,11 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
       latestTransformRef.current = null;
     };
 
-    document.addEventListener("mousemove", handleMouseMove);
-    document.addEventListener("mouseup", handleMouseUp);
+    document.addEventListener("pointermove", handleMouseMove);
+    document.addEventListener("pointerup", handleMouseUp);
     return () => {
-      document.removeEventListener("mousemove", handleMouseMove);
-      document.removeEventListener("mouseup", handleMouseUp);
+      document.removeEventListener("pointermove", handleMouseMove);
+      document.removeEventListener("pointerup", handleMouseUp);
     };
   }, [dragState, toSVGCoords, onImageTransformChange]);
 
@@ -1452,8 +1453,8 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
           width={t.width}
           height={t.height}
           fill="transparent"
-          style={{ cursor: "move" }}
-          onMouseDown={(e) => handleDragStart("move", e)}
+          style={{ cursor: "move", touchAction: "none" }}
+          onPointerDown={(e) => handleDragStart("move", e)}
         />
         {/* Corner handles */}
         {corners.map((c) => (
@@ -1465,8 +1466,8 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
             fill="white"
             stroke="#8B5CF6"
             strokeWidth="1.5"
-            style={{ cursor: "nwse-resize" }}
-            onMouseDown={(e) => handleDragStart(c.id, e)}
+            style={{ cursor: "nwse-resize", touchAction: "none" }}
+            onPointerDown={(e) => handleDragStart(c.id, e)}
           />
         ))}
         {/* Rotation handle connector */}
@@ -1480,8 +1481,8 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
         />
         {/* Rotation handle circle */}
         <g
-          style={{ cursor: "grab" }}
-          onMouseDown={(e) => handleDragStart("rotate", e)}
+          style={{ cursor: "grab", touchAction: "none" }}
+          onPointerDown={(e) => handleDragStart("rotate", e)}
         >
           <circle
             cx={0}
@@ -1588,6 +1589,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
         onMouseDown={() => onCanvasPointerDown?.()}
         style={{
           display: "block",
+          touchAction: "none",
           transform: `scale(${initialScale * zoomScale}) translate(${zoomTranslate.x}px, ${zoomTranslate.y}px)`,
           transformOrigin: "center center",
         }}
@@ -1677,6 +1679,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
               return (
                 <g
                   key={pos.id}
+                  data-placement-zone="true"
                   style={canSelectPlacement ? { cursor: "pointer" } : undefined}
                   onMouseDown={
                     canSelectPlacement
@@ -2404,6 +2407,19 @@ const Editor: React.FC = () => {
     };
   }, [isCanvasActionMenuOpen, isCanvasStyleMenuOpen]);
 
+  useEffect(() => {
+    if (editorStage !== "canvas" || isCanvasPreviewOpen) return;
+    const handleDeselect = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      if (!target) return;
+      if (target.closest("[data-placement-zone]")) return;
+      if (target.closest("input, textarea, button, [role='button'], select")) return;
+      setCanvasPlacementSelection(null);
+    };
+    document.addEventListener("mousedown", handleDeselect);
+    return () => document.removeEventListener("mousedown", handleDeselect);
+  }, [editorStage, isCanvasPreviewOpen]);
+
   const uploadedFontsStorageKey = useMemo(
     () => (user?.uid ? `${EDITOR_UPLOADED_FONTS_STORAGE_PREFIX}:${user.uid}` : null),
     [user?.uid],
@@ -2962,7 +2978,7 @@ const Editor: React.FC = () => {
 
   useEffect(() => {
     if (editorStage !== "canvas") return;
-    setCanvasPlacementSelection("center");
+    setCanvasPlacementSelection(window.innerWidth < 640 ? null : "center");
     setIsCanvasPreviewOpen(false);
     setCanvasBottomTool("templates");
     setShowCanvasDesignOverlay(true);
@@ -6583,10 +6599,10 @@ const Editor: React.FC = () => {
       <div className="flex h-screen flex-col bg-background text-foreground overflow-hidden">
         <div
           className={[
-            "shrink-0 transition-all duration-500 ease-in-out",
+            "shrink-0 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]",
             isCanvasPreviewOpen
-              ? "max-h-0 opacity-0 pointer-events-none overflow-hidden"
-              : "max-h-24 opacity-100 overflow-visible z-50",
+              ? "max-h-0 -translate-y-full opacity-0 pointer-events-none overflow-hidden"
+              : "max-h-24 translate-y-0 opacity-100 overflow-visible z-50",
           ].join(" ")}
         >
           <Header onNavigateAttempt={handleHeaderNavigateAttempt} />
@@ -6605,16 +6621,16 @@ const Editor: React.FC = () => {
           )}
 
           <section className={[
-            "relative flex-1 min-h-0 overflow-hidden pb-[340px] pt-5 sm:pb-[286px] sm:pt-6",
-            isCanvasPreviewOpen ? "items-center justify-center" : "",
+            "relative flex-1 min-h-0 overflow-hidden transition-[padding] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]",
+            isCanvasPreviewOpen ? "pb-0 pt-0" : "pb-[340px] pt-5 sm:pb-[286px] sm:pt-6",
           ].join(" ")}>
             <div className="relative mx-auto h-full w-full max-w-7xl px-4 md:px-10">
             <button
               type="button"
               onClick={handleLeaveDesignEditor}
               className={[
-                "animate-slideInLeft absolute left-2 top-4 z-20 inline-flex h-9 w-9 items-center justify-center rounded-full border border-zinc-900 bg-transparent text-sm text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.12)] transition-all duration-500 ease-in-out hover:bg-black/5 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-white/10 sm:left-0 sm:top-6 sm:h-11 sm:w-auto sm:min-w-[124px] sm:gap-1.5 sm:px-4 sm:text-base",
-                isCanvasPreviewOpen ? "-translate-x-20 opacity-0 pointer-events-none" : "translate-x-0 opacity-100",
+                "animate-slideInLeft absolute left-2 top-4 z-20 inline-flex h-9 w-9 items-center justify-center rounded-full border border-zinc-900 bg-transparent text-sm text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.12)] transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] hover:bg-black/5 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-white/10 sm:left-0 sm:top-6 sm:h-11 sm:w-auto sm:min-w-[124px] sm:gap-1.5 sm:px-4 sm:text-base",
+                isCanvasPreviewOpen ? "-translate-x-32 opacity-0 pointer-events-none" : "translate-x-0 opacity-100",
               ].join(" ")}
             >
               <ArrowLeft className="h-3.5 w-3.5" />
@@ -6623,10 +6639,19 @@ const Editor: React.FC = () => {
 
             <div
               className={[
-                "animate-slideInLeft absolute left-1/2 top-[0.9rem] z-10 w-[min(82vw,21rem)] -translate-x-1/2 text-center transition-all duration-500 ease-in-out sm:left-0 sm:w-auto sm:translate-x-0 sm:text-left sm:top-20 sm:max-w-none",
-                isCanvasPreviewOpen ? "opacity-0 pointer-events-none" : "opacity-100",
+                "animate-slideInLeft absolute left-0 right-0 top-[0.9rem] z-10 mx-auto w-[min(82vw,21rem)] text-center sm:right-auto sm:mx-0 sm:w-auto sm:text-left sm:top-20 sm:max-w-none",
+                isCanvasPreviewOpen
+                  ? "opacity-0 pointer-events-none"
+                  : canvasPlacementSelection
+                    ? "opacity-0 pointer-events-none sm:opacity-100 sm:pointer-events-auto"
+                    : "opacity-100",
               ].join(" ")}
-              style={{ animationDelay: "90ms", animationFillMode: "backwards" }}
+              style={{
+                animationDelay: "90ms",
+                animationFillMode: "backwards",
+                transform: isCanvasPreviewOpen ? "translateX(-220px)" : "translateX(0)",
+                transition: "transform 0.7s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1)",
+              }}
             >
               <p className="line-clamp-1 text-base font-bold text-foreground sm:text-2xl">
                 {activeEditorProduct?.label || "Product name"}
@@ -6641,8 +6666,8 @@ const Editor: React.FC = () => {
 
             <div
               className={[
-                "animate-slideInRight absolute right-2 top-4 z-30 flex items-start justify-end transition-all duration-500 ease-in-out sm:right-0 sm:top-6",
-                isCanvasPreviewOpen ? "translate-x-20 opacity-0 pointer-events-none" : "translate-x-0 opacity-100",
+                "animate-slideInRight absolute right-2 top-4 z-30 flex items-start justify-end transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] sm:right-0 sm:top-6",
+                isCanvasPreviewOpen ? "translate-x-32 opacity-0 pointer-events-none" : "translate-x-0 opacity-100",
               ].join(" ")}
               style={{ animationDelay: "120ms", animationFillMode: "backwards" }}
             >
@@ -6899,7 +6924,7 @@ const Editor: React.FC = () => {
 
             </div>
 
-            <div className="relative z-0 flex h-full items-center justify-center pb-14 pt-32 sm:pb-10 sm:pt-10">
+            <div className={["relative z-0 flex h-full items-center justify-center transition-[padding] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]", isCanvasPreviewOpen ? "pb-16 pt-0" : "pb-14 pt-32 sm:pb-10 sm:pt-10"].join(" ")}>
               {!hasAvailableEditorProducts ? (
                 <div className="rounded-2xl border border-dashed border-border bg-background/70 p-10 text-center">
                   <h3 className="text-base font-semibold text-foreground">
@@ -6911,15 +6936,37 @@ const Editor: React.FC = () => {
                 </div>
               ) : previewMode === "3d" && activeEditorProduct?.supports3d ? (
                 <div
-                  className="animate-slideInDown w-full sm:max-w-[41rem] xl:max-w-[43rem]"
-                  style={{ animationDelay: "160ms", animationFillMode: "backwards" }}
+                  className="preview-product-wrap w-full sm:max-w-[41rem] xl:max-w-[43rem]"
+                  style={{ transform: (() => {
+                    if (isCanvasPreviewOpen) return "scale(1.11) translate(0%, 0%)";
+                    const isMobile = window.innerWidth < 640;
+                    if (!isMobile) return "scale(1) translate(0%, 0%)";
+                    const pl = canvasPlacementSelection ? activeEditorProduct?.placements.find(p => p.id === canvasPlacementSelection) : null;
+                    if (pl) {
+                      const tx = -((pl.svgX / 800) - 0.5) * 100;
+                      const ty = -((pl.svgY / 660) - 0.5) * 100;
+                      return `scale(1.22) translate(${tx.toFixed(2)}%, ${ty.toFixed(2)}%)`;
+                    }
+                    return "scale(0.85) translate(0%, 0%)";
+                  })() }}
                 >
                   <ChoppingBoard3DPreview layers={visibleLayers} />
                 </div>
               ) : (
                 <div
-                  className="animate-slideInDown w-full sm:max-w-[41rem] xl:max-w-[43rem]"
-                  style={{ animationDelay: "160ms", animationFillMode: "backwards" }}
+                  className="preview-product-wrap w-full sm:max-w-[41rem] xl:max-w-[43rem]"
+                  style={{ transform: (() => {
+                    if (isCanvasPreviewOpen) return "scale(1.11) translate(0%, 0%)";
+                    const isMobile = window.innerWidth < 640;
+                    if (!isMobile) return "scale(1) translate(0%, 0%)";
+                    const pl = canvasPlacementSelection ? activeEditorProduct?.placements.find(p => p.id === canvasPlacementSelection) : null;
+                    if (pl) {
+                      const tx = -((pl.svgX / 800) - 0.5) * 100;
+                      const ty = -((pl.svgY / 660) - 0.5) * 100;
+                      return `scale(1.22) translate(${tx.toFixed(2)}%, ${ty.toFixed(2)}%)`;
+                    }
+                    return "scale(0.85) translate(0%, 0%)";
+                  })() }}
                 >
                   <ProductPreview
                     productImageUrl={activeEditorProduct?.previewImageUrl}
@@ -7064,9 +7111,9 @@ const Editor: React.FC = () => {
 
             <div
               className={[
-                "hidden animate-slideInRight absolute bottom-[300px] right-3 z-20 transition-all duration-500 ease-in-out sm:block sm:bottom-5 sm:right-0",
+                "hidden animate-slideInRight absolute bottom-[300px] right-3 z-20 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] sm:block sm:bottom-5 sm:right-0",
                 isCanvasPreviewOpen || isCanvasActionMenuOpen
-                  ? "opacity-0 pointer-events-none sm:translate-x-20"
+                  ? "opacity-0 pointer-events-none sm:translate-x-32"
                   : "opacity-100 sm:translate-x-0",
               ].join(" ")}
               style={{ animationDelay: "220ms", animationFillMode: "backwards" }}
@@ -7113,8 +7160,8 @@ const Editor: React.FC = () => {
           {hasAvailableEditorProducts && (
             <section
               className={[
-                "animate-slideInUp absolute inset-x-0 bottom-0 z-30 h-[320px] border-t border-border bg-background/98 px-3 py-3 shadow-[0_-16px_38px_rgba(0,0,0,0.14)] backdrop-blur-md sm:h-[260px] sm:px-6 sm:py-4",
-                isCanvasPreviewOpen ? "opacity-0 pointer-events-none" : "opacity-100",
+                "animate-slideInUp absolute inset-x-0 bottom-0 z-30 h-[320px] border-t border-border bg-background/98 px-3 py-3 shadow-[0_-16px_38px_rgba(0,0,0,0.14)] backdrop-blur-md transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] sm:h-[260px] sm:px-6 sm:py-4",
+                isCanvasPreviewOpen ? "translate-y-full opacity-0 pointer-events-none" : "translate-y-0 opacity-100",
               ].join(" ")}
               style={{ animationDelay: "120ms", animationFillMode: "backwards" }}
             >
