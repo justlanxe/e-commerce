@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { usePageTitle } from "../../hooks/usePageTitle";
-import { Search, Bell, Moon, Sun } from "lucide-react";
+import { Search, Moon, Sun } from "lucide-react";
+import AdminNotificationsPanel from "../../components/admin/AdminNotificationsPanel";
 import { AdminSidebar } from "../../components/admin/AdminSidebar";
 import { AdminDashboard } from "./AdminDashboard";
 import { AdminProducts } from "./AdminProducts";
@@ -21,6 +22,9 @@ import AddProductForm from "./AddProductForm";
 import AddVariantForm from "./AddVariantForm.tsx";
 import AdminRecentlyDeletedProducts from "./AdminRecentlyDeletedProducts";
 import AllCategoriesPage from "./AllCategoriesPage";
+import AdminUserUploadedDesigns from "./AdminUserUploadedDesigns";
+import AdminPersonalizationLayout from "./AdminPersonalizationLayout.tsx";
+import AdminFonts from "./AdminFonts";
 import { apiService } from "../../services/api";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
@@ -28,7 +32,6 @@ import type { AdminOrderResponse, ReviewResponse } from "../../services/api";
 import {
   mockAdminOrders,
   mockConnectedDashboardStats,
-  mockConnectedNotifications,
   mockConnectedUsers,
   mockProducts,
 } from "../../data/mockAdminData";
@@ -158,7 +161,6 @@ export function AdminLayout() {
     usersGrowth: 0,
   });
   const [loading, setLoading] = useState(true);
-  const [showNotifications, setShowNotifications] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [isGlobalSearchLoading, setIsGlobalSearchLoading] = useState(false);
@@ -178,6 +180,7 @@ export function AdminLayout() {
     id: review.id.toString(),
     userId: review.user,
     userName: review.user_display_name,
+    userAvatarUrl: review.user_avatar_url || undefined,
     productId: review.product,
     productName: review.product_name,
     orderItemId: review.order_item,
@@ -199,12 +202,14 @@ export function AdminLayout() {
         id: review.id,
         customerName: review.userName,
         customerEmail: `User #${review.userId}`,
-        customerAvatar: undefined,
+        customerAvatar: review.userAvatarUrl || undefined,
         rating: review.rating,
         title: review.title || "Customer Review",
         comment: review.comment,
         productId: review.productId ? String(review.productId) : undefined,
         productName: review.productName,
+        imageUrl: review.imageUrl || undefined,
+        imageUrls: review.imageUrls?.length ? review.imageUrls : undefined,
         isApproved: review.isApproved,
         showOnLandingPage: Boolean(review.showOnLanding),
         createdAt: review.createdAt,
@@ -241,6 +246,9 @@ export function AdminLayout() {
           "recently-deleted",
           "categories",
           "designs",
+          "user-uploaded-designs",
+          "personalization-layout",
+          "system-fonts",
           "warehouses",
           "warehouses-overview",
           "warehouses-operating-flow",
@@ -297,6 +305,9 @@ export function AdminLayout() {
         "add-variant",
         "categories",
         "designs",
+        "user-uploaded-designs",
+        "personalization-layout",
+        "system-fonts",
         "warehouses",
         "warehouses-overview",
         "warehouses-operating-flow",
@@ -494,6 +505,9 @@ export function AdminLayout() {
       "warehouses-inventory",
       "warehouses-activity",
       "designs",
+      "user-uploaded-designs",
+      "personalization-layout",
+      "system-fonts",
       "testimonials",
       "reviews",
       "settings",
@@ -528,17 +542,43 @@ export function AdminLayout() {
     }
   }, [location.pathname, permissions, navigate, hasResolvedAdminRole]);
 
+  // Personalization layout dirty state tracking
+  const [isPersonalizationDirty, setIsPersonalizationDirty] = useState(false);
+  const [showUnsavedModal, setShowUnsavedModal] = useState(false);
+  const [pendingSectionChange, setPendingSectionChange] = useState<string | null>(null);
+
   // Navigate when activeSection changes
   const handleSectionChange = (section: string) => {
     const nextSection = permissions.allowedSections.has(section)
       ? section
       : permissions.defaultSection;
 
+    // Block navigation if personalization layout has unsaved changes
+    if (activeSection === "personalization-layout" && isPersonalizationDirty && nextSection !== activeSection) {
+      setPendingSectionChange(nextSection);
+      setShowUnsavedModal(true);
+      return;
+    }
+
     setActiveSection(nextSection);
     if (nextSection === "dashboard") {
       navigate("/admin");
     } else {
       navigate(`/admin/${nextSection}`);
+    }
+  };
+
+  const handleConfirmLeaveSection = () => {
+    setShowUnsavedModal(false);
+    setIsPersonalizationDirty(false);
+    if (pendingSectionChange) {
+      setActiveSection(pendingSectionChange);
+      if (pendingSectionChange === "dashboard") {
+        navigate("/admin");
+      } else {
+        navigate(`/admin/${pendingSectionChange}`);
+      }
+      setPendingSectionChange(null);
     }
   };
 
@@ -646,12 +686,14 @@ export function AdminLayout() {
     if (activeSection === "reviews" || activeSection === "testimonials") {
       void fetchReviews();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchReviews is stable, only re-fetch on section change
   }, [activeSection]);
 
   useEffect(() => {
     if (activeSection === "orders" || activeSection === "sales-analytics") {
       fetchOrders();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchOrders is stable, only re-fetch on section change
   }, [activeSection]);
 
   useEffect(() => {
@@ -660,6 +702,7 @@ export function AdminLayout() {
         void fetchUsers();
       }
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchUsers is stable, only re-fetch on section/permissions change
   }, [activeSection, permissions.canAccessUsers]);
 
   useEffect(() => {
@@ -707,6 +750,7 @@ export function AdminLayout() {
     return () => {
       isCancelled = true;
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchOrders/fetchUsers are stable; only re-run when search query or data state changes
   }, [
     normalizedSearchQuery,
     users.length,
@@ -868,6 +912,7 @@ export function AdminLayout() {
         preorder_message: productData.allowPreorder
           ? (productData.preorderMessage || "")
           : "",
+        total_sold: Number(productData.totalSold || 0),
       });
       setProducts((prev) => [...prev, newProduct]);
       // Navigate back to products after successful creation
@@ -916,6 +961,7 @@ export function AdminLayout() {
         customization_3d_model_url: productData.customizationSupports3d
           ? (productData.customization3dModelUrl || "")
           : "",
+        total_sold: Number(productData.totalSold || 0),
       });
 
       const desiredStock = Number(productData.stock);
@@ -1212,6 +1258,28 @@ export function AdminLayout() {
     }
   };
 
+  const handleAddReview = async (data: {
+    rating: number;
+    productName: string;
+    userName: string;
+    title?: string;
+    comment: string;
+  }) => {
+    try {
+      const newReview = await apiService.admin.reviews.createExternal({
+        rating: data.rating,
+        product_name: data.productName,
+        user_name: data.userName,
+        title: data.title,
+        comment: data.comment,
+      });
+      const transformedReview = mapReviewToAdminReview(newReview);
+      setReviews((prev) => [transformedReview, ...prev]);
+    } catch (error) {
+      console.error("Error adding review:", error);
+    }
+  };
+
   const handleUpdateOrderStatus = async (
     orderId: number,
     status: string,
@@ -1389,6 +1457,12 @@ export function AdminLayout() {
         );
       case "designs":
         return <AdminDesigns />;
+      case "user-uploaded-designs":
+        return <AdminUserUploadedDesigns />;
+      case "personalization-layout":
+        return <AdminPersonalizationLayout onDirtyChange={setIsPersonalizationDirty} />;
+      case "system-fonts":
+        return <AdminFonts />;
       case "testimonials":
         return (
           <AdminTestimonials
@@ -1403,10 +1477,12 @@ export function AdminLayout() {
         return (
           <AdminReviews
             reviews={reviews}
+            products={products}
             isLoading={reviewsLoading}
             onApprove={handleApproveReview}
             onReject={handleRejectReview}
             onDelete={handleDeleteReview}
+            onAddReview={handleAddReview}
           />
         );
       case "settings":
@@ -1514,63 +1590,7 @@ export function AdminLayout() {
             </button>
 
             {/* Notifications */}
-            <div className="relative">
-              <button
-                onClick={() => setShowNotifications(!showNotifications)}
-                className="relative p-2 hover:bg-muted/50 rounded-lg transition-all duration-200 group"
-              >
-                <Bell className="w-5 h-5 text-muted-foreground group-hover:text-blue-500 transition-colors" />
-                {mockConnectedNotifications.filter((n) => !n.read).length > 0 && (
-                  <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-xs rounded-full flex items-center justify-center font-semibold">
-                    {mockConnectedNotifications.filter((n) => !n.read).length > 9
-                      ? "9+"
-                      : mockConnectedNotifications.filter((n) => !n.read).length}
-                  </span>
-                )}
-              </button>
-
-              {/* Notifications Dropdown */}
-              {showNotifications && (
-                <div className="absolute right-0 top-full mt-2 w-80 bg-card border border-border rounded-lg shadow-lg z-50">
-                  <div className="p-4 border-b border-border">
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-semibold text-foreground">
-                        Notifications
-                      </h3>
-                      <span className="text-xs bg-red-100 text-red-700 dark:bg-red-900/20 dark:text-red-400 px-2 py-1 rounded-full">
-                        {mockConnectedNotifications.filter((n) => !n.read).length} new
-                      </span>
-                    </div>
-                  </div>
-                  <div className="max-h-96 overflow-y-auto">
-                    {mockConnectedNotifications.slice(0, 5).map((notification) => (
-                      <div
-                        key={notification.id}
-                        className="p-4 border-b border-border/30 last:border-0 hover:bg-muted/30"
-                      >
-                        <div className="flex items-start gap-3">
-                          <div
-                            className={`w-2 h-2 rounded-full mt-2 ${
-                              notification.read ? "bg-muted" : "bg-blue-500"
-                            }`}
-                          />
-                          <div className="flex-1">
-                            <p className="text-sm text-foreground">
-                              {notification.message}
-                            </p>
-                            <p className="text-xs text-muted-foreground mt-1">
-                              {new Date(
-                                notification.timestamp,
-                              ).toLocaleTimeString()}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
+            <AdminNotificationsPanel onNavigate={handleSectionChange} />
           </div>
         </div>
 
@@ -1579,6 +1599,35 @@ export function AdminLayout() {
           {renderContent()}
         </main>
       </div>
+
+      {/* Unsaved changes modal */}
+      {showUnsavedModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowUnsavedModal(false)} />
+          <div className="relative bg-background rounded-xl border border-border shadow-2xl p-6 w-full max-w-sm mx-4">
+            <h3 className="text-lg font-semibold text-foreground">Leave without saving?</h3>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Unsaved design will be deleted if you don&apos;t save it.
+            </p>
+            <div className="mt-5 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setShowUnsavedModal(false)}
+                className="px-4 py-2 text-sm font-medium text-foreground border border-border rounded-lg hover:bg-muted transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmLeaveSection}
+                className="px-4 py-2 text-sm font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 transition-colors"
+              >
+                Leave
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

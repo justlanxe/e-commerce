@@ -1,18 +1,18 @@
 import React, { useState } from "react";
 import {
-  Search,
   Edit,
   Trash2,
   Eye,
   Package,
   AlertCircle,
-  ChevronLeft,
-  ChevronRight,
   AlertTriangle,
   X,
 } from "lucide-react";
 import { useToast } from "../../context/ToastContext";
 import type { Product } from "../../types/admin";
+import AdminSearchFilterBar from "./AdminSearchFilterBar";
+import type { FilterRow } from "./AdminSearchFilterBar";
+import AdminPagination from "./AdminPagination";
 
 interface ProductTableProps {
   products: Product[];
@@ -177,49 +177,38 @@ export function ProductTable({
       </div>
 
       {/* Filters */}
-      <div className="p-6 border-b border-border bg-muted/30">
-        <div className="flex flex-col sm:flex-row gap-4">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder="Search products..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-input rounded-lg bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-            />
-          </div>
-
-          <select
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-            className="px-3 py-2 border border-input rounded-lg bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-          >
-            <option value="all">All Categories</option>
-            {categories.map((category) => (
-              <option key={category} value={category}>
-                {category}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={selectedStatus}
-            onChange={(e) => setSelectedStatus(e.target.value)}
-            className="px-3 py-2 border border-input rounded-lg bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-          >
-            <option value="all">All Status</option>
-            {statuses.map((status) => (
-              <option key={status} value={status}>
-                {status
-                  .split("-")
-                  .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-                  .join(" ")}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+      <AdminSearchFilterBar
+        searchQuery={searchTerm}
+        onSearchChange={setSearchTerm}
+        searchPlaceholder="Search products…"
+        filters={[
+          {
+            key: "category",
+            label: "Category",
+            options: [
+              { value: "all", label: "All Categories" },
+              ...categories.map((c) => ({ value: c, label: c })),
+            ],
+            value: selectedCategory,
+            onChange: setSelectedCategory,
+            resetValue: "all",
+          },
+          {
+            key: "status",
+            label: "Status",
+            options: [
+              { value: "all", label: "All Status" },
+              ...statuses.map((s) => ({
+                value: s,
+                label: s.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" "),
+              })),
+            ],
+            value: selectedStatus,
+            onChange: setSelectedStatus,
+            resetValue: "all",
+          },
+        ] satisfies FilterRow[]}
+      />
 
       {/* Table */}
       <div className="overflow-x-auto">
@@ -405,68 +394,14 @@ export function ProductTable({
       )}
 
       {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between px-6 py-4 border-t border-border bg-muted/30">
-          <div className="text-sm text-muted-foreground">
-            Showing{" "}
-            <span className="font-medium text-foreground">
-              {startIndex + 1}
-            </span>{" "}
-            to{" "}
-            <span className="font-medium text-foreground">
-              {Math.min(endIndex, filteredProducts.length)}
-            </span>{" "}
-            of{" "}
-            <span className="font-medium text-foreground">
-              {filteredProducts.length}
-            </span>{" "}
-            products
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setCurrentPage(currentPage - 1)}
-              disabled={currentPage === 1}
-              className="p-2 rounded-lg border border-input bg-background hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-
-            <div className="flex items-center gap-1">
-              {Array.from({ length: totalPages }, (_, i) => i + 1)
-                .filter((page) => {
-                  // Show first page, last page, current page, and adjacent pages
-                  return (
-                    page === 1 ||
-                    page === totalPages ||
-                    Math.abs(currentPage - page) <= 1
-                  );
-                })
-                .map((page) => (
-                  <button
-                    key={page}
-                    onClick={() => setCurrentPage(page)}
-                    className={`min-w-[2.5rem] h-10 px-3 rounded-lg border transition-all ${
-                      currentPage === page
-                        ? "bg-primary text-primary-foreground border-primary shadow-md"
-                        : "bg-background border-input hover:bg-muted"
-                    }`}
-                  >
-                    {page}
-                  </button>
-                ))}
-            </div>
-
-            <button
-              onClick={() => setCurrentPage(currentPage + 1)}
-              disabled={currentPage === totalPages}
-              className="p-2 rounded-lg border border-input bg-background hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
+      <AdminPagination
+        currentPage={currentPage}
+        totalPages={totalPages}
+        totalItems={filteredProducts.length}
+        onPageChange={setCurrentPage}
+        itemsPerPage={itemsPerPage}
+        noun="products"
+      />
 
       {canDelete && deleteTarget ? (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">

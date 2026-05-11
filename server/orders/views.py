@@ -1,16 +1,21 @@
 from rest_framework import viewsets, status, filters
-from rest_framework.decorators import action
+from rest_framework.decorators import action, api_view, permission_classes as perm_classes
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated, IsAdminUser
+from rest_framework.permissions import IsAuthenticated, IsAdminUser, AllowAny
 from django.db import transaction
 from django.db.models import F, Q, Sum
 from django.utils import timezone
 from django.conf import settings
 from decimal import Decimal, ROUND_HALF_UP
 import json
+import logging
+
+from .paymongo import create_checkout_session, to_centavos, verify_webhook_signature, retrieve_checkout_session
+
+logger = logging.getLogger(__name__)
 from products.models import Product, ProductVariant, WarehouseInventory, WarehouseInventoryMovement
 from users.models import UserAddress
-from .models import Cart, CartItem, Order, OrderItem, Activity
+from .models import Cart, CartItem, Order, OrderItem, Activity, AdminNotification
 from .serializers import (
     CartSerializer,
     CartItemSerializer,
@@ -21,6 +26,7 @@ from .serializers import (
     OrderCreateSerializer,
     OrderItemSerializer,
     ActivitySerializer,
+    AdminNotificationSerializer,
 )
 
 
@@ -976,11 +982,46 @@ class OrderViewSet(viewsets.GenericViewSet):
             payload['preorder_confirmation'] = self._build_preorder_confirmation(
                 preorder_order_items,
             )
+
+        # --- PayMongo Checkout Session ---
+        if settings.PAYMONGO_SECRET_KEY:
+            try:
+                frontend_base = settings.FRONTEND_BASE_URL.rstrip('/')
+                success_url = f'{frontend_base}/payment/success?session_id={{CHECKOUT_SESSION_ID}}'
+                cancel_url = f'{frontend_base}/payment/cancelled?order_id={order.id}'
+
+                pm_line_items = []
+                for oi in order.items.all():
+                    pm_line_items.append({
+                        'currency': 'PHP',
+                        'amount': to_centavos(oi.unit_price * oi.quantity),
+                        'name': oi.product_name[:256],
+                        'description': (oi.variant_info or oi.product_name)[:256],
+                        'quantity': 1,
+                    })
+
+                session = create_checkout_session(
+                    order=order,
+                    line_items=pm_line_items,
+                    success_url=success_url,
+                    cancel_url=cancel_url,
+                )
+
+                order.payment_id = session['checkout_session_id']
+                order.payment_method = 'paymongo'
+                order.save(update_fields=['payment_id', 'payment_method', 'updated_at'])
+
+                payload['checkout_url'] = session['checkout_url']
+                payload['checkout_session_id'] = session['checkout_session_id']
+            except Exception as exc:
+                logger.error('PayMongo checkout session creation failed: %s', exc)
+                payload['payment_error'] = 'Payment gateway temporarily unavailable. You can pay later from your orders.'
+
         return Response(payload, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['post'], url_path='pay-now')
     def pay_now(self, request, pk=None):
-        """Allow customers to pay orders that are waiting for payment."""
+        """Create a new PayMongo checkout session for unpaid orders."""
         try:
             order = Order.objects.get(id=pk, user=request.user)
         except Order.DoesNotExist:
@@ -999,19 +1040,48 @@ class OrderViewSet(viewsets.GenericViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        payment_method = request.data.get('payment_method')
-        payment_id = request.data.get('payment_id')
+        if not settings.PAYMONGO_SECRET_KEY:
+            return Response(
+                {'error': 'Payment gateway is not configured.'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
-        order.status = 'paid'
-        order.paid_at = timezone.now()
-        if isinstance(payment_method, str) and payment_method.strip():
-            order.payment_method = payment_method.strip()
-        if isinstance(payment_id, str) and payment_id.strip():
-            order.payment_id = payment_id.strip()
-        order.save(update_fields=['status', 'paid_at', 'payment_method', 'payment_id', 'updated_at'])
+        try:
+            frontend_base = settings.FRONTEND_BASE_URL.rstrip('/')
+            success_url = f'{frontend_base}/payment/success?session_id={{CHECKOUT_SESSION_ID}}'
+            cancel_url = f'{frontend_base}/payment/cancelled?order_id={order.id}'
 
-        serializer = OrderSerializer(order)
-        return Response(serializer.data)
+            pm_line_items = []
+            for oi in order.items.all():
+                pm_line_items.append({
+                    'currency': 'PHP',
+                    'amount': to_centavos(oi.unit_price * oi.quantity),
+                    'name': oi.product_name[:256],
+                    'description': (oi.variant_info or oi.product_name)[:256],
+                    'quantity': 1,
+                })
+
+            session = create_checkout_session(
+                order=order,
+                line_items=pm_line_items,
+                success_url=success_url,
+                cancel_url=cancel_url,
+            )
+
+            order.payment_id = session['checkout_session_id']
+            order.payment_method = 'paymongo'
+            order.save(update_fields=['payment_id', 'payment_method', 'updated_at'])
+
+            return Response({
+                'checkout_url': session['checkout_url'],
+                'checkout_session_id': session['checkout_session_id'],
+            })
+        except Exception as exc:
+            logger.error('PayMongo pay-now session creation failed: %s', exc)
+            return Response(
+                {'error': 'Payment gateway temporarily unavailable. Please try again later.'},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
     @action(detail=True, methods=['post'], url_path='request-return')
     def request_return(self, request, pk=None):
@@ -1283,3 +1353,172 @@ class ActivityViewSet(viewsets.ReadOnlyModelViewSet):
         activities = Activity.objects.all()[:50]
         serializer = self.get_serializer(activities, many=True)
         return Response(serializer.data)
+
+
+class AdminNotificationViewSet(viewsets.GenericViewSet):
+    """
+    ViewSet for admin notifications (bell icon dropdown).
+    Admin only.
+    """
+    permission_classes = [IsAdminUser]
+    serializer_class = AdminNotificationSerializer
+
+    def get_queryset(self):
+        return AdminNotification.objects.all()
+
+    def list(self, request):
+        """List notifications (most recent first) with unread count."""
+        queryset = self.get_queryset()
+
+        # Optional filters
+        notification_type = request.query_params.get('type')
+        if notification_type:
+            queryset = queryset.filter(notification_type=notification_type)
+
+        is_read = request.query_params.get('is_read')
+        if is_read is not None:
+            queryset = queryset.filter(is_read=is_read.lower() == 'true')
+
+        limit = min(int(request.query_params.get('limit', 50)), 200)
+        notifications = queryset[:limit]
+        serializer = self.get_serializer(notifications, many=True)
+
+        unread_count = AdminNotification.objects.filter(is_read=False).count()
+
+        return Response({
+            'results': serializer.data,
+            'unread_count': unread_count,
+        })
+
+    @action(detail=True, methods=['post'], url_path='mark-read')
+    def mark_read(self, request, pk=None):
+        """Mark a single notification as read."""
+        try:
+            notification = AdminNotification.objects.get(pk=pk)
+        except AdminNotification.DoesNotExist:
+            return Response({'error': 'Not found'}, status=status.HTTP_404_NOT_FOUND)
+
+        notification.is_read = True
+        notification.save(update_fields=['is_read'])
+        serializer = self.get_serializer(notification)
+        return Response(serializer.data)
+
+    @action(detail=False, methods=['post'], url_path='mark-all-read')
+    def mark_all_read(self, request):
+        """Mark all unread notifications as read."""
+        updated = AdminNotification.objects.filter(is_read=False).update(is_read=True)
+        return Response({'updated': updated})
+
+    @action(detail=False, methods=['get'], url_path='unread-count')
+    def unread_count(self, request):
+        """Quick endpoint to get just the unread count."""
+        count = AdminNotification.objects.filter(is_read=False).count()
+        return Response({'unread_count': count})
+
+
+# ============ PayMongo Webhook & Verification ============
+
+@api_view(['POST'])
+@perm_classes([AllowAny])
+def paymongo_webhook(request):
+    """
+    Receive payment confirmation webhooks from PayMongo.
+    PayMongo sends a POST with event data when a checkout session is paid.
+    """
+    raw_body = request.body.decode('utf-8')
+    signature_header = request.META.get('HTTP_PAYMONGO_SIGNATURE', '')
+
+    if settings.PAYMONGO_WEBHOOK_SECRET:
+        if not verify_webhook_signature(raw_body, signature_header):
+            logger.warning('PayMongo webhook signature verification failed.')
+            return Response({'error': 'Invalid signature'}, status=status.HTTP_401_UNAUTHORIZED)
+
+    try:
+        payload = json.loads(raw_body)
+    except json.JSONDecodeError:
+        return Response({'error': 'Invalid JSON'}, status=status.HTTP_400_BAD_REQUEST)
+
+    event_type = payload.get('data', {}).get('attributes', {}).get('type', '')
+    event_data = payload.get('data', {}).get('attributes', {}).get('data', {})
+
+    if event_type == 'checkout_session.payment.paid':
+        session_attributes = event_data.get('attributes', {})
+        metadata = session_attributes.get('metadata', {})
+        order_id = metadata.get('order_id')
+        payment_intent_id = session_attributes.get('payment_intent', {}).get('id', '')
+        checkout_session_id = event_data.get('id', '')
+        pm_method = session_attributes.get('payment_method_used', '')
+
+        if not order_id:
+            logger.warning('PayMongo webhook: no order_id in metadata. Session: %s', checkout_session_id)
+            return Response({'status': 'ignored'})
+
+        try:
+            with transaction.atomic():
+                order = Order.objects.select_for_update().get(id=order_id)
+
+                if order.status in ('paid', 'processing', 'shipped', 'delivered'):
+                    logger.info('Order %s already paid; ignoring duplicate webhook.', order.order_number)
+                    return Response({'status': 'already_paid'})
+
+                order.status = 'paid'
+                order.paid_at = timezone.now()
+                order.payment_method = f'paymongo_{pm_method}' if pm_method else 'paymongo'
+                order.payment_id = payment_intent_id or checkout_session_id
+                order.save(update_fields=['status', 'paid_at', 'payment_method', 'payment_id', 'updated_at'])
+
+                logger.info('Order %s marked as paid via PayMongo webhook.', order.order_number)
+
+        except Order.DoesNotExist:
+            logger.error('PayMongo webhook: Order %s not found.', order_id)
+            return Response({'error': 'Order not found'}, status=status.HTTP_404_NOT_FOUND)
+
+    return Response({'status': 'received'})
+
+
+@api_view(['GET'])
+@perm_classes([IsAuthenticated])
+def verify_paymongo_payment(request):
+    """
+    Frontend calls this after being redirected from PayMongo success URL.
+    Verifies the checkout session status and returns the order info.
+    """
+    session_id = request.query_params.get('session_id', '').strip()
+    if not session_id:
+        return Response({'error': 'session_id is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        order = Order.objects.get(payment_id=session_id, user=request.user)
+    except Order.DoesNotExist:
+        # Try to look up by retrieving from PayMongo
+        try:
+            session_data = retrieve_checkout_session(session_id)
+            metadata = session_data.get('data', {}).get('attributes', {}).get('metadata', {})
+            order_id = metadata.get('order_id')
+            if order_id:
+                order = Order.objects.get(id=order_id, user=request.user)
+            else:
+                return Response({'error': 'Order not found'}, status=status.HTTP_404_NOT_FOUND)
+        except Exception:
+            return Response({'error': 'Order not found'}, status=status.HTTP_404_NOT_FOUND)
+
+    # If webhook hasn't fired yet, check PayMongo directly and update
+    if order.status in ('pending', 'confirmed') and settings.PAYMONGO_SECRET_KEY:
+        try:
+            session_data = retrieve_checkout_session(session_id)
+            pm_status = session_data.get('data', {}).get('attributes', {}).get('status', '')
+            if pm_status == 'paid':
+                pm_method = session_data.get('data', {}).get('attributes', {}).get('payment_method_used', '')
+                payment_intent = session_data.get('data', {}).get('attributes', {}).get('payment_intent', {})
+                pi_id = payment_intent.get('id', '') if isinstance(payment_intent, dict) else ''
+
+                order.status = 'paid'
+                order.paid_at = timezone.now()
+                order.payment_method = f'paymongo_{pm_method}' if pm_method else 'paymongo'
+                order.payment_id = pi_id or session_id
+                order.save(update_fields=['status', 'paid_at', 'payment_method', 'payment_id', 'updated_at'])
+        except Exception as exc:
+            logger.warning('Failed to verify PayMongo session %s: %s', session_id, exc)
+
+    serializer = OrderSerializer(order)
+    return Response(serializer.data)

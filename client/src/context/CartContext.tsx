@@ -10,6 +10,13 @@ import { useAuth } from "./AuthContext";
 import { apiService } from "../services/api";
 import type { CartItemResponse, LocalCartItem } from "../services/api";
 
+interface AxiosLikeError {
+  response?: { status?: number; data?: Record<string, unknown> };
+}
+
+const isAxiosLikeError = (err: unknown): err is AxiosLikeError =>
+  typeof err === "object" && err !== null && "response" in err;
+
 export interface CartItem {
   id: string;
   backendId?: number; // Backend cart item ID for authenticated users
@@ -194,6 +201,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   const [selectedCartItemIds, setSelectedCartItemIds] = useState<Set<string>>(
     new Set(),
   );
+  // Tracks cart item IDs we've already seen so we only auto-select genuinely new items.
+  // This prevents re-selecting items the user has explicitly deselected when cartItems
+  // changes (e.g., on refreshCart).
+  const knownCartItemIdsRef = useRef<Set<string>>(new Set());
   const [isLoading, setIsLoading] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
   const { user: currentUser, loading: authLoading } = useAuth();
@@ -247,10 +258,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         response.items.map(transformBackendCartItem),
       );
       setCartItems(transformedItems);
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("[CartContext] Failed to fetch cart:", error);
       // Only show sync error for non-auth issues
-      if (error.response?.status !== 401) {
+      if (!isAxiosLikeError(error) || error.response?.status !== 401) {
         setSyncError("Failed to load cart");
       } else {
         // For auth errors, load local cart as fallback
@@ -376,10 +387,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       // Clear localStorage after successful merge
       localStorage.removeItem(CART_STORAGE_KEY);
       hasMerged.current = true;
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("[CartContext] Failed to merge cart:", error);
       // Only show sync error for non-auth issues
-      if (error.response?.status !== 401) {
+      if (!isAxiosLikeError(error) || error.response?.status !== 401) {
         setSyncError("Failed to sync cart");
       }
       // Fallback: keep local cart
@@ -428,11 +439,13 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [cartItems, currentUserId, authLoading, saveLocalCart]);
 
   useEffect(() => {
+    const allCurrentIds = cartItems.map((item) => item.id);
+    const eligibleIds = cartItems
+      .filter(isItemCheckoutEligible)
+      .map((item) => item.id);
+
     setSelectedCartItemIds((prev) => {
       const next = new Set<string>();
-      const eligibleIds = cartItems
-        .filter(isItemCheckoutEligible)
-        .map((item) => item.id);
 
       // Keep explicit user selections that are still valid.
       for (const id of prev) {
@@ -441,15 +454,20 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         }
       }
 
-      // Auto-select new eligible items.
+      // Auto-select only genuinely new eligible items (not seen before).
+      // This prevents re-selecting items the user has previously deselected.
       for (const id of eligibleIds) {
-        if (!prev.has(id)) {
+        if (!knownCartItemIdsRef.current.has(id)) {
           next.add(id);
         }
       }
 
       return next;
     });
+
+    // Update the known set AFTER computing selections so the next run treats
+    // current items as already-seen.
+    knownCartItemIdsRef.current = new Set(allCurrentIds);
   }, [cartItems, isItemCheckoutEligible]);
 
   const addToCart = async (item: CartItem) => {
@@ -470,14 +488,15 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           normalizedItem.designPayload,
         );
         await fetchBackendCart(); // Refresh cart from backend
-      } catch (error: any) {
+      } catch (error: unknown) {
         console.error("Failed to add to cart:", error);
+        const axErr = isAxiosLikeError(error) ? error : undefined;
         // Check for minimum quantity error
-        if (error.response?.data?.minimum_quantity) {
+        if (axErr?.response?.data?.minimum_quantity) {
           setSyncError(
-            `Minimum quantity: ${error.response.data.minimum_quantity}`,
+            `Minimum quantity: ${axErr.response.data.minimum_quantity}`,
           );
-        } else if (error.response?.status !== 401) {
+        } else if (!axErr || axErr.response?.status !== 401) {
           setSyncError("Failed to add item");
         } else {
           // For auth errors, fall back to local storage
@@ -600,14 +619,15 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       try {
         await apiService.removeCartItem(item.backendId);
         setCartItems((prev) => prev.filter((item) => item.id !== id));
-      } catch (error: any) {
+      } catch (error: unknown) {
         console.error("Failed to remove from cart:", error);
-        if (error.response?.status === 404) {
+        const axErr = isAxiosLikeError(error) ? error : undefined;
+        if (axErr?.response?.status === 404) {
           setCartItems((prev) => prev.filter((entry) => entry.id !== id));
           return;
         }
         // Only show sync error for non-auth issues
-        if (error.response?.status !== 401) {
+        if (!axErr || axErr.response?.status !== 401) {
           setSyncError("Failed to remove item");
           throw error;
         } else {
@@ -657,9 +677,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
             item.id === id ? { ...item, quantity: cappedQuantity } : item,
           ),
         );
-      } catch (error: any) {
+      } catch (error: unknown) {
         console.error("Failed to update quantity:", error);
-        if (error.response?.status === 404) {
+        const axErr = isAxiosLikeError(error) ? error : undefined;
+        if (axErr?.response?.status === 404) {
           setCartItems((prev) =>
             prev.map((entry) =>
               entry.id === id ? { ...entry, quantity: cappedQuantity } : entry,
@@ -668,11 +689,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           return;
         }
         // Check for minimum quantity error
-        if (error.response?.data?.minimum_quantity) {
+        if (axErr?.response?.data?.minimum_quantity) {
           setSyncError(
-            `Minimum quantity: ${error.response.data.minimum_quantity}`,
+            `Minimum quantity: ${axErr.response.data.minimum_quantity}`,
           );
-        } else if (error.response?.status !== 401) {
+        } else if (!axErr || axErr.response?.status !== 401) {
           setSyncError("Failed to update quantity");
         } else {
           // For auth errors, update locally
@@ -704,10 +725,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       try {
         await apiService.clearCart();
         setCartItems([]);
-      } catch (error: any) {
+      } catch (error: unknown) {
         console.error("Failed to clear cart:", error);
+        const axErr = isAxiosLikeError(error) ? error : undefined;
         // Only show sync error for non-auth issues
-        if (error.response?.status !== 401) {
+        if (!axErr || axErr.response?.status !== 401) {
           setSyncError("Failed to clear cart");
           throw error;
         } else {
@@ -791,6 +813,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useCart = () => {
   const context = useContext(CartContext);
   if (!context) {

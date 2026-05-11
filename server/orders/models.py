@@ -335,3 +335,57 @@ class Activity(models.Model):
     
     def __str__(self):
         return f"{self.get_type_display()} - {self.action} - {self.created_at.strftime('%Y-%m-%d %H:%M')}"
+
+
+class AdminNotification(models.Model):
+    """Notifications surfaced in the admin panel header bell icon."""
+
+    NOTIFICATION_TYPES = [
+        ('order_new', 'New Order'),
+        ('order_status', 'Order Status Changed'),
+        ('order_paid', 'Order Paid'),
+        ('order_cancelled', 'Order Cancelled'),
+        ('order_refunded', 'Order Refunded'),
+        ('low_stock', 'Low Stock Alert'),
+        ('out_of_stock', 'Out of Stock Alert'),
+        ('new_user', 'New User Registered'),
+        ('new_review', 'New Review'),
+        ('system', 'System'),
+    ]
+
+    SEVERITY_CHOICES = [
+        ('info', 'Info'),
+        ('success', 'Success'),
+        ('warning', 'Warning'),
+        ('error', 'Error'),
+    ]
+
+    notification_type = models.CharField(max_length=30, choices=NOTIFICATION_TYPES)
+    severity = models.CharField(max_length=10, choices=SEVERITY_CHOICES, default='info')
+    title = models.CharField(max_length=200)
+    message = models.TextField()
+    is_read = models.BooleanField(default=False)
+
+    # Optional link to the entity that triggered the notification
+    target_type = models.CharField(max_length=50, blank=True, default='')
+    target_id = models.CharField(max_length=100, blank=True, default='')
+
+    # Optional link to activity log entry
+    activity = models.ForeignKey(
+        Activity, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='notifications',
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'orders_admin_notification'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['notification_type']),
+            models.Index(fields=['is_read']),
+            models.Index(fields=['created_at']),
+        ]
+
+    def __str__(self):
+        return f"[{self.get_notification_type_display()}] {self.title}"

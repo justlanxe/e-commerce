@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import SavedDesign, DesignTemplate, DesignElement
+from .models import SavedDesign, DesignTemplate, DesignElement, SystemFont
 
 
 class SavedDesignSerializer(serializers.ModelSerializer):
@@ -17,6 +17,7 @@ class SavedDesignSerializer(serializers.ModelSerializer):
             'slug',
             'description',
             'product_type',
+            'product',
             'design_payload',
             'preview_url',
             'thumbnail_url',
@@ -38,6 +39,7 @@ class SavedDesignListSerializer(serializers.ModelSerializer):
             'name',
             'slug',
             'product_type',
+            'product',
             'thumbnail_url',
             'is_draft',
             'created_at',
@@ -55,6 +57,7 @@ class SavedDesignCreateUpdateSerializer(serializers.ModelSerializer):
             'name',
             'description',
             'product_type',
+            'product',
             'design_payload',
             'preview_url',
             'thumbnail_url',
@@ -168,6 +171,22 @@ class DesignTemplateCreateUpdateSerializer(serializers.ModelSerializer):
                     {'design_payload': 'KST Design templates require editor payload data.'}
                 )
 
+        if template_kind == 'kst-ready-made':
+            if not isinstance(resolved_payload, dict) or not resolved_payload:
+                raise serializers.ValidationError(
+                    {'design_payload': 'Ready-made templates require a design payload with background_url and editable_fields.'}
+                )
+            bg_url = resolved_payload.get('background_url', '')
+            if not isinstance(bg_url, str) or not bg_url.strip():
+                raise serializers.ValidationError(
+                    {'design_payload': 'Ready-made templates require a background_url in the design payload.'}
+                )
+            fields_list = resolved_payload.get('editable_fields', [])
+            if not isinstance(fields_list, list) or len(fields_list) == 0:
+                raise serializers.ValidationError(
+                    {'design_payload': 'Ready-made templates require at least one editable_field.'}
+                )
+
         thumbnail = attrs.get('thumbnail_url')
         if isinstance(resolved_preview, str) and resolved_preview.strip() and not thumbnail:
             attrs['thumbnail_url'] = resolved_preview
@@ -216,5 +235,64 @@ class DesignElementCreateUpdateSerializer(serializers.ModelSerializer):
             'name',
             'category',
             'iconify_icon',
+            'is_active',
+        ]
+
+
+class SystemFontSerializer(serializers.ModelSerializer):
+    """Full serializer for system fonts (includes font_data for editor loading)."""
+
+    uploaded_by_username = serializers.CharField(
+        source='uploaded_by.username',
+        read_only=True,
+    )
+
+    class Meta:
+        model = SystemFont
+        fields = [
+            'id',
+            'name',
+            'font_data',
+            'category',
+            'is_active',
+            'uploaded_by',
+            'uploaded_by_username',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = [
+            'id',
+            'uploaded_by',
+            'uploaded_by_username',
+            'created_at',
+            'updated_at',
+        ]
+
+
+class SystemFontListSerializer(serializers.ModelSerializer):
+    """Lightweight serializer for font listings (no font_data to save bandwidth)."""
+
+    class Meta:
+        model = SystemFont
+        fields = [
+            'id',
+            'name',
+            'category',
+            'is_active',
+            'created_at',
+            'updated_at',
+        ]
+        read_only_fields = fields
+
+
+class SystemFontCreateSerializer(serializers.ModelSerializer):
+    """Admin serializer for uploading new fonts."""
+
+    class Meta:
+        model = SystemFont
+        fields = [
+            'name',
+            'font_data',
+            'category',
             'is_active',
         ]

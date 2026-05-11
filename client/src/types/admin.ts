@@ -31,6 +31,8 @@ export interface User {
     country: string;
   };
   assignedWarehouseIds?: string[];
+  uploaded_fonts?: Array<{ name: string; source: string }>;
+  uploaded_images?: Array<{ id: string; name: string; source: string }>;
 }
 
 export interface RecentlyDeletedProductEntry {
@@ -60,11 +62,20 @@ export interface Product {
   tags: string[];
   isPersonalized?: boolean;
   isCustomizable?: boolean;
-  customizationProductType?: "chopping-board" | "knife-handle" | "mug-lid" | "";
+  customizationProductType?: string;
   customizationDisplayName?: string;
   customizationPreviewImageUrl?: string;
   customizationSupports3d?: boolean;
   customization3dModelUrl?: string;
+  customizationPlacements?: Array<{
+    id: string;
+    label: string;
+    description?: string;
+    svgX: number;
+    svgY: number;
+  }>;
+  customizationImageRotation?: number;
+  totalSold?: number;
   variantAttributes?: Array<{ name: string; values: string[] }>;
   variants?: Array<{
     id: number;
@@ -384,6 +395,8 @@ export interface Testimonial {
   comment: string;
   productId?: string;
   productName?: string;
+  imageUrl?: string;
+  imageUrls?: string[];
   isApproved: boolean;
   showOnLandingPage: boolean;
   createdAt: string;
@@ -400,6 +413,7 @@ export interface Review {
   id: string;
   userId: number;
   userName: string;
+  userAvatarUrl?: string;
   productId: number;
   productName: string;
   orderItemId: number | null;

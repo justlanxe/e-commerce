@@ -5,15 +5,13 @@ from django.db import IntegrityError
 from django.db.models import Q
 from django.conf import settings
 from django.core.files.storage import default_storage
+from django.core.files.base import ContentFile
 from django.core import signing
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
 from rest_framework.response import Response
-from decouple import config
-import cloudinary
-import cloudinary.uploader
 from .serializers import ProductSerializer, CategorySerializer, UserSerializer, UserAddressSerializer
 from .emails import (
     send_welcome_email,
@@ -26,6 +24,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from decimal import Decimal, ROUND_HALF_UP
 import calendar
 import logging
+import os
 import re
 import uuid
 
@@ -293,60 +292,6 @@ def _apply_assigned_warehouses(user: User, role: str, raw_ids) -> Response | Non
     return None
 
 
-def _configure_cloudinary_if_available() -> bool:
-    cloud_url = config('CLOUDINARY_URL', default='').strip()
-    if cloud_url:
-        cloudinary.config(cloudinary_url=cloud_url, secure=True)
-        return True
-
-    cloud_name = config('CLOUDINARY_CLOUD_NAME', default='').strip()
-    api_key = config('CLOUDINARY_API_KEY', default='').strip()
-    api_secret = config('CLOUDINARY_API_SECRET', default='').strip()
-
-    if not (cloud_name and api_key and api_secret):
-        return False
-
-    cloudinary.config(
-        cloud_name=cloud_name,
-        api_key=api_key,
-        api_secret=api_secret,
-        secure=True,
-    )
-    return True
-
-
-def _upload_avatar_and_get_url(user_id: int, avatar_file):
-    if _configure_cloudinary_if_available():
-        public_id = f"avatars/{user_id}-{uuid.uuid4().hex}"
-        result = cloudinary.uploader.upload(
-            avatar_file,
-            public_id=public_id,
-            overwrite=True,
-            resource_type='image',
-        )
-        secure_url = (result.get('secure_url') or '').strip()
-        if not secure_url:
-            raise ValueError('Cloudinary upload succeeded without secure URL.')
-        return secure_url
-
-    default_local_fallback = bool(getattr(settings, 'DEBUG', False))
-    allow_local_fallback = config(
-        'ALLOW_LOCAL_MEDIA_UPLOADS',
-        cast=bool,
-        default=default_local_fallback,
-    )
-    if not allow_local_fallback:
-        raise RuntimeError(
-            'Cloudinary is not configured for uploads. '
-            'Set CLOUDINARY_URL or CLOUDINARY_CLOUD_NAME/CLOUDINARY_API_KEY/CLOUDINARY_API_SECRET.'
-        )
-
-    file_ext = (str(getattr(avatar_file, 'name', '')).rsplit('.', 1)[-1].lower() if '.' in str(getattr(avatar_file, 'name', '')) else 'jpg')
-    file_name = f"avatars/{user_id}_{uuid.uuid4().hex}.{file_ext}"
-    saved_path = default_storage.save(file_name, avatar_file)
-    return default_storage.url(saved_path)
-
-
 def _resolve_email_action_base_url(request) -> str:
     """
     Resolve public base URL for links sent by email.
@@ -457,10 +402,54 @@ def _normalize_uploaded_fonts(raw_fonts) -> list[dict]:
     return normalized
 
 
+def _normalize_uploaded_images(raw_images) -> list[dict]:
+    if not isinstance(raw_images, list):
+        return []
+
+    normalized = []
+    seen = set()
+
+    for item in raw_images:
+        if not isinstance(item, dict):
+            continue
+
+        image_id = item.get('id')
+        name = item.get('name')
+        source = item.get('source')
+        if not isinstance(name, str) or not isinstance(source, str):
+            continue
+
+        name = name.strip()[:128]
+        source = source.strip()
+        if not name or not source:
+            continue
+
+        if len(source) > 3_000_000:
+            continue
+
+        key = source
+        if key in seen:
+            continue
+
+        normalized.append({
+            'id': str(image_id) if image_id else '',
+            'name': name,
+            'source': source,
+        })
+        seen.add(key)
+
+        if len(normalized) >= 30:
+            break
+
+    return normalized
+
+
 def _serialize_admin_user(user: User) -> dict:
     profile = getattr(user, 'profile', None)
     phone_number = getattr(profile, 'phone_number', '') or ''
     photo_url = getattr(profile, 'photo_url', '') or ''
+    uploaded_fonts = getattr(profile, 'uploaded_fonts', []) or []
+    uploaded_images = getattr(profile, 'uploaded_images', []) or []
 
     all_orders_qs = user.orders.all()
     completed_orders_qs = all_orders_qs.filter(status='delivered')
@@ -517,6 +506,8 @@ def _serialize_admin_user(user: User) -> dict:
         'phoneNumber': phone_number,
         'address': address,
         'assignedWarehouseIds': assigned_warehouse_ids,
+        'uploaded_fonts': uploaded_fonts,
+        'uploaded_images': uploaded_images,
     }
 
 
@@ -869,6 +860,11 @@ def get_user_profile(request):
                 profile.uploaded_fonts = normalized_fonts
                 profile.save(update_fields=['uploaded_fonts', 'updated_at'])
 
+            if 'uploaded_images' in request.data:
+                normalized_images = _normalize_uploaded_images(request.data.get('uploaded_images'))
+                profile.uploaded_images = normalized_images
+                profile.save(update_fields=['uploaded_images', 'updated_at'])
+
             # Check admin status after potential changes
             check_and_update_admin_status(user, user.email)
             return Response({
@@ -878,6 +874,7 @@ def get_user_profile(request):
                 'photo_url': profile.photo_url,
                 'avatar_url': profile.photo_url,
                 'uploaded_fonts': profile.uploaded_fonts,
+                'uploaded_images': profile.uploaded_images,
             })
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
     
@@ -888,10 +885,12 @@ def get_user_profile(request):
         phone_number = profile.phone_number
         photo_url = profile.photo_url
         uploaded_fonts = profile.uploaded_fonts
+        uploaded_images = profile.uploaded_images
     except UserProfile.DoesNotExist:
         phone_number = ''
         photo_url = ''
         uploaded_fonts = []
+        uploaded_images = []
     
     # Get user addresses
     addresses = user.addresses.all()
@@ -910,6 +909,7 @@ def get_user_profile(request):
         'photo_url': photo_url,
         'avatar_url': photo_url,
         'uploaded_fonts': uploaded_fonts,
+        'uploaded_images': uploaded_images,
         'addresses': addresses_data,
         'is_admin': user.is_staff,
     })
@@ -948,7 +948,7 @@ def check_email_availability(request):
 @permission_classes([IsAuthenticated])
 def upload_profile_avatar(request):
     """
-    Upload a profile avatar and update the user's profile photo URL.
+    Upload a profile avatar to local media storage and update the user's profile photo URL.
     """
     user = request.user
     firebase_user = getattr(request, 'firebase_user', {})
@@ -971,13 +971,15 @@ def upload_profile_avatar(request):
         },
     )
 
-    try:
-        avatar_url = _upload_avatar_and_get_url(user.id, avatar)
-    except RuntimeError as exc:
-        return Response({'error': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+    file_ext = os.path.splitext(avatar.name)[1].lower() or '.jpg'
+    file_name = f"avatars/{user.id}_{uuid.uuid4().hex}{file_ext}"
+    saved_path = default_storage.save(file_name, ContentFile(avatar.read()))
+    avatar_url = request.build_absolute_uri(f"{settings.MEDIA_URL}{saved_path}")
 
-    if not avatar_url.startswith('http://') and not avatar_url.startswith('https://'):
-        avatar_url = request.build_absolute_uri(avatar_url)
+    if profile.photo_url.startswith(request.build_absolute_uri(settings.MEDIA_URL)):
+        old_path = profile.photo_url.replace(request.build_absolute_uri(settings.MEDIA_URL), '', 1)
+        if old_path and default_storage.exists(old_path):
+            default_storage.delete(old_path)
 
     profile.photo_url = avatar_url
     profile.save(update_fields=['photo_url', 'updated_at'])
@@ -1298,6 +1300,12 @@ def admin_user_detail(request, user_id):
                 profile_updated = True
         if avatar is not None and profile.photo_url != str(avatar):
             profile.photo_url = str(avatar)
+            profile_updated = True
+        if 'uploaded_fonts' in payload:
+            profile.uploaded_fonts = _normalize_uploaded_fonts(payload.get('uploaded_fonts'))
+            profile_updated = True
+        if 'uploaded_images' in payload:
+            profile.uploaded_images = _normalize_uploaded_images(payload.get('uploaded_images'))
             profile_updated = True
         if profile_updated:
             profile.save()

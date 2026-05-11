@@ -201,14 +201,15 @@ export default function OrderTabs() {
   const handlePayNow = async (order: OrderResponse) => {
     setProcessingOrderActionId(order.id);
     try {
-      await apiService.payOrderNow(order.id, {
-        payment_method: order.payment_method || "gcash",
-      });
-      addToast("Payment recorded successfully. Order moved to To Ship.", "success");
-      await fetchOrders();
+      const result = await apiService.payOrderNow(order.id);
+      if (result.checkout_url) {
+        window.location.href = result.checkout_url;
+        return;
+      }
+      addToast("Redirecting to payment...", "info");
     } catch (err) {
-      console.error("Failed to process payment:", err);
-      addToast("Unable to process payment for this order.", "error");
+      console.error("Failed to create payment session:", err);
+      addToast("Unable to start payment. Please try again later.", "error");
     } finally {
       setProcessingOrderActionId(null);
     }

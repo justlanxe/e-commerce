@@ -173,7 +173,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         const isAdmin = response.is_admin || false;
         syncedAdminStatus.set(firebaseUser.uid, isAdmin);
         return isAdmin;
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error("Failed to sync user with backend:", err);
         // Don't throw - auth still succeeded even if sync failed
         return false;
@@ -212,6 +212,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
     channel.onmessage = (event) => {
       if (event.data.type === "LOGOUT") {
+        // While the admin preview iframe is open, the iframe runs its own
+        // copy of the app and may broadcast a LOGOUT (e.g. session timeout
+        // because the user isn't interacting with the iframe). Ignore it
+        // so the parent admin session stays logged in.
+        const isAdminPreviewActive =
+          typeof window !== "undefined" &&
+          window.localStorage?.getItem("__kst_admin_preview_active") === "1";
+        if (isAdminPreviewActive) {
+          return;
+        }
         // Logout in this tab when another tab logs out
         firebaseSignOut(auth);
       } else if (event.data.type === "LOGIN") {
@@ -523,6 +533,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 };
 
 // Custom hook to use auth context
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (context === undefined) {
@@ -586,5 +597,3 @@ function getFirebaseErrorMessage(errorCode: string): string {
       return "An error occurred. Please try again.";
   }
 }
-
-export default AuthContext;

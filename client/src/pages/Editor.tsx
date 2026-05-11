@@ -1,4 +1,4 @@
-import React, {
+﻿import React, {
   useState,
   useMemo,
   useRef,
@@ -15,6 +15,7 @@ import {
   ShoppingCart,
   Image as ImageIcon,
   AlertCircle,
+  ChevronLeft,
   ChevronRight,
   ArrowLeft,
   Plus,
@@ -22,17 +23,12 @@ import {
   Copy,
   Shapes,
   Layers,
-  AlignLeft,
-  AlignCenter,
-  AlignRight,
   Bold,
   Italic,
   Underline,
   Palette,
   ChevronDown,
   Check,
-  Undo2,
-  Redo2,
   MoreHorizontal,
   Save,
   ChevronUp,
@@ -55,55 +51,33 @@ import type {
   DesignElementResponse,
   DesignTemplateKind,
   DesignTemplateResponse,
+  ReadyMadeDesignPayload,
+  SystemFontResponse,
 } from "../services/api";
 import ChoppingBoard3DPreview from "../components/ChoppingBoard3DPreview";
+import { renderReadyMadeBlobUrl } from "../utils/readyMadeSvg";
+import type { ReadyMadeFieldValue } from "../utils/readyMadeSvg";
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-type DesignPosition = "lower-left" | "lower-right" | "center";
-type WoodProductType = "chopping-board" | "knife-handle" | "mug-lid";
-type KnifeOrientation = "vertical" | "horizontal";
+type DesignPosition = string;
 
-const PRODUCT_TYPE_TO_CATEGORY: Record<WoodProductType, string> = {
-  "chopping-board": "chopping-boards",
-  "knife-handle": "kitchen-knives",
-  "mug-lid": "mugs",
-};
-
-const categoryToProductType = (category: string | null): WoodProductType => {
-  const source = (category ?? "").toLowerCase();
-  if (source.includes("knife")) return "knife-handle";
-  if (source.includes("mug")) return "mug-lid";
-  return "chopping-board";
-};
-
-const isWoodProductType = (value: string | null): value is WoodProductType => {
-  return value === "chopping-board" || value === "knife-handle" || value === "mug-lid";
-};
-
-const normalizeCategoryKey = (value: string | null | undefined): string => {
-  const raw = (value ?? "").toLowerCase().trim();
-  if (!raw) return "";
-  if (raw.includes("mug")) return "mug";
-  if (raw.includes("knife")) return "knife";
-  if (raw.includes("board")) return "board";
-  if (raw.includes("cheese")) return "cheese";
-  if (raw.includes("open")) return "opener";
-  return raw.replace(/[^a-z0-9]/g, "");
-};
 
 interface EditorProductOption {
   id: string;
   productId: number | null;
-  productType: WoodProductType;
+  productType: string;
   label: string;
   description: string;
   price: number;
   categorySlug: string;
   previewImageUrl: string;
   supports3d: boolean;
+  placements: PositionConfig[];
+  imageRotation: number;
+  imageScale: number;
   inStock?: boolean;
   minimumQuantity?: number;
   maximumQuantity?: number;
@@ -111,29 +85,12 @@ interface EditorProductOption {
 }
 
 interface PositionConfig {
-  id: DesignPosition;
+  id: string;
   label: string;
   description: string;
   svgX: number;
   svgY: number;
-}
-
-interface PremadeTextLayer {
-  id: string;
-  content: string;
-  x: number;
-  y: number;
-  fontSize: number;
-  anchor: "start" | "middle" | "end";
-}
-
-interface ProductShapeConfig {
-  id: WoodProductType;
-  label: string;
-  description: string;
-  positions: PositionConfig[];
-  premadeText: PremadeTextLayer[];
-  lockBadge: { x: number; y: number };
+  rotation?: number;
 }
 
 interface ImageTransform {
@@ -169,17 +126,9 @@ interface DesignLayer {
   font: string;
   fontSize: number;
   fontStyle: "normal" | "italic";
-  fontWeight: "400" | "500" | "600" | "700";
+  fontWeight: "400" | "700";
   textDecoration: "none" | "underline";
-  textAlign: "left" | "center" | "right";
   textColor: string;
-  textEffect: "none" | "shadow" | "outline" | "engraving";
-  outlineWidth: number;
-  shadowDepth: number;
-  shadowBlur: number;
-  engravingStyle: "soft" | "deep" | "stamped";
-  curveAmount: number;
-  letterSpacing: number;
   designPosition: DesignPosition;
   textPosition: { x: number; y: number } | null;
   textLineRole?: TextLineRole | null;
@@ -190,42 +139,9 @@ interface DesignLayer {
   designImagePreview: string | null;
   designImageTransform: ImageTransform | null;
   premadeFont: string;
-}
-
-interface FontCombination {
-  id: string;
-  label: string;
-  vibe: string;
-  headline: {
-    font: string;
-    fontWeight: "400" | "500" | "600" | "700";
-    fontStyle: "normal" | "italic";
-    fontSize: number;
-    letterSpacing: number;
-    textByProduct: Partial<Record<WoodProductType, string>>;
-    fallbackText: string;
-  };
-  subline: {
-    font: string;
-    fontWeight: "400" | "500" | "600" | "700";
-    fontStyle: "normal" | "italic";
-    fontSize: number;
-    letterSpacing: number;
-    textByProduct: Partial<Record<WoodProductType, string>>;
-    fallbackText: string;
-  };
-}
-
-type FontCategory = "all" | "headlines" | "body" | "elegant" | "display" | "decorative";
-
-interface FontLibraryItem {
-  label: string;
-  value: string;
-  stack: string;
-  category: Exclude<FontCategory, "all">;
-  description: string;
-  styles: Array<"normal" | "italic">;
-  weights: Array<"400" | "500" | "600" | "700">;
+  readyMadeTemplateId?: number | null;
+  readyMadePayload?: ReadyMadeDesignPayload | null;
+  readyMadeValues?: ReadyMadeFieldValue[] | null;
 }
 
 interface UploadedFontItem {
@@ -233,74 +149,10 @@ interface UploadedFontItem {
   source: string;
 }
 
-interface EditorDraftLayer {
-  name?: string;
-  isLocked?: boolean;
-  isVisible?: boolean;
-  text: string;
-  font: string;
-  fontSize: number;
-  fontStyle: "normal" | "italic";
-  fontWeight: "400" | "500" | "600" | "700";
-  textDecoration: "none" | "underline";
-  textAlign: "left" | "center" | "right";
-  textColor: string;
-  textEffect: "none" | "shadow" | "outline" | "engraving";
-  outlineWidth: number;
-  shadowDepth: number;
-  shadowBlur: number;
-  engravingStyle: "soft" | "deep" | "stamped";
-  curveAmount: number;
-  letterSpacing: number;
-  designPosition: DesignPosition;
-  textPosition: { x: number; y: number } | null;
-  textLineRole?: TextLineRole | null;
-  hasOwnDesign: boolean;
-  designImageSource?: "upload" | "element" | null;
-  elementPresetId?: string | null;
-  designImagePreview: string | null;
-  designImageTransform: ImageTransform | null;
-  premadeFont: string;
-}
-
-interface EditorDraftTab {
-  label: string;
-  productType: WoodProductType;
-  knifeOrientation: KnifeOrientation;
-  activeLayerIndex: number;
-  layers: EditorDraftLayer[];
-}
-
-interface EditorDraftState {
-  version: 1;
-  tabs: EditorDraftTab[];
-  activeTabIndex: number;
-  selectedEditorProductId: number | null;
-  selectedProductCategory: string;
-  previewMode: "flat" | "3d";
-  activeTool: EditorTool;
-  textSidebarView: TextSidebarView;
-  sidebarWidthStep: number;
-  quantity: number;
-  fontSearch: string;
-  recentFontValues: string[];
-}
-
-interface EditorHistorySnapshot {
-  tabs: DesignTab[];
-  activeTabIndex: number;
-}
-
-interface EditorHistoryEntry {
-  label: string;
-  snapshot: EditorHistorySnapshot;
-}
-
 interface DesignTab {
   id: string;
   label: string;
-  productType: WoodProductType;
-  knifeOrientation: KnifeOrientation;
+  productType: string;
   layers: DesignLayer[];
   activeLayerIndex: number;
 }
@@ -312,8 +164,8 @@ type EditorTool =
   | "elements"
   | "uploads";
 
-type TextSidebarView = "default" | "fonts" | "effects";
-type CanvasBottomTool = "placement" | EditorTool | "font-combinations";
+type TextSidebarView = "default" | "fonts";
+type CanvasBottomTool = EditorTool;
 type EditorStage = "selection" | "canvas" | "editor";
 
 const createNewLayer = (position: DesignPosition = "center"): DesignLayer => ({
@@ -325,17 +177,9 @@ const createNewLayer = (position: DesignPosition = "center"): DesignLayer => ({
   font: "Inter",
   fontSize: 16,
   fontStyle: "normal",
-  fontWeight: "600",
+  fontWeight: "400",
   textDecoration: "none",
-  textAlign: "center",
   textColor: "#ffffff",
-  textEffect: "engraving",
-  outlineWidth: 1,
-  shadowDepth: 2,
-  shadowBlur: 1.8,
-  engravingStyle: "soft",
-  curveAmount: 0,
-  letterSpacing: 0,
   designPosition: position,
   textPosition: null,
   textLineRole: null,
@@ -346,16 +190,18 @@ const createNewLayer = (position: DesignPosition = "center"): DesignLayer => ({
   designImagePreview: null,
   designImageTransform: null,
   premadeFont: "Inter",
+  readyMadeTemplateId: null,
+  readyMadePayload: null,
+  readyMadeValues: null,
 });
 
 const createNewTab = (
   label = "Design",
-  productType: WoodProductType = "chopping-board",
+  productType: string = "",
 ): DesignTab => ({
   id: crypto.randomUUID(),
   label,
   productType,
-  knifeOrientation: productType === "knife-handle" ? "horizontal" : "vertical",
   layers: [createNewLayer()],
   activeLayerIndex: 0,
 });
@@ -367,24 +213,15 @@ const hydrateTabsFromPayload = (rawPayload: unknown): DesignTab[] | null => {
 
   const payload = rawPayload as {
     tabs?: Array<{
-      productType?: WoodProductType;
-      knifeOrientation?: KnifeOrientation;
+      productType?: string;
       layers?: Array<{
         text?: string;
         font?: string;
         fontSize?: number;
         fontStyle?: "normal" | "italic";
-        fontWeight?: "400" | "500" | "600" | "700";
+        fontWeight?: "400" | "700";
         textDecoration?: "none" | "underline";
-        textAlign?: "left" | "center" | "right";
         textColor?: string;
-        textEffect?: "none" | "shadow" | "outline" | "engraving";
-        outlineWidth?: number;
-        shadowDepth?: number;
-        shadowBlur?: number;
-        engravingStyle?: "soft" | "deep" | "stamped";
-        curveAmount?: number;
-        letterSpacing?: number;
         designPosition?: DesignPosition;
         textPosition?: { x: number; y: number } | null;
         designImage?: string | null;
@@ -393,6 +230,9 @@ const hydrateTabsFromPayload = (rawPayload: unknown): DesignTab[] | null => {
         elementPresetId?: string | null;
         premadeFont?: string;
         imageTransform?: ImageTransform | null;
+        readyMadeTemplateId?: number | null;
+        readyMadePayload?: ReadyMadeDesignPayload | null;
+        readyMadeValues?: ReadyMadeFieldValue[] | null;
       }>;
     }>;
   };
@@ -404,11 +244,7 @@ const hydrateTabsFromPayload = (rawPayload: unknown): DesignTab[] | null => {
   return payload.tabs.map((tab, index) => ({
     id: crypto.randomUUID(),
     label: `Design ${index + 1}`,
-    productType: tab.productType ?? "chopping-board",
-    knifeOrientation:
-      tab.productType === "knife-handle"
-        ? (tab.knifeOrientation ?? "horizontal")
-        : "vertical",
+    productType: tab.productType ?? "",
     activeLayerIndex: 0,
     layers:
       tab.layers?.map((layer) => ({
@@ -417,17 +253,9 @@ const hydrateTabsFromPayload = (rawPayload: unknown): DesignTab[] | null => {
         font: layer.font ?? "Inter",
         fontSize: layer.fontSize ?? 16,
         fontStyle: layer.fontStyle ?? "normal",
-        fontWeight: layer.fontWeight ?? "600",
+        fontWeight: (layer.fontWeight === "700" ? "700" : "400") as "400" | "700",
         textDecoration: layer.textDecoration ?? "none",
-        textAlign: layer.textAlign ?? "center",
         textColor: layer.textColor ?? "#ffffff",
-        textEffect: layer.textEffect ?? "engraving",
-        outlineWidth: layer.outlineWidth ?? 1,
-        shadowDepth: layer.shadowDepth ?? 2,
-        shadowBlur: layer.shadowBlur ?? 1.8,
-        engravingStyle: layer.engravingStyle ?? "soft",
-        curveAmount: layer.curveAmount ?? 0,
-        letterSpacing: layer.letterSpacing ?? 0,
         designPosition: layer.designPosition ?? "center",
         textPosition: layer.textPosition ?? null,
         hasOwnDesign: layer.hasOwnDesign ?? false,
@@ -437,6 +265,9 @@ const hydrateTabsFromPayload = (rawPayload: unknown): DesignTab[] | null => {
         designImagePreview: layer.designImage ?? null,
         designImageTransform: layer.imageTransform ?? null,
         premadeFont: layer.premadeFont ?? "Inter",
+        readyMadeTemplateId: layer.readyMadeTemplateId ?? null,
+        readyMadePayload: layer.readyMadePayload ?? null,
+        readyMadeValues: layer.readyMadeValues ?? null,
       })) ?? [createNewLayer()],
   }));
 };
@@ -517,69 +348,23 @@ const resolveLayerImageForSave = async (
   return isPersistableImageUrl(preview) ? preview : null;
 };
 
-const dataUrlToFile = (dataUrl: string, fallbackName: string): File | null => {
-  try {
-    const [meta, base64] = dataUrl.split(",", 2);
-    if (!meta || !base64 || !meta.includes(";base64")) {
-      return null;
-    }
-
-    const mimeMatch = /^data:([^;]+);base64$/i.exec(meta);
-    const mimeType = mimeMatch?.[1] || "application/octet-stream";
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-
-    return new File([bytes], fallbackName, { type: mimeType });
-  } catch {
-    return null;
-  }
+const DEFAULT_POSITION: PositionConfig = {
+  id: "center",
+  label: "Center",
+  description: "Center of the product",
+  svgX: 400,
+  svgY: 350,
+  rotation: 0,
 };
 
-const getProductPositions = (
-  productType: WoodProductType,
-  knifeOrientation: KnifeOrientation,
-): PositionConfig[] => {
-  const basePositions = PRODUCT_SHAPES[productType].positions;
-  if (productType !== "knife-handle") return basePositions;
-
-  return basePositions.map((position) => {
-    if (position.id !== "center") return position;
-    if (knifeOrientation === "horizontal") {
-      return {
-        ...position,
-        label: "Handle Center",
-        description: "Horizontal handle center",
-        svgX: 210,
-        svgY: 336,
-      };
-    }
-    return {
-      ...position,
-      label: "Handle Center",
-      description: "Vertical handle center",
-      svgX: 400,
-      svgY: 548,
-    };
-  });
+const getProductPositions = (): PositionConfig[] => {
+  return [DEFAULT_POSITION];
 };
 
 const getPlacementAnchor = (
-  productType: WoodProductType,
   position: DesignPosition,
-  knifeOrientation: KnifeOrientation,
 ): PositionConfig => {
-  const positions = getProductPositions(productType, knifeOrientation);
-  return positions.find((p) => p.id === position) ?? positions[0];
-};
-
-const getTextLineRoleRank = (layer: DesignLayer): number => {
-  if (layer.textLineRole === "primary") return 0;
-  if (layer.textLineRole === "secondary") return 1;
-  return 2;
+  return { ...DEFAULT_POSITION, id: position };
 };
 
 const getPlacementTextLayerIndexes = (
@@ -667,601 +452,24 @@ const applyPlacementTextLineRoles = (
 };
 
 const getDefaultTransform = (
-  productType: WoodProductType,
   position: DesignPosition,
-  knifeOrientation: KnifeOrientation = "vertical",
 ): ImageTransform => {
-  const pos = getPlacementAnchor(productType, position, knifeOrientation);
-  const sizes: Record<WoodProductType, { w: number; h: number }> = {
-    "chopping-board": { w: 160, h: 120 },
-    "knife-handle": { w: 90, h: 90 },
-    "mug-lid": { w: 130, h: 130 },
-  };
-  const s = sizes[productType];
-  return { x: pos.svgX, y: pos.svgY, width: s.w, height: s.h, rotation: 0 };
-};
-
-const IMAGE_LAYOUT_ANCHOR_RATIOS: Record<
-  WoodProductType,
-  Partial<Record<DesignPosition, { x: number; y: number }>>
-> = {
-  "chopping-board": {
-    // Keep engraving anchors on the top face area for perspective board photos.
-    "lower-left": { x: 0.3077, y: 0.61 },
-    center: { x: 0.5, y: 0.48 },
-    "lower-right": { x: 0.6923, y: 0.61 },
-  },
-  "knife-handle": {
-    center: { x: 0.5, y: 0.8 },
-  },
-  "mug-lid": {
-    center: { x: 0.5, y: 0.5 },
-  },
+  const pos = getPlacementAnchor(position);
+  return { x: pos.svgX, y: pos.svgY, width: 130, height: 130, rotation: 0 };
 };
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
 
-const FONT_COMBINATIONS: FontCombination[] = [
-  {
-    id: "golden-hour",
-    label: "Golden Hour",
-    vibe: "Warm editorial",
-    headline: {
-      font: "Playfair Display",
-      fontWeight: "700",
-      fontStyle: "normal",
-      fontSize: 30,
-      letterSpacing: 0.5,
-      textByProduct: {
-        "chopping-board": "GOLDEN HOUR",
-        "knife-handle": "CHEF'S EDGE",
-        "mug-lid": "SIP SLOW",
-      },
-      fallbackText: "GOLDEN HOUR",
-    },
-    subline: {
-      font: "Montserrat",
-      fontWeight: "500",
-      fontStyle: "normal",
-      fontSize: 14,
-      letterSpacing: 1.2,
-      textByProduct: {
-        "chopping-board": "CRAFTED KITCHEN",
-        "knife-handle": "SINCE 2026",
-        "mug-lid": "WARM MOMENTS",
-      },
-      fallbackText: "CRAFTED KITCHEN",
-    },
-  },
-  {
-    id: "studio-bold",
-    label: "Studio Bold",
-    vibe: "Modern impact",
-    headline: {
-      font: "Space Grotesk",
-      fontWeight: "700",
-      fontStyle: "normal",
-      fontSize: 30,
-      letterSpacing: 0.8,
-      textByProduct: {
-        "chopping-board": "KITCHEN STUDIO",
-        "knife-handle": "PRO SERIES",
-        "mug-lid": "MORNING BREW",
-      },
-      fallbackText: "KITCHEN STUDIO",
-    },
-    subline: {
-      font: "Inter",
-      fontWeight: "500",
-      fontStyle: "normal",
-      fontSize: 13,
-      letterSpacing: 0.8,
-      textByProduct: {
-        "chopping-board": "BATCH 01",
-        "knife-handle": "HAND FINISHED",
-        "mug-lid": "SMALL DAILY RITUAL",
-      },
-      fallbackText: "BATCH 01",
-    },
-  },
-  {
-    id: "craft-house",
-    label: "Craft House",
-    vibe: "Heritage serif",
-    headline: {
-      font: "Merriweather",
-      fontWeight: "700",
-      fontStyle: "normal",
-      fontSize: 28,
-      letterSpacing: 0.35,
-      textByProduct: {
-        "chopping-board": "THE CRAFT HOUSE",
-        "knife-handle": "MASTER CUT",
-        "mug-lid": "SLOW SIPS",
-      },
-      fallbackText: "THE CRAFT HOUSE",
-    },
-    subline: {
-      font: "DM Sans",
-      fontWeight: "500",
-      fontStyle: "normal",
-      fontSize: 13,
-      letterSpacing: 1,
-      textByProduct: {
-        "chopping-board": "WOOD & STEEL EDIT",
-        "knife-handle": "CUSTOM ENGRAVE",
-        "mug-lid": "YOUR DAILY BREW",
-      },
-      fallbackText: "WOOD & STEEL EDIT",
-    },
-  },
-  {
-    id: "coastal-club",
-    label: "Coastal Club",
-    vibe: "Soft premium",
-    headline: {
-      font: "Raleway",
-      fontWeight: "700",
-      fontStyle: "normal",
-      fontSize: 30,
-      letterSpacing: 1.1,
-      textByProduct: {
-        "chopping-board": "COASTAL CLUB",
-        "knife-handle": "SIGNATURE KNIFE",
-        "mug-lid": "SEA SALT LATTE",
-      },
-      fallbackText: "COASTAL CLUB",
-    },
-    subline: {
-      font: "Open Sans",
-      fontWeight: "600",
-      fontStyle: "normal",
-      fontSize: 13,
-      letterSpacing: 0.9,
-      textByProduct: {
-        "chopping-board": "EST. 2026",
-        "knife-handle": "LIMITED RUN",
-        "mug-lid": "WEEKEND EDITION",
-      },
-      fallbackText: "EST. 2026",
-    },
-  },
-  {
-    id: "luxe-minimal",
-    label: "Luxe Minimal",
-    vibe: "Elegant contrast",
-    headline: {
-      font: "Cormorant Garamond",
-      fontWeight: "700",
-      fontStyle: "normal",
-      fontSize: 32,
-      letterSpacing: 0.4,
-      textByProduct: {
-        "chopping-board": "AUBURN & OAK",
-        "knife-handle": "CHEF NO. 8",
-        "mug-lid": "NOIR COFFEE",
-      },
-      fallbackText: "AUBURN & OAK",
-    },
-    subline: {
-      font: "Manrope",
-      fontWeight: "500",
-      fontStyle: "normal",
-      fontSize: 12,
-      letterSpacing: 1.35,
-      textByProduct: {
-        "chopping-board": "KITCHEN COLLECTION",
-        "knife-handle": "PRECISION CRAFT",
-        "mug-lid": "HANDCRAFTED LID",
-      },
-      fallbackText: "KITCHEN COLLECTION",
-    },
-  },
-  {
-    id: "butcher-block",
-    label: "Butcher Block",
-    vibe: "Rustic workshop",
-    headline: {
-      font: "Bebas Neue",
-      fontWeight: "700",
-      fontStyle: "normal",
-      fontSize: 33,
-      letterSpacing: 1.1,
-      textByProduct: {
-        "chopping-board": "BUTCHER BLOCK",
-        "knife-handle": "EDGE WORKS",
-        "mug-lid": "ROAST HOUSE",
-      },
-      fallbackText: "BUTCHER BLOCK",
-    },
-    subline: {
-      font: "DM Sans",
-      fontWeight: "600",
-      fontStyle: "normal",
-      fontSize: 12,
-      letterSpacing: 1.15,
-      textByProduct: {
-        "chopping-board": "HANDCRAFTED PREP BOARD",
-        "knife-handle": "CUSTOM GRIP SERIES",
-        "mug-lid": "BREWED FRESH DAILY",
-      },
-      fallbackText: "HANDCRAFTED PREP BOARD",
-    },
-  },
-  {
-    id: "chef-signature",
-    label: "Chef Signature",
-    vibe: "Professional kitchen",
-    headline: {
-      font: "Georgia",
-      fontWeight: "700",
-      fontStyle: "italic",
-      fontSize: 29,
-      letterSpacing: 0.25,
-      textByProduct: {
-        "chopping-board": "CHEF SIGNATURE",
-        "knife-handle": "PREP KNIFE",
-        "mug-lid": "MORNING SHIFT",
-      },
-      fallbackText: "CHEF SIGNATURE",
-    },
-    subline: {
-      font: "Inter",
-      fontWeight: "500",
-      fontStyle: "normal",
-      fontSize: 12,
-      letterSpacing: 1,
-      textByProduct: {
-        "chopping-board": "PRIVATE KITCHEN EDITION",
-        "knife-handle": "BALANCED STEEL FEEL",
-        "mug-lid": "FUEL FOR SERVICE",
-      },
-      fallbackText: "PRIVATE KITCHEN EDITION",
-    },
-  },
-  {
-    id: "brew-counter",
-    label: "Brew Counter",
-    vibe: "Cafe-forward",
-    headline: {
-      font: "Syne",
-      fontWeight: "700",
-      fontStyle: "normal",
-      fontSize: 31,
-      letterSpacing: 0.8,
-      textByProduct: {
-        "chopping-board": "SERVE & SAVOR",
-        "knife-handle": "CLEAN SLICE",
-        "mug-lid": "BREW COUNTER",
-      },
-      fallbackText: "BREW COUNTER",
-    },
-    subline: {
-      font: "Open Sans",
-      fontWeight: "600",
-      fontStyle: "normal",
-      fontSize: 12,
-      letterSpacing: 1.1,
-      textByProduct: {
-        "chopping-board": "PLATTER READY",
-        "knife-handle": "SHARPENED DAILY",
-        "mug-lid": "COFFEE FIRST",
-      },
-      fallbackText: "COFFEE FIRST",
-    },
-  },
-  {
-    id: "artisan-line",
-    label: "Artisan Line",
-    vibe: "Clean premium",
-    headline: {
-      font: "Manrope",
-      fontWeight: "700",
-      fontStyle: "normal",
-      fontSize: 30,
-      letterSpacing: 0.7,
-      textByProduct: {
-        "chopping-board": "ARTISAN LINE",
-        "knife-handle": "PRECISION CUT",
-        "mug-lid": "DAILY POUR",
-      },
-      fallbackText: "ARTISAN LINE",
-    },
-    subline: {
-      font: "Merriweather",
-      fontWeight: "400",
-      fontStyle: "italic",
-      fontSize: 13,
-      letterSpacing: 0.55,
-      textByProduct: {
-        "chopping-board": "PREP, PLATE, SERVE",
-        "knife-handle": "BUILT FOR CONTROL",
-        "mug-lid": "HANDCRAFTED SIP",
-      },
-      fallbackText: "PREP, PLATE, SERVE",
-    },
-  },
-  {
-    id: "timber-stamp",
-    label: "Timber Stamp",
-    vibe: "Bold utility",
-    headline: {
-      font: "Montserrat",
-      fontWeight: "700",
-      fontStyle: "normal",
-      fontSize: 30,
-      letterSpacing: 1,
-      textByProduct: {
-        "chopping-board": "TIMBER STAMP",
-        "knife-handle": "KITCHEN TOOL",
-        "mug-lid": "BEAN STAMP",
-      },
-      fallbackText: "TIMBER STAMP",
-    },
-    subline: {
-      font: "Roboto",
-      fontWeight: "500",
-      fontStyle: "normal",
-      fontSize: 12,
-      letterSpacing: 1.05,
-      textByProduct: {
-        "chopping-board": "CUSTOM ENGRAVED BOARD",
-        "knife-handle": "ENGINEERED GRIP",
-        "mug-lid": "SHOP BLEND",
-      },
-      fallbackText: "CUSTOM ENGRAVED BOARD",
-    },
-  },
-  {
-    id: "heritage-atelier",
-    label: "Heritage Atelier",
-    vibe: "Refined classic",
-    headline: {
-      font: "Garamond",
-      fontWeight: "700",
-      fontStyle: "normal",
-      fontSize: 31,
-      letterSpacing: 0.35,
-      textByProduct: {
-        "chopping-board": "HERITAGE ATELIER",
-        "knife-handle": "STEEL & WOOD",
-        "mug-lid": "HOUSE ROAST",
-      },
-      fallbackText: "HERITAGE ATELIER",
-    },
-    subline: {
-      font: "Poppins",
-      fontWeight: "500",
-      fontStyle: "normal",
-      fontSize: 12,
-      letterSpacing: 1.25,
-      textByProduct: {
-        "chopping-board": "MADE FOR EVERYDAY PREP",
-        "knife-handle": "CRAFTED BALANCE",
-        "mug-lid": "SLOW BREW RITUAL",
-      },
-      fallbackText: "MADE FOR EVERYDAY PREP",
-    },
-  },
-  {
-    id: "signature-studio",
-    label: "Signature Studio",
-    vibe: "Premium clean",
-    headline: {
-      font: "Playfair Display",
-      fontWeight: "700",
-      fontStyle: "normal",
-      fontSize: 31,
-      letterSpacing: 0.45,
-      textByProduct: {
-        "chopping-board": "SIGNATURE STUDIO",
-        "knife-handle": "SIGNATURE STUDIO",
-        "mug-lid": "SIGNATURE STUDIO",
-      },
-      fallbackText: "SIGNATURE STUDIO",
-    },
-    subline: {
-      font: "Inter",
-      fontWeight: "500",
-      fontStyle: "normal",
-      fontSize: 12,
-      letterSpacing: 1.15,
-      textByProduct: {
-        "chopping-board": "CUSTOM ENGRAVED SERIES",
-        "knife-handle": "CUSTOM ENGRAVED SERIES",
-        "mug-lid": "CUSTOM ENGRAVED SERIES",
-      },
-      fallbackText: "CUSTOM ENGRAVED SERIES",
-    },
-  },
-  {
-    id: "maker-mark",
-    label: "Maker Mark",
-    vibe: "Workshop modern",
-    headline: {
-      font: "Space Grotesk",
-      fontWeight: "700",
-      fontStyle: "normal",
-      fontSize: 30,
-      letterSpacing: 0.95,
-      textByProduct: {
-        "chopping-board": "MAKER MARK",
-        "knife-handle": "MAKER MARK",
-        "mug-lid": "MAKER MARK",
-      },
-      fallbackText: "MAKER MARK",
-    },
-    subline: {
-      font: "Open Sans",
-      fontWeight: "600",
-      fontStyle: "normal",
-      fontSize: 12,
-      letterSpacing: 1.05,
-      textByProduct: {
-        "chopping-board": "BUILT FOR DAILY USE",
-        "knife-handle": "BUILT FOR DAILY USE",
-        "mug-lid": "BUILT FOR DAILY USE",
-      },
-      fallbackText: "BUILT FOR DAILY USE",
-    },
-  },
-  {
-    id: "everyday-craft",
-    label: "Everyday Craft",
-    vibe: "Warm utility",
-    headline: {
-      font: "Merriweather",
-      fontWeight: "700",
-      fontStyle: "normal",
-      fontSize: 29,
-      letterSpacing: 0.4,
-      textByProduct: {
-        "chopping-board": "EVERYDAY CRAFT",
-        "knife-handle": "EVERYDAY CRAFT",
-        "mug-lid": "EVERYDAY CRAFT",
-      },
-      fallbackText: "EVERYDAY CRAFT",
-    },
-    subline: {
-      font: "DM Sans",
-      fontWeight: "500",
-      fontStyle: "normal",
-      fontSize: 12,
-      letterSpacing: 0.95,
-      textByProduct: {
-        "chopping-board": "MADE TO PERSONALIZE",
-        "knife-handle": "MADE TO PERSONALIZE",
-        "mug-lid": "MADE TO PERSONALIZE",
-      },
-      fallbackText: "MADE TO PERSONALIZE",
-    },
-  },
-  {
-    id: "urban-batch",
-    label: "Urban Batch",
-    vibe: "Contemporary bold",
-    headline: {
-      font: "Montserrat",
-      fontWeight: "700",
-      fontStyle: "normal",
-      fontSize: 30,
-      letterSpacing: 1.05,
-      textByProduct: {
-        "chopping-board": "URBAN BATCH",
-        "knife-handle": "URBAN BATCH",
-        "mug-lid": "URBAN BATCH",
-      },
-      fallbackText: "URBAN BATCH",
-    },
-    subline: {
-      font: "Roboto",
-      fontWeight: "500",
-      fontStyle: "normal",
-      fontSize: 12,
-      letterSpacing: 1.15,
-      textByProduct: {
-        "chopping-board": "LIMITED DROP COLLECTION",
-        "knife-handle": "LIMITED DROP COLLECTION",
-        "mug-lid": "LIMITED DROP COLLECTION",
-      },
-      fallbackText: "LIMITED DROP COLLECTION",
-    },
-  },
-  {
-    id: "atelier-script",
-    label: "Atelier Script",
-    vibe: "Elegant artisan",
-    headline: {
-      font: "Cormorant Garamond",
-      fontWeight: "700",
-      fontStyle: "italic",
-      fontSize: 32,
-      letterSpacing: 0.35,
-      textByProduct: {
-        "chopping-board": "ATELIER SCRIPT",
-        "knife-handle": "ATELIER SCRIPT",
-        "mug-lid": "ATELIER SCRIPT",
-      },
-      fallbackText: "ATELIER SCRIPT",
-    },
-    subline: {
-      font: "Manrope",
-      fontWeight: "500",
-      fontStyle: "normal",
-      fontSize: 12,
-      letterSpacing: 1.25,
-      textByProduct: {
-        "chopping-board": "PERSONALIZED HAND FINISH",
-        "knife-handle": "PERSONALIZED HAND FINISH",
-        "mug-lid": "PERSONALIZED HAND FINISH",
-      },
-      fallbackText: "PERSONALIZED HAND FINISH",
-    },
-  },
-  {
-    id: "clean-label",
-    label: "Clean Label",
-    vibe: "Minimal neutral",
-    headline: {
-      font: "Poppins",
-      fontWeight: "600",
-      fontStyle: "normal",
-      fontSize: 29,
-      letterSpacing: 0.75,
-      textByProduct: {
-        "chopping-board": "CLEAN LABEL",
-        "knife-handle": "CLEAN LABEL",
-        "mug-lid": "CLEAN LABEL",
-      },
-      fallbackText: "CLEAN LABEL",
-    },
-    subline: {
-      font: "Inter",
-      fontWeight: "500",
-      fontStyle: "normal",
-      fontSize: 12,
-      letterSpacing: 1.2,
-      textByProduct: {
-        "chopping-board": "DESIGNED FOR CUSTOM TEXT",
-        "knife-handle": "DESIGNED FOR CUSTOM TEXT",
-        "mug-lid": "DESIGNED FOR CUSTOM TEXT",
-      },
-      fallbackText: "DESIGNED FOR CUSTOM TEXT",
-    },
-  },
-];
-
-const getCombinationPreviewText = (
-  line: FontCombination["headline"] | FontCombination["subline"],
-  productType: WoodProductType,
-): string => line.textByProduct[productType] ?? line.fallbackText;
-
 const getDefaultTextYOffset = (
-  productType: WoodProductType,
   hasImage: boolean,
 ): number => {
   if (!hasImage) return 0;
-  if (productType === "knife-handle") return 45;
-  if (productType === "mug-lid") return 35;
   return 30;
 };
 
 const FONT_COMBINATION_LINE_GAP = 6;
-
-const POPULAR_FONT_VALUES = [
-  "Inter",
-  "DM Sans",
-  "Montserrat",
-  "Open Sans",
-  "Poppins",
-  "Roboto",
-  "Playfair Display",
-  "Space Grotesk",
-  "Raleway",
-  "Merriweather",
-] as const;
 
 const EDITOR_TOOL_ITEMS: Array<{
   id: EditorTool;
@@ -1275,25 +483,19 @@ const EDITOR_TOOL_ITEMS: Array<{
 ];
 
 const CANVAS_BOTTOM_TOOLS: Array<{ id: CanvasBottomTool; label: string }> = [
-  { id: "font-combinations", label: "Font Combinations" },
+  { id: "templates", label: "Templates" },
   { id: "text", label: "Fonts" },
-  { id: "placement", label: "Text Placement" },
   { id: "elements", label: "Elements" },
   { id: "uploads", label: "Upload Image" },
   { id: "layers", label: "Layers" },
 ];
 
 const CANVAS_NORMAL_FONT_STYLES: Array<{ label: string; stack: string }> = [
-  { label: "Arial", stack: "Arial, Helvetica, sans-serif" },
-  { label: "Calibri", stack: "Calibri, Candara, Segoe, sans-serif" },
-  { label: "Helvetica", stack: "Helvetica, Arial, sans-serif" },
-  { label: "Verdana", stack: "Verdana, Geneva, sans-serif" },
-  { label: "Tahoma", stack: "Tahoma, Geneva, sans-serif" },
-  { label: "Trebuchet MS", stack: "Trebuchet MS, Tahoma, sans-serif" },
-  { label: "Times New Roman", stack: "Times New Roman, Times, serif" },
-  { label: "Georgia", stack: "Georgia, Times, serif" },
-  { label: "Garamond", stack: "Garamond, Georgia, serif" },
-  { label: "Courier New", stack: "Courier New, Courier, monospace" },
+  // Exact catalog fonts available on Google Fonts
+  { label: "Allura", stack: "'Allura', cursive" },
+  { label: "Gaegu", stack: "'Gaegu', cursive" },
+  { label: "Atma", stack: "'Atma', display" },
+  { label: "Spicy Rice", stack: "'Spicy Rice', display" },
 ];
 
 const SIDEBAR_WIDTH_CLASSES = [
@@ -1305,22 +507,11 @@ const SIDEBAR_WIDTH_CLASSES = [
   "lg:w-[580px]",
 ] as const;
 
-const EDITOR_LOCAL_DRAFT_STORAGE_PREFIX = "editor-local-draft-v1";
 const EDITOR_UPLOADED_FONTS_STORAGE_PREFIX = "editor-uploaded-fonts-v1";
+const EDITOR_UPLOADED_IMAGES_STORAGE_PREFIX = "editor-uploaded-images-v1";
 const DESIGNS_NOTIFICATION_EVENT = "designs-notification-updated";
-const ENABLE_EDITOR_LOCAL_DRAFT_RESTORE = false;
-const EDITOR_HISTORY_LIMIT = 80;
-const EDITOR_HISTORY_GROUP_WINDOW_MS = 1200;
 
-const EDITOR_HISTORY_LABEL_BY_TOOL: Record<EditorTool, string> = {
-  templates: "Template change",
-  layers: "Layer change",
-  text: "Text edit",
-  elements: "Placement change",
-  uploads: "Image change",
-};
-
-type ElementCategory = "icons" | "badges" | "graphics";
+type ElementCategory = "graphics";
 
 interface ElementPreset {
   id: string;
@@ -1328,29 +519,23 @@ interface ElementPreset {
   category: ElementCategory;
   value?: string;
   iconifyIcon?: string;
-  suggestedCurve?: number;
 }
 
-const ELEMENT_CATEGORY_LABELS: Record<ElementCategory, string> = {
-  icons: "Icons",
-  badges: "Geo Badges",
-  graphics: "Graphics",
-};
 
 const ELEMENT_PRESETS: ElementPreset[] = [
-  { id: "icon-knife", label: "Chef Knife", category: "icons", iconifyIcon: "mdi:knife" },
-  { id: "icon-coffee", label: "Coffee", category: "icons", iconifyIcon: "mdi:coffee" },
-  { id: "icon-leaf", label: "Leaf", category: "icons", iconifyIcon: "mdi:leaf" },
-  { id: "icon-cupcake", label: "Cupcake", category: "icons", iconifyIcon: "mdi:cupcake" },
-  { id: "icon-chef-hat", label: "Chef Hat", category: "icons", iconifyIcon: "mdi:chef-hat" },
-  { id: "icon-fire", label: "Flame", category: "icons", iconifyIcon: "mdi:fire" },
-  { id: "icon-cutlery", label: "Cutlery", category: "icons", iconifyIcon: "mdi:silverware-fork-knife" },
-  { id: "badge-hex", label: "Hex Badge", category: "badges", iconifyIcon: "mdi:hexagon-outline", suggestedCurve: 0 },
-  { id: "badge-ribbon", label: "Ribbon Badge", category: "badges", iconifyIcon: "mdi:ribbon-outline", suggestedCurve: 0 },
-  { id: "badge-seal", label: "Seal Badge", category: "badges", iconifyIcon: "mdi:seal-variant", suggestedCurve: 0 },
-  { id: "badge-star-circle", label: "Star Circle", category: "badges", iconifyIcon: "mdi:star-circle-outline", suggestedCurve: 0 },
-  { id: "badge-octagon", label: "Octagon Badge", category: "badges", iconifyIcon: "mdi:octagon-outline", suggestedCurve: 0 },
-  { id: "badge-bookmark", label: "Bookmark Badge", category: "badges", iconifyIcon: "mdi:bookmark-box-outline", suggestedCurve: 0 },
+  { id: "icon-knife", label: "Chef Knife", category: "graphics", iconifyIcon: "mdi:knife" },
+  { id: "icon-coffee", label: "Coffee", category: "graphics", iconifyIcon: "mdi:coffee" },
+  { id: "icon-leaf", label: "Leaf", category: "graphics", iconifyIcon: "mdi:leaf" },
+  { id: "icon-cupcake", label: "Cupcake", category: "graphics", iconifyIcon: "mdi:cupcake" },
+  { id: "icon-chef-hat", label: "Chef Hat", category: "graphics", iconifyIcon: "mdi:chef-hat" },
+  { id: "icon-fire", label: "Flame", category: "graphics", iconifyIcon: "mdi:fire" },
+  { id: "icon-cutlery", label: "Cutlery", category: "graphics", iconifyIcon: "mdi:silverware-fork-knife" },
+  { id: "badge-hex", label: "Hex Badge", category: "graphics", iconifyIcon: "mdi:hexagon-outline" },
+  { id: "badge-ribbon", label: "Ribbon Badge", category: "graphics", iconifyIcon: "mdi:ribbon-outline" },
+  { id: "badge-seal", label: "Seal Badge", category: "graphics", iconifyIcon: "mdi:seal-variant" },
+  { id: "badge-star-circle", label: "Star Circle", category: "graphics", iconifyIcon: "mdi:star-circle-outline" },
+  { id: "badge-octagon", label: "Octagon Badge", category: "graphics", iconifyIcon: "mdi:octagon-outline" },
+  { id: "badge-bookmark", label: "Bookmark Badge", category: "graphics", iconifyIcon: "mdi:bookmark-box-outline" },
   { id: "graphic-flower", label: "Floral", category: "graphics", iconifyIcon: "mdi:flower" },
   { id: "graphic-star", label: "Star", category: "graphics", iconifyIcon: "mdi:star-four-points-outline" },
   { id: "graphic-sparkles", label: "Sparkles", category: "graphics", iconifyIcon: "mdi:sparkles" },
@@ -1367,293 +552,7 @@ const buildIconifySvgUrl = (iconifyIcon: string, colorHex: string): string => {
   return `https://api.iconify.design/${normalized}.svg?width=512&height=512&color=${encodeURIComponent(colorHex)}`;
 };
 
-const cloneHistorySnapshot = (
-  snapshot: EditorHistorySnapshot,
-): EditorHistorySnapshot => JSON.parse(JSON.stringify(snapshot)) as EditorHistorySnapshot;
-
-const getLayerLabel = (layer: DesignLayer | undefined, fallbackIndex: number): string => {
-  if (!layer) return `Layer ${fallbackIndex + 1}`;
-  return layer.name?.trim() || `Layer ${fallbackIndex + 1}`;
-};
-
-const getFriendlyHistoryLabel = (
-  previous: EditorHistorySnapshot,
-  current: EditorHistorySnapshot,
-  activeTool: EditorTool,
-): string => {
-  if (current.tabs.length > previous.tabs.length) return "Added design tab";
-  if (current.tabs.length < previous.tabs.length) return "Removed design tab";
-  if (current.activeTabIndex !== previous.activeTabIndex) return "Switched design tab";
-
-  const prevTab = previous.tabs[previous.activeTabIndex] ?? previous.tabs[0];
-  const currTab = current.tabs[current.activeTabIndex] ?? current.tabs[0];
-  if (!prevTab || !currTab) {
-    return EDITOR_HISTORY_LABEL_BY_TOOL[activeTool];
-  }
-
-  if (currTab.layers.length > prevTab.layers.length) return "Added layer";
-  if (currTab.layers.length < prevTab.layers.length) return "Deleted layer";
-
-  if (prevTab.activeLayerIndex !== currTab.activeLayerIndex) {
-    return `Selected ${getLayerLabel(currTab.layers[currTab.activeLayerIndex], currTab.activeLayerIndex)}`;
-  }
-
-  const prevLayer = prevTab.layers[prevTab.activeLayerIndex] ?? prevTab.layers[0];
-  const currLayer = currTab.layers[currTab.activeLayerIndex] ?? currTab.layers[0];
-  if (!prevLayer || !currLayer) {
-    return EDITOR_HISTORY_LABEL_BY_TOOL[activeTool];
-  }
-
-  if (prevLayer.name !== currLayer.name) return "Renamed layer";
-  if ((prevLayer.isVisible !== false) !== (currLayer.isVisible !== false)) {
-    return currLayer.isVisible === false ? "Hid layer" : "Showed layer";
-  }
-  if ((prevLayer.isLocked === true) !== (currLayer.isLocked === true)) {
-    return currLayer.isLocked ? "Locked layer" : "Unlocked layer";
-  }
-  if (prevLayer.font !== currLayer.font) return `Changed font to ${currLayer.font}`;
-  if (prevLayer.fontSize !== currLayer.fontSize) return "Adjusted font size";
-  if (prevLayer.textColor !== currLayer.textColor) return "Changed text color";
-  if (prevLayer.textAlign !== currLayer.textAlign) return "Changed text alignment";
-  if (prevLayer.textEffect !== currLayer.textEffect) return "Changed text effect";
-  if (prevLayer.outlineWidth !== currLayer.outlineWidth) return "Adjusted outline thickness";
-  if (prevLayer.shadowDepth !== currLayer.shadowDepth) return "Adjusted shadow depth";
-  if (prevLayer.shadowBlur !== currLayer.shadowBlur) return "Adjusted shadow blur";
-  if (prevLayer.engravingStyle !== currLayer.engravingStyle) return "Changed engraving style";
-  if (prevLayer.curveAmount !== currLayer.curveAmount) return "Adjusted text curve";
-  if (prevLayer.text !== currLayer.text) return "Edited text";
-  if (prevLayer.designPosition !== currLayer.designPosition) return "Changed design placement";
-
-  const hadImage = Boolean(prevLayer.designImagePreview);
-  const hasImage = Boolean(currLayer.designImagePreview);
-  if (hadImage !== hasImage) {
-    return hasImage ? "Uploaded design image" : "Removed design image";
-  }
-
-  if (
-    JSON.stringify(prevLayer.designImageTransform) !==
-    JSON.stringify(currLayer.designImageTransform)
-  ) {
-    return "Moved or resized design";
-  }
-
-  return EDITOR_HISTORY_LABEL_BY_TOOL[activeTool];
-};
-
-const FONT_LIBRARY: FontLibraryItem[] = [
-  // HEADLINES - Bold, commanding fonts
-  {
-    label: "Bebas Neue",
-    value: "Bebas Neue",
-    stack: "Bebas Neue, Impact, sans-serif",
-    category: "headlines",
-    description: "Ultra-bold, geometric sans-serif",
-    styles: ["normal"],
-    weights: ["400", "600", "700"],
-  },
-  {
-    label: "Montserrat",
-    value: "Montserrat",
-    stack: "Montserrat, sans-serif",
-    category: "headlines",
-    description: "Modern, urban, strong",
-    styles: ["normal", "italic"],
-    weights: ["600", "700"],
-  },
-  {
-    label: "Playfair Display",
-    value: "Playfair Display",
-    stack: "Playfair Display, serif",
-    category: "headlines",
-    description: "High-contrast serif, luxury feel",
-    styles: ["normal", "italic"],
-    weights: ["400", "700"],
-  },
-  {
-    label: "Space Grotesk",
-    value: "Space Grotesk",
-    stack: "Space Grotesk, sans-serif",
-    category: "headlines",
-    description: "Geometric, futuristic, sharp",
-    styles: ["normal"],
-    weights: ["500", "600", "700"],
-  },
-
-  // BODY TEXT - Readable, professional fonts
-  {
-    label: "Inter",
-    value: "Inter",
-    stack: "Inter, system-ui, -apple-system, sans-serif",
-    category: "body",
-    description: "Optimized for screens, highly readable",
-    styles: ["normal", "italic"],
-    weights: ["400", "500", "600", "700"],
-  },
-  {
-    label: "DM Sans",
-    value: "DM Sans",
-    stack: "DM Sans, sans-serif",
-    category: "body",
-    description: "Geometric, friendly, modern",
-    styles: ["normal", "italic"],
-    weights: ["400", "500", "600", "700"],
-  },
-  {
-    label: "Roboto",
-    value: "Roboto",
-    stack: "Roboto, sans-serif",
-    category: "body",
-    description: "Versatile, professional, web-safe",
-    styles: ["normal", "italic"],
-    weights: ["400", "500", "700"],
-  },
-  {
-    label: "Open Sans",
-    value: "Open Sans",
-    stack: "Open Sans, sans-serif",
-    category: "body",
-    description: "Generous letterforms, highly legible",
-    styles: ["normal", "italic"],
-    weights: ["400", "600", "700"],
-  },
-
-  // ELEGANT - Sophisticated, classic fonts
-  {
-    label: "Merriweather",
-    value: "Merriweather",
-    stack: "Merriweather, serif",
-    category: "elegant",
-    description: "Warm serif, classic and timeless",
-    styles: ["normal", "italic"],
-    weights: ["400", "700"],
-  },
-  {
-    label: "Georgia",
-    value: "Georgia",
-    stack: "Georgia, serif",
-    category: "elegant",
-    description: "Elegant serif, timeless elegance",
-    styles: ["normal", "italic"],
-    weights: ["400", "700"],
-  },
-  {
-    label: "Garamond",
-    value: "Garamond",
-    stack: "Garamond, serif",
-    category: "elegant",
-    description: "Classic serif, sophisticated",
-    styles: ["normal", "italic"],
-    weights: ["400", "700"],
-  },
-  {
-    label: "Cormorant Garamond",
-    value: "Cormorant Garamond",
-    stack: "Cormorant Garamond, serif",
-    category: "elegant",
-    description: "High-contrast serif, luxury",
-    styles: ["normal", "italic"],
-    weights: ["400", "600", "700"],
-  },
-  {
-    label: "Manrope",
-    value: "Manrope",
-    stack: "Manrope, sans-serif",
-    category: "elegant",
-    description: "Modern humanist sans-serif",
-    styles: ["normal", "italic"],
-    weights: ["400", "500", "600", "700"],
-  },
-
-  // DISPLAY - Eye-catching, prominent fonts
-  {
-    label: "Syne",
-    value: "Syne",
-    stack: "Syne, sans-serif",
-    category: "display",
-    description: "Bold geometric, trendy",
-    styles: ["normal"],
-    weights: ["600", "700"],
-  },
-  {
-    label: "Righteous",
-    value: "Righteous",
-    stack: "Righteous, sans-serif",
-    category: "display",
-    description: "Heavy, impactful, modern",
-    styles: ["normal"],
-    weights: ["400"],
-  },
-  {
-    label: "Russo One",
-    value: "Russo One",
-    stack: "Russo One, sans-serif",
-    category: "display",
-    description: "Bold all-caps style",
-    styles: ["normal"],
-    weights: ["400"],
-  },
-  {
-    label: "Raleway",
-    value: "Raleway",
-    stack: "Raleway, sans-serif",
-    category: "display",
-    description: "Elegant, thin geometric",
-    styles: ["normal", "italic"],
-    weights: ["400", "600", "700"],
-  },
-
-  // DECORATIVE - Creative, stylized fonts
-  {
-    label: "Pacifico",
-    value: "Pacifico",
-    stack: "Pacifico, cursive",
-    category: "decorative",
-    description: "Friendly script, tropical vibe",
-    styles: ["normal"],
-    weights: ["400"],
-  },
-  {
-    label: "Dancing Script",
-    value: "Dancing Script",
-    stack: "Dancing Script, cursive",
-    category: "decorative",
-    description: "Lively script, handwritten feel",
-    styles: ["normal"],
-    weights: ["500", "700"],
-  },
-  {
-    label: "Great Vibes",
-    value: "Great Vibes",
-    stack: "Great Vibes, cursive",
-    category: "decorative",
-    description: "Flowing script, elegant handwriting",
-    styles: ["normal"],
-    weights: ["400"],
-  },
-  {
-    label: "Satisfy",
-    value: "Satisfy",
-    stack: "Satisfy, cursive",
-    category: "decorative",
-    description: "Brush script, artistic",
-    styles: ["normal"],
-    weights: ["400"],
-  },
-  {
-    label: "Fredoka One",
-    value: "Fredoka One",
-    stack: "Fredoka One, sans-serif",
-    category: "decorative",
-    description: "Playful rounded, fun",
-    styles: ["normal"],
-    weights: ["400"],
-  },
-];
-
 const getFontStack = (fontValue: string): string => {
-  const preset = FONT_LIBRARY.find((font) => font.value === fontValue);
-  if (preset) return preset.stack;
-
   if (!fontValue.trim()) return "Inter, system-ui, sans-serif";
   const escapedFont = fontValue.replace(/"/g, '\\"');
   return `"${escapedFont}", Inter, system-ui, sans-serif`;
@@ -1675,21 +574,8 @@ const loadCanvasImage = (src: string): Promise<HTMLImageElement> =>
     img.src = src;
   });
 
-const getPreviewImageLayout = (
-  productType: WoodProductType,
-  knifeOrientation: KnifeOrientation,
-) => {
-  switch (productType) {
-    case "chopping-board":
-      return { x: 10, y: 0, width: 780, height: 640, rotate: 0 };
-    case "knife-handle":
-      if (knifeOrientation === "horizontal") {
-        return { x: 200, y: -30, width: 400, height: 720, rotate: 90 };
-      }
-      return { x: 200, y: -30, width: 400, height: 720, rotate: 0 };
-    case "mug-lid":
-      return { x: 150, y: 30, width: 500, height: 600, rotate: 0 };
-  }
+const getPreviewImageLayout = () => {
+  return { x: 10, y: 0, width: 780, height: 640, rotate: 0 };
 };
 
 const getContainedPreviewBounds = (
@@ -1761,7 +647,7 @@ const generateDesignPreviewDataUrl = async (
   ctx.fillStyle = "#eef2f7";
   ctx.fillRect(0, 0, PREVIEW_CANVAS_WIDTH, PREVIEW_CANVAS_HEIGHT);
 
-  const previewLayout = getPreviewImageLayout(tab.productType, tab.knifeOrientation);
+  const previewLayout = getPreviewImageLayout();
   let containedBounds = {
     x: previewLayout.x,
     y: previewLayout.y,
@@ -1803,22 +689,14 @@ const generateDesignPreviewDataUrl = async (
     }
   }
 
-  const basePositions = getProductPositions(tab.productType, tab.knifeOrientation);
-  const positionedAnchors =
-    productImageUrl && tab.productType !== "knife-handle"
-      ? basePositions.map((position) => {
-          const ratio = IMAGE_LAYOUT_ANCHOR_RATIOS[tab.productType][position.id];
-          if (!ratio) {
-            return position;
-          }
-
-          return {
-            ...position,
-            svgX: containedBounds.x + containedBounds.width * ratio.x,
-            svgY: containedBounds.y + containedBounds.height * ratio.y,
-          };
-        })
-      : basePositions;
+  const basePositions = getProductPositions();
+  const positionedAnchors = productImageUrl
+    ? basePositions.map((position) => ({
+        ...position,
+        svgX: containedBounds.x + containedBounds.width * 0.5,
+        svgY: containedBounds.y + containedBounds.height * 0.48,
+      }))
+    : basePositions;
 
   for (const layer of tab.layers) {
     if (!layer.hasOwnDesign) continue;
@@ -1831,7 +709,7 @@ const generateDesignPreviewDataUrl = async (
       positionedAnchors[0];
     const transform =
       layer.designImageTransform ??
-      getDefaultTransform(tab.productType, layer.designPosition, tab.knifeOrientation);
+      getDefaultTransform(layer.designPosition);
     const centerX = transform.x || anchor.svgX;
     const centerY = transform.y || anchor.svgY;
 
@@ -1869,8 +747,10 @@ const generateDesignPreviewDataUrl = async (
   });
 
   groupedLayersByPosition.forEach((groupedLayers) => {
+    const roleRank = (l: DesignLayer) =>
+      l.textLineRole === "primary" ? 0 : l.textLineRole === "secondary" ? 1 : 2;
     const orderedLayers = [...groupedLayers].sort((a, b) => {
-      const rankDiff = getTextLineRoleRank(a.layer) - getTextLineRoleRank(b.layer);
+      const rankDiff = roleRank(a.layer) - roleRank(b.layer);
       if (rankDiff !== 0) return rankDiff;
       return a.index - b.index;
     });
@@ -1906,33 +786,24 @@ const generateDesignPreviewDataUrl = async (
       positionedAnchors.find((position) => position.id === layer.designPosition) ??
       positionedAnchors[0];
     const hasImage = Boolean(layer.hasOwnDesign && layer.designImagePreview);
-    const baseY = anchor.svgY + getDefaultTextYOffset(tab.productType, hasImage);
+    const baseY = anchor.svgY + getDefaultTextYOffset(hasImage);
     const stackOffset = layer.textPosition ? 0 : stackOffsets.get(layer.id) ?? 0;
     const x = layer.textPosition?.x ?? anchor.svgX;
     const y = layer.textPosition?.y ?? baseY + stackOffset;
+    const rotation = anchor.rotation ?? 0;
 
     ctx.save();
+    
+    // Apply rotation transform if rotation is set
+    if (rotation !== 0) {
+      ctx.translate(x, y);
+      ctx.rotate((rotation * Math.PI) / 180);
+      ctx.translate(-x, -y);
+    }
+    
     ctx.font = `${layer.fontStyle} ${layer.fontWeight} ${Math.max(10, Math.min(120, layer.fontSize))}px ${getFontStack(layer.font)}`;
     ctx.textBaseline = "middle";
-    ctx.textAlign =
-      layer.textAlign === "left"
-        ? "right"
-        : layer.textAlign === "right"
-          ? "left"
-          : "center";
-
-    if (layer.textEffect === "shadow") {
-      ctx.shadowColor = "rgba(0,0,0,0.45)";
-      ctx.shadowBlur = Math.max(0, layer.shadowBlur);
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = Math.max(0, layer.shadowDepth);
-    }
-
-    if (layer.textEffect === "outline") {
-      ctx.strokeStyle = "rgba(17,24,39,0.85)";
-      ctx.lineWidth = Math.max(0.4, layer.outlineWidth);
-      ctx.strokeText(textValue, x, y);
-    }
+    ctx.textAlign = "center";
 
     ctx.fillStyle = layer.textColor || "#ffffff";
     ctx.fillText(textValue, x, y);
@@ -1942,121 +813,6 @@ const generateDesignPreviewDataUrl = async (
   return canvas.toDataURL("image/jpeg", 0.9);
 };
 
-const PRODUCT_SHAPES: Record<WoodProductType, ProductShapeConfig> = {
-  "chopping-board": {
-    id: "chopping-board",
-    label: "Chopping Board",
-    description: "Rectangular cutting board with hanging hole",
-    positions: [
-      {
-        id: "lower-left",
-        label: "Lower Left",
-        description: "Bottom-left area",
-        svgX: 250,
-        svgY: 480,
-      },
-      {
-        id: "lower-right",
-        label: "Lower Right",
-        description: "Bottom-right area",
-        svgX: 550,
-        svgY: 480,
-      },
-      {
-        id: "center",
-        label: "Center",
-        description: "Center of the board",
-        svgX: 400,
-        svgY: 350,
-      },
-    ],
-    premadeText: [
-      {
-        id: "brand",
-        content: "KST Merchandising",
-        x: 400,
-        y: 170,
-        fontSize: 26,
-        anchor: "middle",
-      },
-      {
-        id: "tagline",
-        content: "Crafted with care",
-        x: 400,
-        y: 200,
-        fontSize: 15,
-        anchor: "middle",
-      },
-    ],
-    lockBadge: { x: 275, y: 143 },
-  },
-  "knife-handle": {
-    id: "knife-handle",
-    label: "Knife Handle",
-    description: "Wooden handle engraving",
-    positions: [
-      {
-        id: "center",
-        label: "Handle Center",
-        description: "Center area of the handle",
-        svgX: 400,
-        svgY: 548,
-      },
-    ],
-    premadeText: [
-      {
-        id: "brand",
-        content: "KST",
-        x: 400,
-        y: 400,
-        fontSize: 18,
-        anchor: "middle",
-      },
-      {
-        id: "tagline",
-        content: "Crafted with care",
-        x: 400,
-        y: 420,
-        fontSize: 11,
-        anchor: "middle",
-      },
-    ],
-    lockBadge: { x: 360, y: 378 },
-  },
-  "mug-lid": {
-    id: "mug-lid",
-    label: "Mug Lid",
-    description: "Round bamboo mug lid with notch",
-    positions: [
-      {
-        id: "center",
-        label: "Center",
-        description: "Center of the lid",
-        svgX: 400,
-        svgY: 330,
-      },
-    ],
-    premadeText: [
-      {
-        id: "brand",
-        content: "KST",
-        x: 400,
-        y: 260,
-        fontSize: 20,
-        anchor: "middle",
-      },
-      {
-        id: "tagline",
-        content: "Crafted with care",
-        x: 400,
-        y: 282,
-        fontSize: 12,
-        anchor: "middle",
-      },
-    ],
-    lockBadge: { x: 370, y: 240 },
-  },
-};
 
 // ---------------------------------------------------------------------------
 // Helper Components
@@ -2079,13 +835,11 @@ const Section: React.FC<SectionProps> = ({ icon, title, children }) => (
 );
 
 // ---------------------------------------------------------------------------
-// WoodProductPreview
+// ProductPreview
 // ---------------------------------------------------------------------------
 
-interface WoodProductPreviewProps {
-  productType: WoodProductType;
+interface ProductPreviewProps {
   productImageUrl?: string;
-  knifeOrientation: KnifeOrientation;
   layers: DesignLayer[];
   activeLayerIndex: number;
   showFrame?: boolean;
@@ -2112,7 +866,7 @@ interface WoodProductPreviewProps {
   showPlacementTextControls?: boolean;
   placementStyleFontSizeInput?: string;
   placementStyleColor?: string;
-  placementStyleFontWeight?: "400" | "500" | "600" | "700";
+  placementStyleFontWeight?: "400" | "700";
   placementStyleFontStyle?: "normal" | "italic";
   placementStyleTextDecoration?: "none" | "underline";
   onPlacementStyleFontSizeInputChange?: (value: string) => void;
@@ -2133,6 +887,7 @@ interface WoodProductPreviewProps {
   hideZoneBorders?: boolean;
   onImageTransformChange?: (t: ImageTransform) => void;
   onLayerSelect?: (index: number) => void;
+  onLayerDoubleClick?: (index: number) => void;
   onLayerContextMenu?: (
     index: number,
     clientX: number,
@@ -2142,12 +897,13 @@ interface WoodProductPreviewProps {
     presetId: string,
     position: DesignPosition | null,
   ) => void;
+  placementsOverride?: PositionConfig[];
+  imageRotationDeg?: number;
+  imageScale?: number;
 }
 
-const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
-  productType,
+const ProductPreview: React.FC<ProductPreviewProps> = ({
   productImageUrl,
-  knifeOrientation,
   layers,
   activeLayerIndex,
   showFrame = true,
@@ -2195,12 +951,24 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
   hideZoneBorders = false,
   onImageTransformChange,
   onLayerSelect,
+  onLayerDoubleClick,
   onLayerContextMenu,
   onElementPresetDrop,
+  placementsOverride,
+  imageRotationDeg = 0,
+  imageScale = 1,
 }) => {
   const basePositions = useMemo(
-    () => getProductPositions(productType, knifeOrientation),
-    [productType, knifeOrientation],
+    () => {
+      const defaults = getProductPositions();
+      // If admin has defined placements, use only those (don't merge with defaults)
+      if (placementsOverride && placementsOverride.length > 0) {
+        return placementsOverride;
+      }
+      // Otherwise, use defaults
+      return defaults;
+    },
+    [placementsOverride],
   );
 
   // Derive active-layer values for drag / zone display
@@ -2219,11 +987,13 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
     { width: number; height: number } | null
   >(null);
 
+  // Clear intrinsic size when URL is removed â€” derived from props, no effect needed.
+  if (!productImageUrl && imageIntrinsicSize !== null) {
+    setImageIntrinsicSize(null);
+  }
+
   useEffect(() => {
-    if (!productImageUrl) {
-      setImageIntrinsicSize(null);
-      return;
-    }
+    if (!productImageUrl) return;
 
     let cancelled = false;
     const img = new Image();
@@ -2378,11 +1148,10 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
     [getClosestPositionForDrop, onElementPresetDrop, onPlacementZoneSelect, previewCanAcceptElementDrop],
   );
 
-  useEffect(() => {
-    if (!previewCanAcceptElementDrop && isElementDragOver) {
-      setIsElementDragOver(false);
-    }
-  }, [isElementDragOver, previewCanAcceptElementDrop]);
+  // Reset drag-over state when preview can no longer accept drops â€” derived state.
+  if (!previewCanAcceptElementDrop && isElementDragOver) {
+    setIsElementDragOver(false);
+  }
 
   const handleDragStart = useCallback(
     (type: DragType, e: React.MouseEvent) => {
@@ -2467,78 +1236,15 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
     };
   }, [dragState, toSVGCoords, onImageTransformChange]);
 
-  // Image dimensions per product type
+  // Image dimensions — generic fallback; admin product image determines actual sizing
   const getImageLayout = () => {
-    switch (productType) {
-      case "chopping-board":
-        return { x: 10, y: 0, width: 780, height: 640, rotate: 0 };
-      case "knife-handle":
-        if (knifeOrientation === "horizontal") {
-          return { x: 200, y: -30, width: 400, height: 720, rotate: 90 };
-        }
-        return { x: 200, y: -30, width: 400, height: 720, rotate: 0 };
-      case "mug-lid":
-        return { x: 150, y: 30, width: 500, height: 600, rotate: 0 };
-    }
+    return { x: 80, y: 30, width: 640, height: 580, rotate: 0 };
   };
 
   const imgLayout = getImageLayout();
 
-  const containedImageBounds = useMemo(() => {
-    const fallback = {
-      x: imgLayout.x,
-      y: imgLayout.y,
-      width: imgLayout.width,
-      height: imgLayout.height,
-    };
 
-    if (!imageIntrinsicSize || imgLayout.rotate !== 0) {
-      return fallback;
-    }
-
-    const boxRatio = imgLayout.width / imgLayout.height;
-    const imageRatio = imageIntrinsicSize.width / imageIntrinsicSize.height;
-
-    if (!Number.isFinite(boxRatio) || !Number.isFinite(imageRatio) || imageRatio <= 0) {
-      return fallback;
-    }
-
-    if (imageRatio > boxRatio) {
-      const fittedHeight = imgLayout.width / imageRatio;
-      return {
-        x: imgLayout.x,
-        y: imgLayout.y + (imgLayout.height - fittedHeight) / 2,
-        width: imgLayout.width,
-        height: fittedHeight,
-      };
-    }
-
-    const fittedWidth = imgLayout.height * imageRatio;
-    return {
-      x: imgLayout.x + (imgLayout.width - fittedWidth) / 2,
-      y: imgLayout.y,
-      width: fittedWidth,
-      height: imgLayout.height,
-    };
-  }, [imageIntrinsicSize, imgLayout.height, imgLayout.rotate, imgLayout.width, imgLayout.x, imgLayout.y]);
-
-  const positions = useMemo(() => {
-    if (!productImageUrl || productType === "knife-handle") {
-      return basePositions;
-    }
-
-    const ratios = IMAGE_LAYOUT_ANCHOR_RATIOS[productType];
-    return basePositions.map((position) => {
-      const ratio = ratios[position.id];
-      if (!ratio) return position;
-
-      return {
-        ...position,
-        svgX: containedImageBounds.x + containedImageBounds.width * ratio.x,
-        svgY: containedImageBounds.y + containedImageBounds.height * ratio.y,
-      };
-    });
-  }, [basePositions, containedImageBounds.height, containedImageBounds.width, containedImageBounds.x, containedImageBounds.y, productImageUrl, productType]);
+  const positions = basePositions;
 
   const activePos = positions.find((position) => position.id === designPosition) ?? positions[0];
 
@@ -2563,11 +1269,16 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
       "lower-left": -8,
       "lower-right": -12,
     };
-    const verticalOffsetByPosition: Partial<Record<DesignPosition, number>> = {
-      center: -44,
-      "lower-left": 28,
-      "lower-right": 28,
-    };
+    // Auto-detect which side of the placement zone has more vertical room
+    // and flip the bubble accordingly so it never gets clipped by either the
+    // top header or the bottom Font Combinations toolbar.
+    // SVG canvas is 660 tall; we treat 33% / 66% as the upper / lower thirds.
+    const SVG_TOP_SAFE_AREA = 14;
+    const SVG_BOTTOM_SAFE_AREA = 14;
+    const SVG_HEIGHT = 660;
+    const zoneY = selectedPosition.svgY;
+    const isZoneInLowerHalf = zoneY > SVG_HEIGHT * 0.5;
+    const isZoneInUpperHalf = zoneY < SVG_HEIGHT * 0.34;
     const connectorGap = connectorGapByPosition[selectedPosition.id] ?? 56;
     const horizontalNudge = horizontalNudgeByPosition[selectedPosition.id] ?? 0;
 
@@ -2580,9 +1291,22 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
       Math.min(800 - bubbleWidth + 170, rawBubbleX),
     );
 
-    const rawBubbleY =
-      selectedPosition.svgY - bubbleHeight / 2 + (verticalOffsetByPosition[selectedPosition.id] ?? 10);
-    const bubbleY = Math.max(14, Math.min(660 - bubbleHeight - 14, rawBubbleY));
+    // Bubble vertical placement strategy:
+    // - Lower-half zone  -> bubble above  (avoids bottom toolbar)
+    // - Upper-half zone  -> bubble below  (avoids top header)
+    // - Mid-canvas zone  -> bubble beside (centered with the zone)
+    let rawBubbleY: number;
+    if (isZoneInLowerHalf) {
+      rawBubbleY = zoneY - bubbleHeight - 60;
+    } else if (isZoneInUpperHalf) {
+      rawBubbleY = zoneY + 60;
+    } else {
+      rawBubbleY = zoneY - bubbleHeight / 2;
+    }
+    const bubbleY = Math.max(
+      SVG_TOP_SAFE_AREA,
+      Math.min(SVG_HEIGHT - bubbleHeight - SVG_BOTTOM_SAFE_AREA, rawBubbleY),
+    );
 
     const lineStartX = selectedPosition.svgX + (side === "right" ? 16 : -16);
     const lineStartY = selectedPosition.svgY + 10;
@@ -2642,57 +1366,28 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
       />
     );
 
-    return (
-      <g filter="url(#product-shadow)">
-        {imgLayout.rotate === 90 ? (
-          <g transform="rotate(90 400 330)">{imageNode}</g>
-        ) : (
-          imageNode
-        )}
-      </g>
-    );
+    const baseRotatedNode =
+      imgLayout.rotate === 90 ? (
+        <g transform="rotate(90 400 330)">{imageNode}</g>
+      ) : (
+        imageNode
+      );
+
+    const normalizedAdminRotation = ((imageRotationDeg % 360) + 360) % 360;
+    const finalNode =
+      normalizedAdminRotation !== 0 || imageScale !== 1 ? (
+        <g transform={`translate(400 330) scale(${imageScale}) rotate(${normalizedAdminRotation}) translate(-400 -330)`}>
+          {baseRotatedNode}
+        </g>
+      ) : (
+        baseRotatedNode
+      );
+
+    return <g filter="url(#product-shadow)">{finalNode}</g>;
   };
 
   const renderFloatingShadow = () => {
     if (!showFloatingShadow || !productImageUrl) return null;
-
-    if (productType === "chopping-board") {
-      return (
-        <ellipse
-          cx="400"
-          cy="574"
-          rx="210"
-          ry="24"
-          fill="rgba(0,0,0,0.26)"
-          filter="url(#floating-shadow-blur)"
-        />
-      );
-    }
-
-    if (productType === "knife-handle") {
-      if (knifeOrientation === "horizontal") {
-        return (
-          <ellipse
-            cx="400"
-            cy="436"
-            rx="180"
-            ry="18"
-            fill="rgba(0,0,0,0.22)"
-            filter="url(#floating-shadow-blur)"
-          />
-        );
-      }
-      return (
-        <ellipse
-          cx="400"
-          cy="602"
-          rx="112"
-          ry="14"
-          fill="rgba(0,0,0,0.2)"
-          filter="url(#floating-shadow-blur)"
-        />
-      );
-    }
 
     return (
       <ellipse
@@ -2707,47 +1402,15 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
   };
 
   const renderClipPath = () => {
-    switch (productType) {
-      case "chopping-board":
-        return (
-          <rect
-            x={imgLayout.x}
-            y={imgLayout.y}
-            width={imgLayout.width}
-            height={imgLayout.height}
-            rx={14}
-          />
-        );
-      case "knife-handle":
-        if (knifeOrientation === "horizontal") {
-          return (
-            <rect
-              x={105}
-              y={250}
-              width={590}
-              height={170}
-              rx={10}
-            />
-          );
-        }
-        return (
-          <rect
-            x={imgLayout.x}
-            y={imgLayout.y}
-            width={imgLayout.width}
-            height={imgLayout.height}
-            rx={10}
-          />
-        );
-      case "mug-lid":
-        return (
-          <circle
-            cx={imgLayout.x + imgLayout.width / 2}
-            cy={imgLayout.y + imgLayout.height / 2}
-            r={imgLayout.width / 2}
-          />
-        );
-    }
+    return (
+      <rect
+        x={imgLayout.x}
+        y={imgLayout.y}
+        width={imgLayout.width}
+        height={imgLayout.height}
+        rx={14}
+      />
+    );
   };
 
   // --- Render transform handles ---
@@ -2995,25 +1658,15 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
               );
               const lineCountAtPos = textLayersAtPos.length;
 
-              const baseZoneW =
-                productType === "knife-handle"
-                  ? 180
-                  : productType === "mug-lid"
-                    ? 190
-                    : 220;
-              const baseZoneH =
-                productType === "knife-handle"
-                  ? 72
-                  : productType === "mug-lid"
-                    ? 86
-                    : 96;
+              const baseZoneW = 220;
+              const baseZoneH = 96;
               const dynamicLineAllowance =
                 lineCountAtPos > 1 ? Math.min(42, (lineCountAtPos - 1) * 18) : 0;
               const dynamicFontAllowance = Math.max(0, maxFontSizeAtPos - 18);
               const zoneW = baseZoneW;
               const zoneH = Math.min(
                 baseZoneH + dynamicLineAllowance + dynamicFontAllowance,
-                productType === "knife-handle" ? 130 : 160,
+                160,
               );
               const x0 = pos.svgX - zoneW / 2;
               const y0 = pos.svgY - zoneH / 2;
@@ -3183,41 +1836,13 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
           const hw = t ? t.width / 2 : 0;
           const hh = t ? t.height / 2 : 0;
 
-          const textAnchorValue =
-            layer.textAlign === "left"
-              ? "end"
-              : layer.textAlign === "right"
-                ? "start"
-                : "middle";
-          const effectFilter =
-            layer.textEffect === "shadow"
-              ? "url(#text-shadow)"
-              : layer.textEffect === "engraving"
-                ? layer.engravingStyle === "deep"
-                  ? "url(#text-engraving-deep)"
-                  : layer.engravingStyle === "stamped"
-                    ? "url(#text-engraving-stamped)"
-                    : "url(#text-engraving-soft)"
-                : undefined;
-          const strokeColor =
-            layer.textEffect === "outline"
-              ? "rgba(17,24,39,0.85)"
-              : layer.textEffect === "engraving"
-                ? layer.engravingStyle === "deep"
-                  ? "rgba(28,25,23,0.72)"
-                  : layer.engravingStyle === "stamped"
-                    ? "rgba(17,24,39,0.5)"
-                    : "rgba(28,25,23,0.45)"
-                : "rgba(0,0,0,0.25)";
-          const strokeW =
-            layer.textEffect === "outline"
-              ? Math.max(0.4, layer.outlineWidth)
-              : layer.textEffect === "engraving" && layer.engravingStyle === "deep"
-                ? 0.8
-                : 0.45;
+          const textAnchorValue = "middle";
+          const effectFilter = undefined;
+          const strokeColor = "rgba(0,0,0,0.25)";
+          const strokeW = 0.45;
           const hasImage = hasOwnImage;
           const baseTextY =
-            layerPos.svgY + getDefaultTextYOffset(productType, Boolean(hasImage && t));
+            layerPos.svgY + getDefaultTextYOffset(Boolean(hasImage && t));
           const samePositionTextEntries = layers
             .map((entry, entryIdx) => ({ entry, entryIdx }))
             .filter(
@@ -3226,8 +1851,10 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                 entry.designPosition === layer.designPosition &&
                 entry.textPosition === null,
             );
+          const roleRank = (l: DesignLayer) =>
+            l.textLineRole === "primary" ? 0 : l.textLineRole === "secondary" ? 1 : 2;
           const orderedSamePositionTextEntries = [...samePositionTextEntries].sort((a, b) => {
-            const roleDiff = getTextLineRoleRank(a.entry) - getTextLineRoleRank(b.entry);
+            const roleDiff = roleRank(a.entry) - roleRank(b.entry);
             if (roleDiff !== 0) return roleDiff;
             return a.entryIdx - b.entryIdx;
           });
@@ -3257,23 +1884,6 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
           const textX = layer.textPosition?.x ?? layerPos.svgX;
           const textY = layer.textPosition?.y ?? baseTextY + stackOffset;
           const activeBoxHeight = Math.max(28, Math.round(layer.fontSize * 1.45));
-          const hasCurve = Math.abs(layer.curveAmount) >= 5;
-          const estimatedTextWidth = Math.max(
-            100,
-            Math.min(460, layer.text.length * Math.max(layer.fontSize * 0.58 + layer.letterSpacing, 6)),
-          );
-          const curvePathId = `curve-path-${layer.id}`;
-          const curveStartX = textX - estimatedTextWidth / 2;
-          const curveEndX = textX + estimatedTextWidth / 2;
-          const curveControlY = textY - layer.curveAmount;
-          const curveStartOffset =
-            layer.textAlign === "left" ? "20%" : layer.textAlign === "right" ? "80%" : "50%";
-          const shadowStyle =
-            layer.textEffect === "shadow"
-              ? {
-                  filter: `drop-shadow(0px ${Math.max(0, layer.shadowDepth)}px ${Math.max(0, layer.shadowBlur)}px rgba(0,0,0,0.55))`,
-                }
-              : undefined;
           return (
             <React.Fragment key={layer.id}>
               {showLayerImage && layer.designImagePreview && t && (
@@ -3286,6 +1896,14 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
                         ? (e) => {
                             e.stopPropagation();
                             onLayerSelect?.(idx);
+                          }
+                        : undefined
+                    }
+                    onDoubleClick={
+                      !presentationMode
+                        ? (e) => {
+                            e.stopPropagation();
+                            onLayerDoubleClick?.(idx);
                           }
                         : undefined
                     }
@@ -3354,65 +1972,31 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
               )}
 
               {layer.text && (
-                <g>
-                  {hasCurve ? (
-                    <>
-                      <defs>
-                        <path
-                          id={curvePathId}
-                          d={`M ${curveStartX} ${textY} Q ${textX} ${curveControlY} ${curveEndX} ${textY}`}
-                        />
-                      </defs>
-                      <text
-                        dominantBaseline="middle"
-                        fontSize={layer.fontSize}
-                        fontFamily={getFontStack(layer.font)}
-                        fontStyle={layer.fontStyle}
-                        fill={layer.textColor}
-                        fontWeight={layer.fontWeight}
-                        letterSpacing={`${layer.letterSpacing}px`}
-                        textDecoration={layer.textDecoration}
-                        stroke={strokeColor}
-                        strokeWidth={strokeW}
-                        filter={effectFilter}
-                        style={shadowStyle}
-                        paintOrder="stroke"
-                        className="cursor-text"
-                        onClick={(e) => handleTextLayerClick(e, idx, layer.designPosition)}
-                      >
-                        <textPath href={`#${curvePathId}`} startOffset={curveStartOffset} textAnchor="middle">
-                          {layer.text}
-                        </textPath>
-                      </text>
-                    </>
-                  ) : (
-                    <text
-                      x={textX}
-                      y={textY}
-                      textAnchor={textAnchorValue}
-                      dominantBaseline="middle"
-                      fontSize={layer.fontSize}
-                      fontFamily={getFontStack(layer.font)}
-                      fontStyle={layer.fontStyle}
-                      fill={layer.textColor}
-                      fontWeight={layer.fontWeight}
-                      letterSpacing={`${layer.letterSpacing}px`}
-                      textDecoration={layer.textDecoration}
-                      stroke={strokeColor}
-                      strokeWidth={strokeW}
-                      filter={effectFilter}
-                      style={shadowStyle}
-                      paintOrder="stroke"
-                      className="cursor-text"
-                      onClick={
-                        presentationMode
-                          ? undefined
-                          : (e) => handleTextLayerClick(e, idx, layer.designPosition)
-                      }
-                    >
-                      {layer.text}
-                    </text>
-                  )}
+                <g transform={`rotate(${layerPos.rotation ?? 0}, ${textX}, ${textY})`}>
+                  <text
+                    x={textX}
+                    y={textY}
+                    textAnchor={textAnchorValue}
+                    dominantBaseline="middle"
+                    fontSize={layer.fontSize}
+                    fontFamily={getFontStack(layer.font)}
+                    fontStyle={layer.fontStyle}
+                    fill={layer.textColor}
+                    fontWeight={layer.fontWeight}
+                    textDecoration={layer.textDecoration}
+                    stroke={strokeColor}
+                    strokeWidth={strokeW}
+                    filter={effectFilter}
+                    paintOrder="stroke"
+                    className="cursor-text"
+                    onClick={
+                      presentationMode
+                        ? undefined
+                        : (e) => handleTextLayerClick(e, idx, layer.designPosition)
+                    }
+                  >
+                    {layer.text}
+                  </text>
                   {isActiveText && !presentationMode && (
                     <rect
                       x={textX - 110}
@@ -3431,7 +2015,7 @@ const WoodProductPreview: React.FC<WoodProductPreviewProps> = ({
           );
         })}
 
-        {/* Transform handles � above all layers, not clipped */}
+        {/* Transform handles ï¿½ above all layers, not clipped */}
         {renderTransformOverlay()}
 
       </svg>
@@ -3672,9 +2256,7 @@ const Editor: React.FC = () => {
   const requestedTemplateKind = searchParams.get("templateKind");
   const templateNameSeed = (searchParams.get("templateName") ?? "").trim();
   const requestedTemplateProductType = searchParams.get("templateProductType");
-  const initialProductType = isWoodProductType(requestedTemplateProductType)
-    ? requestedTemplateProductType
-    : categoryToProductType(productCategory);
+  const initialProductType = requestedTemplateProductType || productCategory || "";
   const initialProductId = productId ? Number(productId) : null;
   const shouldStartInCanvas = initialProductId !== null || Boolean(designId);
 
@@ -3692,7 +2274,13 @@ const Editor: React.FC = () => {
   );
   const [activeTabIndex, setActiveTabIndex] = useState(0);
   const activeTab = tabs[activeTabIndex];
-  const shapeConfig = PRODUCT_SHAPES[activeTab.productType];
+  const shapeConfig = {
+    id: activeTab.productType,
+    label: activeTab.label || activeTab.productType,
+    positions: getProductPositions(),
+    premadeText: [] as { id: string; content: string; x: number; y: number; fontSize: number; anchor: string }[],
+    lockBadge: { x: 370, y: 240 },
+  };
   const [previewMode, setPreviewMode] = useState<"flat" | "3d">("flat");
   const [canvasPlacementSelection, setCanvasPlacementSelection] = useState<DesignPosition | null>(null);
   const [isCanvasPreviewOpen, setIsCanvasPreviewOpen] = useState(false);
@@ -3701,18 +2289,16 @@ const Editor: React.FC = () => {
   const [zoomTranslate, setZoomTranslate] = useState({ x: 0, y: 0 });
   const [isCanvasActionMenuOpen, setIsCanvasActionMenuOpen] = useState(false);
   const [isCanvasStyleMenuOpen, setIsCanvasStyleMenuOpen] = useState(false);
-  const [canvasBottomTool, setCanvasBottomTool] = useState<CanvasBottomTool>("placement");
+  const [canvasBottomTool, setCanvasBottomTool] = useState<CanvasBottomTool>("templates");
   const [showCanvasDesignOverlay, setShowCanvasDesignOverlay] = useState(true);
   const [canvasElementSearch, setCanvasElementSearch] = useState("");
+  const [canvasTemplateSearch, setCanvasTemplateSearch] = useState("");
   const [canvasLayerSearch, setCanvasLayerSearch] = useState("");
   const [activeTool, setActiveTool] = useState<EditorTool>("text");
   const [textSidebarView, setTextSidebarView] = useState<TextSidebarView>("default");
   const [sidebarWidthStep, setSidebarWidthStep] = useState(0);
   const [isSidebarResizing, setIsSidebarResizing] = useState(false);
   const [isMobileToolsOpen, setIsMobileToolsOpen] = useState(false);
-  const [historyPast, setHistoryPast] = useState<EditorHistoryEntry[]>([]);
-  const [historyFuture, setHistoryFuture] = useState<EditorHistoryEntry[]>([]);
-  const [isHistoryExpanded, setIsHistoryExpanded] = useState(false);
   const [isProductPickerOpen, setIsProductPickerOpen] = useState(false);
   const [productSearch, setProductSearch] = useState("");
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
@@ -3723,8 +2309,6 @@ const Editor: React.FC = () => {
   const [dragOverLayerId, setDragOverLayerId] = useState<string | null>(null);
   const tabBarScrollRef = useRef<HTMLDivElement | null>(null);
   const productPickerRef = useRef<HTMLDivElement | null>(null);
-  const historyToggleRef = useRef<HTMLButtonElement | null>(null);
-  const historyPopoverRef = useRef<HTMLDivElement | null>(null);
   const canvasActionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const canvasActionMenuRef = useRef<HTMLDivElement | null>(null);
   const canvasStyleMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -3733,12 +2317,6 @@ const Editor: React.FC = () => {
   const secondaryTextInputRef = useRef<HTMLInputElement | null>(null);
   const sidebarDragStartXRef = useRef(0);
   const sidebarDragStartStepRef = useRef(0);
-  const historyRestoreRef = useRef(false);
-  const historyLastSignatureRef = useRef("");
-  const historyLastSnapshotRef = useRef<EditorHistorySnapshot | null>(null);
-  const historyLastPushAtRef = useRef(0);
-  const historyLastLabelRef = useRef("");
-  const hasHydratedLocalDraftRef = useRef(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const fontUploadInputRef = useRef<HTMLInputElement | null>(null);
@@ -3749,13 +2327,19 @@ const Editor: React.FC = () => {
   const [quantity, setQuantity] = useState(1);
   const [fontSearch, setFontSearch] = useState("");
   const [canvasTextFontFilter, setCanvasTextFontFilter] = useState<"all" | "downloaded">("all");
+  const [canvasImageFilter, setCanvasImageFilter] = useState<"current" | "uploaded">("current");
   const [recentFontValues, setRecentFontValues] = useState<string[]>([]);
   const [uploadedFonts, setUploadedFonts] = useState<UploadedFontItem[]>([]);
   const [hasHydratedAccountFonts, setHasHydratedAccountFonts] = useState(false);
+  const [systemFonts, setSystemFonts] = useState<SystemFontResponse[]>([]);
+  const [uploadedImages, setUploadedImages] = useState<{ id: string; name: string; source: string }[]>([]);
   const [fontSizeInput, setFontSizeInput] = useState("16");
   const [isLoadingDesign, setIsLoadingDesign] = useState(false);
-  const [selectedElementCategory, setSelectedElementCategory] =
-    useState<ElementCategory>("icons");
+  const [selectedElementCategory] =
+    useState<ElementCategory>("graphics");
+  const [readyMadeSubPage, setReadyMadeSubPage] = useState<"pick" | "edit">("pick");
+  const [focusedReadyMadeFieldId, setFocusedReadyMadeFieldId] = useState<string | null>(null);
+  const readyMadeFieldRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [showUnsavedLeaveDialog, setShowUnsavedLeaveDialog] = useState(false);
   const pendingLeaveActionRef = useRef<(() => void) | null>(null);
   const [layerContextMenu, setLayerContextMenu] = useState<{
@@ -3765,14 +2349,14 @@ const Editor: React.FC = () => {
   } | null>(null);
   const [savedDesignSignature, setSavedDesignSignature] = useState<string | null>(null);
   const [savedDesignId, setSavedDesignId] = useState<number | string | null>(designId);
-  const [_designTemplates, setDesignTemplates] = useState<DesignTemplateResponse[]>([]);
-  const [_templateKindFilter, _setTemplateKindFilter] = useState<
+  const [designTemplates, setDesignTemplates] = useState<DesignTemplateResponse[]>([]);
+  const [templateKindFilter, setTemplateKindFilter] = useState<
     "all" | DesignTemplateKind
   >("all");
-  const [_isLoadingTemplates, setIsLoadingTemplates] = useState(false);
+  const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
   const [designElements, setDesignElements] = useState<DesignElementResponse[]>([]);
   const [, setIsLoadingElements] = useState(false);
-  const [isSavingTemplate, setIsSavingTemplate] = useState(false);
+  const [, setIsSavingTemplate] = useState(false);
 
   useEffect(() => {
     if (editorStage !== "canvas" || isCanvasPreviewOpen) {
@@ -3820,19 +2404,17 @@ const Editor: React.FC = () => {
     };
   }, [isCanvasActionMenuOpen, isCanvasStyleMenuOpen]);
 
-  const draftStorageKey = useMemo(() => {
-    const owner = user?.uid || "guest";
-    const categorySeed = selectedProductCategory || productCategory || "all";
-    return `${EDITOR_LOCAL_DRAFT_STORAGE_PREFIX}:${owner}:${categorySeed}`;
-  }, [productCategory, selectedProductCategory, user?.uid]);
-
   const uploadedFontsStorageKey = useMemo(
     () => (user?.uid ? `${EDITOR_UPLOADED_FONTS_STORAGE_PREFIX}:${user.uid}` : null),
     [user?.uid],
   );
 
-  const availableEditorProducts = useMemo(() => editorProducts, [editorProducts]);
-  const hasAvailableEditorProducts = availableEditorProducts.length > 0;
+  const uploadedImagesStorageKey = useMemo(
+    () => (user?.uid ? `${EDITOR_UPLOADED_IMAGES_STORAGE_PREFIX}:${user.uid}` : null),
+    [user?.uid],
+  );
+
+  const hasAvailableEditorProducts = editorProducts.length > 0;
 
   // Best-effort capture deterrents for the Design Your Own page.
   useEffect(() => {
@@ -3867,30 +2449,30 @@ const Editor: React.FC = () => {
 
   const filteredEditorProducts = useMemo(() => {
     const query = productSearch.trim().toLowerCase();
-    if (!query) return availableEditorProducts;
+    if (!query) return editorProducts;
 
-    return availableEditorProducts.filter((item) => {
+    return editorProducts.filter((item) => {
       const haystack = [item.label, item.categorySlug, item.productType]
         .join(" ")
         .toLowerCase();
       return haystack.includes(query);
     });
-  }, [availableEditorProducts, productSearch]);
+  }, [editorProducts, productSearch]);
 
   const activeEditorProduct = useMemo(() => {
     if (selectedEditorProductId !== null) {
-      const selected = availableEditorProducts.find(
+      const selected = editorProducts.find(
         (item) => item.productId === selectedEditorProductId,
       );
       if (selected) return selected;
     }
 
     return (
-      availableEditorProducts.find(
+      editorProducts.find(
         (item) => item.productType === activeTab.productType,
-      ) ?? availableEditorProducts[0] ?? null
+      ) ?? editorProducts[0] ?? null
     );
-  }, [activeTab.productType, availableEditorProducts, selectedEditorProductId]);
+  }, [activeTab.productType, editorProducts, selectedEditorProductId]);
 
   const editorMinQuantity = Math.max(activeEditorProduct?.minimumQuantity ?? 1, 1);
   const editorBusinessMaxQuantity = Math.max(activeEditorProduct?.maximumQuantity ?? 100, 1);
@@ -3951,181 +2533,6 @@ const Editor: React.FC = () => {
   useEffect(() => {
     setSavedDesignId(designId);
   }, [designId]);
-
-  useEffect(() => {
-    const currentSnapshot: EditorHistorySnapshot = {
-      tabs,
-      activeTabIndex,
-    };
-    const signature = JSON.stringify(currentSnapshot);
-
-    if (!historyLastSignatureRef.current) {
-      historyLastSignatureRef.current = signature;
-      historyLastSnapshotRef.current = cloneHistorySnapshot(currentSnapshot);
-      return;
-    }
-
-    if (signature === historyLastSignatureRef.current) {
-      return;
-    }
-
-    if (historyRestoreRef.current) {
-      historyRestoreRef.current = false;
-      historyLastSignatureRef.current = signature;
-      historyLastSnapshotRef.current = cloneHistorySnapshot(currentSnapshot);
-      historyLastPushAtRef.current = 0;
-      historyLastLabelRef.current = "";
-      return;
-    }
-
-    const previousSnapshot = historyLastSnapshotRef.current;
-    if (previousSnapshot) {
-      const nextLabel = getFriendlyHistoryLabel(
-        previousSnapshot,
-        currentSnapshot,
-        activeTool,
-      );
-      const now = Date.now();
-      const isGroupableLabel =
-        nextLabel === "Edited text" || nextLabel === "Renamed layer";
-      const shouldGroup =
-        isGroupableLabel &&
-        historyLastLabelRef.current === nextLabel &&
-        now - historyLastPushAtRef.current < EDITOR_HISTORY_GROUP_WINDOW_MS;
-
-      if (!shouldGroup) {
-        setHistoryPast((prev) => {
-          const next = [
-            ...prev,
-            {
-              label: nextLabel,
-              snapshot: cloneHistorySnapshot(previousSnapshot),
-            },
-          ];
-          return next.slice(-EDITOR_HISTORY_LIMIT);
-        });
-        setHistoryFuture([]);
-        historyLastPushAtRef.current = now;
-        historyLastLabelRef.current = nextLabel;
-      }
-    }
-
-    historyLastSignatureRef.current = signature;
-    historyLastSnapshotRef.current = cloneHistorySnapshot(currentSnapshot);
-  }, [activeTabIndex, activeTool, tabs]);
-
-  const handleUndoHistory = useCallback(() => {
-    if (historyPast.length === 0) return;
-
-    const previous = historyPast[historyPast.length - 1];
-    const currentSnapshot: EditorHistorySnapshot = {
-      tabs,
-      activeTabIndex,
-    };
-
-    historyRestoreRef.current = true;
-    setHistoryPast((prev) => prev.slice(0, -1));
-    setHistoryFuture((prev) => {
-      const next = [
-        ...prev,
-        {
-          label: previous.label,
-          snapshot: cloneHistorySnapshot(currentSnapshot),
-        },
-      ];
-      return next.slice(-EDITOR_HISTORY_LIMIT);
-    });
-
-    const restored = cloneHistorySnapshot(previous.snapshot);
-    setTabs(restored.tabs);
-    setActiveTabIndex(
-      Math.max(0, Math.min(restored.activeTabIndex, restored.tabs.length - 1)),
-    );
-  }, [activeTabIndex, historyPast, tabs]);
-
-  const handleRedoHistory = useCallback(() => {
-    if (historyFuture.length === 0) return;
-
-    const nextEntry = historyFuture[historyFuture.length - 1];
-    const currentSnapshot: EditorHistorySnapshot = {
-      tabs,
-      activeTabIndex,
-    };
-
-    historyRestoreRef.current = true;
-    setHistoryFuture((prev) => prev.slice(0, -1));
-    setHistoryPast((prev) => {
-      const next = [
-        ...prev,
-        {
-          label: nextEntry.label,
-          snapshot: cloneHistorySnapshot(currentSnapshot),
-        },
-      ];
-      return next.slice(-EDITOR_HISTORY_LIMIT);
-    });
-
-    const restored = cloneHistorySnapshot(nextEntry.snapshot);
-    setTabs(restored.tabs);
-    setActiveTabIndex(
-      Math.max(0, Math.min(restored.activeTabIndex, restored.tabs.length - 1)),
-    );
-  }, [activeTabIndex, historyFuture, tabs]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      const tagName = target?.tagName?.toLowerCase();
-      const isTypingContext =
-        tagName === "input" ||
-        tagName === "textarea" ||
-        Boolean(target?.closest("[contenteditable='true']"));
-
-      if (isTypingContext) return;
-
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "z") {
-        event.preventDefault();
-        handleUndoHistory();
-        return;
-      }
-
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        (event.key.toLowerCase() === "y" || (event.shiftKey && event.key.toLowerCase() === "z"))
-      ) {
-        event.preventDefault();
-        handleRedoHistory();
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleRedoHistory, handleUndoHistory]);
-
-  useEffect(() => {
-    if (!isHistoryExpanded) return;
-
-    const onPointerDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (historyPopoverRef.current?.contains(target)) return;
-      if (historyToggleRef.current?.contains(target)) return;
-      setIsHistoryExpanded(false);
-    };
-
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setIsHistoryExpanded(false);
-      }
-    };
-
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onEscape);
-
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onEscape);
-    };
-  }, [isHistoryExpanded]);
 
   useEffect(() => {
     if (!activeEditorProduct?.supports3d && previewMode === "3d") {
@@ -4224,7 +2631,7 @@ const Editor: React.FC = () => {
   const updateActiveTab = useCallback(
     (
       updates: Partial<
-        Pick<DesignTab, "productType" | "label" | "activeLayerIndex" | "knifeOrientation">
+        Pick<DesignTab, "productType" | "label" | "activeLayerIndex">
       >,
     ) => {
       setTabs((prev) =>
@@ -4237,14 +2644,12 @@ const Editor: React.FC = () => {
   );
 
   const switchActiveTabProductType = useCallback(
-    (productType: WoodProductType) => {
+    (productType: string) => {
       setTabs((prev) =>
         prev.map((tab, i) => {
           if (i !== activeTabIndex) return tab;
 
-          const nextKnifeOrientation: KnifeOrientation =
-            productType === "knife-handle" ? tab.knifeOrientation : "vertical";
-          const positions = getProductPositions(productType, nextKnifeOrientation);
+          const positions = getProductPositions();
           const fallbackPosition =
             (positions[0]?.id as DesignPosition | undefined) ?? "center";
 
@@ -4260,10 +2665,9 @@ const Editor: React.FC = () => {
             return {
               ...layer,
               designPosition: nextPosition,
-              // Clear absolute coordinates so text snaps to the new product's anchors.
               textPosition: null,
               designImageTransform: hasImage
-                ? getDefaultTransform(productType, nextPosition, nextKnifeOrientation)
+                ? getDefaultTransform(nextPosition)
                 : null,
             };
           });
@@ -4271,7 +2675,6 @@ const Editor: React.FC = () => {
           return {
             ...tab,
             productType,
-            knifeOrientation: nextKnifeOrientation,
             layers: nextLayers,
             activeLayerIndex: Math.min(tab.activeLayerIndex, nextLayers.length - 1),
           };
@@ -4296,6 +2699,16 @@ const Editor: React.FC = () => {
       categorySlug: item.categorySlug,
       previewImageUrl: item.previewImageUrl,
       supports3d: item.supports3d,
+      placements: item.placements.map((zone) => ({
+        id: zone.id as DesignPosition,
+        label: zone.label,
+        description: zone.description ?? "",
+        svgX: zone.svgX,
+        svgY: zone.svgY,
+        rotation: zone.rotation ?? 0,
+      })),
+      imageRotation: item.imageRotation,
+      imageScale: item.imageScale,
       inStock: item.inStock,
       minimumQuantity: item.minimumQuantity,
       maximumQuantity: item.maximumQuantity,
@@ -4328,9 +2741,9 @@ const Editor: React.FC = () => {
           }
         }
 
-        const categoryKey = normalizeCategoryKey(productCategory);
+        const categoryKey = (productCategory ?? "").toLowerCase().trim();
         const byCategory = mapped.find(
-          (p) => normalizeCategoryKey(p.categorySlug) === categoryKey,
+          (p) => (p.categorySlug ?? "").toLowerCase().trim() === categoryKey,
         );
         const preferred = byCategory ?? mapped[0];
         setSelectedEditorProductId(preferred.productId);
@@ -4530,107 +2943,31 @@ const Editor: React.FC = () => {
   }, [fontSizeInput, placementControlLayer.fontSize, updatePlacementControlLayer]);
 
   useEffect(() => {
-    if (canvasBottomTool !== "placement") {
-      return;
-    }
-
     setFontSizeInput(String(placementControlLayer.fontSize));
-  }, [canvasBottomTool, placementControlLayer.fontSize, placementControlLayer.id]);
-
-  const recentHistoryEntries = useMemo(
-    () => historyPast.map((entry, index) => ({ entry, index })).reverse().slice(0, 25),
-    [historyPast],
-  );
-
-  const jumpToHistoryEntry = useCallback(
-    (historyIndex: number) => {
-      if (historyIndex < 0 || historyIndex >= historyPast.length) return;
-
-      const currentSnapshot: EditorHistorySnapshot = {
-        tabs,
-        activeTabIndex,
-      };
-      const target = historyPast[historyIndex];
-
-      const forwardEntries = [
-        ...historyPast.slice(historyIndex + 1),
-        {
-          label: "Returned from history",
-          snapshot: cloneHistorySnapshot(currentSnapshot),
-        },
-      ].reverse();
-
-      historyRestoreRef.current = true;
-      historyLastPushAtRef.current = 0;
-      historyLastLabelRef.current = "";
-
-      setHistoryPast(historyPast.slice(0, historyIndex));
-      setHistoryFuture(forwardEntries);
-      setIsHistoryExpanded(false);
-
-      const restored = cloneHistorySnapshot(target.snapshot);
-      setTabs(restored.tabs);
-      setActiveTabIndex(
-        Math.max(0, Math.min(restored.activeTabIndex, restored.tabs.length - 1)),
-      );
-    },
-    [activeTabIndex, historyPast, tabs],
-  );
-
-  const setKnifeOrientation = useCallback(
-    (knifeOrientation: KnifeOrientation) => {
-      setTabs((prev) =>
-        prev.map((tab, i) => {
-          if (i !== activeTabIndex || tab.productType !== "knife-handle") return tab;
-
-          const fallbackPosition =
-            (getProductPositions(tab.productType, knifeOrientation)[0]?.id as DesignPosition | undefined) ??
-            "center";
-
-          const nextLayers = tab.layers.map((layer) => {
-            const nextPosition = layer.designPosition || fallbackPosition;
-            const hasImage = Boolean(layer.hasOwnDesign && layer.designImagePreview);
-            return {
-              ...layer,
-              designPosition: nextPosition,
-              textPosition: null,
-              designImageTransform: hasImage
-                ? getDefaultTransform(tab.productType, nextPosition, knifeOrientation)
-                : null,
-            };
-          });
-
-          return {
-            ...tab,
-            knifeOrientation,
-            layers: nextLayers,
-          };
-        }),
-      );
-    },
-    [activeTabIndex],
-  );
+  }, [placementControlLayer.fontSize, placementControlLayer.id]);
 
   const shapePositions = useMemo(
-    () => getProductPositions(activeTab.productType, activeTab.knifeOrientation),
-    [activeTab.productType, activeTab.knifeOrientation],
+    () => {
+      const defaults = getProductPositions();
+      const overrides = activeEditorProduct?.placements;
+      // If admin has defined placements, use only those (don't merge with defaults)
+      if (overrides && overrides.length > 0) {
+        return overrides;
+      }
+      // Otherwise, use defaults
+      return defaults;
+    },
+    [activeEditorProduct?.placements],
   );
-
-  const canvasPlacementPositions = useMemo(() => {
-    const placementOrder: DesignPosition[] = ["lower-left", "center", "lower-right"];
-    const lookup = new Map(shapePositions.map((position) => [position.id, position]));
-    return placementOrder
-      .map((id) => lookup.get(id))
-      .filter((position): position is PositionConfig => Boolean(position));
-  }, [shapePositions]);
 
   useEffect(() => {
     if (editorStage !== "canvas") return;
     setCanvasPlacementSelection("center");
     setIsCanvasPreviewOpen(false);
-    setCanvasBottomTool("font-combinations");
+    setCanvasBottomTool("templates");
     setShowCanvasDesignOverlay(true);
     setCanvasElementSearch("");
+    setCanvasTemplateSearch("");
     setCanvasLayerSearch("");
 
     // Keep desktop at full scale and only run zoom-in animation on mobile.
@@ -4654,7 +2991,7 @@ const Editor: React.FC = () => {
       setZoomTranslate({ x: 0, y: 0 });
 
       // Calculate zoom target based on selected placement position
-      const shapePositions = PRODUCT_SHAPES[activeTab.productType].positions;
+      const shapePositions = shapeConfig.positions;
       const selectedPosition = shapePositions.find((p) => p.id === "center");
       const svgX = selectedPosition?.svgX ?? 400;
       const svgY = selectedPosition?.svgY ?? 350;
@@ -4672,6 +3009,7 @@ const Editor: React.FC = () => {
         setZoomTranslate({ x: translateX, y: translateY });
       }, 300);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editorStage, activeTab.productType]);
 
   // Update zoom when placement changes on mobile
@@ -4679,7 +3017,7 @@ const Editor: React.FC = () => {
     const isMobile = window.innerWidth < 640;
     if (!isMobile || !canvasPlacementSelection) return;
 
-    const shapePositions = PRODUCT_SHAPES[activeTab.productType].positions;
+    const shapePositions = shapeConfig.positions;
     const selectedPosition = shapePositions.find((p) => p.id === canvasPlacementSelection);
     const svgX = selectedPosition?.svgX ?? 400;
     const svgY = selectedPosition?.svgY ?? 350;
@@ -4691,6 +3029,7 @@ const Editor: React.FC = () => {
 
     setZoomScale(1.4);
     setZoomTranslate({ x: translateX, y: translateY });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canvasPlacementSelection, activeTab.productType]);
 
   const handleEditorProductSelect = useCallback(
@@ -4707,23 +3046,19 @@ const Editor: React.FC = () => {
   );
 
   const recentlyUsedFonts = useMemo(() => {
-    const uploadedFontItems: FontLibraryItem[] = uploadedFonts.map((font) => ({
+    const uploadedFontItems = uploadedFonts.map((font) => ({
       label: font.name,
       value: font.name,
       stack: getFontStack(font.name),
-      category: "body",
-      description: "Uploaded custom font",
-      styles: ["normal"],
-      weights: ["400", "500", "600", "700"],
     }));
 
     const lookup = new Map(
-      [...FONT_LIBRARY, ...uploadedFontItems].map((font) => [font.value, font]),
+      uploadedFontItems.map((font) => [font.value, font]),
     );
 
     return recentFontValues
       .map((value) => lookup.get(value))
-      .filter((font): font is FontLibraryItem => Boolean(font));
+      .filter((font): font is { label: string; value: string; stack: string } => Boolean(font));
   }, [recentFontValues, uploadedFonts]);
 
   const filteredUploadedFonts = useMemo(() => {
@@ -4732,6 +3067,15 @@ const Editor: React.FC = () => {
       !query ? true : font.name.toLowerCase().includes(query),
     );
   }, [fontSearch, uploadedFonts]);
+
+  const systemFontCards = useMemo(
+    () =>
+      systemFonts.map((font) => ({
+        label: font.name,
+        stack: getFontStack(font.name),
+      })),
+    [systemFonts],
+  );
 
   const canvasTextStyleFonts = useMemo(() => {
     const query = fontSearch.trim().toLowerCase();
@@ -4743,7 +3087,7 @@ const Editor: React.FC = () => {
     const sourceFonts =
       canvasTextFontFilter === "downloaded"
         ? uploadedFontCards
-        : [...uploadedFontCards, ...CANVAS_NORMAL_FONT_STYLES];
+        : [...uploadedFontCards, ...systemFontCards, ...CANVAS_NORMAL_FONT_STYLES];
 
     const seen = new Set<string>();
     const unique = sourceFonts.filter((font) => {
@@ -4756,7 +3100,7 @@ const Editor: React.FC = () => {
     if (!query) return unique;
 
     return unique.filter((font) => font.label.toLowerCase().includes(query));
-  }, [canvasTextFontFilter, fontSearch, uploadedFonts]);
+  }, [canvasTextFontFilter, fontSearch, systemFontCards, uploadedFonts]);
 
   const uploadedFontPreviewPrimaryText = useMemo(() => {
     const current = activeLayer?.text?.trim() || "";
@@ -4787,81 +3131,18 @@ const Editor: React.FC = () => {
       return current.slice(0, 28);
     }
 
-    if (activeTab.productType === "knife-handle") return "Chef Signature";
-    if (activeTab.productType === "mug-lid") return "Morning Brew";
-    return "Family Kitchen";
-  }, [activeLayer?.text, activeTab.productType]);
-
-  const popularFonts = useMemo(() => {
-    const query = fontSearch.trim().toLowerCase();
-    const selected = POPULAR_FONT_VALUES
-      .map((value) => FONT_LIBRARY.find((font) => font.value === value))
-      .filter((font): font is FontLibraryItem => Boolean(font));
-    return selected.filter((font) => {
-      const searchMatch = !query || font.label.toLowerCase().includes(query);
-      return searchMatch;
-    });
-  }, [fontSearch]);
-
-  const filteredFontCombinations = useMemo(() => {
-    const query = fontSearch.trim().toLowerCase();
-    if (!query) return FONT_COMBINATIONS;
-
-    return FONT_COMBINATIONS.filter((combo) => {
-      const headlineText = getCombinationPreviewText(combo.headline, activeTab.productType);
-      const sublineText = getCombinationPreviewText(combo.subline, activeTab.productType);
-      const haystack = [
-        combo.label,
-        combo.vibe,
-        combo.headline.font,
-        combo.subline.font,
-        headlineText,
-        sublineText,
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(query);
-    });
-  }, [activeTab.productType, fontSearch]);
-
-  const usedFontsByPlacement = useMemo(() => {
-    const byPlacement = new Map<DesignPosition, Set<string>>();
-
-    activeTab.layers.forEach((layer) => {
-      if (layer.hasOwnDesign || layer.text.trim().length === 0) {
-        return;
-      }
-
-      const atPlacement = byPlacement.get(layer.designPosition) ?? new Set<string>();
-      atPlacement.add(layer.font);
-      byPlacement.set(layer.designPosition, atPlacement);
-    });
-
-    return byPlacement;
-  }, [activeTab.layers]);
+    return "Your Text Here";
+  }, [activeLayer?.text]);
 
   const usedFontValues = useMemo(() => {
     const used = new Set<string>();
-    usedFontsByPlacement.forEach((fontsAtPlacement) => {
-      fontsAtPlacement.forEach((font) => used.add(font));
+    activeTab.layers.forEach((layer) => {
+      if (!layer.hasOwnDesign && layer.text.trim().length > 0) {
+        used.add(layer.font);
+      }
     });
     return used;
-  }, [usedFontsByPlacement]);
-
-  const isFontCombinationUsed = useCallback(
-    (combo: FontCombination): boolean => {
-      for (const fontsAtPlacement of usedFontsByPlacement.values()) {
-        if (
-          fontsAtPlacement.has(combo.headline.font) &&
-          fontsAtPlacement.has(combo.subline.font)
-        ) {
-          return true;
-        }
-      }
-      return false;
-    },
-    [usedFontsByPlacement],
-  );
+  }, [activeTab.layers]);
 
   const remoteElementPresets = useMemo(
     () =>
@@ -4895,6 +3176,22 @@ const Editor: React.FC = () => {
       item.label.toLowerCase().includes(query),
     );
   }, [canvasElementSearch, filteredElementPresets]);
+
+  const readyMadeTemplates = useMemo(
+    () =>
+      designTemplates.filter(
+        (t) => t.template_kind === "kst-ready-made",
+      ),
+    [designTemplates],
+  );
+
+  const filteredReadyMadeTemplates = useMemo(() => {
+    const query = canvasTemplateSearch.trim().toLowerCase();
+    if (!query) return readyMadeTemplates;
+    return readyMadeTemplates.filter((tpl) =>
+      tpl.name.toLowerCase().includes(query),
+    );
+  }, [canvasTemplateSearch, readyMadeTemplates]);
 
   const layerDisplayItems = useMemo(
     () =>
@@ -4940,10 +3237,6 @@ const Editor: React.FC = () => {
     [updateActiveTab],
   );
 
-  const comboCardsGridClass = useMemo(
-    () => (sidebarWidthStep <= 1 ? "grid-cols-1" : "grid-cols-2"),
-    [sidebarWidthStep],
-  );
 
   const activeCanvasToolIndex = useMemo(() => {
     const foundIndex = CANVAS_BOTTOM_TOOLS.findIndex(
@@ -4961,9 +3254,9 @@ const Editor: React.FC = () => {
       const nextIndex =
         (safeIndex + direction + CANVAS_BOTTOM_TOOLS.length) % CANVAS_BOTTOM_TOOLS.length;
       const nextTool = CANVAS_BOTTOM_TOOLS[nextIndex].id;
-      if (nextTool === "font-combinations") {
-        setActiveTool("text");
-      } else if (nextTool !== "placement") {
+      if (nextTool === "templates") {
+        setActiveTool("elements");
+      } else {
         setActiveTool(nextTool);
       }
       return nextTool;
@@ -4976,7 +3269,6 @@ const Editor: React.FC = () => {
       if (el.scrollWidth <= el.clientWidth) return;
       if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
 
-      event.preventDefault();
       el.scrollLeft += event.deltaY;
     },
     [],
@@ -5310,7 +3602,6 @@ const Editor: React.FC = () => {
       setPlacementForActiveLayerGroup(position);
 
       if (typeof window !== "undefined" && window.innerWidth < 640) {
-        setCanvasBottomTool("placement");
         focusMobilePlacementPrimaryInput();
       }
     },
@@ -5387,9 +3678,7 @@ const Editor: React.FC = () => {
               textPosition: null,
               designImageTransform: layer.hasOwnDesign
                 ? getDefaultTransform(
-                    tab.productType,
                     position.id,
-                    tab.knifeOrientation,
                   )
                 : layer.designImageTransform,
             };
@@ -5423,11 +3712,15 @@ const Editor: React.FC = () => {
             designImageFile: null,
             designImagePreview: null,
             designImageTransform: null,
+            readyMadeTemplateId: null,
+            readyMadePayload: null,
+            readyMadeValues: null,
           };
         });
         return { ...tab, layers: nextLayers };
       }),
     );
+    setReadyMadeSubPage("pick");
   }, [activeTabIndex]);
 
   const applyElementPreset = useCallback(
@@ -5450,14 +3743,14 @@ const Editor: React.FC = () => {
           setTabs((prev) =>
             prev.map((tab, i) => {
               if (i !== activeTabIndex) return tab;
-              let newLayers = [...tab.layers];
+              const newLayers = [...tab.layers];
               let layerIdx = tab.activeLayerIndex;
               const currentLayer = newLayers[layerIdx];
 
               if (!currentLayer) {
                 const fallbackPosition =
                   (dropPosition ??
-                    getProductPositions(tab.productType, tab.knifeOrientation)[0]?.id as
+                    getProductPositions()[0]?.id as
                     | DesignPosition
                     | undefined) ?? "center";
                 newLayers.push(createNewLayer(fallbackPosition));
@@ -5492,11 +3785,8 @@ const Editor: React.FC = () => {
                 designImageFile: svgFile,
                 designImagePreview: previewUrl,
                 designImageTransform: getDefaultTransform(
-                  tab.productType,
                   targetPosition,
-                  tab.knifeOrientation,
                 ),
-                curveAmount: preset.suggestedCurve ?? targetLayer.curveAmount,
               };
 
               return {
@@ -5521,21 +3811,153 @@ const Editor: React.FC = () => {
         updateActiveLayer({
           text: preset.value,
           hasOwnDesign: false,
-          curveAmount: preset.suggestedCurve ?? activeLayer.curveAmount,
         });
         setActiveTool("text");
-        setTextSidebarView("effects");
+        setTextSidebarView("default");
       }
     },
     [
-      activeLayer.curveAmount,
-      activeLayer.isLocked,
       activeLayer.textColor,
       activeTabIndex,
       addToast,
       updateActiveLayer,
     ],
   );
+
+  const applyReadyMadeTemplate = useCallback(
+    (template: DesignTemplateResponse) => {
+      const payload = template.design_payload as unknown as ReadyMadeDesignPayload | undefined;
+      if (
+        !payload ||
+        !payload.background_url ||
+        !Array.isArray(payload.editable_fields) ||
+        payload.editable_fields.length === 0
+      ) {
+        addToast("This ready-made design has no editable content.", "info");
+        return;
+      }
+
+      const initialValues: ReadyMadeFieldValue[] = payload.editable_fields.map((f) => ({
+        id: f.id,
+        value: "",
+      }));
+
+      const blobUrl = renderReadyMadeBlobUrl(payload, initialValues);
+
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+          const newLayers = [...tab.layers];
+          let layerIdx = tab.activeLayerIndex;
+          const currentLayer = newLayers[layerIdx];
+
+          if (!currentLayer) {
+            const fallbackPosition =
+              (getProductPositions()[0]?.id as
+                | DesignPosition
+                | undefined) ?? "center";
+            newLayers.push(createNewLayer(fallbackPosition));
+            layerIdx = newLayers.length - 1;
+          } else {
+            const shouldCreateLayer =
+              currentLayer.isLocked === true ||
+              currentLayer.hasOwnDesign ||
+              Boolean(currentLayer.designImagePreview) ||
+              currentLayer.text.trim().length > 0;
+
+            if (shouldCreateLayer) {
+              newLayers.push(createNewLayer(currentLayer.designPosition));
+              layerIdx = newLayers.length - 1;
+            }
+          }
+
+          const targetLayer = newLayers[layerIdx];
+          if (!targetLayer || targetLayer.isLocked) return tab;
+
+          newLayers[layerIdx] = {
+            ...targetLayer,
+            name: template.name,
+            hasOwnDesign: true,
+            designImageSource: "element" as const,
+            elementPresetId: `ready-made-${template.id}`,
+            designImageFile: null,
+            designImagePreview: blobUrl,
+            designImageTransform: getDefaultTransform(
+              targetLayer.designPosition,
+            ),
+            readyMadeTemplateId: template.id,
+            readyMadePayload: payload,
+            readyMadeValues: initialValues,
+          };
+
+          return {
+            ...tab,
+            layers: newLayers,
+            activeLayerIndex: layerIdx,
+          };
+        }),
+      );
+
+      addToast(`"${template.name}" added â€” tap fields to edit text`, "success");
+      setShowCanvasDesignOverlay(true);
+      setCanvasBottomTool("templates");
+      setReadyMadeSubPage("edit");
+    },
+    [activeTabIndex, addToast],
+  );
+
+  const updateReadyMadeFieldValue = useCallback(
+    (fieldId: string, newValue: string) => {
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+          const layer = tab.layers[tab.activeLayerIndex];
+          if (!layer?.readyMadePayload || !layer.readyMadeValues) return tab;
+
+          const nextValues = layer.readyMadeValues.map((v) =>
+            v.id === fieldId ? { ...v, value: newValue } : v,
+          );
+
+          const newBlobUrl = renderReadyMadeBlobUrl(
+            layer.readyMadePayload,
+            nextValues,
+            layer.designImagePreview,
+          );
+
+          const newLayers = [...tab.layers];
+          newLayers[tab.activeLayerIndex] = {
+            ...layer,
+            readyMadeValues: nextValues,
+            designImagePreview: newBlobUrl,
+          };
+          return { ...tab, layers: newLayers };
+        }),
+      );
+    },
+    [activeTabIndex],
+  );
+
+  // Auto-focus a ready-made field input when set via double-click
+  useEffect(() => {
+    if (!focusedReadyMadeFieldId || readyMadeSubPage !== "edit") return;
+    // Small delay to let React render the inputs first
+    const timer = setTimeout(() => {
+      const el = readyMadeFieldRefs.current[focusedReadyMadeFieldId];
+      if (el) {
+        el.focus();
+        el.select();
+      }
+      setFocusedReadyMadeFieldId(null);
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [focusedReadyMadeFieldId, readyMadeSubPage]);
+
+  // Reset ready-made sub-page when active layer has no ready-made data
+  useEffect(() => {
+    if (!activeLayer.readyMadePayload || !activeLayer.readyMadeValues) {
+      setReadyMadeSubPage("pick");
+    }
+  }, [activeLayer.readyMadePayload, activeLayer.readyMadeValues]);
 
   const handleElementPresetDragStart = useCallback(
     (event: React.DragEvent<HTMLButtonElement>, preset: ElementPreset) => {
@@ -5640,15 +4062,7 @@ const Editor: React.FC = () => {
                   fontStyle: styleSource.fontStyle,
                   fontWeight: styleSource.fontWeight,
                   textDecoration: styleSource.textDecoration,
-                  textAlign: styleSource.textAlign,
                   textColor: styleSource.textColor,
-                  textEffect: styleSource.textEffect,
-                  outlineWidth: styleSource.outlineWidth,
-                  shadowDepth: styleSource.shadowDepth,
-                  shadowBlur: styleSource.shadowBlur,
-                  engravingStyle: styleSource.engravingStyle,
-                  curveAmount: styleSource.curveAmount,
-                  letterSpacing: styleSource.letterSpacing,
                   premadeFont: styleSource.premadeFont,
                 }
               : {}),
@@ -5707,15 +4121,7 @@ const Editor: React.FC = () => {
                     fontStyle: styleSource.fontStyle,
                     fontWeight: styleSource.fontWeight,
                     textDecoration: styleSource.textDecoration,
-                    textAlign: styleSource.textAlign,
                     textColor: styleSource.textColor,
-                    textEffect: styleSource.textEffect,
-                    outlineWidth: styleSource.outlineWidth,
-                    shadowDepth: styleSource.shadowDepth,
-                    shadowBlur: styleSource.shadowBlur,
-                    engravingStyle: styleSource.engravingStyle,
-                    curveAmount: styleSource.curveAmount,
-                    letterSpacing: styleSource.letterSpacing,
                     premadeFont: styleSource.premadeFont,
                   }
                 : {}),
@@ -5732,15 +4138,7 @@ const Editor: React.FC = () => {
                     fontStyle: styleSource.fontStyle,
                     fontWeight: styleSource.fontWeight,
                     textDecoration: styleSource.textDecoration,
-                    textAlign: styleSource.textAlign,
                     textColor: styleSource.textColor,
-                    textEffect: styleSource.textEffect,
-                    outlineWidth: styleSource.outlineWidth,
-                    shadowDepth: styleSource.shadowDepth,
-                    shadowBlur: styleSource.shadowBlur,
-                    engravingStyle: styleSource.engravingStyle,
-                    curveAmount: styleSource.curveAmount,
-                    letterSpacing: styleSource.letterSpacing,
                     premadeFont: styleSource.premadeFont,
                   }
                 : {}),
@@ -5805,15 +4203,7 @@ const Editor: React.FC = () => {
             fontStyle: primaryLayer.fontStyle,
             fontWeight: primaryLayer.fontWeight,
             textDecoration: primaryLayer.textDecoration,
-            textAlign: primaryLayer.textAlign,
             textColor: primaryLayer.textColor,
-            textEffect: primaryLayer.textEffect,
-            outlineWidth: primaryLayer.outlineWidth,
-            shadowDepth: primaryLayer.shadowDepth,
-            shadowBlur: primaryLayer.shadowBlur,
-            engravingStyle: primaryLayer.engravingStyle,
-            curveAmount: primaryLayer.curveAmount,
-            letterSpacing: primaryLayer.letterSpacing,
             premadeFont: primaryLayer.premadeFont,
             textPosition: null,
           };
@@ -5932,10 +4322,7 @@ const Editor: React.FC = () => {
           font: currentLayer.font,
           fontStyle: currentLayer.fontStyle,
           fontWeight: currentLayer.fontWeight,
-          textAlign: currentLayer.textAlign,
           textColor: currentLayer.textColor,
-          textEffect: currentLayer.textEffect,
-          letterSpacing: currentLayer.letterSpacing,
           textPosition: null,
         };
 
@@ -5991,32 +4378,14 @@ const Editor: React.FC = () => {
 
   const applyFontChoice = useCallback(
     (fontValue: string) => {
-      const font = FONT_LIBRARY.find((item) => item.value === fontValue);
-
       setRecentFontValues((prev) => {
         const next = [fontValue, ...prev.filter((value) => value !== fontValue)];
         return next.slice(0, 3);
       });
 
-      if (!font) {
-        updateActiveLayer({ font: fontValue });
-        return;
-      }
-
-      const nextStyle = font.styles.includes(activeLayer.fontStyle)
-        ? activeLayer.fontStyle
-        : "normal";
-      const nextWeight = font.weights.includes(activeLayer.fontWeight)
-        ? activeLayer.fontWeight
-        : font.weights[0];
-
-      updateActiveLayer({
-        font: fontValue,
-        fontStyle: nextStyle,
-        fontWeight: nextWeight,
-      });
+      updateActiveLayer({ font: fontValue });
     },
-    [activeLayer.fontStyle, activeLayer.fontWeight, updateActiveLayer],
+    [updateActiveLayer],
   );
 
   const registerUploadedFont = useCallback(async (name: string, source: string) => {
@@ -6033,6 +4402,42 @@ const Editor: React.FC = () => {
       console.warn(`Failed to register uploaded font ${name}`, error);
       return false;
     }
+  }, []);
+
+  // Fetch system fonts from backend and register them via FontFace API
+  useEffect(() => {
+    let mounted = true;
+
+    const loadSystemFonts = async () => {
+      try {
+        const fonts = await apiService.systemFonts.list({ include_data: 1 });
+        if (!mounted) return;
+
+        for (const font of fonts) {
+          if (font.font_data) {
+            try {
+              const fontFace = new FontFace(font.name, `url(${font.font_data})`);
+              await fontFace.load();
+              document.fonts.add(fontFace);
+            } catch (err) {
+              console.warn(`Failed to register system font "${font.name}"`, err);
+            }
+          }
+        }
+
+        if (mounted) {
+          setSystemFonts(fonts);
+        }
+      } catch (error) {
+        console.warn("Failed to load system fonts", error);
+      }
+    };
+
+    void loadSystemFonts();
+
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const normalizeUploadedFonts = useCallback((raw: unknown): UploadedFontItem[] => {
@@ -6149,6 +4554,77 @@ const Editor: React.FC = () => {
     }
   }, [hasHydratedAccountFonts, uploadedFonts, uploadedFontsStorageKey]);
 
+  // Load uploaded images from localStorage and account profile
+  useEffect(() => {
+    if (!uploadedImagesStorageKey) return;
+    let mounted = true;
+
+    try {
+      const raw = window.localStorage.getItem(uploadedImagesStorageKey);
+      if (raw) {
+        const cached = JSON.parse(raw);
+        setUploadedImages(cached);
+      }
+    } catch (error) {
+      console.warn("Failed to restore uploaded images from local cache", error);
+    }
+
+    if (user) {
+      void apiService
+        .getUserProfile()
+        .then((profile) => {
+          if (!mounted) return;
+          const remote = (profile as { uploaded_images?: unknown })?.uploaded_images;
+          if (Array.isArray(remote) && remote.length > 0) {
+            const valid = remote.filter(
+              (item): item is { id: string; name: string; source: string } =>
+                Boolean(item) &&
+                typeof item === "object" &&
+                typeof (item as Record<string, unknown>).source === "string",
+            );
+            if (valid.length > 0) {
+              setUploadedImages(valid);
+            }
+          }
+        })
+        .catch((error) => {
+          console.warn("Failed to restore account uploaded images", error);
+        });
+    }
+
+    return () => {
+      mounted = false;
+    };
+  }, [uploadedImagesStorageKey, user]);
+
+  // Save uploaded images to localStorage when they change
+  useEffect(() => {
+    if (!uploadedImagesStorageKey) return;
+
+    try {
+      window.localStorage.setItem(uploadedImagesStorageKey, JSON.stringify(uploadedImages));
+    } catch (error) {
+      console.warn("Failed to persist uploaded images locally", error);
+    }
+  }, [uploadedImages, uploadedImagesStorageKey]);
+
+  // Sync uploaded images to user account
+  useEffect(() => {
+    if (!user) return;
+
+    const timeout = window.setTimeout(() => {
+      void apiService
+        .updateUserProfile({ uploaded_images: uploadedImages })
+        .catch((error) => {
+          console.warn("Failed to sync uploaded images to account", error);
+        });
+    }, 500);
+
+    return () => {
+      window.clearTimeout(timeout);
+    };
+  }, [uploadedImages, user]);
+
   useEffect(() => {
     if (!user || !hasHydratedAccountFonts) {
       return;
@@ -6199,7 +4675,6 @@ const Editor: React.FC = () => {
         const sanitized = rawName.replace(/\s+/g, " ").slice(0, 42);
 
         const existingNames = new Set([
-          ...FONT_LIBRARY.map((font) => font.value.toLowerCase()),
           ...uploadedFonts.map((font) => font.name.toLowerCase()),
         ]);
 
@@ -6233,385 +4708,6 @@ const Editor: React.FC = () => {
       }
     },
     [addToast, applyFontChoice, registerUploadedFont, uploadedFonts, user],
-  );
-
-  const buildEditorDraftState = useCallback(async (): Promise<EditorDraftState> => {
-    const serializedTabs: EditorDraftTab[] = await Promise.all(
-      tabs.map(async (tab) => {
-        const serializedLayers: EditorDraftLayer[] = await Promise.all(
-          tab.layers.map(async (layer) => {
-            let preview = layer.designImagePreview;
-            if (
-              layer.designImageFile &&
-              layer.designImagePreview &&
-              layer.designImagePreview.startsWith("blob:")
-            ) {
-              try {
-                preview = await fileToDataUrl(layer.designImageFile);
-              } catch {
-                preview = layer.designImagePreview;
-              }
-            }
-
-            return {
-              name: layer.name,
-              isLocked: layer.isLocked,
-              isVisible: layer.isVisible,
-              text: layer.text,
-              font: layer.font,
-              fontSize: layer.fontSize,
-              fontStyle: layer.fontStyle,
-              fontWeight: layer.fontWeight,
-              textDecoration: layer.textDecoration,
-              textAlign: layer.textAlign,
-              textColor: layer.textColor,
-              textEffect: layer.textEffect,
-              outlineWidth: layer.outlineWidth,
-              shadowDepth: layer.shadowDepth,
-              shadowBlur: layer.shadowBlur,
-              engravingStyle: layer.engravingStyle,
-              curveAmount: layer.curveAmount,
-              letterSpacing: layer.letterSpacing,
-              designPosition: layer.designPosition,
-              textPosition: layer.textPosition,
-              hasOwnDesign: layer.hasOwnDesign,
-              designImageSource: layer.designImageSource ?? null,
-              elementPresetId: layer.elementPresetId ?? null,
-              designImagePreview: preview,
-              designImageTransform: layer.designImageTransform,
-              premadeFont: layer.premadeFont,
-            };
-          }),
-        );
-
-        return {
-          label: tab.label,
-          productType: tab.productType,
-          knifeOrientation: tab.knifeOrientation,
-          activeLayerIndex: tab.activeLayerIndex,
-          layers: serializedLayers,
-        };
-      }),
-    );
-
-    return {
-      version: 1,
-      tabs: serializedTabs,
-      activeTabIndex,
-      selectedEditorProductId,
-      selectedProductCategory,
-      previewMode,
-      activeTool,
-      textSidebarView,
-      sidebarWidthStep,
-      quantity,
-      fontSearch,
-      recentFontValues,
-    };
-  }, [
-    activeTabIndex,
-    activeTool,
-    fontSearch,
-    previewMode,
-    quantity,
-    recentFontValues,
-    selectedEditorProductId,
-    selectedProductCategory,
-    sidebarWidthStep,
-    tabs,
-    textSidebarView,
-  ]);
-
-  useEffect(() => {
-    if (authLoading || designId || hasHydratedLocalDraftRef.current) {
-      return;
-    }
-
-    if (!ENABLE_EDITOR_LOCAL_DRAFT_RESTORE) {
-      hasHydratedLocalDraftRef.current = true;
-      return;
-    }
-
-    try {
-      const raw = window.localStorage.getItem(draftStorageKey);
-      if (!raw) {
-        hasHydratedLocalDraftRef.current = true;
-        return;
-      }
-
-      const parsed = JSON.parse(raw) as EditorDraftState;
-      if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.tabs) || parsed.tabs.length === 0) {
-        hasHydratedLocalDraftRef.current = true;
-        return;
-      }
-
-      const hydratedTabs: DesignTab[] = parsed.tabs.map((tab, tabIndex) => ({
-        id: crypto.randomUUID(),
-        label: tab.label || `Design ${tabIndex + 1}`,
-        productType: tab.productType,
-        knifeOrientation:
-          tab.productType === "knife-handle"
-            ? (tab.knifeOrientation || "horizontal")
-            : "vertical",
-        activeLayerIndex:
-          typeof tab.activeLayerIndex === "number" ? Math.max(tab.activeLayerIndex, 0) : 0,
-        layers:
-          tab.layers.length > 0
-            ? tab.layers.map((layer, layerIndex) => {
-                const fallbackName = `draft-layer-${tabIndex + 1}-${layerIndex + 1}.png`;
-                const reconstructedFile =
-                  layer.designImagePreview && layer.designImagePreview.startsWith("data:")
-                    ? dataUrlToFile(layer.designImagePreview, fallbackName)
-                    : null;
-
-                return {
-                  id: crypto.randomUUID(),
-                  name: layer.name || `Layer ${layerIndex + 1}`,
-                  isLocked: layer.isLocked === true,
-                  isVisible: layer.isVisible !== false,
-                  text: layer.text,
-                  font: layer.font,
-                  fontSize: layer.fontSize,
-                  fontStyle: layer.fontStyle,
-                  fontWeight: layer.fontWeight,
-                  textDecoration: layer.textDecoration,
-                  textAlign: layer.textAlign,
-                  textColor: layer.textColor,
-                  textEffect: layer.textEffect,
-                  outlineWidth: layer.outlineWidth ?? 1,
-                  shadowDepth: layer.shadowDepth ?? 2,
-                  shadowBlur: layer.shadowBlur ?? 1.8,
-                  engravingStyle: layer.engravingStyle ?? "soft",
-                  curveAmount: layer.curveAmount ?? 0,
-                  letterSpacing: layer.letterSpacing,
-                  designPosition: layer.designPosition,
-                  textPosition: layer.textPosition,
-                  hasOwnDesign: layer.hasOwnDesign,
-                  designImageSource: layer.designImageSource ?? null,
-                  elementPresetId: layer.elementPresetId ?? null,
-                  designImageFile: reconstructedFile,
-                  designImagePreview: reconstructedFile
-                    ? URL.createObjectURL(reconstructedFile)
-                    : layer.designImagePreview,
-                  designImageTransform: layer.designImageTransform,
-                  premadeFont: layer.premadeFont,
-                } satisfies DesignLayer;
-              })
-            : [createNewLayer()],
-      }));
-
-      setTabs(hydratedTabs);
-      setActiveTabIndex(Math.min(Math.max(parsed.activeTabIndex ?? 0, 0), hydratedTabs.length - 1));
-      setSelectedEditorProductId(parsed.selectedEditorProductId ?? null);
-      setSelectedProductCategory(parsed.selectedProductCategory || selectedProductCategory);
-      setPreviewMode(parsed.previewMode || "flat");
-      setActiveTool(parsed.activeTool || "text");
-      setTextSidebarView(parsed.textSidebarView || "default");
-      setSidebarWidthStep(
-        Math.max(0, Math.min(SIDEBAR_WIDTH_CLASSES.length - 1, parsed.sidebarWidthStep || 0)),
-      );
-      setQuantity(Math.max(1, parsed.quantity || 1));
-      setFontSearch(parsed.fontSearch || "");
-      setRecentFontValues(
-        Array.isArray(parsed.recentFontValues)
-          ? parsed.recentFontValues.slice(0, 3)
-          : [],
-      );
-      hasHydratedLocalDraftRef.current = true;
-    } catch (error) {
-      console.warn("Failed to restore local editor draft", error);
-      hasHydratedLocalDraftRef.current = true;
-    }
-  }, [authLoading, designId, draftStorageKey, selectedProductCategory]);
-
-  useEffect(() => {
-    if (authLoading || isLoadingDesign || !hasHydratedLocalDraftRef.current) {
-      return;
-    }
-
-    const timeout = window.setTimeout(() => {
-      void (async () => {
-        try {
-          const draft = await buildEditorDraftState();
-          window.localStorage.setItem(draftStorageKey, JSON.stringify(draft));
-        } catch (error) {
-          console.warn("Failed to save local editor draft", error);
-        }
-      })();
-    }, 1200);
-
-    return () => {
-      window.clearTimeout(timeout);
-    };
-  }, [
-    authLoading,
-    buildEditorDraftState,
-    draftStorageKey,
-    isLoadingDesign,
-    tabs,
-    activeTabIndex,
-    selectedEditorProductId,
-    selectedProductCategory,
-    previewMode,
-    activeTool,
-    textSidebarView,
-    sidebarWidthStep,
-    quantity,
-    fontSearch,
-    recentFontValues,
-  ]);
-
-  const applyFontCombination = useCallback(
-    (combo: FontCombination) => {
-      setTabs((prev) =>
-        prev.map((tab, i) => {
-          if (i !== activeTabIndex) return tab;
-
-          const nextLayers = [...tab.layers];
-          const currentLayer = nextLayers[tab.activeLayerIndex];
-          if (!currentLayer) return tab;
-
-          // Use the selected placement position if available
-          const targetPosition = canvasPlacementSelection ?? currentLayer.designPosition;
-
-          // Find or create a text layer at the target position
-          const textAtTargetPositionWithText = nextLayers.findIndex(
-            (layer) =>
-              !layer.hasOwnDesign &&
-              layer.designPosition === targetPosition &&
-              layer.text.trim().length > 0,
-          );
-          const textAtTargetPosition = nextLayers.findIndex(
-            (layer) =>
-              !layer.hasOwnDesign &&
-              layer.designPosition === targetPosition,
-          );
-
-          let primaryLayerIndex: number;
-
-          if (textAtTargetPositionWithText >= 0) {
-            // Use existing text layer at target position
-            primaryLayerIndex = textAtTargetPositionWithText;
-          } else if (textAtTargetPosition >= 0) {
-            // Use empty text layer at target position
-            primaryLayerIndex = textAtTargetPosition;
-          } else {
-            // Create a new layer at the target position
-            const newLayer = createNewLayer(targetPosition);
-            const headlinePreview = getCombinationPreviewText(
-              combo.headline,
-              tab.productType,
-            );
-            nextLayers.push({
-              ...newLayer,
-              text: headlinePreview,
-              font: combo.headline.font,
-              fontWeight: combo.headline.fontWeight,
-              fontStyle: combo.headline.fontStyle,
-              fontSize: combo.headline.fontSize,
-              letterSpacing: combo.headline.letterSpacing,
-              textPosition: null,
-            });
-            primaryLayerIndex = nextLayers.length - 1;
-          }
-
-          const headlinePreview = getCombinationPreviewText(
-            combo.headline,
-            tab.productType,
-          );
-          const sublinePreview = getCombinationPreviewText(
-            combo.subline,
-            tab.productType,
-          );
-
-          const textLayerIndexesAtPosition = nextLayers
-            .map((layer, index) => ({ layer, index }))
-            .filter(
-              ({ layer }) =>
-                !layer.hasOwnDesign &&
-                layer.designPosition === targetPosition,
-            )
-            .map(({ index }) => index);
-
-          const secondaryLayerIndex =
-            textLayerIndexesAtPosition.find(
-              (index) => index !== primaryLayerIndex,
-            ) ?? -1;
-
-          const primaryLayer = nextLayers[primaryLayerIndex];
-
-          nextLayers[primaryLayerIndex] = {
-            ...primaryLayer,
-            text:
-              primaryLayer.text.trim().length > 0
-                ? primaryLayer.text
-                : headlinePreview,
-            font: combo.headline.font,
-            fontWeight: combo.headline.fontWeight,
-            fontStyle: combo.headline.fontStyle,
-            fontSize: combo.headline.fontSize,
-            letterSpacing: combo.headline.letterSpacing,
-            textPosition: null,
-          };
-
-          if (secondaryLayerIndex >= 0) {
-            const existingSecondaryLayer = nextLayers[secondaryLayerIndex];
-            nextLayers[secondaryLayerIndex] = {
-              ...existingSecondaryLayer,
-              text:
-                existingSecondaryLayer.text.trim().length > 0
-                  ? existingSecondaryLayer.text
-                  : sublinePreview,
-              font: combo.subline.font,
-              fontWeight: combo.subline.fontWeight,
-              fontStyle: combo.subline.fontStyle,
-              fontSize: combo.subline.fontSize,
-              letterSpacing: combo.subline.letterSpacing,
-              textPosition: null,
-            };
-          } else {
-            nextLayers.push({
-              ...createNewLayer(primaryLayer.designPosition),
-              text: sublinePreview,
-              font: combo.subline.font,
-              fontWeight: combo.subline.fontWeight,
-              fontStyle: combo.subline.fontStyle,
-              fontSize: combo.subline.fontSize,
-              letterSpacing: combo.subline.letterSpacing,
-              textAlign: primaryLayer.textAlign,
-              textColor: primaryLayer.textColor,
-              textEffect: primaryLayer.textEffect,
-              textDecoration: primaryLayer.textDecoration,
-              outlineWidth: primaryLayer.outlineWidth,
-              shadowDepth: primaryLayer.shadowDepth,
-              shadowBlur: primaryLayer.shadowBlur,
-              engravingStyle: primaryLayer.engravingStyle,
-              curveAmount: primaryLayer.curveAmount,
-              premadeFont: primaryLayer.premadeFont,
-              textPosition: null,
-            });
-          }
-
-          return {
-            ...tab,
-            layers: nextLayers,
-            activeLayerIndex: primaryLayerIndex,
-          };
-        }),
-      );
-
-      setRecentFontValues((prev) => {
-        const next = [
-          combo.headline.font,
-          combo.subline.font,
-          ...prev.filter(
-            (value) => value !== combo.headline.font && value !== combo.subline.font,
-          ),
-        ];
-        return next.slice(0, 3);
-      });
-    },
-    [activeTabIndex, canvasPlacementSelection],
   );
 
   const reorderTabs = useCallback(
@@ -7030,16 +5126,30 @@ const Editor: React.FC = () => {
     (file: File | null) => {
       if (!file) return;
       const url = URL.createObjectURL(file);
+      
+      // Save image to localStorage as base64
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const base64 = reader.result as string;
+        const newImage = {
+          id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+          name: file.name,
+          source: base64,
+        };
+        setUploadedImages((prev) => [...prev, newImage]);
+      };
+      reader.readAsDataURL(file);
+      
       setTabs((prev) =>
         prev.map((tab, i) => {
           if (i !== activeTabIndex) return tab;
-          let newLayers = [...tab.layers];
+          const newLayers = [...tab.layers];
           let layerIdx = tab.activeLayerIndex;
           const currentLayer = newLayers[layerIdx];
 
           if (!currentLayer) {
             const fallbackPosition =
-              (getProductPositions(tab.productType, tab.knifeOrientation)[0]?.id as
+              (getProductPositions()[0]?.id as
                 | DesignPosition
                 | undefined) ?? "center";
             newLayers.push(createNewLayer(fallbackPosition));
@@ -7068,9 +5178,7 @@ const Editor: React.FC = () => {
             designImageFile: file,
             designImagePreview: url,
             designImageTransform: getDefaultTransform(
-              tab.productType,
               targetLayer.designPosition,
-              tab.knifeOrientation,
             ),
           };
 
@@ -7118,11 +5226,15 @@ const Editor: React.FC = () => {
             designImageTransform: null,
             designImageSource: null,
             elementPresetId: null,
+            readyMadeTemplateId: null,
+            readyMadePayload: null,
+            readyMadeValues: null,
           };
         });
         return { ...tab, layers: newLayers };
       }),
     );
+    setReadyMadeSubPage("pick");
   }, [activeTabIndex]);
 
   const handleSelectUploadedImageLayer = useCallback(
@@ -7155,6 +5267,9 @@ const Editor: React.FC = () => {
                   designImageFile: null,
                   designImagePreview: null,
                   designImageTransform: null,
+                  readyMadeTemplateId: null,
+                  readyMadePayload: null,
+                  readyMadeValues: null,
                 }
               : layer,
           );
@@ -7260,7 +5375,6 @@ const Editor: React.FC = () => {
     try {
       const templates = await apiService.designTemplates.list({
         page_size: 100,
-        include_inactive: user?.isAdmin ? 1 : undefined,
       });
       setDesignTemplates(templates);
     } catch (error) {
@@ -7269,14 +5383,13 @@ const Editor: React.FC = () => {
     } finally {
       setIsLoadingTemplates(false);
     }
-  }, [addToast, user?.isAdmin]);
+  }, [addToast]);
 
   const refreshElementLibrary = useCallback(async () => {
     setIsLoadingElements(true);
     try {
       const elements = await apiService.designElements.list({
         page_size: 200,
-        include_inactive: user?.isAdmin ? 1 : undefined,
       });
       setDesignElements(elements);
     } catch (error) {
@@ -7285,7 +5398,7 @@ const Editor: React.FC = () => {
     } finally {
       setIsLoadingElements(false);
     }
-  }, [addToast, user?.isAdmin]);
+  }, [addToast]);
 
   useEffect(() => {
     void refreshTemplateLibrary();
@@ -7294,6 +5407,227 @@ const Editor: React.FC = () => {
   useEffect(() => {
     void refreshElementLibrary();
   }, [refreshElementLibrary]);
+
+  const visibleTemplates = useMemo(() => {
+    return designTemplates.filter((template) => {
+      if (template.template_kind === "kst-ready-made") return false;
+      const matchesProduct = template.product_type === activeTab.productType;
+      const matchesKind =
+        templateKindFilter === "all" || template.template_kind === templateKindFilter;
+      return matchesProduct && matchesKind;
+    });
+  }, [activeTab.productType, designTemplates, templateKindFilter]);
+
+  const applyTemplate = useCallback(
+    async (template: DesignTemplateResponse) => {
+      let templateToApply: DesignTemplateResponse = template;
+      try {
+        templateToApply = await apiService.designTemplates.get(template.id);
+      } catch (error) {
+        console.warn("Failed to fetch full template payload, using list data:", error);
+      }
+
+      let hydratedTabs: DesignTab[] | null = null;
+
+      if (templateToApply.template_kind === "kst-design") {
+        if (!templateToApply.is_editable) {
+          addToast("This template is not editable.", "info");
+          return;
+        }
+        hydratedTabs = hydrateTabsFromPayload(templateToApply.design_payload);
+      } else {
+        hydratedTabs = hydrateTabsFromPayload(templateToApply.design_payload);
+
+        if (!hydratedTabs) {
+          const templateImage =
+            templateToApply.preview_url || templateToApply.thumbnail_url;
+          if (!templateImage.trim()) {
+            addToast("Template image is missing.", "error");
+            return;
+          }
+
+          const baseTab = createNewTab("Design 1", templateToApply.product_type);
+          hydratedTabs = [
+            {
+              ...baseTab,
+              layers: [
+                {
+                  ...createNewLayer("center"),
+                  hasOwnDesign: true,
+                  designImageSource: "upload",
+                  elementPresetId: null,
+                  designImagePreview: templateImage,
+                },
+              ],
+              activeLayerIndex: 0,
+            },
+          ];
+        }
+      }
+
+      if (!hydratedTabs) {
+        addToast("Template payload is missing or invalid.", "error");
+        return;
+      }
+
+      const targetProductType =
+        hydratedTabs[0]?.productType ?? templateToApply.product_type;
+      const mappedTemplateProduct =
+        editorProducts.find(
+          (item) => item.productType === targetProductType,
+        );
+
+      if (mappedTemplateProduct?.productId) {
+        setSelectedEditorProductId(mappedTemplateProduct.productId);
+        setSelectedProductCategory(mappedTemplateProduct.categorySlug);
+      } else {
+        setSelectedEditorProductId(null);
+        setSelectedProductCategory("");
+      }
+
+      setTabs(hydratedTabs);
+      setActiveTabIndex(0);
+      setDesignName(template.name || "");
+      setEditorStage("canvas");
+      setCanvasPlacementSelection(null);
+      setShowCanvasDesignOverlay(true);
+      setSavedDesignSignature(null);
+      addToast(`Template "${templateToApply.name}" loaded.`, "success");
+    },
+    [addToast, editorProducts],
+  );
+
+  // @ts-expect-error - reserved for future use
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const renderTemplatesPanel = useCallback(
+    (compact: boolean) => (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { id: "all", label: "All" },
+            { id: "kst-design", label: "KST Design" },
+            { id: "kst-pre-design", label: "KST Pre-Design" },
+          ].map((filter) => (
+            <button
+              key={filter.id}
+              type="button"
+              onClick={() =>
+                setTemplateKindFilter(filter.id as "all" | DesignTemplateKind)
+              }
+              className={[
+                "rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
+                templateKindFilter === filter.id
+                  ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
+                  : "border-border text-muted-foreground hover:text-foreground",
+              ].join(" ")}
+            >
+              {filter.label}
+            </button>
+          ))}
+        </div>
+
+        {isLoadingTemplates ? (
+          <div className="rounded-xl border border-dashed border-border bg-background/70 px-4 py-5 text-xs text-muted-foreground">
+            Loading templates...
+          </div>
+        ) : visibleTemplates.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border bg-background/70 px-4 py-5 text-xs text-muted-foreground">
+            No templates found for this product and filter.
+          </div>
+        ) : (
+          <div className={compact ? "space-y-2" : "space-y-2.5"}>
+            {visibleTemplates.map((template) => {
+              const hasPayloadTabs =
+                template.design_payload &&
+                typeof template.design_payload === "object" &&
+                Array.isArray(
+                  (template.design_payload as { tabs?: unknown[] }).tabs,
+                ) &&
+                ((template.design_payload as { tabs?: unknown[] }).tabs?.length ?? 0) > 0;
+              const canUseTemplate =
+                template.template_kind === "kst-design"
+                  ? template.is_editable
+                  : template.is_active &&
+                    (hasPayloadTabs ||
+                      Boolean((template.preview_url || template.thumbnail_url).trim()));
+              const previewSrc = template.thumbnail_url || template.preview_url;
+
+              return (
+                <div
+                  key={template.id}
+                  className="rounded-xl border border-border bg-background/80 p-3"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-border bg-muted/30">
+                      {previewSrc ? (
+                        <img
+                          src={previewSrc}
+                          alt={template.name}
+                          className="h-full w-full object-cover"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-[10px] text-muted-foreground">
+                          No image
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="truncate text-xs font-semibold text-foreground">
+                          {template.name}
+                        </p>
+                        <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
+                          {template.template_kind === "kst-design"
+                            ? "KST Design"
+                            : "KST Pre-Design"}
+                        </span>
+                        {!template.is_active && user?.isAdmin && (
+                          <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:border-amber-700/60 dark:bg-amber-900/20 dark:text-amber-300">
+                            Admin Only
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
+                        {template.description ||
+                          (canUseTemplate
+                            ? "Editable template from KST Design."
+                            : "Preview-only pre-designed artwork.")}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => void applyTemplate(template)}
+                      disabled={!canUseTemplate}
+                      className={[
+                        "rounded-md px-3 py-1.5 text-xs font-semibold transition-colors",
+                        canUseTemplate
+                          ? "bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+                          : "cursor-not-allowed bg-muted text-muted-foreground",
+                      ].join(" ")}
+                    >
+                      {canUseTemplate ? "Use Template" : "Preview Only"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    ),
+    [
+      applyTemplate,
+      isLoadingTemplates,
+      templateKindFilter,
+      user?.isAdmin,
+      visibleTemplates,
+    ],
+  );
 
   useEffect(() => {
     const loadDesign = async () => {
@@ -7370,7 +5704,6 @@ const Editor: React.FC = () => {
       const allDesigns = await Promise.all(
         tabs.map(async (tab) => ({
           productType: tab.productType,
-          knifeOrientation: tab.knifeOrientation,
           layers: await Promise.all(
             tab.layers.map(async (layer) => {
               const designImage = await resolveLayerImageForSave(layer);
@@ -7381,10 +5714,7 @@ const Editor: React.FC = () => {
                 fontStyle: layer.fontStyle,
                 fontWeight: layer.fontWeight,
                 textDecoration: layer.textDecoration,
-                textAlign: layer.textAlign,
                 textColor: layer.textColor,
-                textEffect: layer.textEffect,
-                letterSpacing: layer.letterSpacing,
                 designPosition: layer.designPosition,
                 textPosition: layer.textPosition,
                 designImage,
@@ -7393,6 +5723,9 @@ const Editor: React.FC = () => {
                 elementPresetId: layer.elementPresetId ?? null,
                 premadeFont: layer.premadeFont,
                 imageTransform: layer.designImageTransform,
+                readyMadeTemplateId: layer.readyMadeTemplateId ?? null,
+                readyMadePayload: layer.readyMadePayload ?? null,
+                readyMadeValues: layer.readyMadeValues ?? null,
               };
             }),
           ),
@@ -7413,10 +5746,22 @@ const Editor: React.FC = () => {
         (firstLayerWithImage?.designImage as string | undefined) ||
         "";
 
+      // Resolve the specific product this design was created for
+      let designProductId: number | null = null;
+      if (selectedEditorProductId && Number.isFinite(selectedEditorProductId)) {
+        designProductId = selectedEditorProductId;
+      } else if (productId) {
+        const parsedProductId = Number(productId);
+        if (Number.isFinite(parsedProductId)) {
+          designProductId = parsedProductId;
+        }
+      }
+
       const savePayload = {
         name: resolvedDesignName,
         description: "",
         product_type: activeTab.productType,
+        product: designProductId ?? undefined,
         design_payload: {
           source: "editor",
           tabs: allDesigns,
@@ -7479,7 +5824,6 @@ const Editor: React.FC = () => {
       setSavedDesignSignature(currentDesignSignature);
       setShowSaveDialog(false);
       setDesignName(resolvedDesignName);
-      window.localStorage.removeItem(draftStorageKey);
     } catch (error: unknown) {
       console.error("Failed to save design:", error);
 
@@ -7532,16 +5876,16 @@ const Editor: React.FC = () => {
     activeTabIndex,
     activeTab,
     activeEditorProduct?.previewImageUrl,
-    activeTab.productType,
     designId,
     savedDesignId,
     savedDesignSignature,
     currentDesignSignature,
     addToast,
-    draftStorageKey,
   ]);
 
-  const handleSaveTemplate = useCallback(async () => {
+  // @ts-expect-error reserved for future admin Save Template action
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const _handleSaveTemplate = useCallback(async () => {
     if (authLoading) {
       addToast("Checking your account. Please try again in a moment.", "info");
       return;
@@ -7566,7 +5910,6 @@ const Editor: React.FC = () => {
       const allDesigns = await Promise.all(
         tabs.map(async (tab) => ({
           productType: tab.productType,
-          knifeOrientation: tab.knifeOrientation,
           layers: await Promise.all(
             tab.layers.map(async (layer) => {
               const designImage = await resolveLayerImageForSave(layer);
@@ -7577,10 +5920,7 @@ const Editor: React.FC = () => {
                 fontStyle: layer.fontStyle,
                 fontWeight: layer.fontWeight,
                 textDecoration: layer.textDecoration,
-                textAlign: layer.textAlign,
                 textColor: layer.textColor,
-                textEffect: layer.textEffect,
-                letterSpacing: layer.letterSpacing,
                 designPosition: layer.designPosition,
                 textPosition: layer.textPosition,
                 designImage,
@@ -7589,6 +5929,9 @@ const Editor: React.FC = () => {
                 elementPresetId: layer.elementPresetId ?? null,
                 premadeFont: layer.premadeFont,
                 imageTransform: layer.designImageTransform,
+                readyMadeTemplateId: layer.readyMadeTemplateId ?? null,
+                readyMadePayload: layer.readyMadePayload ?? null,
+                readyMadeValues: layer.readyMadeValues ?? null,
               };
             }),
           ),
@@ -7727,7 +6070,11 @@ const Editor: React.FC = () => {
     }
 
     const designCategories = Array.from(
-      new Set(tabs.map((tab) => PRODUCT_TYPE_TO_CATEGORY[tab.productType])),
+      new Set(
+        tabs
+          .map((tab) => editorProducts.find((p) => p.productType === tab.productType)?.categorySlug)
+          .filter(Boolean),
+      ),
     );
 
     if (!resolvedProductId) {
@@ -7745,9 +6092,9 @@ const Editor: React.FC = () => {
           return;
         }
 
-        const preferredCategoryKey = normalizeCategoryKey(preferredCategory);
+        const preferredCategoryKey = (preferredCategory ?? "").toLowerCase().trim();
         const matchingProducts = candidateProducts.filter((p) => {
-          const productCategoryKey = normalizeCategoryKey(p.categorySlug);
+          const productCategoryKey = (p.categorySlug ?? "").toLowerCase().trim();
           return (
             productCategoryKey === preferredCategoryKey ||
             (preferredCategoryKey &&
@@ -7782,7 +6129,6 @@ const Editor: React.FC = () => {
     const allDesigns = await Promise.all(
       tabs.map(async (tab) => ({
         productType: tab.productType,
-        knifeOrientation: tab.knifeOrientation,
         layers: await Promise.all(
           tab.layers.map(async (layer) => ({
             text: layer.text,
@@ -7791,10 +6137,7 @@ const Editor: React.FC = () => {
             fontStyle: layer.fontStyle,
             fontWeight: layer.fontWeight,
             textDecoration: layer.textDecoration,
-            textAlign: layer.textAlign,
             textColor: layer.textColor,
-            textEffect: layer.textEffect,
-            letterSpacing: layer.letterSpacing,
             designPosition: layer.designPosition,
             textPosition: layer.textPosition,
             designImage:
@@ -7806,6 +6149,9 @@ const Editor: React.FC = () => {
             elementPresetId: layer.elementPresetId ?? null,
             premadeFont: layer.premadeFont,
             imageTransform: layer.designImageTransform,
+            readyMadeTemplateId: layer.readyMadeTemplateId ?? null,
+            readyMadePayload: layer.readyMadePayload ?? null,
+            readyMadeValues: layer.readyMadeValues ?? null,
           })),
         ),
         productId,
@@ -7924,7 +6270,6 @@ const Editor: React.FC = () => {
     productId,
     selectedEditorProductId,
     selectedProductCategory,
-    activeTab.productType,
     tabs,
     activeTabIndex,
     activeTab,
@@ -7935,6 +6280,7 @@ const Editor: React.FC = () => {
     addToast,
     navigate,
     searchParams,
+    editorProducts,
   ]);
 
   const openSaveDialog = useCallback(() => {
@@ -8012,7 +6358,7 @@ const Editor: React.FC = () => {
     setEditorStage("selection");
     setCanvasPlacementSelection(null);
     setIsCanvasPreviewOpen(false);
-    setCanvasBottomTool("placement");
+    setCanvasBottomTool("templates");
     setShowCanvasDesignOverlay(true);
     setPreviewMode("flat");
     setActiveTool("text");
@@ -8022,8 +6368,7 @@ const Editor: React.FC = () => {
     setDesignName("");
     setSavedDesignId(designId);
     setSavedDesignSignature(null);
-    window.localStorage.removeItem(draftStorageKey);
-  }, [designId, draftStorageKey, initialProductType]);
+  }, [designId, initialProductType]);
 
   const handleLeaveDesignEditor = useCallback(() => {
     requestLeaveAction(resetEditorToSelection);
@@ -8113,7 +6458,7 @@ const Editor: React.FC = () => {
           <section className="mt-6 border-t border-border pt-5">
             <div className="mb-6 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
               <p className="text-sm text-muted-foreground">
-                Showing 1-{availableEditorProducts.length} of {availableEditorProducts.length} products
+                Showing 1-{editorProducts.length} of {editorProducts.length} products
               </p>
               <select
                 className="h-11 rounded-xl border border-border bg-background px-4 text-sm font-semibold text-foreground shadow-[0_8px_20px_rgba(15,23,42,0.06)] outline-none dark:shadow-[0_8px_20px_rgba(0,0,0,0.24)]"
@@ -8124,7 +6469,7 @@ const Editor: React.FC = () => {
               </select>
             </div>
 
-            {availableEditorProducts.length === 0 ? (
+            {editorProducts.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-border bg-muted/30 px-6 py-12 text-center">
                 <p className="text-lg font-semibold text-foreground">No personalized products available</p>
                 <p className="mt-2 text-sm text-muted-foreground">
@@ -8133,7 +6478,7 @@ const Editor: React.FC = () => {
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-2 sm:gap-4 md:gap-6 md:grid-cols-2 xl:grid-cols-3">
-                {availableEditorProducts.map((item, idx) => (
+                {editorProducts.map((item, idx) => (
                   <button
                     key={item.id}
                     type="button"
@@ -8240,8 +6585,8 @@ const Editor: React.FC = () => {
           className={[
             "shrink-0 transition-all duration-500 ease-in-out",
             isCanvasPreviewOpen
-              ? "max-h-0 -translate-y-10 opacity-0 pointer-events-none overflow-hidden"
-              : "max-h-24 translate-y-0 opacity-100 overflow-visible z-50",
+              ? "max-h-0 opacity-0 pointer-events-none overflow-hidden"
+              : "max-h-24 opacity-100 overflow-visible z-50",
           ].join(" ")}
         >
           <Header onNavigateAttempt={handleHeaderNavigateAttempt} />
@@ -8259,7 +6604,10 @@ const Editor: React.FC = () => {
             </button>
           )}
 
-          <section className="relative flex-1 min-h-0 overflow-hidden pb-[340px] pt-5 sm:pb-[286px] sm:pt-6">
+          <section className={[
+            "relative flex-1 min-h-0 overflow-hidden pb-[340px] pt-5 sm:pb-[286px] sm:pt-6",
+            isCanvasPreviewOpen ? "items-center justify-center" : "",
+          ].join(" ")}>
             <div className="relative mx-auto h-full w-full max-w-7xl px-4 md:px-10">
             <button
               type="button"
@@ -8387,20 +6735,6 @@ const Editor: React.FC = () => {
                           <Eye className="h-4 w-4" />
                           {previewMode === "3d" ? "Flat Preview" : "3D Preview"}
                         </button>
-                        {user?.isAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsCanvasActionMenuOpen(false);
-                              void handleSaveTemplate();
-                            }}
-                            disabled={!hasAvailableEditorProducts || isLoadingDesign || isSavingTemplate}
-                            className="flex h-11 w-full items-center gap-2 rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-zinc-900"
-                          >
-                            <Save className="h-4 w-4" />
-                            {isSavingTemplate ? "Saving Template..." : "Save Template"}
-                          </button>
-                        )}
                       </div>
                     </>
                   )}
@@ -8553,17 +6887,6 @@ const Editor: React.FC = () => {
                   {isSavingDesign ? "Saving..." : "Save My Design"}
                 </Button>
 
-                {user?.isAdmin && (
-                  <Button
-                    onClick={() => void handleSaveTemplate()}
-                    disabled={!hasAvailableEditorProducts || isLoadingDesign || isSavingTemplate}
-                    className="h-9 min-w-[96px] rounded-full border border-zinc-900 bg-transparent px-3 text-xs text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.12)] hover:bg-black/5 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed sm:h-11 sm:min-w-[124px] sm:text-sm"
-                  >
-                    <Save className="mr-1.5 h-3.5 w-3.5" />
-                    {isSavingTemplate ? "Saving Template..." : "Save Template"}
-                  </Button>
-                )}
-
                 <Button
                   onClick={() => setIsCanvasPreviewOpen(true)}
                   disabled={!hasAvailableEditorProducts}
@@ -8586,7 +6909,7 @@ const Editor: React.FC = () => {
                     Enable at least one customizable product in admin to use Design Your Own.
                   </p>
                 </div>
-              ) : previewMode === "3d" && activeTab.productType === "chopping-board" ? (
+              ) : previewMode === "3d" && activeEditorProduct?.supports3d ? (
                 <div
                   className="animate-slideInDown w-full sm:max-w-[41rem] xl:max-w-[43rem]"
                   style={{ animationDelay: "160ms", animationFillMode: "backwards" }}
@@ -8598,10 +6921,11 @@ const Editor: React.FC = () => {
                   className="animate-slideInDown w-full sm:max-w-[41rem] xl:max-w-[43rem]"
                   style={{ animationDelay: "160ms", animationFillMode: "backwards" }}
                 >
-                  <WoodProductPreview
-                    productType={activeTab.productType}
+                  <ProductPreview
                     productImageUrl={activeEditorProduct?.previewImageUrl}
-                    knifeOrientation={activeTab.knifeOrientation}
+                    placementsOverride={activeEditorProduct?.placements}
+                    imageRotationDeg={activeEditorProduct?.imageRotation ?? 0}
+                    imageScale={activeEditorProduct?.imageScale ?? 1}
                     layers={visibleLayers}
                     activeLayerIndex={activeVisibleLayerIndex}
                     showFrame={false}
@@ -8656,7 +6980,7 @@ const Editor: React.FC = () => {
                     }
                     onPlacementStyleToggleBold={() =>
                       updatePlacementControlLayer({
-                        fontWeight: placementControlLayer.fontWeight === "700" ? "500" : "700",
+                        fontWeight: placementControlLayer.fontWeight === "700" ? "400" : "700",
                       })
                     }
                     onPlacementStyleToggleItalic={() =>
@@ -8682,7 +7006,7 @@ const Editor: React.FC = () => {
                     zoomTranslate={zoomTranslate}
                     hideZoneBorders={isCanvasPreviewOpen}
                     onImageTransformChange={handleImageTransformChange}
-                    onCanvasPointerDown={() => setShowCanvasDesignOverlay(false)}
+                    onCanvasPointerDown={() => { setShowCanvasDesignOverlay(false); setReadyMadeSubPage("pick"); }}
                     onPlacementZoneSelect={handleCanvasPlacementZoneSelect}
                     onLayerSelect={(idx) => {
                       const selected = visibleLayers[idx];
@@ -8693,6 +7017,28 @@ const Editor: React.FC = () => {
                       );
                       if (originalIndex >= 0) {
                         updateActiveTab({ activeLayerIndex: originalIndex });
+                      }
+                      if (selected.readyMadePayload && selected.readyMadeValues) {
+                        setCanvasBottomTool("templates");
+                        setReadyMadeSubPage("edit");
+                      }
+                    }}
+                    onLayerDoubleClick={(idx) => {
+                      const selected = visibleLayers[idx];
+                      if (!selected) return;
+                      const originalIndex = activeTab.layers.findIndex(
+                        (layer) => layer.id === selected.id,
+                      );
+                      if (originalIndex >= 0) {
+                        updateActiveTab({ activeLayerIndex: originalIndex });
+                      }
+                      if (selected.readyMadePayload && selected.readyMadeValues) {
+                        setCanvasBottomTool("templates");
+                        setReadyMadeSubPage("edit");
+                        const firstField = selected.readyMadePayload.editable_fields[0];
+                        if (firstField) {
+                          setFocusedReadyMadeFieldId(firstField.id);
+                        }
                       }
                     }}
                     onLayerContextMenu={(idx, clientX, clientY) => {
@@ -8767,8 +7113,8 @@ const Editor: React.FC = () => {
           {hasAvailableEditorProducts && (
             <section
               className={[
-                "animate-slideInUp absolute inset-x-0 bottom-0 z-30 h-[320px] border-t border-border bg-background/98 px-3 py-3 shadow-[0_-16px_38px_rgba(0,0,0,0.14)] backdrop-blur-md transition-all duration-500 ease-in-out sm:h-[260px] sm:px-6 sm:py-4",
-                isCanvasPreviewOpen ? "translate-y-16 opacity-0 pointer-events-none" : "translate-y-0 opacity-100",
+                "animate-slideInUp absolute inset-x-0 bottom-0 z-30 h-[320px] border-t border-border bg-background/98 px-3 py-3 shadow-[0_-16px_38px_rgba(0,0,0,0.14)] backdrop-blur-md sm:h-[260px] sm:px-6 sm:py-4",
+                isCanvasPreviewOpen ? "opacity-0 pointer-events-none" : "opacity-100",
               ].join(" ")}
               style={{ animationDelay: "120ms", animationFillMode: "backwards" }}
             >
@@ -8813,13 +7159,20 @@ const Editor: React.FC = () => {
                     </button>
                   </div>
 
-                  <div className="order-2 w-full md:order-1">
-                    {(canvasBottomTool === "text" ||
-                      canvasBottomTool === "font-combinations") && (
+                  <div className={["order-2 w-full md:order-1", canvasBottomTool !== "text" && canvasBottomTool !== "templates" && canvasBottomTool !== "elements" && canvasBottomTool !== "layers" ? "hidden md:block" : ""].join(" ")}>
+                    {canvasBottomTool === "text" && (
                       <Input
                         value={fontSearch}
                         onChange={(e) => setFontSearch(e.target.value)}
                         placeholder="Search Fonts"
+                        className="h-10"
+                      />
+                    )}
+                    {canvasBottomTool === "templates" && (
+                      <Input
+                        value={canvasTemplateSearch}
+                        onChange={(e) => setCanvasTemplateSearch(e.target.value)}
+                        placeholder="Search Templates"
                         className="h-10"
                       />
                     )}
@@ -8873,116 +7226,6 @@ const Editor: React.FC = () => {
                     "overflow-y-auto sm:overflow-hidden",
                   ].join(" ")}
                 >
-
-                {canvasBottomTool === "placement" && (
-                  <div className="flex h-full min-h-[150px] flex-col justify-center gap-4">
-                    <div className="mx-auto flex w-full max-w-3xl items-center justify-center gap-2 sm:gap-5">
-                      {canvasPlacementPositions.map((pos) => {
-                        const isSelected = canvasPlacementSelection === pos.id;
-                        return (
-                          <button
-                            key={`canvas-text-placement-${pos.id}`}
-                            type="button"
-                            onClick={() => setPlacementForActiveLayerGroup(pos)}
-                            className={[
-                              "min-w-[80px] flex-1 rounded-full border px-3 py-2 text-sm font-normal transition-all sm:min-w-[120px] sm:px-5 sm:text-lg",
-                              isSelected
-                                ? "font-semibold border-zinc-900 bg-white text-zinc-900 shadow-[inset_0_0_0_1px_rgb(24,24,27)] dark:border-white dark:bg-zinc-900 dark:text-white"
-                                : "border-zinc-300 bg-white text-zinc-700 hover:border-zinc-500 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:border-zinc-400",
-                            ].join(" ")}
-                          >
-                            {pos.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="mx-auto w-full max-w-[440px] px-2 sm:hidden">
-                      {canvasPlacementSelection !== null && (
-                      <div className="relative space-y-3 rounded-2xl border border-zinc-300 bg-white px-4 py-3 shadow-sm">
-                        <div className="space-y-1">
-                          <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-                            Primary line
-                          </p>
-                          <input
-                            ref={mobilePlacementPrimaryInputRef}
-                            type="text"
-                            value={placementInputTextValue}
-                            disabled={placementInputLocked}
-                            placeholder={placementInputLocked ? "Layer is locked" : "Enter Primary Text"}
-                            onFocus={focusPlacementPrimaryLine}
-                            onClick={focusPlacementPrimaryLine}
-                            onChange={(e) => handlePlacementInputChange(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                handlePlacementInputSubmit();
-                              }
-                            }}
-                            className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-base text-zinc-700 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
-                            title="Primary text line"
-                          />
-                        </div>
-
-                        {showPlacementSecondaryInput && (
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between">
-                              <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-                                Second line
-                              </p>
-                              <button
-                                type="button"
-                                onClick={handlePlacementSecondaryInputRemove}
-                                className="inline-flex h-5 w-5 items-center justify-center rounded-full text-red-600 transition-colors hover:bg-red-50 hover:text-red-700"
-                                title="Remove second line"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                            <input
-                              type="text"
-                              value={placementSecondaryInputValue}
-                              disabled={placementSecondaryInputLocked}
-                              placeholder={
-                                placementSecondaryInputLocked
-                                  ? "Second line is locked"
-                                  : "Enter Second line"
-                              }
-                              onFocus={focusPlacementSecondaryLine}
-                              onClick={focusPlacementSecondaryLine}
-                              onChange={(e) =>
-                                handlePlacementSecondaryInputChange(e.target.value)
-                              }
-                              className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-base text-zinc-700 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
-                              title="Second text line"
-                            />
-                          </div>
-                        )}
-
-                        {!showPlacementSecondaryInput && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handlePlacementSecondaryInputChange(
-                                placementSecondaryInputValue,
-                              )
-                            }
-                            className="inline-flex items-center gap-2 pl-0.5 text-zinc-500 transition-colors hover:text-zinc-700"
-                            title="Add second line"
-                          >
-                            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-zinc-100 text-zinc-500">
-                              <Plus className="h-3.5 w-3.5" />
-                            </span>
-                            <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">
-                              Second line
-                            </span>
-                          </button>
-                        )}
-                      </div>
-                      )}
-                    </div>
-                  </div>
-                )}
 
                 {canvasBottomTool === "text" && (
                   <div className="flex h-full min-h-0 flex-col gap-3 rounded-2xl border border-border bg-background/70 p-4">
@@ -9073,78 +7316,102 @@ const Editor: React.FC = () => {
                   </div>
                 )}
 
-                {canvasBottomTool === "font-combinations" && (
-                  <div
-                    className="flex cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-1"
-                    onWheel={handleHorizontalWheelScroll}
-                    onMouseDown={handleHorizontalDragStart}
-                    onClickCapture={handleHorizontalDragClickCapture}
-                  >
-                    {filteredFontCombinations.map((combo) => {
-                      const headlineText = getCombinationPreviewText(combo.headline, activeTab.productType);
-                      const sublineText = getCombinationPreviewText(combo.subline, activeTab.productType);
-                      const isUsedCombo = isFontCombinationUsed(combo);
-                      return (
-                        <button
-                          key={`canvas-combo-${combo.id}`}
-                          type="button"
-                          onClick={() => applyFontCombination(combo)}
-                          className={[
-                            "min-w-[190px] rounded-xl border bg-background p-3 text-left transition-colors",
-                            isUsedCombo
-                              ? "border-zinc-900 ring-2 ring-zinc-900/15 dark:border-white dark:ring-white/20"
-                              : "border-border hover:border-zinc-400",
-                          ].join(" ")}
-                          title={`Apply ${combo.label}`}
+                {canvasBottomTool === "templates" && (
+                  <div className="flex h-full min-h-0 flex-col gap-3 rounded-2xl border border-border bg-background/70 p-4">
+                    {readyMadeSubPage === "edit" && activeLayer.readyMadePayload && activeLayer.readyMadeValues ? (
+                      <div className="space-y-3">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setReadyMadeSubPage("pick")}
+                            className="rounded-full border border-border p-1.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                            title="Back to templates"
+                          >
+                            <ChevronLeft className="h-3.5 w-3.5" />
+                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <Type className="h-3.5 w-3.5 text-muted-foreground" />
+                            <span className="text-xs font-semibold text-foreground">Edit your text</span>
+                          </div>
+                          <span className="ml-auto text-[10px] text-muted-foreground">
+                            {activeLayer.readyMadePayload.editable_fields.length} field{activeLayer.readyMadePayload.editable_fields.length !== 1 ? "s" : ""}
+                          </span>
+                        </div>
+                        <div className="flex gap-3 overflow-x-auto scrollbar-hide pb-1">
+                          {activeLayer.readyMadePayload.editable_fields.map((field) => {
+                            const fieldValue = activeLayer.readyMadeValues?.find((v) => v.id === field.id);
+                            return (
+                              <div key={field.id} className="min-w-[160px] flex-1">
+                                <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                                  {field.label}
+                                  {field.required && <span className="ml-0.5 text-red-500">*</span>}
+                                </label>
+                                <input
+                                  ref={(el) => { readyMadeFieldRefs.current[field.id] = el; }}
+                                  type="text"
+                                  value={fieldValue?.value ?? ""}
+                                  onChange={(e) => updateReadyMadeFieldValue(field.id, e.target.value)}
+                                  placeholder={field.placeholder}
+                                  maxLength={field.max_chars ?? 100}
+                                  autoFocus={focusedReadyMadeFieldId === field.id}
+                                  onFocus={() => setFocusedReadyMadeFieldId(field.id)}
+                                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <p className="text-center text-[10px] text-muted-foreground">
+                          Type to update &middot; changes appear live
+                        </p>
+                      </div>
+                    ) : (
+                      filteredReadyMadeTemplates.length > 0 ? (
+                        <div
+                          className="flex cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-1"
+                          onWheel={handleHorizontalWheelScroll}
+                          onMouseDown={handleHorizontalDragStart}
+                          onClickCapture={handleHorizontalDragClickCapture}
                         >
-                          <p
-                            className="leading-tight text-2xl font-semibold text-foreground"
-                            style={{
-                              fontFamily: getFontStack(combo.headline.font),
-                              fontWeight: combo.headline.fontWeight,
-                              fontStyle: combo.headline.fontStyle,
-                            }}
-                          >
-                            {headlineText}
-                          </p>
-                          <p
-                            className="mt-1 text-sm text-muted-foreground"
-                            style={{
-                              fontFamily: getFontStack(combo.subline.font),
-                              fontWeight: combo.subline.fontWeight,
-                              fontStyle: combo.subline.fontStyle,
-                            }}
-                          >
-                            {sublineText}
-                          </p>
-                          <p className="mt-3 text-xs font-semibold text-foreground">{combo.label}</p>
-                          <p className="text-[11px] text-muted-foreground">{combo.vibe}</p>
-                        </button>
-                      );
-                    })}
+                          {filteredReadyMadeTemplates.map((tpl) => (
+                            <button
+                              key={`canvas-rm-${tpl.id}`}
+                              type="button"
+                              onClick={() => applyReadyMadeTemplate(tpl)}
+                              className="min-w-[140px] rounded-xl border border-border bg-background px-3 py-3 transition-colors hover:border-zinc-400"
+                              title={`Click to add "${tpl.name}"`}
+                            >
+                              {tpl.thumbnail_url || tpl.preview_url ? (
+                                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-border bg-zinc-50 dark:bg-zinc-900/50 overflow-hidden">
+                                  <img
+                                    src={tpl.thumbnail_url || tpl.preview_url}
+                                    alt={tpl.name}
+                                    className="h-full w-full object-cover"
+                                  />
+                                </div>
+                              ) : (
+                                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-dashed border-border bg-zinc-50 dark:bg-zinc-900/50">
+                                  <Layers className="h-5 w-5 text-muted-foreground" />
+                                </div>
+                              )}
+                              <p className="mt-2 truncate text-[11px] text-muted-foreground">{tpl.name}</p>
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          {canvasTemplateSearch.trim()
+                            ? "No templates matched your search."
+                            : "No ready-made designs available for this product."}
+                        </p>
+                      )
+                    )}
                   </div>
                 )}
 
                 {canvasBottomTool === "elements" && (
-                  <div className="space-y-3 rounded-2xl border border-border bg-background/70 p-4">
-                    <div className="flex flex-wrap gap-2">
-                      {(Object.keys(ELEMENT_CATEGORY_LABELS) as ElementCategory[]).map((category) => (
-                        <button
-                          key={`canvas-element-category-${category}`}
-                          type="button"
-                          onClick={() => setSelectedElementCategory(category)}
-                          className={[
-                            "rounded-full border px-3 py-1.5 text-xs font-medium",
-                            selectedElementCategory === category
-                              ? "border-zinc-900 bg-zinc-900 text-white"
-                              : "border-border text-muted-foreground",
-                          ].join(" ")}
-                        >
-                          {ELEMENT_CATEGORY_LABELS[category]}
-                        </button>
-                      ))}
-                    </div>
-
+                  <div className="flex h-full min-h-0 flex-col gap-3 rounded-2xl border border-border bg-background/70 p-4">
+                    {filteredCanvasElementPresets.length > 0 ? (
                     <div
                       className="flex cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-1"
                       onWheel={handleHorizontalWheelScroll}
@@ -9173,12 +7440,19 @@ const Editor: React.FC = () => {
                               />
                             </div>
                           ) : (
-                            <p className="text-sm font-semibold text-foreground">{preset.value}</p>
+                            <p className="text-sm font-semibold text-foreground">{(preset as { value?: string }).value}</p>
                           )}
                           <p className="mt-2 truncate text-[11px] text-muted-foreground">{preset.label}</p>
                         </button>
                       ))}
                     </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        {canvasElementSearch.trim()
+                          ? "No elements matched your search."
+                          : "No elements available."}
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -9189,39 +7463,159 @@ const Editor: React.FC = () => {
                       type="file"
                       multiple
                       accept="image/png,image/jpeg,image/svg+xml"
-                      className="hidden"
+                      className="!hidden"
                       onClick={(e) => {
                         (e.currentTarget as HTMLInputElement).value = "";
                       }}
                       onChange={(e) => handleImageUploadFiles(e.target.files)}
+                      hidden
                     />
 
-                    {uploadedImageLayers.length > 0 ? (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setCanvasImageFilter("current")}
+                        className={[
+                          "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                          canvasImageFilter === "current"
+                            ? "border-zinc-900 bg-zinc-900 text-white"
+                            : "border-border text-muted-foreground hover:border-zinc-400 hover:text-foreground",
+                        ].join(" ")}
+                      >
+                        Current Session
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCanvasImageFilter("uploaded")}
+                        className={[
+                          "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                          canvasImageFilter === "uploaded"
+                            ? "border-zinc-900 bg-zinc-900 text-white"
+                            : "border-border text-muted-foreground hover:border-zinc-400 hover:text-foreground",
+                        ].join(" ")}
+                      >
+                        Uploaded Images
+                      </button>
+                    </div>
+
+                    {canvasImageFilter === "current" ? (
+                      <>
+                        {uploadedImageLayers.length > 0 ? (
+                          <div
+                            className={
+                              uploadedImageLayers.length > 2
+                                ? "max-h-28 overflow-y-auto pr-1"
+                                : ""
+                            }
+                          >
+                            <div className="grid grid-cols-2 gap-2">
+                              {uploadedImageLayers.map((item) => (
+                                <div
+                                  key={`upload-card-${item.id}`}
+                                  className={[
+                                    "relative overflow-hidden rounded-xl border bg-zinc-50/80 dark:bg-zinc-900/40",
+                                    item.isActive ? "border-primary" : "border-border",
+                                  ].join(" ")}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSelectUploadedImageLayer(item.layerIndex)}
+                                    className="w-full"
+                                    title={`Use ${item.label}`}
+                                  >
+                                    <img
+                                      src={item.preview ?? ""}
+                                      alt={item.label}
+                                      className="h-24 w-full object-contain"
+                                    />
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleRemoveUploadedImageLayer(item.layerIndex);
+                                    }}
+                                    disabled={item.isLocked}
+                                    className="absolute right-1.5 top-1.5 inline-flex h-10 w-10 sm:h-6 sm:w-6 items-center justify-center rounded-full bg-white/90 text-red-500 shadow-sm transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-900/90 dark:hover:bg-zinc-900"
+                                    title={item.isLocked ? "Layer is locked" : "Delete image"}
+                                    aria-label={`Delete ${item.label}`}
+                                  >
+                                    <Trash2 className="h-5 w-5 sm:h-3.5 sm:w-3.5" />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex h-28 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground">
+                            <ImageIcon className="h-4 w-4" />
+                            <p>No images yet</p>
+                          </div>
+                        )}
+                      </>
+                    ) : (
                       <div
                         className={
-                          uploadedImageLayers.length > 2
+                          uploadedImages.length > 2
                             ? "max-h-28 overflow-y-auto pr-1"
                             : ""
                         }
                       >
                         <div className="grid grid-cols-2 gap-2">
-                          {uploadedImageLayers.map((item) => (
+                          {uploadedImages.map((image) => (
                             <div
-                              key={`upload-card-${item.id}`}
-                              className={[
-                                "relative overflow-hidden rounded-xl border bg-zinc-50/80 dark:bg-zinc-900/40",
-                                item.isActive ? "border-primary" : "border-border",
-                              ].join(" ")}
+                              key={`uploaded-image-${image.id}`}
+                              className="relative overflow-hidden rounded-xl border bg-zinc-50/80 dark:bg-zinc-900/40"
                             >
                               <button
                                 type="button"
-                                onClick={() => handleSelectUploadedImageLayer(item.layerIndex)}
+                                onClick={() => {
+                                  const url = image.source;
+                                  setTabs((prev) =>
+                                    prev.map((tab, i) => {
+                                      if (i !== activeTabIndex) return tab;
+                                      const newLayers = [...tab.layers];
+                                      let layerIdx = tab.activeLayerIndex;
+                                      const currentLayer = newLayers[layerIdx];
+
+                                      if (!currentLayer) {
+                                        const fallbackPosition =
+                                          (getProductPositions()[0]?.id as
+                                            | DesignPosition
+                                            | undefined) ?? "center";
+                                        newLayers.push(createNewLayer(fallbackPosition));
+                                        layerIdx = newLayers.length - 1;
+                                      }
+
+                                      const targetLayer = newLayers[layerIdx];
+                                      if (!targetLayer || targetLayer.isLocked) return tab;
+
+                                      newLayers[layerIdx] = {
+                                        ...targetLayer,
+                                        hasOwnDesign: true,
+                                        designImageSource: "upload" as const,
+                                        elementPresetId: null,
+                                        designImageFile: null,
+                                        designImagePreview: url,
+                                        designImageTransform: getDefaultTransform(
+                                          targetLayer.designPosition,
+                                        ),
+                                      };
+
+                                      return {
+                                        ...tab,
+                                        layers: newLayers,
+                                      };
+                                    })
+                                  );
+                                }}
                                 className="w-full"
-                                title={`Use ${item.label}`}
+                                title={`Use ${image.name}`}
                               >
                                 <img
-                                  src={item.preview ?? ""}
-                                  alt={item.label}
+                                  src={image.source}
+                                  alt={image.name}
                                   className="h-24 w-full object-contain"
                                 />
                               </button>
@@ -9230,23 +7624,23 @@ const Editor: React.FC = () => {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  handleRemoveUploadedImageLayer(item.layerIndex);
+                                  setUploadedImages((prev) => prev.filter((img) => img.id !== image.id));
                                 }}
-                                disabled={item.isLocked}
-                                className="absolute right-1.5 top-1.5 inline-flex h-10 w-10 sm:h-6 sm:w-6 items-center justify-center rounded-full bg-white/90 text-red-500 shadow-sm transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-900/90 dark:hover:bg-zinc-900"
-                                title={item.isLocked ? "Layer is locked" : "Delete image"}
-                                aria-label={`Delete ${item.label}`}
+                                className="absolute right-1.5 top-1.5 inline-flex h-10 w-10 sm:h-6 sm:w-6 items-center justify-center rounded-full bg-white/90 text-red-500 shadow-sm transition-colors hover:bg-white dark:bg-zinc-900/90 dark:hover:bg-zinc-900"
+                                title="Delete image"
+                                aria-label={`Delete ${image.name}`}
                               >
                                 <Trash2 className="h-5 w-5 sm:h-3.5 sm:w-3.5" />
                               </button>
                             </div>
                           ))}
                         </div>
-                      </div>
-                    ) : (
-                      <div className="flex h-28 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground">
-                        <ImageIcon className="h-4 w-4" />
-                        <p>No images yet</p>
+                        {uploadedImages.length === 0 && (
+                          <div className="flex h-28 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground">
+                            <ImageIcon className="h-4 w-4" />
+                            <p>No uploaded images yet</p>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -9440,76 +7834,6 @@ const Editor: React.FC = () => {
           </div>
 
           <div className="flex flex-1 flex-col min-h-0">
-
-          <div className="relative px-4 py-2 border-b border-border bg-zinc-50/50 dark:bg-zinc-900/25">
-            <div className="flex items-center justify-between gap-2">
-              <button
-                ref={historyToggleRef}
-                type="button"
-                onClick={() => setIsHistoryExpanded((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-foreground hover:text-violet-500"
-                title={isHistoryExpanded ? "Collapse history" : "Expand history"}
-              >
-                History
-                <span className="rounded-full bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                  {historyPast.length}
-                </span>
-                <ChevronDown className={["h-3 w-3 transition-transform", isHistoryExpanded ? "rotate-180" : ""].join(" ")} />
-              </button>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={handleUndoHistory}
-                  disabled={historyPast.length === 0}
-                  className="inline-flex h-7 items-center gap-1 rounded-md border border-border px-2 text-[11px] text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed"
-                  title="Undo (Ctrl/Cmd + Z)"
-                >
-                  <Undo2 className="h-3 w-3" />
-                  Undo
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRedoHistory}
-                  disabled={historyFuture.length === 0}
-                  className="inline-flex h-7 items-center gap-1 rounded-md border border-border px-2 text-[11px] text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed"
-                  title="Redo (Ctrl/Cmd + Y or Shift + Z)"
-                >
-                  <Redo2 className="h-3 w-3" />
-                  Redo
-                </button>
-              </div>
-            </div>
-
-            {isHistoryExpanded && (
-              <div
-                ref={historyPopoverRef}
-                className="absolute left-4 right-4 top-[calc(100%+0.3rem)] z-50 rounded-lg border border-border bg-background/95 shadow-xl backdrop-blur"
-              >
-                {recentHistoryEntries.length > 0 ? (
-                  <div className="p-2">
-                    <p className="mb-1 text-[10px] text-muted-foreground">
-                      Click an item to restore that point.
-                    </p>
-                    <div className="max-h-44 overflow-y-auto space-y-1 pr-1">
-                      {recentHistoryEntries.map(({ entry, index }) => (
-                        <button
-                          key={`${entry.label}-${index}`}
-                          type="button"
-                          onClick={() => jumpToHistoryEntry(index)}
-                          className="w-full rounded px-2 py-1 text-left text-[10px] text-muted-foreground hover:bg-zinc-100 hover:text-foreground dark:hover:bg-zinc-800"
-                          title={`Restore: ${entry.label}`}
-                        >
-                          {entry.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <p className="px-2 py-2 text-[10px] text-muted-foreground">No edits yet.</p>
-                )}
-              </div>
-            )}
-          </div>
 
           {/* Tab Bar */}
           <div className="px-4 pt-2.5 pb-0 border-b border-border">
@@ -9977,7 +8301,7 @@ const Editor: React.FC = () => {
                                 type="button"
                                 onClick={() =>
                                   updateActiveLayer({
-                                    fontWeight: activeLayer.fontWeight === "700" ? "500" : "700",
+                                    fontWeight: activeLayer.fontWeight === "700" ? "400" : "700",
                                   })
                                 }
                                 className={[
@@ -10026,47 +8350,6 @@ const Editor: React.FC = () => {
                                 <Underline className="h-4 w-4" />
                               </button>
 
-                              <span className="mx-1 h-6 w-px bg-zinc-300 dark:bg-zinc-700" />
-
-                              <button
-                                type="button"
-                                onClick={() => updateActiveLayer({ textAlign: "left" })}
-                                className={[
-                                  "h-9 w-9 rounded-xl border transition-colors flex items-center justify-center",
-                                  activeLayer.textAlign === "left"
-                                    ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                                    : "border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800",
-                                ].join(" ")}
-                                title="Align left"
-                              >
-                                <AlignLeft className="h-4 w-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => updateActiveLayer({ textAlign: "center" })}
-                                className={[
-                                  "h-9 w-9 rounded-xl border transition-colors flex items-center justify-center",
-                                  activeLayer.textAlign === "center"
-                                    ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                                    : "border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800",
-                                ].join(" ")}
-                                title="Align center"
-                              >
-                                <AlignCenter className="h-4 w-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => updateActiveLayer({ textAlign: "right" })}
-                                className={[
-                                  "h-9 w-9 rounded-xl border transition-colors flex items-center justify-center",
-                                  activeLayer.textAlign === "right"
-                                    ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                                    : "border-zinc-300 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800",
-                                ].join(" ")}
-                                title="Align right"
-                              >
-                                <AlignRight className="h-4 w-4" />
-                              </button>
                             </div>
                           </div>
                         </div>
@@ -10128,7 +8411,7 @@ const Editor: React.FC = () => {
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-[11px] font-semibold text-foreground">Uploaded font previews</p>
                           </div>
-                          <div className={["mt-2 grid gap-2", comboCardsGridClass].join(" ")}>
+                          <div className="mt-2 grid gap-2 grid-cols-2">
                             {filteredUploadedFonts.map((font) => (
                               <button
                                 key={`uploaded-preview-${font.name}`}
@@ -10166,71 +8449,6 @@ const Editor: React.FC = () => {
                         </div>
                       )}
 
-                      <div className="rounded-lg border border-border p-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="text-[11px] font-semibold text-foreground">Font combinations</p>
-                        </div>
-                        <div className={["mt-2 grid gap-2", comboCardsGridClass].join(" ")}>
-                          {filteredFontCombinations.map((combo) => {
-                            const headlineText = getCombinationPreviewText(combo.headline, activeTab.productType);
-                            const sublineText = getCombinationPreviewText(combo.subline, activeTab.productType);
-                            const isUsedCombo = isFontCombinationUsed(combo);
-                            return (
-                            <button
-                              key={combo.id}
-                              type="button"
-                              onClick={() => applyFontCombination(combo)}
-                              className={[
-                                "rounded-lg border px-3 py-2.5 text-left transition-colors",
-                                isUsedCombo
-                                  ? "border-zinc-900 ring-2 ring-zinc-900/15 dark:border-white dark:ring-white/20"
-                                  : "border-border hover:border-zinc-400 hover:bg-zinc-50/70 dark:hover:bg-zinc-900/35",
-                              ].join(" ")}
-                              title={`Apply ${combo.label} pairing`}
-                            >
-                              <div className="rounded-md border border-border/70 bg-white dark:bg-zinc-900/50 px-2.5 py-2">
-                                <p
-                                  className="leading-tight text-foreground"
-                                  style={{
-                                    fontFamily: getFontStack(combo.headline.font),
-                                    fontWeight: combo.headline.fontWeight,
-                                    fontStyle: combo.headline.fontStyle,
-                                    fontSize: `${Math.max(18, Math.round(combo.headline.fontSize * 0.78))}px`,
-                                    letterSpacing: `${Math.max(0, combo.headline.letterSpacing * 0.9)}px`,
-                                  }}
-                                >
-                                  {headlineText}
-                                </p>
-                                <p
-                                  className="mt-1 leading-tight text-muted-foreground"
-                                  style={{
-                                    fontFamily: getFontStack(combo.subline.font),
-                                    fontWeight: combo.subline.fontWeight,
-                                    fontStyle: combo.subline.fontStyle,
-                                    fontSize: `${Math.max(11, Math.round(combo.subline.fontSize * 0.9))}px`,
-                                    letterSpacing: `${Math.max(0, combo.subline.letterSpacing * 0.9)}px`,
-                                  }}
-                                >
-                                  {sublineText}
-                                </p>
-                              </div>
-                              <div className="mt-2 flex items-center justify-between gap-2">
-                                <p className="text-xs font-semibold text-foreground">{combo.label}</p>
-                                <span className="text-[10px] text-muted-foreground">{combo.vibe}</span>
-                              </div>
-                              <p className="text-[10px] text-muted-foreground mt-0.5">
-                                {combo.headline.font} + {combo.subline.font}
-                              </p>
-                            </button>
-                            );
-                          })}
-                          {filteredFontCombinations.length === 0 && (
-                            <p className="rounded-md border border-dashed border-border px-2.5 py-3 text-[11px] text-muted-foreground">
-                              No combinations found. Try another keyword.
-                            </p>
-                          )}
-                        </div>
-                      </div>
 
                     </div>
                   )}
@@ -10337,238 +8555,13 @@ const Editor: React.FC = () => {
                           </div>
                         )}
 
-                        {popularFonts.length > 0 && (
-                          <div>
-                            <p className="px-3 pt-3 pb-2 text-xs font-semibold text-foreground">Popular fonts</p>
-                            <div className="divide-y divide-border">
-                              {popularFonts.map((font) => {
-                                const isUsedFont = usedFontValues.has(font.value);
-                                return (
-                                  <button
-                                    key={`popular-${font.value}`}
-                                    type="button"
-                                    onClick={() => applyFontChoice(font.value)}
-                                    className={[
-                                      "w-full text-left px-3 py-2.5",
-                                      isUsedFont
-                                        ? "bg-zinc-100 ring-1 ring-zinc-900/20 dark:bg-zinc-800/40 dark:ring-white/25"
-                                        : "hover:bg-zinc-100 dark:hover:bg-zinc-800/50",
-                                    ].join(" ")}
-                                    title={`Select ${font.label}`}
-                                  >
-                                    <p
-                                      className="text-lg font-semibold text-foreground"
-                                      style={{ fontFamily: getFontStack(font.value) }}
-                                    >
-                                      {font.label}
-                                    </p>
-                                    <p
-                                      className="text-sm text-muted-foreground"
-                                      style={{ fontFamily: getFontStack(font.value) }}
-                                    >
-                                      {fontPanelPreviewText}
-                                    </p>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-
-                        {recentlyUsedFonts.length === 0 && popularFonts.length === 0 && (
+                        {recentlyUsedFonts.length === 0 && (
                           <p className="px-3 py-4 text-xs text-muted-foreground">No fonts found for this filter.</p>
                         )}
                       </div>
                     </div>
                   )}
 
-                  {textSidebarView === "effects" && (
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <p className="text-[11px] font-semibold text-foreground">Effects & Shape</p>
-                        <button
-                          type="button"
-                          onClick={() => setTextSidebarView("default")}
-                          className="text-[11px] text-muted-foreground hover:text-foreground"
-                        >
-                          Back
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        {(["none", "shadow", "outline", "engraving"] as const).map((effect) => (
-                          <button
-                            key={effect}
-                            type="button"
-                            onClick={() => updateActiveLayer({ textEffect: effect })}
-                            className={[
-                              "rounded-md border py-1.5 text-[11px] font-medium",
-                              activeLayer.textEffect === effect
-                                ? "border-zinc-900 dark:border-white bg-zinc-900 dark:bg-white text-white dark:text-zinc-900"
-                                : "border-border text-muted-foreground hover:text-foreground",
-                            ].join(" ")}
-                          >
-                            {effect}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div className="rounded-md border border-border px-2 py-2 space-y-1.5">
-                        <p className="text-[10px] font-semibold text-foreground">Curved text tool</p>
-                        <div className="grid grid-cols-3 gap-1">
-                          <button
-                            type="button"
-                            onClick={() => updateActiveLayer({ curveAmount: 0 })}
-                            className={[
-                              "rounded border py-1 text-[10px] font-medium",
-                              Math.abs(activeLayer.curveAmount) < 5
-                                ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                                : "border-border text-muted-foreground hover:text-foreground",
-                            ].join(" ")}
-                          >
-                            Off
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => updateActiveLayer({ curveAmount: 70 })}
-                            className={[
-                              "rounded border py-1 text-[10px] font-medium",
-                              activeLayer.curveAmount >= 5
-                                ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                                : "border-border text-muted-foreground hover:text-foreground",
-                            ].join(" ")}
-                          >
-                            Arc Up
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => updateActiveLayer({ curveAmount: -70 })}
-                            className={[
-                              "rounded border py-1 text-[10px] font-medium",
-                              activeLayer.curveAmount <= -5
-                                ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                                : "border-border text-muted-foreground hover:text-foreground",
-                            ].join(" ")}
-                          >
-                            Arc Down
-                          </button>
-                        </div>
-                        <label htmlFor="curve-amount" className="block text-[9px] text-muted-foreground">
-                          Curve amount: {Math.round(activeLayer.curveAmount)}
-                        </label>
-                        <input
-                          id="curve-amount"
-                          type="range"
-                          min={-120}
-                          max={120}
-                          step={2}
-                          value={activeLayer.curveAmount}
-                          onChange={(e) => updateActiveLayer({ curveAmount: Number(e.target.value) })}
-                          className="w-full h-3"
-                          title="Curve amount"
-                        />
-                      </div>
-
-                      {activeLayer.textEffect === "outline" && (
-                        <div className="rounded-md border border-border px-2 py-1">
-                          <label htmlFor="outline-width" className="block text-[9px] text-muted-foreground">
-                            Outline thickness: {activeLayer.outlineWidth.toFixed(1)}
-                          </label>
-                          <input
-                            id="outline-width"
-                            type="range"
-                            min={0.4}
-                            max={4}
-                            step={0.1}
-                            value={activeLayer.outlineWidth}
-                            onChange={(e) => updateActiveLayer({ outlineWidth: Number(e.target.value) })}
-                            className="w-full h-3"
-                            title="Outline thickness"
-                          />
-                        </div>
-                      )}
-
-                      {activeLayer.textEffect === "shadow" && (
-                        <div className="rounded-md border border-border px-2 py-1 space-y-1.5">
-                          <div
-                            className="flex cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-1"
-                            onWheel={handleHorizontalWheelScroll}
-                            onMouseDown={handleHorizontalDragStart}
-                            onClickCapture={handleHorizontalDragClickCapture}
-                          >
-                            <input
-                              id="shadow-depth"
-                              type="range"
-                              min={0}
-                              max={8}
-                              step={0.2}
-                              value={activeLayer.shadowDepth}
-                              onChange={(e) => updateActiveLayer({ shadowDepth: Number(e.target.value) })}
-                              className="w-full h-3"
-                              title="Shadow depth"
-                            />
-                          </div>
-                          <div
-                            className="flex cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-1"
-                            onWheel={handleHorizontalWheelScroll}
-                            onMouseDown={handleHorizontalDragStart}
-                            onClickCapture={handleHorizontalDragClickCapture}
-                          >
-                            <input
-                              id="shadow-blur"
-                              type="range"
-                              min={0}
-                              max={8}
-                              step={0.2}
-                              value={activeLayer.shadowBlur}
-                              onChange={(e) => updateActiveLayer({ shadowBlur: Number(e.target.value) })}
-                              className="w-full h-3"
-                              title="Shadow blur"
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      {activeLayer.textEffect === "engraving" && (
-                        <div className="rounded-md border border-border px-2 py-2 space-y-1.5">
-                          <p className="text-[10px] font-medium text-muted-foreground">Engrave depth style</p>
-                          <div className="grid grid-cols-3 gap-1">
-                            {(["soft", "deep", "stamped"] as const).map((style) => (
-                              <button
-                                key={style}
-                                type="button"
-                                onClick={() => updateActiveLayer({ engravingStyle: style })}
-                                className={[
-                                  "rounded border py-1 text-[10px] font-medium",
-                                  activeLayer.engravingStyle === style
-                                    ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                                    : "border-border text-muted-foreground hover:text-foreground",
-                                ].join(" ")}
-                              >
-                                {style}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="rounded-md border border-border px-2 py-1">
-                        <label htmlFor="letter-spacing" className="block text-[9px] text-muted-foreground">
-                          Letter spacing
-                        </label>
-                        <input
-                          id="letter-spacing"
-                          type="range"
-                          min={-1}
-                          max={6}
-                          step={0.5}
-                          value={activeLayer.letterSpacing}
-                          onChange={(e) => updateActiveLayer({ letterSpacing: Number(e.target.value) })}
-                          className="w-full h-3"
-                          title="Letter spacing"
-                        />
-                      </div>
-                    </div>
-                  )}
                 </div>
               </Section>
               )}
@@ -10622,69 +8615,51 @@ const Editor: React.FC = () => {
 
 
 
-                    <div className="flex gap-1.5">
-                      {(Object.keys(ELEMENT_CATEGORY_LABELS) as ElementCategory[]).map((category) => (
-                        <button
-                          key={category}
-                          type="button"
-                          onClick={() => setSelectedElementCategory(category)}
-                          className={[
-                            "flex-1 rounded-lg border py-2 px-2 text-center text-xs font-medium transition-all",
-                            selectedElementCategory === category
-                              ? "border-zinc-900 dark:border-white bg-zinc-900 dark:bg-white text-white dark:text-zinc-900"
-                              : "border-border text-muted-foreground hover:border-zinc-400 hover:text-foreground",
-                          ].join(" ")}
-                        >
-                          {ELEMENT_CATEGORY_LABELS[category]}
-                        </button>
-                      ))}
-                    </div>
-
                     <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={clearActiveLayerContent}
-                        disabled={activeLayerLocked || (activeLayer.text.trim().length === 0 && !activeLayer.designImagePreview)}
-                        className="rounded-lg border border-border px-2 py-2 transition-all hover:border-zinc-400 disabled:opacity-50 disabled:cursor-not-allowed"
-                        title="None / clear content"
-                      >
-                        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-dashed border-border/80 bg-zinc-50/50 dark:bg-zinc-900/40">
-                          <X className="h-5 w-5 text-muted-foreground" />
-                        </div>
-                      </button>
-                      {filteredElementPresets.map((preset) => (
                         <button
-                          key={preset.id}
                           type="button"
-                          draggable={!activeLayerLocked}
-                          onDragStart={(event) => handleElementPresetDragStart(event, preset)}
-                          onClick={() => {
-                            void applyElementPreset(preset);
-                          }}
-                          disabled={activeLayerLocked}
+                          onClick={clearActiveLayerContent}
+                          disabled={activeLayerLocked || (activeLayer.text.trim().length === 0 && !activeLayer.designImagePreview)}
                           className="rounded-lg border border-border px-2 py-2 transition-all hover:border-zinc-400 disabled:opacity-50 disabled:cursor-not-allowed"
-                          title={`Drag ${preset.label} to canvas or click to insert`}
+                          title="None / clear content"
                         >
-                          {preset.iconifyIcon ? (
-                            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-border/80 bg-zinc-50 dark:bg-zinc-900/50">
-                              <img
-                                src={buildIconifySvgUrl(preset.iconifyIcon, "#d4d4d8")}
-                                alt={`${preset.label} graphic`}
-                                title={preset.label}
-                                className="h-7 w-7 object-contain"
-                              />
-                            </div>
-                          ) : (
-                            <p
-                              className="text-sm font-semibold text-foreground leading-tight text-center"
-                              style={{ fontFamily: getFontStack(activeLayer.font) }}
-                            >
-                              {preset.value}
-                            </p>
-                          )}
+                          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-dashed border-border/80 bg-zinc-50/50 dark:bg-zinc-900/40">
+                            <X className="h-5 w-5 text-muted-foreground" />
+                          </div>
                         </button>
-                      ))}
-                    </div>
+                        {filteredElementPresets.map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            draggable={!activeLayerLocked}
+                            onDragStart={(event) => handleElementPresetDragStart(event, preset)}
+                            onClick={() => {
+                              void applyElementPreset(preset);
+                            }}
+                            disabled={activeLayerLocked}
+                            className="rounded-lg border border-border px-2 py-2 transition-all hover:border-zinc-400 disabled:opacity-50 disabled:cursor-not-allowed"
+                            title={`Drag ${preset.label} to canvas or click to insert`}
+                          >
+                            {preset.iconifyIcon ? (
+                              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-border/80 bg-zinc-50 dark:bg-zinc-900/50">
+                                <img
+                                  src={buildIconifySvgUrl(preset.iconifyIcon, "#d4d4d8")}
+                                  alt={`${preset.label} graphic`}
+                                  title={preset.label}
+                                  className="h-7 w-7 object-contain"
+                                />
+                              </div>
+                            ) : (
+                              <p
+                                className="text-sm font-semibold text-foreground leading-tight text-center"
+                                style={{ fontFamily: getFontStack(activeLayer.font) }}
+                              >
+                                {(preset as { value?: string }).value}
+                              </p>
+                            )}
+                          </button>
+                        ))}
+                      </div>
                   </div>
                 </div>
               </Section>
@@ -10874,16 +8849,6 @@ const Editor: React.FC = () => {
                   ? "Save to My Designs"
                   : "Log in to Save Designs"}
             </Button>
-            {user?.isAdmin && (
-              <Button
-                onClick={() => void handleSaveTemplate()}
-                disabled={isLoadingDesign || isSavingTemplate}
-                variant="outline"
-                className="w-full h-10 rounded-lg text-sm font-semibold"
-              >
-                {isSavingTemplate ? "Saving Template..." : "Save Template"}
-              </Button>
-            )}
             <Button
               onClick={handleSave}
               disabled={
@@ -10956,7 +8921,7 @@ const Editor: React.FC = () => {
                         </div>
                         <div className="ml-2 flex items-center gap-1.5">
                           <span className="rounded-full bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                            {availableEditorProducts.length}
+                            {editorProducts.length}
                           </span>
                           <ChevronDown
                             className={[
@@ -11040,35 +9005,6 @@ const Editor: React.FC = () => {
                   </div>
 
                   <div className="pointer-events-auto ml-auto flex items-center gap-2">
-                    {activeTab.productType === "knife-handle" && (
-                      <div className="inline-flex rounded-lg border border-border bg-background/90 p-1 shadow-sm backdrop-blur">
-                        <button
-                          type="button"
-                          onClick={() => setKnifeOrientation("horizontal")}
-                          className={[
-                            "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                            activeTab.knifeOrientation === "horizontal"
-                              ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
-                              : "text-muted-foreground hover:text-foreground",
-                          ].join(" ")}
-                        >
-                          Horizontal Knife
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setKnifeOrientation("vertical")}
-                          className={[
-                            "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                            activeTab.knifeOrientation === "vertical"
-                              ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
-                              : "text-muted-foreground hover:text-foreground",
-                          ].join(" ")}
-                        >
-                          Vertical Knife
-                        </button>
-                      </div>
-                    )}
-
                     <div className="inline-flex rounded-lg border border-border bg-background/90 p-1 shadow-sm backdrop-blur">
                       <button
                         type="button"
@@ -11120,13 +9056,14 @@ const Editor: React.FC = () => {
                       Enable at least one customizable product in admin to use Design Your Own.
                     </p>
                   </div>
-                ) : previewMode === "3d" && activeTab.productType === "chopping-board" ? (
+                ) : previewMode === "3d" && activeEditorProduct?.supports3d ? (
                   <ChoppingBoard3DPreview layers={visibleLayers} />
                 ) : (
-                  <WoodProductPreview
-                    productType={activeTab.productType}
+                  <ProductPreview
                     productImageUrl={activeEditorProduct?.previewImageUrl}
-                    knifeOrientation={activeTab.knifeOrientation}
+                    placementsOverride={activeEditorProduct?.placements}
+                    imageRotationDeg={activeEditorProduct?.imageRotation ?? 0}
+                    imageScale={activeEditorProduct?.imageScale ?? 1}
                     layers={visibleLayers}
                     activeLayerIndex={activeVisibleLayerIndex}
                     hideZoneBorders={false}
@@ -11140,6 +9077,28 @@ const Editor: React.FC = () => {
                       if (originalIndex >= 0) {
                         updateActiveTab({ activeLayerIndex: originalIndex });
                       }
+                      if (selected.readyMadePayload && selected.readyMadeValues) {
+                        setCanvasBottomTool("templates");
+                        setReadyMadeSubPage("edit");
+                      }
+                    }}
+                    onLayerDoubleClick={(idx) => {
+                      const selected = visibleLayers[idx];
+                      if (!selected) return;
+                      const originalIndex = activeTab.layers.findIndex(
+                        (layer) => layer.id === selected.id,
+                      );
+                      if (originalIndex >= 0) {
+                        updateActiveTab({ activeLayerIndex: originalIndex });
+                      }
+                      if (selected.readyMadePayload && selected.readyMadeValues) {
+                        setCanvasBottomTool("templates");
+                        setReadyMadeSubPage("edit");
+                        const firstField = selected.readyMadePayload.editable_fields[0];
+                        if (firstField) {
+                          setFocusedReadyMadeFieldId(firstField.id);
+                        }
+                      }
                     }}
                     onLayerContextMenu={(idx, clientX, clientY) => {
                       const selected = visibleLayers[idx];
@@ -11148,6 +9107,7 @@ const Editor: React.FC = () => {
                         (layer) => layer.id === selected.id,
                       );
                       if (originalIndex < 0) return;
+                      setShowCanvasDesignOverlay(true);
                       updateActiveTab({ activeLayerIndex: originalIndex });
                       setLayerContextMenu({
                         x: clientX,

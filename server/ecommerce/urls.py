@@ -21,9 +21,9 @@ from products.views import (
     WarehouseInventoryViewSet,
     WarehouseProductMovementViewSet,
 )
-from orders.views import CartViewSet, OrderViewSet, ActivityViewSet
+from orders.views import CartViewSet, OrderViewSet, ActivityViewSet, AdminNotificationViewSet, paymongo_webhook, verify_paymongo_payment
 from reviews.views import ReviewViewSet
-from designs.views import SavedDesignViewSet, DesignTemplateViewSet, DesignElementViewSet
+from designs.views import SavedDesignViewSet, DesignTemplateViewSet, DesignElementViewSet, SystemFontViewSet
 
 # Create router and register viewsets
 router = DefaultRouter()
@@ -38,10 +38,12 @@ router.register(r'reviews', ReviewViewSet, basename='review')
 router.register(r'designs', SavedDesignViewSet, basename='design')
 router.register(r'design-templates', DesignTemplateViewSet, basename='design-template')
 router.register(r'design-elements', DesignElementViewSet, basename='design-element')
+router.register(r'system-fonts', SystemFontViewSet, basename='system-font')
 router.register(r'activities', ActivityViewSet, basename='activity')
 router.register(r'warehouses', WarehouseViewSet, basename='warehouse')
 router.register(r'warehouse-inventory', WarehouseInventoryViewSet, basename='warehouse-inventory')
 router.register(r'warehouse-product-movements', WarehouseProductMovementViewSet, basename='warehouse-product-movement')
+router.register(r'admin-notifications', AdminNotificationViewSet, basename='admin-notification')
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -69,6 +71,10 @@ urlpatterns = [
     path('api/admin/analytics/sales/', views.admin_sales_analytics, name='admin_sales_analytics'),
     path('api/auth/password-reset/', views.request_password_reset, name='password_reset'),
     path('api/auth/verify-email/', views.send_verification_email, name='send_verification_email'),
+
+    # PayMongo payment endpoints
+    path('api/payments/webhook/', paymongo_webhook, name='paymongo_webhook'),
+    path('api/payments/verify/', verify_paymongo_payment, name='verify_paymongo_payment'),
     
     # Template views (backward compatibility)
     path('login/', views.login, name='login'),

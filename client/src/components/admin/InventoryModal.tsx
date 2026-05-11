@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   X,
   Package,
@@ -52,8 +52,12 @@ export function InventoryModal({
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [prevSyncKey, setPrevSyncKey] = useState("");
 
-  useEffect(() => {
+  // Sync form data from props when modal state changes
+  const syncKey = isOpen ? `${inventoryItem?.id ?? "new"}|${mode}` : "";
+  if (syncKey && syncKey !== prevSyncKey) {
+    setPrevSyncKey(syncKey);
     if (inventoryItem && (mode === "edit" || mode === "view")) {
       setFormData({
         productId: inventoryItem.productId,
@@ -84,7 +88,10 @@ export function InventoryModal({
       });
     }
     setErrors({});
-  }, [inventoryItem, mode, isOpen]);
+  }
+  if (!isOpen && prevSyncKey) {
+    setPrevSyncKey("");
+  }
 
   const validateForm = (): boolean => {
     const newErrors: Record<string, string> = {};
@@ -160,7 +167,7 @@ export function InventoryModal({
     }
   };
 
-  const handleInputChange = (field: string, value: any) => {
+  const handleInputChange = (field: string, value: string | number) => {
     setFormData((prev) => ({
       ...prev,
       [field]: value,

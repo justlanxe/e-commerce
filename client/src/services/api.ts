@@ -206,12 +206,19 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && !originalRequest._retry) {
       originalRequest._retry = true;
 
+      // If the admin preview iframe is active, skip global sign-out so that
+      // a 401 triggered by the embedded customer page doesn't log the admin
+      // out of their session.
+      const isAdminPreviewActive =
+        typeof window !== "undefined" &&
+        window.localStorage?.getItem("__kst_admin_preview_active") === "1";
+
       try {
         const newToken = await refreshToken();
         if (newToken) {
           originalRequest.headers.Authorization = `Bearer ${newToken}`;
           return api(originalRequest);
-        } else {
+        } else if (!isAdminPreviewActive) {
           // If refresh fails, sign out user
           try {
             await auth.signOut();
@@ -220,10 +227,12 @@ api.interceptors.response.use(
           }
         }
       } catch {
-        try {
-          await auth.signOut();
-        } catch (signOutError) {
-          console.error("Error signing out:", signOutError);
+        if (!isAdminPreviewActive) {
+          try {
+            await auth.signOut();
+          } catch (signOutError) {
+            console.error("Error signing out:", signOutError);
+          }
         }
       }
     }
@@ -255,24 +264,45 @@ export interface BackendProduct {
   is_active: boolean;
   is_personalized: boolean;
   is_customizable?: boolean;
-  customization_product_type?: "chopping-board" | "knife-handle" | "mug-lid" | "";
+  customization_product_type?: string;
   customization_display_name?: string;
   customization_preview_image_url?: string;
   customization_supports_3d?: boolean;
   customization_3d_model_url?: string;
+  customization_placements?: Array<{
+    id: string;
+    label: string;
+    description?: string;
+    svgX: number;
+    svgY: number;
+  }>;
+  customization_image_rotation?: number;
+  customization_image_scale?: number;
+}
+
+export interface CustomizationPlacementZone {
+  id: string;
+  label: string;
+  description?: string;
+  svgX: number;
+  svgY: number;
+  rotation?: number;
 }
 
 export interface CustomizableProductOption {
   id: number;
   name: string;
   categorySlug: string;
-  productType: "chopping-board" | "knife-handle" | "mug-lid";
+  productType: string;
   displayName: string;
   description: string;
   price: number;
   previewImageUrl: string;
   supports3d: boolean;
   model3dUrl: string;
+  placements: CustomizationPlacementZone[];
+  imageRotation: number;
+  imageScale: number;
   inStock?: boolean;
   minimumQuantity?: number;
   maximumQuantity?: number;
@@ -335,7 +365,7 @@ export interface Product {
   preorderMessage?: string;
   isPersonalized: boolean;
   isCustomizable?: boolean;
-  customizationProductType?: "chopping-board" | "knife-handle" | "mug-lid" | "";
+  customizationProductType?: string;
   customizationDisplayName?: string;
   customizationSupports3d?: boolean;
   totalStock?: number;
@@ -381,11 +411,11 @@ export function transformProduct(
     inStock: backendProduct.in_stock,
     variantAttributes:
       "variant_attributes" in backendProduct
-        ? (backendProduct as any).variant_attributes
+        ? (backendProduct as unknown as Record<string, unknown>).variant_attributes as Product["variantAttributes"]
         : undefined,
     availableAttributeValues:
       "available_attribute_values" in backendProduct
-        ? (backendProduct as any).available_attribute_values
+        ? (backendProduct as unknown as Record<string, unknown>).available_attribute_values as Product["availableAttributeValues"]
         : undefined,
     slug: backendProduct.slug,
     variants:
@@ -408,12 +438,12 @@ export function transformProduct(
 
 // Transform backend product to admin format
 function transformAdminProduct(
-  backendProduct: Record<string, any>,
+  backendProduct: Record<string, any>, // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
 ): AdminProduct {
   // Transform images array if it exists (array of objects with url property)
   const images = backendProduct.images
-    ? backendProduct.images.map((img: any) => 
-        resolveBackendAssetUrl(typeof img === "string" ? img : img.url || img)
+    ? backendProduct.images.map((img: string | Record<string, string>) => 
+        resolveBackendAssetUrl(typeof img === "string" ? img : img.url || String(img))
       )
     : [];
 
@@ -477,6 +507,47 @@ function transformAdminProduct(
       typeof backendProduct.customization_3d_model_url === "string"
         ? backendProduct.customization_3d_model_url
         : "",
+    customizationPlacements: Array.isArray(backendProduct.customization_placements)
+      ? (backendProduct.customization_placements as Array<{
+          id?: unknown;
+          label?: unknown;
+          description?: unknown;
+          svgX?: unknown;
+          svgY?: unknown;
+          rotation?: unknown;
+        }>)
+          .filter(
+            (entry) =>
+              entry &&
+              typeof entry.id === "string" &&
+              typeof entry.label === "string" &&
+              Number.isFinite(Number(entry.svgX)) &&
+              Number.isFinite(Number(entry.svgY)),
+          )
+          .map((entry) => {
+            const rotation = Number.isFinite(Number(entry.rotation)) ? Number(entry.rotation) : 0;
+            return {
+              id: String(entry.id),
+              label: String(entry.label),
+              description:
+                typeof entry.description === "string" ? entry.description : undefined,
+              svgX: Number(entry.svgX),
+              svgY: Number(entry.svgY),
+              rotation,
+            };
+          })
+      : [],
+    customizationImageRotation: ((): number => {
+      const raw = Number(backendProduct.customization_image_rotation);
+      if (!Number.isFinite(raw)) return 0;
+      const normalized = ((raw % 360) + 360) % 360;
+      return [0, 90, 180, 270].includes(normalized) ? normalized : 0;
+    })(),
+    totalSold: typeof backendProduct.total_sold === "number"
+      ? backendProduct.total_sold
+      : typeof backendProduct.total_sold === "string"
+        ? parseInt(backendProduct.total_sold, 10) || 0
+        : 0,
     variantAttributes: Array.isArray(backendProduct.variant_attributes)
       ? backendProduct.variant_attributes
       : undefined,
@@ -487,7 +558,7 @@ function transformAdminProduct(
 }
 
 // Helper function to safely parse decimal fields (Django DecimalField sends as string)
-function parseDecimal(value: any): number {
+function parseDecimal(value: unknown): number {
   if (typeof value === "string") {
     return parseFloat(value);
   }
@@ -495,7 +566,7 @@ function parseDecimal(value: any): number {
 }
 
 // Transform cart item response to ensure numeric prices
-function transformCartItem(item: any): CartItemResponse {
+function transformCartItem(item: any): CartItemResponse { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   return {
     ...item,
     product_image: resolveBackendAssetUrl(item.product_image),
@@ -508,7 +579,7 @@ function transformCartItem(item: any): CartItemResponse {
 }
 
 // Transform cart response to ensure numeric prices
-function transformCart(cart: any): CartResponse {
+function transformCart(cart: any): CartResponse { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   return {
     ...cart,
     items: cart.items ? cart.items.map(transformCartItem) : [],
@@ -517,7 +588,7 @@ function transformCart(cart: any): CartResponse {
 }
 
 // Transform order item response to ensure numeric prices
-function transformOrderItem(item: any): OrderItemResponse {
+function transformOrderItem(item: any): OrderItemResponse { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   return {
     ...item,
     product_image: resolveBackendAssetUrl(item.product_image),
@@ -537,7 +608,7 @@ function transformOrderItem(item: any): OrderItemResponse {
 }
 
 // Transform order response to ensure numeric prices
-function transformOrder(order: any): OrderResponse {
+function transformOrder(order: any): OrderResponse { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   return {
     ...order,
     items: order.items ? order.items.map(transformOrderItem) : [],
@@ -547,7 +618,7 @@ function transformOrder(order: any): OrderResponse {
   };
 }
 
-function transformRecentActivity(activity: any): RecentActivity {
+function transformRecentActivity(activity: any): RecentActivity { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   const normalizedType =
     activity?.type === "order" ||
     activity?.type === "product" ||
@@ -581,7 +652,7 @@ function transformRecentActivity(activity: any): RecentActivity {
   };
 }
 
-function transformAdminWarehouse(raw: any): Warehouse {
+function transformAdminWarehouse(raw: any): Warehouse { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   const location = raw?.location || {};
   const warehouseRole: "supply" | "fulfillment" =
     raw?.warehouse_role === "supply" ? "supply" : "fulfillment";
@@ -624,7 +695,7 @@ function transformAdminWarehouse(raw: any): Warehouse {
   };
 }
 
-function transformAdminInventoryItem(raw: any): InventoryItem {
+function transformAdminInventoryItem(raw: any): InventoryItem { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   const quantity = Number(raw?.quantity ?? 0);
   const reservedQuantity = Number(raw?.reserved_quantity ?? 0);
 
@@ -762,6 +833,9 @@ export interface OrderResponse {
   in_stock_items_count?: number;
   fulfillment_split?: "in_stock_only" | "preorder_only" | "mixed";
   preorder_confirmation?: string;
+  checkout_url?: string;
+  checkout_session_id?: string;
+  payment_error?: string;
   created_at: string;
   paid_at: string | null;
   shipped_at: string | null;
@@ -784,6 +858,25 @@ export interface AdminOrderResponse extends OrderResponse {
   user_name: string;
   admin_notes: string;
   updated_at: string;
+}
+
+// Admin notification types
+export interface AdminNotificationItem {
+  id: number;
+  notification_type: string;
+  notification_type_display: string;
+  severity: "info" | "success" | "warning" | "error";
+  title: string;
+  message: string;
+  is_read: boolean;
+  target_type: string;
+  target_id: string;
+  created_at: string;
+}
+
+export interface AdminNotificationsResponse {
+  results: AdminNotificationItem[];
+  unread_count: number;
 }
 
 export interface ShippingInfo {
@@ -839,16 +932,40 @@ export interface ReviewUpdateInput {
   image_urls?: string[];
 }
 
-export type DesignTemplateKind = "kst-design" | "kst-pre-design";
+export type DesignTemplateKind = "kst-design" | "kst-pre-design" | "kst-ready-made";
 
-export type DesignElementCategory = "icons" | "badges" | "graphics";
+export type DesignElementCategory = "graphics";
+
+export interface ReadyMadeEditableField {
+  id: string;
+  label: string;
+  placeholder: string;
+  font_family: string;
+  font_size: number;
+  font_weight: string;
+  font_style: string;
+  color: string;
+  x_percent: number;
+  y_percent: number;
+  text_anchor: "start" | "middle" | "end";
+  letter_spacing: number;
+  max_chars: number;
+  required: boolean;
+}
+
+export interface ReadyMadeDesignPayload {
+  background_url: string;
+  width: number;
+  height: number;
+  editable_fields: ReadyMadeEditableField[];
+}
 
 export interface DesignTemplateResponse {
   id: number;
   name: string;
   slug: string;
   description: string;
-  product_type: "chopping-board" | "knife-handle" | "mug-lid";
+  product_type: string;
   template_kind: DesignTemplateKind;
   is_editable: boolean;
   design_payload: Record<string, unknown>;
@@ -864,7 +981,7 @@ export interface DesignTemplateResponse {
 export interface DesignTemplateCreateInput {
   name: string;
   description?: string;
-  product_type: "chopping-board" | "knife-handle" | "mug-lid";
+  product_type: string;
   template_kind: DesignTemplateKind;
   design_payload?: Record<string, unknown>;
   preview_url?: string;
@@ -889,6 +1006,27 @@ export interface DesignElementCreateInput {
   name: string;
   category: DesignElementCategory;
   iconify_icon: string;
+  is_active?: boolean;
+}
+
+export type SystemFontCategory = "script" | "serif" | "sans" | "handwritten" | "display";
+
+export interface SystemFontResponse {
+  id: number;
+  name: string;
+  font_data?: string;
+  category: SystemFontCategory;
+  is_active: boolean;
+  uploaded_by?: number | null;
+  uploaded_by_username?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SystemFontCreateInput {
+  name: string;
+  font_data: string;
+  category: SystemFontCategory;
   is_active?: boolean;
 }
 
@@ -990,7 +1128,7 @@ const serializeQueryParams = (
     .join("|");
 };
 
-function normalizeStorefrontSettings(data: any): StorefrontSettingsResponse {
+function normalizeStorefrontSettings(data: any): StorefrontSettingsResponse { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   return {
     hero_category_limit:
       typeof data?.hero_category_limit === "number" && data.hero_category_limit > 0
@@ -1211,7 +1349,7 @@ export const apiService = {
 
   getCustomizableProducts: async (params?: {
     category?: string;
-    product_type?: "chopping-board" | "knife-handle" | "mug-lid";
+    product_type?: string;
     supports_3d?: boolean;
   }): Promise<CustomizableProductOption[]> => {
     const response = await api.get("/products/customizable/", { params });
@@ -1224,32 +1362,68 @@ export const apiService = {
 
     return list
       .filter((item) => Boolean(item.customization_product_type))
-      .map((item) => ({
-        id: item.id,
-        name: item.name,
-        categorySlug: item.category_slug || item.category || "",
-        productType: (item.customization_product_type || "chopping-board") as
-          | "chopping-board"
-          | "knife-handle"
-          | "mug-lid",
-        displayName:
-          item.customization_display_name?.trim() || item.name,
-        description: item.description || "Personalized product ready for custom engraving.",
-        price: Number(item.price || 0),
-        previewImageUrl:
-          resolveBackendAssetUrl(item.customization_preview_image_url?.trim()) ||
-          resolveBackendAssetUrl(item.image_url) ||
-          "",
-        supports3d: Boolean(item.customization_supports_3d),
-        model3dUrl: item.customization_3d_model_url || "",
-        inStock: item.in_stock,
-        minimumQuantity: item.minimum_quantity,
-        maximumQuantity: item.maximum_quantity,
-        totalStock:
-          typeof (item as BackendProductDetail).total_stock === "number"
-            ? (item as BackendProductDetail).total_stock
-            : undefined,
-      }));
+      .map((item) => {
+        const mapped = {
+          id: item.id,
+          name: item.name,
+          categorySlug: item.category_slug || item.category || "",
+          productType: (item.customization_product_type || "chopping-board") as
+            | "chopping-board"
+            | "knife-handle"
+            | "mug-lid",
+          displayName:
+            item.customization_display_name?.trim() || item.name,
+          description: item.description || "Personalized product ready for custom engraving.",
+          price: Number(item.price || 0),
+          previewImageUrl:
+            resolveBackendAssetUrl(item.customization_preview_image_url?.trim()) ||
+            resolveBackendAssetUrl(item.image_url) ||
+            "",
+          supports3d: Boolean(item.customization_supports_3d),
+          model3dUrl: item.customization_3d_model_url || "",
+          placements: Array.isArray(item.customization_placements)
+            ? item.customization_placements
+                .filter(
+                  (zone) =>
+                    zone &&
+                    typeof zone.id === "string" &&
+                    typeof zone.label === "string" &&
+                    Number.isFinite(Number(zone.svgX)) &&
+                    Number.isFinite(Number(zone.svgY)),
+                )
+                .map((zone) => ({
+                  id: String(zone.id),
+                  label: String(zone.label),
+                  description:
+                    typeof zone.description === "string" ? zone.description : undefined,
+                  svgX: Number(zone.svgX),
+                  svgY: Number(zone.svgY),
+                  rotation: Number.isFinite(Number((zone as { rotation?: unknown }).rotation)) ? Number((zone as { rotation?: unknown }).rotation) : 0,
+                }))
+            : [],
+          imageRotation: ((): number => {
+            const raw = Number(item.customization_image_rotation);
+            if (!Number.isFinite(raw)) return 0;
+            const normalized = ((raw % 360) + 360) % 360;
+            return [0, 90, 180, 270].includes(normalized) ? normalized : 0;
+          })(),
+          imageScale: ((): number => {
+            const raw = Number(item.customization_image_scale);
+            if (!Number.isFinite(raw)) return 1;
+            if (raw < 0.5) return 0.5;
+            if (raw > 2) return 2;
+            return raw;
+          })(),
+          inStock: item.in_stock,
+          minimumQuantity: item.minimum_quantity,
+          maximumQuantity: item.maximum_quantity,
+          totalStock:
+            typeof (item as BackendProductDetail).total_stock === "number"
+              ? (item as BackendProductDetail).total_stock
+              : undefined,
+        };
+        return mapped;
+      });
   },
 
   // Auth - Sync user profile with backend
@@ -1279,6 +1453,11 @@ export const apiService = {
     phone_number?: string;
     phoneNumber?: string;
     uploaded_fonts?: Array<{
+      name: string;
+      source: string;
+    }>;
+    uploaded_images?: Array<{
+      id: string;
       name: string;
       source: string;
     }>;
@@ -1484,9 +1663,15 @@ export const apiService = {
 
   payOrderNow: async (
     orderId: number,
-    payload?: { payment_method?: string; payment_id?: string },
-  ): Promise<OrderResponse> => {
-    const response = await api.post(`/orders/${orderId}/pay-now/`, payload || {});
+  ): Promise<{ checkout_url: string; checkout_session_id: string }> => {
+    const response = await api.post(`/orders/${orderId}/pay-now/`, {});
+    return response.data;
+  },
+
+  verifyPaymongoPayment: async (sessionId: string): Promise<OrderResponse> => {
+    const response = await api.get(`/payments/verify/`, {
+      params: { session_id: sessionId },
+    });
     return transformOrder(response.data);
   },
 
@@ -2301,6 +2486,17 @@ export const apiService = {
         return response.data;
       },
 
+      createExternal: async (data: {
+        rating: number;
+        product_name: string;
+        user_name: string;
+        title?: string;
+        comment: string;
+      }): Promise<ReviewResponse> => {
+        const response = await api.post("/reviews/admin/create-external/", data);
+        return response.data;
+      },
+
       toggleLanding: async (id: number): Promise<ReviewResponse> => {
         const response = await api.post(`/reviews/${id}/admin/toggle-landing/`);
         return response.data;
@@ -2351,6 +2547,37 @@ export const apiService = {
         return Array.isArray(response.data)
           ? response.data.map(transformRecentActivity)
           : [];
+      },
+    },
+
+    // Admin notifications (bell icon)
+    notifications: {
+      getAll: async (params?: {
+        type?: string;
+        is_read?: boolean;
+        limit?: number;
+      }): Promise<AdminNotificationsResponse> => {
+        const response = await api.get("/admin-notifications/", { params });
+        const data = response.data;
+        return {
+          results: Array.isArray(data?.results) ? data.results : [],
+          unread_count: typeof data?.unread_count === "number" ? data.unread_count : 0,
+        };
+      },
+
+      getUnreadCount: async (): Promise<number> => {
+        const response = await api.get("/admin-notifications/unread-count/");
+        return response.data?.unread_count ?? 0;
+      },
+
+      markRead: async (id: number): Promise<AdminNotificationItem> => {
+        const response = await api.post(`/admin-notifications/${id}/mark-read/`);
+        return response.data;
+      },
+
+      markAllRead: async (): Promise<{ updated: number }> => {
+        const response = await api.post("/admin-notifications/mark-all-read/");
+        return response.data;
       },
     },
   },
@@ -2456,12 +2683,14 @@ export const apiService = {
     list: async (params?: {
       page?: number;
       page_size?: number;
-    }): Promise<any> => {
+      product_type?: string;
+      product?: number | string;
+    }): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.get("/designs/", { params });
       return response.data;
     },
 
-    get: async (id: number | string): Promise<any> => {
+    get: async (id: number | string): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.get(`/designs/${id}/`);
       return response.data;
     },
@@ -2470,12 +2699,13 @@ export const apiService = {
       name: string;
       description?: string;
       product_type: string;
+      product?: number | null;
       design_payload?: Record<string, unknown>;
       preview_url?: string;
       thumbnail_url?: string;
       is_draft?: boolean;
       is_public?: boolean;
-    }): Promise<any> => {
+    }): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.post("/designs/", data, {
         timeout: 60000,
       });
@@ -2488,13 +2718,14 @@ export const apiService = {
         name: string;
         description: string;
         product_type: string;
+        product: number | null;
         design_payload: Record<string, unknown>;
         preview_url: string;
         thumbnail_url: string;
         is_draft: boolean;
         is_public: boolean;
       }>,
-    ): Promise<any> => {
+    ): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.patch(`/designs/${id}/`, data);
       return response.data;
     },
@@ -2506,7 +2737,7 @@ export const apiService = {
     getDrafts: async (params?: {
       page?: number;
       page_size?: number;
-    }): Promise<any> => {
+    }): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.get("/designs/drafts/", { params });
       return response.data;
     },
@@ -2514,17 +2745,17 @@ export const apiService = {
     getPublished: async (params?: {
       page?: number;
       page_size?: number;
-    }): Promise<any> => {
+    }): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.get("/designs/published/", { params });
       return response.data;
     },
 
-    publish: async (id: number | string): Promise<any> => {
+    publish: async (id: number | string): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.post(`/designs/${id}/publish/`);
       return response.data;
     },
 
-    unpublish: async (id: number | string): Promise<any> => {
+    unpublish: async (id: number | string): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.post(`/designs/${id}/unpublish/`);
       return response.data;
     },
@@ -2535,7 +2766,7 @@ export const apiService = {
     list: async (params?: {
       page?: number;
       page_size?: number;
-      product_type?: "chopping-board" | "knife-handle" | "mug-lid";
+      product_type?: string;
       template_kind?: DesignTemplateKind;
       include_inactive?: 0 | 1;
     }): Promise<DesignTemplateResponse[]> => {
@@ -2616,6 +2847,50 @@ export const apiService = {
 
     delete: async (id: number | string): Promise<void> => {
       await api.delete(`/design-elements/${id}/`);
+    },
+  },
+
+  // System fonts API (admin font management + editor loading)
+  systemFonts: {
+    list: async (params?: {
+      category?: SystemFontCategory;
+      include_inactive?: 0 | 1;
+      include_data?: 0 | 1;
+    }): Promise<SystemFontResponse[]> => {
+      const response = await api.get("/system-fonts/", { params });
+      const data = response.data;
+      return Array.isArray(data) ? data : [];
+    },
+
+    get: async (id: number | string): Promise<SystemFontResponse> => {
+      const response = await api.get(`/system-fonts/${id}/`);
+      return response.data;
+    },
+
+    getFontData: async (id: number | string): Promise<{ id: number; name: string; font_data: string }> => {
+      const response = await api.get(`/system-fonts/${id}/font-data/`);
+      return response.data;
+    },
+
+    create: async (
+      payload: SystemFontCreateInput,
+    ): Promise<SystemFontResponse> => {
+      const response = await api.post("/system-fonts/", payload, {
+        timeout: 120000,
+      });
+      return response.data;
+    },
+
+    update: async (
+      id: number | string,
+      payload: Partial<SystemFontCreateInput>,
+    ): Promise<SystemFontResponse> => {
+      const response = await api.patch(`/system-fonts/${id}/`, payload);
+      return response.data;
+    },
+
+    delete: async (id: number | string): Promise<void> => {
+      await api.delete(`/system-fonts/${id}/`);
     },
   },
 };

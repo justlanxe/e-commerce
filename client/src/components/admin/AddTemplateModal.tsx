@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Image as ImageIcon, PenLine, Upload, X } from "lucide-react";
+import { Image as ImageIcon, Layers, PenLine, Upload, X } from "lucide-react";
+import { ReadyMadeTemplateBuilder } from "./ReadyMadeTemplateBuilder";
 import { apiService } from "../../services/api";
 import { useToast } from "../../context/ToastContext";
 import { useAuth } from "../../context/AuthContext";
@@ -13,19 +14,13 @@ interface AddTemplateModalProps {
 }
 
 const PRODUCT_TYPE_OPTIONS: Array<{
-  value: "chopping-board" | "knife-handle" | "mug-lid";
+  value: string;
   label: string;
 }> = [
   { value: "chopping-board", label: "Chopping Board" },
   { value: "knife-handle", label: "Knife Handle" },
   { value: "mug-lid", label: "Mug Lid" },
 ];
-
-const PRODUCT_TYPE_TO_CATEGORY: Record<string, string> = {
-  "chopping-board": "chopping-boards",
-  "knife-handle": "kitchen-knives",
-  "mug-lid": "mugs",
-};
 
 const readFileAsDataUrl = (file: File): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -48,9 +43,7 @@ export function AddTemplateModal({
     useState<DesignTemplateKind>("kst-pre-design");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [productType, setProductType] = useState<
-    "chopping-board" | "knife-handle" | "mug-lid"
-  >("chopping-board");
+  const [productType, setProductType] = useState("chopping-board");
   const [previewImage, setPreviewImage] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
@@ -58,9 +51,15 @@ export function AddTemplateModal({
 
   const isAdmin = Boolean(user?.isAdmin);
 
+  const [showReadyMadeBuilder, setShowReadyMadeBuilder] = useState(false);
+
   const modeLabel = useMemo(
     () =>
-      templateKind === "kst-pre-design" ? "KST Pre-Design" : "KST Design",
+      templateKind === "kst-pre-design"
+        ? "KST Pre-Design"
+        : templateKind === "kst-ready-made"
+          ? "KST Ready-Made"
+          : "KST Design",
     [templateKind],
   );
 
@@ -72,10 +71,23 @@ export function AddTemplateModal({
       setProductType("chopping-board");
       setPreviewImage("");
       setIsSaving(false);
+      setShowReadyMadeBuilder(false);
     }
   }, [isOpen]);
 
   if (!isOpen) return null;
+
+  if (showReadyMadeBuilder) {
+    return (
+      <ReadyMadeTemplateBuilder
+        onClose={() => setShowReadyMadeBuilder(false)}
+        onSaved={() => {
+          onTemplateSaved?.();
+          onClose();
+        }}
+      />
+    );
+  }
 
   const handleImageUpload = async (file: File | null) => {
     if (!file) return;
@@ -180,7 +192,7 @@ export function AddTemplateModal({
     params.set("templateMode", "1");
     params.set("templateKind", "kst-design");
     params.set("templateProductType", productType);
-    params.set("category", PRODUCT_TYPE_TO_CATEGORY[productType] || "");
+    params.set("category", productType);
 
     const resolvedName = name.trim();
     if (resolvedName) {
@@ -212,7 +224,7 @@ export function AddTemplateModal({
         </div>
 
         <div className="space-y-5 p-6">
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-3 md:grid-cols-3">
             <button
               type="button"
               onClick={() => setTemplateKind("kst-pre-design")}
@@ -248,6 +260,25 @@ export function AddTemplateModal({
               </div>
               <p className="mt-1 text-xs opacity-80">
                 Editable. Build in Design Your Own and save for all users.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTemplateKind("kst-ready-made")}
+              className={[
+                "rounded-xl border px-4 py-4 text-left transition-all",
+                templateKind === "kst-ready-made"
+                  ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
+                  : "border-border bg-background text-foreground hover:border-zinc-400",
+              ].join(" ")}
+            >
+              <div className="flex items-center gap-2">
+                <Layers className="h-4 w-4" />
+                <p className="text-sm font-semibold">Ready-Made Design</p>
+              </div>
+              <p className="mt-1 text-xs opacity-80">
+                Upload artwork + define editable text zones for customers.
               </p>
             </button>
           </div>
@@ -298,7 +329,7 @@ export function AddTemplateModal({
             />
           </label>
 
-          {templateKind === "kst-pre-design" ? (
+          {templateKind === "kst-pre-design" && (
             <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
               <p className="text-sm font-semibold text-foreground">
                 Upload Preview Image
@@ -336,12 +367,24 @@ export function AddTemplateModal({
                 </div>
               )}
             </div>
-          ) : (
+          )}
+
+          {templateKind === "kst-design" && (
             <div className="rounded-xl border border-border bg-muted/20 p-4 text-sm">
               <p className="font-semibold text-foreground">Template Builder</p>
               <p className="mt-1 text-muted-foreground">
                 This opens Design Your Own page in template mode. After building,
                 click Save Template to publish it for all users.
+              </p>
+            </div>
+          )}
+
+          {templateKind === "kst-ready-made" && (
+            <div className="rounded-xl border border-border bg-muted/20 p-4 text-sm">
+              <p className="font-semibold text-foreground">Ready-Made Design Builder</p>
+              <p className="mt-1 text-muted-foreground">
+                Opens a visual editor where you upload artwork and position
+                editable text zones that customers can customize.
               </p>
             </div>
           )}
@@ -356,7 +399,7 @@ export function AddTemplateModal({
             Cancel
           </button>
 
-          {templateKind === "kst-pre-design" ? (
+          {templateKind === "kst-pre-design" && (
             <button
               type="button"
               onClick={() => void handleSavePreDesignTemplate()}
@@ -365,13 +408,25 @@ export function AddTemplateModal({
             >
               {isSaving ? "Saving..." : "Save KST Pre-Design"}
             </button>
-          ) : (
+          )}
+
+          {templateKind === "kst-design" && (
             <button
               type="button"
               onClick={handleOpenTemplateBuilder}
               className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
             >
               Open Design Your Own
+            </button>
+          )}
+
+          {templateKind === "kst-ready-made" && (
+            <button
+              type="button"
+              onClick={() => setShowReadyMadeBuilder(true)}
+              className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
+            >
+              Open Ready-Made Builder
             </button>
           )}
         </div>

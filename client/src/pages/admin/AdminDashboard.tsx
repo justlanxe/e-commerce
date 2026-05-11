@@ -127,14 +127,13 @@ export function AdminDashboard({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [activeModal]);
 
-  useEffect(() => {
-    if (
-      (activeModal === "revenue" && !canViewSpendData) ||
-      (activeModal === "users" && !canAccessUsers)
-    ) {
-      setActiveModal(null);
-    }
-  }, [activeModal, canViewSpendData, canAccessUsers]);
+  // Close modal if permissions are revoked — derived from state, no effect needed.
+  if (
+    (activeModal === "revenue" && !canViewSpendData) ||
+    (activeModal === "users" && !canAccessUsers)
+  ) {
+    setActiveModal(null);
+  }
 
   useEffect(() => {
     const fetchModalData = async () => {

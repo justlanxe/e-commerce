@@ -6,13 +6,13 @@ import {
   Trash2,
   Check,
   X,
-  Filter,
-  Search,
-  ChevronLeft,
-  ChevronRight,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import type { Testimonial } from "../../types/admin";
+import AdminReviewDetailModal from "../../components/admin/AdminReviewDetailModal";
+import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
+import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
+import AdminPagination from "../../components/admin/AdminPagination";
 
 interface AdminTestimonialsProps {
   testimonials: Testimonial[];
@@ -30,14 +30,11 @@ export default function AdminTestimonials({
   onDelete,
 }: AdminTestimonialsProps) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [filterRating, setFilterRating] = useState<number | "all">("all");
-  const [filterStatus, setFilterStatus] = useState<
-    "all" | "pending" | "approved" | "rejected"
-  >("all");
-  const [filterLandingPage, setFilterLandingPage] = useState<
-    "all" | "shown" | "hidden"
-  >("all");
+  const [filterRating, setFilterRating] = useState<string>("all");
+  const [filterStatus, setFilterStatus] = useState<string>("all");
+  const [filterLandingPage, setFilterLandingPage] = useState<string>("all");
   const [currentPage, setCurrentPage] = useState(1);
+  const [viewingTestimonial, setViewingTestimonial] = useState<Testimonial | null>(null);
   const itemsPerPage = 6;
 
   // Filter testimonials
@@ -50,7 +47,7 @@ export default function AdminTestimonials({
       testimonial.title.toLowerCase().includes(searchQuery.toLowerCase());
 
     const matchesRating =
-      filterRating === "all" || testimonial.rating === filterRating;
+      filterRating === "all" || testimonial.rating === Number(filterRating);
 
     const matchesStatus =
       filterStatus === "all" || testimonial.status === filterStatus;
@@ -175,102 +172,57 @@ export default function AdminTestimonials({
             </div>
           </div>
 
-          <div className="bg-card rounded-xl border border-border p-6">
-            <div className="flex items-center gap-2 mb-4">
-              <Filter className="w-4 h-4 text-muted-foreground" />
-              <h3 className="font-semibold text-foreground">Filters</h3>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="lg:col-span-2">
-                <label className="block text-sm font-medium text-muted-foreground mb-2">
-                  Search
-                </label>
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                  <input
-                    type="text"
-                    placeholder="Search by name, title, or comment..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-2">
-                  Rating
-                </label>
-                <select
-                  value={filterRating}
-                  onChange={(e) =>
-                    setFilterRating(
-                      e.target.value === "all" ? "all" : Number(e.target.value),
-                    )
-                  }
-                  className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-                >
-                  <option value="all">All Ratings</option>
-                  <option value="5">5 Stars</option>
-                  <option value="4">4 Stars</option>
-                  <option value="3">3 Stars</option>
-                  <option value="2">2 Stars</option>
-                  <option value="1">1 Star</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-2">
-                  Status
-                </label>
-                <select
-                  value={filterStatus}
-                  onChange={(e) =>
-                    setFilterStatus(
-                      e.target.value as "all" | "pending" | "approved" | "rejected",
-                    )
-                  }
-                  className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-                >
-                  <option value="all">All Status</option>
-                  <option value="pending">Pending</option>
-                  <option value="approved">Approved</option>
-                  <option value="rejected">Rejected</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="mt-4">
-              <label className="block text-sm font-medium text-muted-foreground mb-2">
-                Landing Page Visibility
-              </label>
-              <div className="flex gap-2">
-                <Button
-                  variant={filterLandingPage === "all" ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => setFilterLandingPage("all")}
-                >
-                  All
-                </Button>
-                <Button
-                  variant={filterLandingPage === "shown" ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => setFilterLandingPage("shown")}
-                >
-                  <Eye className="w-4 h-4 mr-1" />
-                  Shown
-                </Button>
-                <Button
-                  variant={filterLandingPage === "hidden" ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => setFilterLandingPage("hidden")}
-                >
-                  <EyeOff className="w-4 h-4 mr-1" />
-                  Hidden
-                </Button>
-              </div>
-            </div>
+          <div className="bg-card rounded-xl border border-border overflow-hidden">
+            <AdminSearchFilterBar
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              searchPlaceholder="Search by name, title, or comment…"
+              title="All Testimonials"
+              titleIcon={<Star className="w-4 h-4 text-primary" />}
+              countLabel={`${filteredTestimonials.length} testimonial${filteredTestimonials.length !== 1 ? "s" : ""}`}
+              filters={[
+                {
+                  key: "rating",
+                  label: "Rating",
+                  options: [
+                    { value: "all", label: "All Ratings" },
+                    { value: "5", label: "5 Stars" },
+                    { value: "4", label: "4 Stars" },
+                    { value: "3", label: "3 Stars" },
+                    { value: "2", label: "2 Stars" },
+                    { value: "1", label: "1 Star" },
+                  ],
+                  value: filterRating,
+                  onChange: (v) => setFilterRating(v),
+                  resetValue: "all",
+                },
+                {
+                  key: "status",
+                  label: "Status",
+                  options: [
+                    { value: "all", label: "All Status" },
+                    { value: "pending", label: "Pending" },
+                    { value: "approved", label: "Approved" },
+                    { value: "rejected", label: "Rejected" },
+                  ],
+                  value: filterStatus,
+                  onChange: (v) => setFilterStatus(v),
+                  resetValue: "all",
+                },
+                {
+                  key: "landing",
+                  label: "Landing",
+                  options: [
+                    { value: "all", label: "All" },
+                    { value: "shown", label: "Shown" },
+                    { value: "hidden", label: "Hidden" },
+                  ],
+                  value: filterLandingPage,
+                  onChange: (v) => setFilterLandingPage(v),
+                  resetValue: "all",
+                },
+              ] satisfies FilterRow[]}
+            />
           </div>
 
           <div className="space-y-4">
@@ -325,7 +277,20 @@ export default function AdminTestimonials({
                         )}
                       </div>
                       <h4 className="font-semibold text-foreground mb-2">{testimonial.title}</h4>
-                      <p className="text-sm text-muted-foreground">{testimonial.comment}</p>
+                      <p className="text-sm text-muted-foreground line-clamp-3">{testimonial.comment}</p>
+
+                      {(testimonial.imageUrls?.length || testimonial.imageUrl) && (
+                        <div className="flex items-center gap-2 mt-2">
+                          {(testimonial.imageUrls || (testimonial.imageUrl ? [testimonial.imageUrl] : [])).slice(0, 4).map((url, idx) => (
+                            <div key={idx} className="w-10 h-10 rounded border border-border overflow-hidden bg-muted flex-shrink-0">
+                              <img src={url} alt={`Photo ${idx + 1}`} className="w-full h-full object-cover" loading="lazy" />
+                            </div>
+                          ))}
+                          {(testimonial.imageUrls?.length || 0) > 4 && (
+                            <span className="text-xs text-muted-foreground">+{(testimonial.imageUrls?.length || 0) - 4}</span>
+                          )}
+                        </div>
+                      )}
 
                       <div className="flex items-center gap-2 mt-3">
                         <span
@@ -349,6 +314,15 @@ export default function AdminTestimonials({
                     </div>
 
                     <div className="flex lg:flex-col gap-2 flex-wrap lg:w-40">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="flex-1 lg:flex-none"
+                        onClick={() => setViewingTestimonial(testimonial)}
+                      >
+                        <Eye className="w-4 h-4 mr-1" />
+                        View
+                      </Button>
                       {testimonial.status === "pending" && (
                         <>
                           <Button
@@ -407,71 +381,40 @@ export default function AdminTestimonials({
             )}
           </div>
 
-          {filteredTestimonials.length > 0 && totalPages > 1 && (
-            <div className="flex items-center justify-between px-6 py-4 bg-card rounded-xl border border-border">
-              <div className="text-sm text-muted-foreground">
-                Showing <span className="font-medium text-foreground">{startIndex + 1}</span> to{" "}
-                <span className="font-medium text-foreground">
-                  {Math.min(endIndex, filteredTestimonials.length)}
-                </span>{" "}
-                of <span className="font-medium text-foreground">{filteredTestimonials.length}</span>{" "}
-                testimonials
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setCurrentPage(currentPage - 1)}
-                  disabled={currentPage === 1}
-                  className="p-2 rounded-lg border border-input bg-background hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-
-                <div className="flex items-center gap-1">
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => {
-                    if (
-                      totalPages > 7 &&
-                      page > 2 &&
-                      page < totalPages - 1 &&
-                      Math.abs(currentPage - page) > 1
-                    ) {
-                      if (page === currentPage - 2 || page === currentPage + 2) {
-                        return (
-                          <span key={page} className="px-2 text-muted-foreground">
-                            ...
-                          </span>
-                        );
-                      }
-                      return null;
-                    }
-                    return (
-                      <button
-                        key={page}
-                        onClick={() => setCurrentPage(page)}
-                        className={`min-w-[2.5rem] h-10 px-3 rounded-lg border transition-all ${
-                          currentPage === page
-                            ? "bg-primary text-primary-foreground border-primary shadow-md"
-                            : "bg-background border-input hover:bg-muted"
-                        }`}
-                      >
-                        {page}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <button
-                  onClick={() => setCurrentPage(currentPage + 1)}
-                  disabled={currentPage === totalPages}
-                  className="p-2 rounded-lg border border-input bg-background hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          )}
+          <AdminPagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalItems={filteredTestimonials.length}
+            onPageChange={setCurrentPage}
+            itemsPerPage={itemsPerPage}
+            noun="testimonials"
+          />
         </div>
       </section>
+
+      <AdminReviewDetailModal
+        isOpen={viewingTestimonial !== null}
+        onClose={() => setViewingTestimonial(null)}
+        review={
+          viewingTestimonial
+            ? {
+                userName: viewingTestimonial.customerName,
+                userAvatarUrl: viewingTestimonial.customerAvatar,
+                productName: viewingTestimonial.productName,
+                orderNumber: null,
+                rating: viewingTestimonial.rating,
+                title: viewingTestimonial.title,
+                comment: viewingTestimonial.comment,
+                imageUrl: viewingTestimonial.imageUrl,
+                imageUrls: viewingTestimonial.imageUrls,
+                isApproved: viewingTestimonial.isApproved,
+                showOnLanding: viewingTestimonial.showOnLandingPage,
+                createdAt: viewingTestimonial.createdAt,
+                updatedAt: viewingTestimonial.updatedAt,
+              }
+            : null
+        }
+      />
     </div>
   );
 }

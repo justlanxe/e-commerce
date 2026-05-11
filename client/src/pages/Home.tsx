@@ -92,6 +92,42 @@ function buildCategoryCarouselCards(
   ];
 }
 
+const CategoryWatermark: React.FC<{ name: string }> = ({ name }) => {
+  const textRef = useRef<SVGTextElement>(null);
+  const [viewBoxWidth, setViewBoxWidth] = useState(1000);
+
+  useEffect(() => {
+    if (textRef.current) {
+      const bbox = textRef.current.getBBox();
+      setViewBoxWidth(Math.ceil(bbox.width) + 40);
+    }
+  }, [name]);
+
+  return (
+    <svg
+      className="w-full max-h-[6rem] sm:max-h-[8rem] md:max-h-[10rem] mb-2 animate-[fadeInUp_0.5s_ease-out]"
+      viewBox={`0 0 ${viewBoxWidth} 120`}
+      preserveAspectRatio="xMidYMax meet"
+    >
+      <text
+        ref={textRef}
+        x={viewBoxWidth / 2}
+        y="100"
+        textAnchor="middle"
+        className="fill-foreground/[0.05] uppercase"
+        style={{
+          fontSize: '110px',
+          fontWeight: 900,
+          letterSpacing: '-0.02em',
+          fontFamily: 'inherit',
+        }}
+      >
+        {name}
+      </text>
+    </svg>
+  );
+};
+
 const Home: React.FC = () => {
   usePageTitle("Home");
   const CUSTOMIZABLE_MIN_PRODUCTS = 6;
@@ -409,6 +445,7 @@ const Home: React.FC = () => {
         window.cancelAnimationFrame(rafId);
       }
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- animatedTrustStats are the output, not input; animation depends on trigger + target values only
   }, [shouldAnimateTrustStats, reviewStats.average, productsCreatedCount]);
 
   const featuredTrendingProduct = displayedTrendingProducts[0];
@@ -1247,6 +1284,16 @@ const Home: React.FC = () => {
 
           {categoryCount > 0 ? (
             <div className="relative mx-auto max-w-[1400px]">
+              {/* Large background category name watermark */}
+              <div
+                className="pointer-events-none absolute inset-0 flex items-end justify-center select-none z-0 px-4"
+                aria-hidden="true"
+              >
+                <CategoryWatermark
+                  key={showcaseCategories[activeCategoryIndex]?.name || ''}
+                  name={showcaseCategories[activeCategoryIndex]?.name || ''}
+                />
+              </div>
               <div className="relative h-[460px] sm:h-[560px] md:h-[640px]">
                 {categoryCardsWithData.map((card) => {
                   if (!card.category) {
@@ -1263,7 +1310,7 @@ const Home: React.FC = () => {
                       ? "hidden md:flex"
                       : "hidden";
                   const titleClass = isCenter
-                    ? "mt-4 text-xl md:text-3xl font-bold text-foreground"
+                    ? "mt-5 text-2xl md:text-4xl font-extrabold text-foreground tracking-tight"
                     : "mt-3 text-sm font-semibold text-muted-foreground";
 
                   return (
@@ -1329,7 +1376,16 @@ const Home: React.FC = () => {
                             : "h-52 lg:h-60 drop-shadow-[0_18px_20px_rgba(15,23,42,0.18)]"
                         }`}
                       />
-                      <h3 className={`${titleClass} text-center`}>{card.category.name}</h3>
+                      <h3 className={`${titleClass} text-center`}>
+                        {isCenter ? (
+                          <span className="relative inline-block">
+                            {card.category.name}
+                            <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 h-1 w-3/4 rounded-full bg-gradient-to-r from-primary/60 via-primary to-primary/60"></span>
+                          </span>
+                        ) : (
+                          card.category.name
+                        )}
+                      </h3>
                       {isSide && (
                         <span className="text-xs text-muted-foreground/80 mt-1 tracking-wide uppercase">
                           Preview

@@ -26,12 +26,20 @@ export default function SessionManager() {
     setShowWarningModal(true);
   }, []);
 
+  // Detect whether this app instance is running inside an iframe (e.g. the
+  // admin "Preview" modal that embeds the customer Design Your Own page).
+  // Inside the iframe we never want the idle timer to fire, because the
+  // user isn't interacting with this window — that would trigger a global
+  // signOut and log the admin out of the parent window too.
+  const isInsideIframe =
+    typeof window !== "undefined" && window.self !== window.top;
+
   const { resetTimer } = useIdleTimeout({
     timeout: TIMEOUT_DURATION,
     warningTime: WARNING_TIME,
     onIdle: handleIdle,
     onWarning: handleWarning,
-    enabled: !!user, // Only enable when user is logged in
+    enabled: !!user && !isInsideIframe,
   });
 
   const handleStayLoggedIn = () => {

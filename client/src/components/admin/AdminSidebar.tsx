@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -47,7 +47,7 @@ const menuGroups = [
     items: [
       { id: "products", label: "Products", icon: Package },
       { id: "categories", label: "Categories", icon: FolderOpen },
-      { id: "designs", label: "Design Elements", icon: Palette },
+      { id: "designs", label: "Design", icon: Palette },
       { id: "warehouses", label: "Warehouses", icon: Warehouse },
     ],
   },
@@ -82,8 +82,10 @@ export function AdminSidebar({
     [allowedSectionIds],
   );
 
-  const isSectionAllowed = (sectionId: string) =>
-    !allowedSectionSet || allowedSectionSet.has(sectionId);
+  const isSectionAllowed = useCallback(
+    (sectionId: string) => !allowedSectionSet || allowedSectionSet.has(sectionId),
+    [allowedSectionSet],
+  );
 
   const productSections = useMemo(
     () => [
@@ -101,13 +103,37 @@ export function AdminSidebar({
         ? ([{ id: "recently-deleted", label: "Recently Deleted" }] as const)
         : []),
     ],
-    [canAccessRecentlyDeleted, allowedSectionSet],
+    [canAccessRecentlyDeleted, isSectionAllowed],
   );
 
   const productSectionIds = useMemo(
     () => productSections.map((section) => section.id),
     [productSections],
   );
+  
+  const designElementsSections = useMemo(
+    () => [
+      ...(isSectionAllowed("system-fonts")
+        ? ([{ id: "system-fonts", label: "Fonts" }] as const)
+        : []),
+      ...(isSectionAllowed("designs")
+        ? ([{ id: "designs", label: "Elements" }] as const)
+        : []),
+      ...(isSectionAllowed("personalization-layout")
+        ? ([{ id: "personalization-layout", label: "Product Layouts" }] as const)
+        : []),
+      ...(isSectionAllowed("user-uploaded-designs")
+        ? ([{ id: "user-uploaded-designs", label: "Customer Uploads" }] as const)
+        : []),
+    ],
+    [isSectionAllowed],
+  );
+
+  const designElementsSectionIds = useMemo(
+    () => designElementsSections.map((section) => section.id),
+    [designElementsSections],
+  );
+  
   const warehouseSections = useMemo(
     () => [
       ...(isSectionAllowed("warehouses-overview")
@@ -123,7 +149,7 @@ export function AdminSidebar({
         ? ([{ id: "warehouses-activity", label: "Activity" }] as const)
         : []),
     ],
-    [allowedSectionSet],
+    [isSectionAllowed],
   );
   const warehouseSectionIds = useMemo(
     () => warehouseSections.map((section) => section.id),
@@ -134,6 +160,9 @@ export function AdminSidebar({
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isProductsOpen, setIsProductsOpen] = useState(() =>
     productSectionIds.some((id) => id === activeSection),
+  );
+  const [isDesignElementsOpen, setIsDesignElementsOpen] = useState(() =>
+    designElementsSectionIds.some((id) => id === activeSection),
   );
   const [isWarehousesOpen, setIsWarehousesOpen] = useState(() =>
     warehouseSectionIds.some((id) => id === activeSection),
@@ -147,31 +176,33 @@ export function AdminSidebar({
           items: group.items.filter((item) => isSectionAllowed(item.id)),
         }))
         .filter((group) => group.items.length > 0),
-    [allowedSectionSet],
+    [isSectionAllowed],
   );
 
   const navigate = useNavigate();
   const { signOut } = useAuth();
 
-  useEffect(() => {
-    if (productSectionIds.some((id) => id === activeSection)) {
-      setIsProductsOpen(true);
-    }
-  }, [activeSection, productSectionIds]);
-
-  useEffect(() => {
-    if (warehouseSectionIds.some((id) => id === activeSection)) {
-      setIsWarehousesOpen(true);
-    }
-  }, [activeSection, warehouseSectionIds]);
+  // Keep accordion sections open when the active section changes into them.
+  // Derived from props/memos — no effect needed.
+  if (productSectionIds.some((id) => id === activeSection) && !isProductsOpen) {
+    setIsProductsOpen(true);
+  }
+  if (designElementsSectionIds.some((id) => id === activeSection) && !isDesignElementsOpen) {
+    setIsDesignElementsOpen(true);
+  }
+  if (warehouseSectionIds.some((id) => id === activeSection) && !isWarehousesOpen) {
+    setIsWarehousesOpen(true);
+  }
 
   const handleToggleCollapse = () => {
-    setIsCollapsed((prev) => {
-      const next = !prev;
-      onCollapseChange?.(next);
-      return next;
-    });
+    setIsCollapsed((prev) => !prev);
   };
+
+  // Notify parent of collapse state changes after render to avoid
+  // updating AdminLayout while AdminSidebar is rendering.
+  useEffect(() => {
+    onCollapseChange?.(isCollapsed);
+  }, [isCollapsed, onCollapseChange]);
 
   const handleLogout = async () => {
     try {
@@ -399,6 +430,83 @@ export function AdminSidebar({
                             {!isCollapsed && isWarehousesOpen && (
                               <ul className="mt-1 space-y-1 pl-10 pr-2 pb-1">
                                 {warehouseSections.map((section) => {
+                                  const isSubItemActive =
+                                    activeSection === section.id;
+
+                                  return (
+                                    <li key={section.id}>
+                                      <button
+                                        onClick={() => {
+                                          onSectionChange(section.id);
+                                          setIsMobileOpen(false);
+                                        }}
+                                        className={cn(
+                                          "w-full text-left px-3 py-1.5 rounded-md text-sm transition-all duration-200",
+                                          isSubItemActive
+                                            ? "bg-primary/15 text-primary font-semibold"
+                                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                                        )}
+                                      >
+                                        {section.label}
+                                      </button>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            )}
+                          </li>
+                        );
+                      }
+
+                      if (item.id === "designs") {
+                        const isDesignElementsSectionActive = designElementsSections.some(
+                          (section) => section.id === activeSection,
+                        );
+
+                        return (
+                          <li key={item.id}>
+                            <button
+                              onClick={() => {
+                                if (isCollapsed) {
+                                  onSectionChange("designs");
+                                  setIsMobileOpen(false);
+                                  return;
+                                }
+                                setIsDesignElementsOpen((prev) => !prev);
+                              }}
+                              className={cn(
+                                "w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all duration-200 ease-out",
+                                isDesignElementsSectionActive
+                                  ? "bg-primary text-primary-foreground shadow-md"
+                                  : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                                isCollapsed && "justify-center px-2",
+                              )}
+                              title={isCollapsed ? item.label : undefined}
+                            >
+                              <Icon
+                                className={cn(
+                                  "flex-shrink-0",
+                                  isCollapsed ? "w-5 h-5" : "w-4 h-4",
+                                )}
+                              />
+                              {!isCollapsed && (
+                                <>
+                                  <span className="font-medium text-sm truncate flex-1 text-left">
+                                    {item.label}
+                                  </span>
+                                  <ChevronDown
+                                    className={cn(
+                                      "w-4 h-4 transition-transform duration-200",
+                                      isDesignElementsOpen && "rotate-180",
+                                    )}
+                                  />
+                                </>
+                              )}
+                            </button>
+
+                            {!isCollapsed && isDesignElementsOpen && (
+                              <ul className="mt-1 space-y-1 pl-10 pr-2 pb-1">
+                                {designElementsSections.map((section) => {
                                   const isSubItemActive =
                                     activeSection === section.id;
 

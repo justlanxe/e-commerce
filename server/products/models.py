@@ -166,6 +166,29 @@ class Product(models.Model):
         default='',
         help_text="Optional GLB/GLTF model URL when 3D preview is enabled"
     )
+    customization_placements = models.JSONField(
+        default=list,
+        blank=True,
+        help_text=(
+            "Admin-defined placement zones used by the customer-facing editor. "
+            "Each entry is {id, label, description?, svgX, svgY}. "
+            "When empty, the editor falls back to built-in defaults for the product type."
+        ),
+    )
+    customization_image_rotation = models.IntegerField(
+        default=0,
+        help_text=(
+            "Rotation in degrees applied to the product preview image in the editor. "
+            "Allowed values: 0, 90, 180, 270."
+        ),
+    )
+    customization_image_scale = models.FloatField(
+        default=1.0,
+        help_text=(
+            "Scale factor applied to the product preview image in the editor. "
+            "Allowed values: 0.5 to 2.0."
+        ),
+    )
     
     # Variant attribute definitions (dynamic, admin-defined)
     variant_attributes = models.JSONField(

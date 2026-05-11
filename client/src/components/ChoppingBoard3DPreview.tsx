@@ -4,7 +4,7 @@ import { ContactShadows, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import choppingBoardImg from "../assets/chopping-board.png";
 
-type DesignPosition = "lower-left" | "lower-right" | "center";
+type DesignPosition = string;
 
 interface ImageTransform {
   x: number;
@@ -22,9 +22,9 @@ interface DesignLayer3D {
   textPosition?: { x: number; y: number } | null;
   textColor?: string;
   fontStyle: "normal" | "italic";
-  fontWeight: "400" | "500" | "600" | "700";
-  letterSpacing: number;
-  designPosition: DesignPosition;
+  fontWeight: "400" | "700";
+  letterSpacing?: number;
+  designPosition: string;
   hasOwnDesign: boolean;
   designImagePreview: string | null;
   designImageTransform: ImageTransform | null;
@@ -47,19 +47,30 @@ const loadImage = (src: string): Promise<HTMLImageElement> =>
 
 const fontFamilyFromValue = (font: string): string => {
   const map: Record<string, string> = {
-    Inter: "Inter, Arial, sans-serif",
-    "DM Sans": "DM Sans, Arial, sans-serif",
-    Manrope: "Manrope, Arial, sans-serif",
-    Montserrat: "Montserrat, Arial, sans-serif",
-    Roboto: "Roboto, Arial, sans-serif",
-    "Open Sans": "Open Sans, Arial, sans-serif",
-    Georgia: "Georgia, serif",
+    Inter: "Inter, system-ui, sans-serif",
+    "DM Sans": "DM Sans, sans-serif",
+    Manrope: "Manrope, sans-serif",
+    Montserrat: "Montserrat, sans-serif",
+    Roboto: "Roboto, sans-serif",
+    "Open Sans": "Open Sans, sans-serif",
     Merriweather: "Merriweather, Georgia, serif",
-    Garamond: "Garamond, serif",
+    "Playfair Display": "Playfair Display, serif",
+    "Cormorant Garamond": "Cormorant Garamond, serif",
     "Bebas Neue": "Bebas Neue, Impact, sans-serif",
-    "Space Grotesk": "Space Grotesk, Arial, sans-serif",
+    "Space Grotesk": "Space Grotesk, sans-serif",
+    Raleway: "Raleway, sans-serif",
+    Righteous: "Righteous, sans-serif",
+    "Russo One": "Russo One, sans-serif",
+    Syne: "Syne, sans-serif",
+    "Fredoka One": "Fredoka One, sans-serif",
     Pacifico: "Pacifico, cursive",
     "Dancing Script": "Dancing Script, cursive",
+    "Great Vibes": "Great Vibes, cursive",
+    Satisfy: "Satisfy, cursive",
+    Allura: "Allura, cursive",
+    Gaegu: "Gaegu, cursive",
+    Atma: "Atma, display",
+    "Spicy Rice": "Spicy Rice, display",
   };
 
   if (map[font]) {
@@ -299,7 +310,7 @@ const createBoardTextures = async (layers: DesignLayer3D[]) => {
       : defaultPoint.y + yOffset + stackOffset;
     const baseFontPx = Math.max(12, Math.min(120, layer.fontSize * textScale));
     const fontPx = hasImage ? baseFontPx * 0.88 : baseFontPx;
-    const letterSpacingPx = layer.letterSpacing * textScale;
+    const letterSpacingPx = (layer.letterSpacing ?? 0) * textScale;
     const fontFamily = fontFamilyFromValue(layer.font);
 
     colorCtx.save();

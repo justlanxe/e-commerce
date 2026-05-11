@@ -1,15 +1,18 @@
 import { useMemo, useState } from "react";
 import {
-  Search,
-  Filter,
   PackageCheck,
   RefreshCw,
   ShoppingBag,
   BarChart,
   TrendingUp,
+  Pencil,
+  Eye,
 } from "lucide-react";
 import type { AdminOrderResponse } from "../../services/api";
 import AdminOrderDetailsModal from "../../components/admin/AdminOrderDetailsModal";
+import OrderStatusChangeModal from "../../components/admin/OrderStatusChangeModal";
+import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
+import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
 import { MiniTrendChart } from "../../components/admin/MiniTrendChart";
 import {
   BACKEND_ORDER_STATUS_OPTIONS,
@@ -36,6 +39,14 @@ function formatCurrency(value: number): string {
   }).format(value || 0);
 }
 
+const STATUS_FILTER_OPTIONS = [
+  { value: "all", label: "All Statuses" },
+  ...BACKEND_ORDER_STATUS_OPTIONS.map((s) => ({
+    value: s,
+    label: getAdminStatusLabel(s),
+  })),
+];
+
 export default function AdminOrders({
   orders,
   isLoading = false,
@@ -50,10 +61,11 @@ export default function AdminOrders({
   const [searchQuery, setSearchQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [savingOrderId, setSavingOrderId] = useState<number | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<AdminOrderResponse | null>(
     null,
   );
+  const [statusChangeOrder, setStatusChangeOrder] =
+    useState<AdminOrderResponse | null>(null);
 
   const filteredOrders = useMemo(() => {
     return orders.filter((order) => {
@@ -167,23 +179,21 @@ export default function AdminOrders({
     }
   };
 
-  const handleStatusChange = async (
-    orderId: number,
-    status: string,
-    currentNotes: string,
-  ) => {
-    const notes = window.prompt(
-      "Optional admin notes (leave blank to keep current notes):",
-      currentNotes || "",
-    );
-
-    setSavingOrderId(orderId);
-    try {
-      await onUpdateStatus(orderId, status, notes === null ? currentNotes : notes);
-    } finally {
-      setSavingOrderId(null);
-    }
+  const handleStatusConfirm = async (newStatus: string, adminNotes: string) => {
+    if (!statusChangeOrder) return;
+    await onUpdateStatus(statusChangeOrder.id, newStatus, adminNotes);
   };
+
+  const filterRows: FilterRow[] = [
+    {
+      key: "status",
+      label: "Status",
+      options: STATUS_FILTER_OPTIONS,
+      value: filterStatus,
+      onChange: (v) => setFilterStatus(v),
+      resetValue: "all",
+    },
+  ];
 
   return (
     <div className="space-y-6">
@@ -266,51 +276,29 @@ export default function AdminOrders({
             </div>
           </div>
 
-          <div className="bg-card border rounded-xl p-4 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-              <Filter className="w-4 h-4" />
-              Filters
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div className="relative md:col-span-2">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <input
-                  type="text"
-                  placeholder="Search order #, customer, city..."
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  className="w-full pl-9 pr-4 py-2 text-sm border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-                />
-              </div>
-              <div className="flex gap-2">
-                <select
-                  value={filterStatus}
-                  onChange={(event) => setFilterStatus(event.target.value)}
-                  aria-label="Filter orders by status"
-                  title="Filter orders by status"
-                  className="w-full px-3 py-2 text-sm border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-                >
-                  <option value="all">All Statuses</option>
-                  {BACKEND_ORDER_STATUS_OPTIONS.map((status) => (
-                    <option key={status} value={status}>
-                      {getAdminStatusLabel(status)}
-                    </option>
-                  ))}
-                </select>
+          {/* Orders table card */}
+          <div className="bg-card border rounded-xl overflow-hidden">
+            <AdminSearchFilterBar
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              searchPlaceholder="Search order #, customer, city…"
+              filters={filterRows}
+              title="All Orders"
+              titleIcon={<ShoppingBag className="w-4 h-4 text-primary" />}
+              countLabel={`${filteredOrders.length} order${filteredOrders.length !== 1 ? "s" : ""}`}
+              trailing={
                 <button
                   onClick={handleRefresh}
-                  className="px-3 py-2 rounded-lg border border-input hover:bg-muted/40 transition-colors"
+                  className="p-2 rounded-lg border border-input hover:bg-muted/40 transition-colors"
                   title="Refresh orders"
                 >
                   <RefreshCw
-                    className={`w-4 h-4 ${isRefreshing ? "animate-spin" : ""}`}
+                    className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`}
                   />
                 </button>
-              </div>
-            </div>
-          </div>
+              }
+            />
 
-          <div className="bg-card border rounded-xl overflow-hidden">
             {isLoading ? (
               <div className="flex items-center justify-center h-48">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
@@ -324,22 +312,20 @@ export default function AdminOrders({
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
-                      <th className="px-4 py-3 text-left">Order</th>
-                      <th className="px-4 py-3 text-left">Customer</th>
-                      <th className="px-4 py-3 text-left">Items</th>
-                      <th className="px-4 py-3 text-left">Pre-order</th>
-                      <th className="px-4 py-3 text-left">Total</th>
-                      <th className="px-4 py-3 text-left">Status</th>
-                      <th className="px-4 py-3 text-left">Created</th>
-                      <th className="px-4 py-3 text-left">Admin Notes</th>
-                      <th className="px-4 py-3 text-left">Update</th>
-                      <th className="px-4 py-3 text-left">Details</th>
+                    <tr className="border-b bg-muted/20 text-[11px] uppercase tracking-wide text-muted-foreground">
+                      <th className="px-4 py-3 text-left font-medium">Order</th>
+                      <th className="px-4 py-3 text-left font-medium">Customer</th>
+                      <th className="px-4 py-3 text-center font-medium">Items</th>
+                      <th className="px-4 py-3 text-right font-medium">Total</th>
+                      <th className="px-4 py-3 text-left font-medium">Status</th>
+                      <th className="px-4 py-3 text-left font-medium">Created</th>
+                      <th className="px-4 py-3 text-left font-medium">Notes</th>
+                      <th className="px-4 py-3 text-center font-medium">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
                     {filteredOrders.map((order) => (
-                      <tr key={order.id} className="hover:bg-muted/30 transition-colors">
+                      <tr key={order.id} className="hover:bg-muted/30 transition-colors group">
                         <td className="px-4 py-3">
                           <div className="font-medium text-foreground">{order.order_number}</div>
                           <div className="text-xs text-muted-foreground">
@@ -354,17 +340,15 @@ export default function AdminOrders({
                             {order.user_email || "No email"}
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-foreground">{order.items.length}</td>
-                        <td className="px-4 py-3">
-                          {order.has_preorder_items ? (
-                            <span className="inline-flex rounded-full bg-amber-100 dark:bg-amber-900/30 px-2 py-1 text-xs font-medium text-amber-700 dark:text-amber-300">
-                              {order.preorder_items_count || 0}
+                        <td className="px-4 py-3 text-center text-foreground">
+                          <span>{order.items.length}</span>
+                          {order.has_preorder_items && (
+                            <span className="ml-1.5 inline-flex rounded-full bg-amber-100 dark:bg-amber-900/30 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                              {order.preorder_items_count || 0} PO
                             </span>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">0</span>
                           )}
                         </td>
-                        <td className="px-4 py-3 font-medium text-foreground">
+                        <td className="px-4 py-3 text-right font-medium text-foreground">
                           {formatCurrency(order.total)}
                         </td>
                         <td className="px-4 py-3">
@@ -374,41 +358,34 @@ export default function AdminOrders({
                             {getAdminStatusLabel(order.status)}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground">
-                          {new Date(order.created_at).toLocaleString()}
+                        <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
+                          {new Date(order.created_at).toLocaleDateString()}
+                          <div className="text-[10px]">
+                            {new Date(order.created_at).toLocaleTimeString()}
+                          </div>
                         </td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground max-w-[220px]">
-                          <div className="line-clamp-2">{order.admin_notes || "No notes"}</div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <select
-                            value={order.status}
-                            onChange={(event) =>
-                              handleStatusChange(
-                                order.id,
-                                event.target.value,
-                                order.admin_notes,
-                              )
-                            }
-                            aria-label={`Update status for order ${order.order_number}`}
-                            title={`Update status for order ${order.order_number}`}
-                            disabled={savingOrderId === order.id}
-                            className="w-36 px-2 py-1.5 text-xs border border-input rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
-                          >
-                            {BACKEND_ORDER_STATUS_OPTIONS.map((status) => (
-                              <option key={status} value={status}>
-                                {getAdminStatusLabel(status)}
-                              </option>
-                            ))}
-                          </select>
+                        <td className="px-4 py-3 text-xs text-muted-foreground max-w-[180px]">
+                          <div className="line-clamp-2">{order.admin_notes || "—"}</div>
                         </td>
                         <td className="px-4 py-3">
-                          <button
-                            onClick={() => setSelectedOrder(order)}
-                            className="px-3 py-1.5 text-xs font-medium rounded-md border border-input hover:bg-muted/40 transition-colors"
-                          >
-                            View
-                          </button>
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              onClick={() => setStatusChangeOrder(order)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-primary/30 bg-primary/5 text-primary hover:bg-primary/10 transition-colors"
+                              title={`Update status for ${order.order_number}`}
+                            >
+                              <Pencil className="w-3 h-3" />
+                              Status
+                            </button>
+                            <button
+                              onClick={() => setSelectedOrder(order)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-input hover:bg-muted/50 transition-colors"
+                              title="View order details"
+                            >
+                              <Eye className="w-3 h-3" />
+                              View
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -424,6 +401,20 @@ export default function AdminOrders({
         order={selectedOrder}
         isOpen={!!selectedOrder}
         onClose={() => setSelectedOrder(null)}
+      />
+
+      <OrderStatusChangeModal
+        isOpen={!!statusChangeOrder}
+        onClose={() => setStatusChangeOrder(null)}
+        onConfirm={handleStatusConfirm}
+        orderNumber={statusChangeOrder?.order_number || ""}
+        customerName={
+          statusChangeOrder?.user_name ||
+          statusChangeOrder?.shipping_recipient_name ||
+          ""
+        }
+        currentStatus={statusChangeOrder?.status || "pending"}
+        currentAdminNotes={statusChangeOrder?.admin_notes || ""}
       />
     </div>
   );
