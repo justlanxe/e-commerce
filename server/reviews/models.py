@@ -35,6 +35,14 @@ class Review(models.Model):
         help_text="Optional list of up to 5 review photo URLs",
     )
     
+    # External review support (Lazada / Shopee imports)
+    external_reviewer_name = models.CharField(
+        max_length=200,
+        blank=True,
+        default='',
+        help_text="Display name for externally imported reviews (overrides user.get_full_name)",
+    )
+
     # Moderation
     is_approved = models.BooleanField(default=True, help_text="Set to False to hide this review")
     show_on_landing = models.BooleanField(

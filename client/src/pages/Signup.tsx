@@ -5,6 +5,7 @@ import { usePageTitle } from "../hooks/usePageTitle";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import { Spinner } from "../components/ui/Loading";
+import { apiService } from "../services/api";
 import {
   formatPhilippinePhoneDisplay,
   isValidPhilippineE164Phone,
@@ -33,6 +34,35 @@ interface SignupNavigationState {
 
 const Signup: React.FC = () => {
   usePageTitle("Sign Up");
+
+  const [sideStats, setSideStats] = useState<{
+    customers: string;
+    rating: string;
+    products: string;
+  } | null>(null);
+
+  useEffect(() => {
+    apiService.getStorefrontSettings().then((settings) => {
+      const customerCount =
+        settings.trust_stats_overrides.happy_customers ??
+        settings.total_customers;
+      const compact = (n: number) => {
+        if (n === 0) return "0";
+        const f = new Intl.NumberFormat("en-US", {
+          notation: "compact",
+          maximumFractionDigits: 1,
+        }).format(n);
+        return f.endsWith("+") ? f : `${f}+`;
+      };
+      setSideStats({
+        customers: compact(customerCount),
+        rating: settings.average_rating > 0 ? settings.average_rating.toFixed(1) : "—",
+        products: compact(settings.total_products),
+      });
+    }).catch(() => {
+    });
+  }, []);
+
   const [authMethod, setAuthMethod] = useState<AuthMethod>("email");
   const [formData, setFormData] = useState({
     firstName: "",
@@ -733,16 +763,18 @@ const Signup: React.FC = () => {
 
           {/* Stats */}
           <div className="grid grid-cols-3 gap-4">
-            {[
-              { value: "50K+", label: "Creators" },
-              { value: "4.9", label: "Rating" },
-              { value: "100K+", label: "Products" },
-            ].map((stat, i) => (
+            {([
+              { value: sideStats?.customers, label: "Creators" },
+              { value: sideStats?.rating, label: "Rating" },
+              { value: sideStats?.products, label: "Products" },
+            ] as { value: string | undefined; label: string }[]).map((stat, i) => (
               <div
                 key={i}
                 className="text-center p-4 rounded-xl bg-white/[0.05] border border-white/[0.08]"
               >
-                <p className="text-2xl font-bold text-white">{stat.value}</p>
+                <p className="text-2xl font-bold text-white">
+                  {stat.value ?? "—"}
+                </p>
                 <p className="text-xs text-slate-400 mt-1">{stat.label}</p>
               </div>
             ))}

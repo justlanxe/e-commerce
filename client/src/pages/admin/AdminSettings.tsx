@@ -16,10 +16,11 @@ import {
   Ticket,
   Plus,
   Trash2,
+  BarChart2,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { apiService } from "../../services/api";
-import type { Category as ApiCategory } from "../../services/api";
+import type { Category as ApiCategory, TrustStatsOverrides } from "../../services/api";
 
 type ModalType =
   | "store"
@@ -30,6 +31,7 @@ type ModalType =
   | "appearance"
   | "hero"
   | "coupons"
+  | "landing-stats"
   | null;
 
 interface Coupon {
@@ -179,6 +181,23 @@ export default function AdminSettings() {
   const [heroSettingsSaved, setHeroSettingsSaved] = useState(false);
   const [heroSettingsError, setHeroSettingsError] = useState<string | null>(null);
 
+  const [trustStatsLoading, setTrustStatsLoading] = useState(true);
+  const [trustStatsSaving, setTrustStatsSaving] = useState(false);
+  const [trustStatsSaved, setTrustStatsSaved] = useState(false);
+  const [trustStatsError, setTrustStatsError] = useState<string | null>(null);
+  const [totalCustomers, setTotalCustomers] = useState<number>(0);
+  const [trustStatsForm, setTrustStatsForm] = useState<{
+    show_happy_customers: boolean;
+    show_average_rating: boolean;
+    show_products_created: boolean;
+    happy_customers: string;
+  }>({
+    show_happy_customers: true,
+    show_average_rating: true,
+    show_products_created: true,
+    happy_customers: "",
+  });
+
   useEffect(() => {
     let isActive = true;
 
@@ -221,6 +240,35 @@ export default function AdminSettings() {
     return () => {
       isActive = false;
     };
+  }, []);
+
+  useEffect(() => {
+    let isActive = true;
+
+    const loadTrustStats = async () => {
+      try {
+        setTrustStatsLoading(true);
+        setTrustStatsError(null);
+        const data = await apiService.admin.storefrontSettings.get();
+        if (!isActive) return;
+        setTotalCustomers(data.total_customers);
+        const ov = data.trust_stats_overrides;
+        setTrustStatsForm({
+          show_happy_customers: ov.show_happy_customers,
+          show_average_rating: ov.show_average_rating,
+          show_products_created: ov.show_products_created,
+          happy_customers: ov.happy_customers != null ? String(ov.happy_customers) : "",
+        });
+      } catch {
+        if (!isActive) return;
+        setTrustStatsError("Unable to load landing page stats settings.");
+      } finally {
+        if (isActive) setTrustStatsLoading(false);
+      }
+    };
+
+    void loadTrustStats();
+    return () => { isActive = false; };
   }, []);
 
   const handleToggleHeroCategory = (slug: string) => {
@@ -273,6 +321,40 @@ export default function AdminSettings() {
       setHeroSettingsError(apiMessage || "Failed to save hero panel categories.");
     } finally {
       setHeroSettingsSaving(false);
+    }
+  };
+
+  const handleSaveTrustStats = async (closeOnSuccess = false) => {
+    try {
+      setTrustStatsSaving(true);
+      setTrustStatsError(null);
+      const overrides: Partial<TrustStatsOverrides> = {
+        show_happy_customers: trustStatsForm.show_happy_customers,
+        show_average_rating: trustStatsForm.show_average_rating,
+        show_products_created: trustStatsForm.show_products_created,
+        happy_customers:
+          trustStatsForm.happy_customers.trim() !== ""
+            ? parseInt(trustStatsForm.happy_customers, 10)
+            : null,
+      };
+      const data = await apiService.admin.storefrontSettings.updateTrustStats(overrides);
+      setTotalCustomers(data.total_customers);
+      const ov = data.trust_stats_overrides;
+      setTrustStatsForm({
+        show_happy_customers: ov.show_happy_customers,
+        show_average_rating: ov.show_average_rating,
+        show_products_created: ov.show_products_created,
+        happy_customers: ov.happy_customers != null ? String(ov.happy_customers) : "",
+      });
+      setTrustStatsSaved(true);
+      setSaved(true);
+      if (closeOnSuccess) setActiveModal(null);
+      setTimeout(() => setTrustStatsSaved(false), 3000);
+      setTimeout(() => setSaved(false), 3000);
+    } catch {
+      setTrustStatsError("Failed to save landing page stats settings.");
+    } finally {
+      setTrustStatsSaving(false);
     }
   };
 
@@ -333,6 +415,14 @@ export default function AdminSettings() {
       icon: Ticket,
       color: "text-teal-600",
       bgColor: "bg-teal-100 dark:bg-teal-900/20",
+    },
+    {
+      id: "landing-stats",
+      title: "Landing Page Stats",
+      description: "Configure the trust stat cards shown on the homepage (Happy Customers, Rating, Products)",
+      icon: BarChart2,
+      color: "text-rose-600",
+      bgColor: "bg-rose-100 dark:bg-rose-900/20",
     },
   ];
 
@@ -1289,6 +1379,80 @@ export default function AdminSettings() {
           </div>
         );
 
+      case "landing-stats":
+        return (
+          <div className="space-y-4">
+            <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
+              <p className="text-sm text-blue-900 dark:text-blue-100">
+                <strong>Average Rating</strong> (from all reviews) and <strong>Products Created</strong> (total active products in catalog) are always computed from real data.
+                The <strong>Happy Customers</strong> count defaults to registered user count ({totalCustomers.toLocaleString()}) — you can override it with any number.
+              </p>
+            </div>
+
+            {trustStatsError && (
+              <div className="rounded-lg border border-red-200 bg-red-50 dark:bg-red-900/20 dark:border-red-800 p-3 text-sm text-red-700 dark:text-red-200">
+                {trustStatsError}
+              </div>
+            )}
+
+            {trustStatsSaved && (
+              <div className="rounded-lg border border-green-200 bg-green-50 dark:bg-green-900/20 dark:border-green-800 p-3 text-sm text-green-700 dark:text-green-200">
+                Landing page stats updated.
+              </div>
+            )}
+
+            {trustStatsLoading ? (
+              <p className="text-sm text-muted-foreground">Loading...</p>
+            ) : (
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1">
+                    Happy Customers — Override Value
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    placeholder={`Auto (${totalCustomers.toLocaleString()} registered users)`}
+                    value={trustStatsForm.happy_customers}
+                    onChange={(e) =>
+                      setTrustStatsForm({ ...trustStatsForm, happy_customers: e.target.value })
+                    }
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Leave empty to use the real registered user count.
+                  </p>
+                </div>
+
+                <div className="space-y-3">
+                  <p className="text-sm font-medium text-foreground">Visibility</p>
+
+                  {([
+                    { key: "show_happy_customers", label: "Show Happy Customers card" },
+                    { key: "show_average_rating", label: "Show Average Rating card" },
+                    { key: "show_products_created", label: "Show Products Created card" },
+                  ] as { key: keyof typeof trustStatsForm; label: string }[]).map(({ key, label }) => (
+                    <div key={key} className="flex items-center justify-between p-3 border border-border rounded-lg">
+                      <span className="text-sm text-foreground">{label}</span>
+                      <label className="relative inline-flex items-center cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={trustStatsForm[key] as boolean}
+                          onChange={(e) =>
+                            setTrustStatsForm({ ...trustStatsForm, [key]: e.target.checked })
+                          }
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-primary dark:peer-checked:bg-primary"></div>
+                      </label>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+
       case "hero":
         return (
           <div className="space-y-4">
@@ -1437,19 +1601,32 @@ export default function AdminSettings() {
                   void handleSaveHeroCategories(true);
                   return;
                 }
-
+                if (activeModal === "landing-stats") {
+                  void handleSaveTrustStats(true);
+                  return;
+                }
                 if (activeModal) {
                   handleSave(activeModal as keyof SettingsData);
                 }
               }}
-              disabled={isHeroModal ? heroSettingsLoading || heroSettingsSaving : false}
+              disabled={
+                isHeroModal
+                  ? heroSettingsLoading || heroSettingsSaving
+                  : activeModal === "landing-stats"
+                    ? trustStatsLoading || trustStatsSaving
+                    : false
+              }
             >
               <Save className="w-4 h-4 mr-2" />
               {isHeroModal
                 ? heroSettingsSaving
                   ? "Saving..."
                   : "Save Hero Panel"
-                : "Save Changes"}
+                : activeModal === "landing-stats"
+                  ? trustStatsSaving
+                    ? "Saving..."
+                    : "Save Stats"
+                  : "Save Changes"}
             </Button>
           </div>
         </div>

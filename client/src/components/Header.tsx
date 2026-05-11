@@ -614,7 +614,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
               </button>
 
               <div
-                className={`absolute left-0 top-full z-40 w-screen bg-background/80 backdrop-blur-md shadow-[0_20px_40px_rgba(15,23,42,0.12)] transition-all duration-300 dark:shadow-[0_20px_40px_rgba(0,0,0,0.45)] ${
+                className={`absolute left-0 top-full z-40 w-screen transition-all duration-300 ${
                   itemsDropdownOpen
                     ? "pointer-events-auto translate-y-0 opacity-100"
                     : "pointer-events-none -translate-y-1 opacity-0"
@@ -623,7 +623,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                 onMouseLeave={scheduleItemsDropdownClose}
               >
                 <div className="mx-auto w-full max-w-7xl px-4 md:px-10 py-5">
-                  <div className="rounded-lg border border-border bg-background/80 backdrop-blur-md p-6 text-foreground">
+                  <div className="rounded-lg border border-border bg-background p-6 text-foreground shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_16px_40px_-4px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_6px_-1px_rgba(255,255,255,0.08),0_16px_40px_-4px_rgba(255,255,255,0.12)]">
                     <div className="grid grid-cols-4 gap-8">
                       <div className="border-r border-border pr-6">
                         <p className="text-lg font-semibold tracking-tight">New & Trending</p>
@@ -660,7 +660,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
 
                       {productMegaMenuColumns.map((column, columnIndex) => (
                         <div key={`products-column-${columnIndex}`}>
-                          <p className="text-lg font-semibold tracking-tight">Products</p>
+                          <p className="text-lg font-semibold tracking-tight">{columnIndex === 0 ? "Product Categories" : "\u00a0"}</p>
                           <div className="mt-4 space-y-2.5">
                             {column.map((cat) => (
                               <Link
@@ -678,7 +678,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                                 <img
                                   src={getCategoryIcon(cat)}
                                   alt={`${cat.name} icon`}
-                                  className="size-4 rounded object-contain"
+                                  className="size-4 rounded object-contain dark:invert"
                                   loading="lazy"
                                 />
                                 <span>{cat.name}</span>

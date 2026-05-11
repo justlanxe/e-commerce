@@ -424,6 +424,9 @@ def _normalize_uploaded_images(raw_images) -> list[dict]:
         if not name or not source:
             continue
 
+        if not source.startswith('data:image/'):
+            continue
+
         if len(source) > 3_000_000:
             continue
 
@@ -449,7 +452,11 @@ def _serialize_admin_user(user: User) -> dict:
     phone_number = getattr(profile, 'phone_number', '') or ''
     photo_url = getattr(profile, 'photo_url', '') or ''
     uploaded_fonts = getattr(profile, 'uploaded_fonts', []) or []
-    uploaded_images = getattr(profile, 'uploaded_images', []) or []
+    raw_uploaded_images = getattr(profile, 'uploaded_images', []) or []
+    uploaded_images = [
+        img for img in raw_uploaded_images
+        if isinstance(img, dict) and isinstance(img.get('source'), str) and img['source'].startswith('data:image/')
+    ]
 
     all_orders_qs = user.orders.all()
     completed_orders_qs = all_orders_qs.filter(status='delivered')

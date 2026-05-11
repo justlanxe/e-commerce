@@ -737,12 +737,23 @@ export interface Category {
   is_active?: boolean;
 }
 
+export interface TrustStatsOverrides {
+  happy_customers: number | null;
+  show_happy_customers: boolean;
+  show_average_rating: boolean;
+  show_products_created: boolean;
+}
+
 export interface StorefrontSettingsResponse {
   hero_category_limit: number;
   hero_category_slugs: string[];
   hero_categories: Category[];
   source: "custom" | "fallback";
   updated_at?: string;
+  total_customers: number;
+  total_products: number;
+  average_rating: number;
+  trust_stats_overrides: TrustStatsOverrides;
 }
 
 // Cart types
@@ -1129,6 +1140,7 @@ const serializeQueryParams = (
 };
 
 function normalizeStorefrontSettings(data: any): StorefrontSettingsResponse { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
+  const rawOverrides = data?.trust_stats_overrides ?? {};
   return {
     hero_category_limit:
       typeof data?.hero_category_limit === "number" && data.hero_category_limit > 0
@@ -1145,6 +1157,27 @@ function normalizeStorefrontSettings(data: any): StorefrontSettingsResponse { //
       : [],
     source: data?.source === "custom" ? "custom" : "fallback",
     updated_at: typeof data?.updated_at === "string" ? data.updated_at : undefined,
+    total_customers:
+      typeof data?.total_customers === "number" && data.total_customers >= 0
+        ? data.total_customers
+        : 0,
+    total_products:
+      typeof data?.total_products === "number" && data.total_products >= 0
+        ? data.total_products
+        : 0,
+    average_rating:
+      typeof data?.average_rating === "number" && data.average_rating >= 0
+        ? data.average_rating
+        : 0,
+    trust_stats_overrides: {
+      happy_customers:
+        typeof rawOverrides.happy_customers === "number" && rawOverrides.happy_customers >= 0
+          ? rawOverrides.happy_customers
+          : null,
+      show_happy_customers: rawOverrides.show_happy_customers !== false,
+      show_average_rating: rawOverrides.show_average_rating !== false,
+      show_products_created: rawOverrides.show_products_created !== false,
+    },
   };
 }
 
@@ -1782,6 +1815,15 @@ export const apiService = {
       ): Promise<StorefrontSettingsResponse> => {
         const response = await api.patch("/storefront-settings/", {
           hero_category_slugs: heroCategorySlugs,
+        });
+        return normalizeStorefrontSettings(response.data);
+      },
+
+      updateTrustStats: async (
+        overrides: Partial<TrustStatsOverrides>,
+      ): Promise<StorefrontSettingsResponse> => {
+        const response = await api.patch("/storefront-settings/", {
+          trust_stats_overrides: overrides,
         });
         return normalizeStorefrontSettings(response.data);
       },
@@ -2492,6 +2534,7 @@ export const apiService = {
         user_name: string;
         title?: string;
         comment: string;
+        image_urls?: string[];
       }): Promise<ReviewResponse> => {
         const response = await api.post("/reviews/admin/create-external/", data);
         return response.data;
