@@ -290,7 +290,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       if (normalizedPhone) {
         const idToken = await result.user.getIdToken();
         await apiService.syncUserProfile(idToken);
-        await apiService.updateUserProfile({ phone_number: normalizedPhone });
+        await apiService.updateUserProfile({ phone_number: normalizedPhone }, idToken);
       }
 
       await sendEmailVerification(result.user);

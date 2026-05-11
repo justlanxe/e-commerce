@@ -1494,8 +1494,12 @@ export const apiService = {
       name: string;
       source: string;
     }>;
-  }): Promise<unknown> => {
-    const response = await api.patch("/auth/profile/", data);
+  }, idToken?: string): Promise<unknown> => {
+    const headers: Record<string, string> = {};
+    if (idToken) {
+      headers.Authorization = `Bearer ${idToken}`;
+    }
+    const response = await api.patch("/auth/profile/", data, { headers });
     return response.data;
   },
 
