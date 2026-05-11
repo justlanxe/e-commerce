@@ -13,6 +13,7 @@ import type {
   CustomizableProductOption,
   Product,
   ReviewResponse,
+  StorefrontSettingsResponse,
 } from "../services/api";
 import TestimonialLoop from "../components/TestimonialLoop";
 import { mockTestimonials } from "../data/mockTestimonials";
@@ -152,6 +153,7 @@ const Home: React.FC = () => {
     CustomizableProductOption[]
   >([]);
   const [heroCategorySlugs, setHeroCategorySlugs] = useState<string[]>([]);
+  const [storefrontSettings, setStorefrontSettings] = useState<StorefrontSettingsResponse | null>(null);
   const [activeCategoryIndex, setActiveCategoryIndex] = useState(0);
   const [carouselCards, setCarouselCards] = useState<CategoryCarouselCard[]>([]);
   const [isCategorySliding, setIsCategorySliding] = useState(false);
@@ -303,17 +305,18 @@ const Home: React.FC = () => {
   const averageRatingLabel = reviewStats.average.toFixed(1);
   const reviewCountLabel = reviewStats.total.toLocaleString();
 
-  const productsCreatedCount = useMemo(() => {
-    const totalSold = products.reduce(
-      (sum, product) => sum + Math.max(0, product.totalSold ?? 0),
-      0,
-    );
-
-    return totalSold > 0 ? totalSold : products.length;
-  }, [products]);
+  const productsCreatedCount = products.length;
   const animatedCustomersLabel = formatCompactMetric(animatedTrustStats.customers);
   const animatedProductsLabel = formatCompactMetric(animatedTrustStats.products);
   const animatedRatingLabel = animatedTrustStats.rating.toFixed(1);
+
+  const heroCustomerCount =
+    storefrontSettings?.trust_stats_overrides?.happy_customers ??
+    storefrontSettings?.total_customers ??
+    null;
+  const heroCustomerLabel = heroCustomerCount != null
+    ? formatCompactMetric(heroCustomerCount)
+    : null;
 
   const dashboardFilterMode = useMemo<DashboardFilterMode>(() => {
     const filter = new URLSearchParams(location.search).get("dashboardFilter");
@@ -406,9 +409,13 @@ const Home: React.FC = () => {
       return;
     }
 
-    const customerTarget = 50000;
+    const customerTarget =
+      storefrontSettings?.trust_stats_overrides?.happy_customers ??
+      (storefrontSettings?.total_customers ?? 0);
     const ratingTarget = Math.max(0, reviewStats.average);
-    const productsTarget = Math.max(0, productsCreatedCount);
+    const productsTarget = storefrontSettings?.total_products
+      ? storefrontSettings.total_products
+      : Math.max(0, productsCreatedCount);
 
     const startCustomers = animatedTrustStats.customers;
     const startRating = animatedTrustStats.rating;
@@ -751,6 +758,7 @@ const Home: React.FC = () => {
         setCustomizableProducts(
           Array.isArray(customizableProductsData) ? customizableProductsData : [],
         );
+        setStorefrontSettings(storefrontSettings ?? null);
         setHeroCategorySlugs(storefrontSettings?.hero_category_slugs || []);
       } catch (error) {
         console.error("Error fetching products:", error);
@@ -968,7 +976,9 @@ const Home: React.FC = () => {
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-primary"></span>
                 </span>
                 <span className="text-sm font-medium text-foreground">
-                  Trusted by 50K+ Customers
+                  {heroCustomerLabel != null
+                    ? `Trusted by ${heroCustomerLabel} Customers`
+                    : "Trusted by Customers Worldwide"}
                 </span>
               </div>
 
@@ -1045,14 +1055,18 @@ const Home: React.FC = () => {
                         className="w-8 h-8 rounded-full object-cover border-2 border-background ring-1 ring-border/30"
                       />
                     ))}
-                    <div className="w-8 h-8 rounded-full bg-primary/10 border-2 border-background flex items-center justify-center">
-                      <span className="text-[10px] font-bold text-primary">
-                        +50K
-                      </span>
-                    </div>
+                    {heroCustomerLabel != null && (
+                      <div className="w-8 h-8 rounded-full bg-primary/10 border-2 border-background flex items-center justify-center">
+                        <span className="text-[10px] font-bold text-primary">
+                          +{heroCustomerLabel.replace(/\+$/, "")}
+                        </span>
+                      </div>
+                    )}
                   </div>
                   <div className="text-sm">
-                    <p className="font-semibold text-foreground">50,000+</p>
+                    {heroCustomerLabel != null && (
+                      <p className="font-semibold text-foreground">{heroCustomerLabel}</p>
+                    )}
                     <p className="text-muted-foreground text-xs">
                       Happy Creators
                     </p>
@@ -1564,6 +1578,7 @@ const Home: React.FC = () => {
           <div ref={trustStatsRef} className="grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-5xl mx-auto">
             {[
               {
+                show: storefrontSettings?.trust_stats_overrides?.show_happy_customers !== false,
                 icon: (
                   <svg
                     className="w-6 h-6"
@@ -1587,6 +1602,7 @@ const Home: React.FC = () => {
                   "bg-emerald-500/10 group-hover:bg-emerald-500 group-hover:text-white",
               },
               {
+                show: storefrontSettings?.trust_stats_overrides?.show_average_rating !== false,
                 icon: (
                   <svg
                     className="w-6 h-6"
@@ -1604,6 +1620,7 @@ const Home: React.FC = () => {
                   "bg-amber-500/10 group-hover:bg-amber-500 group-hover:text-white",
               },
               {
+                show: storefrontSettings?.trust_stats_overrides?.show_products_created !== false,
                 icon: (
                   <svg
                     className="w-6 h-6"
@@ -1626,7 +1643,7 @@ const Home: React.FC = () => {
                 iconBg:
                   "bg-purple-500/10 group-hover:bg-purple-500 group-hover:text-white",
               },
-            ].map((stat, idx) => (
+            ].filter((stat) => stat.show).map((stat, idx) => (
               <div
                 key={idx}
                 className="group relative overflow-hidden rounded-2xl bg-card backdrop-blur-sm border border-border/60 hover:border-primary/40 p-6 transition-all duration-500 hover:shadow-lg hover:-translate-y-1"

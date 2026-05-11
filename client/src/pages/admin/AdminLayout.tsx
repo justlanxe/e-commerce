@@ -1264,6 +1264,7 @@ export function AdminLayout() {
     userName: string;
     title?: string;
     comment: string;
+    imageUrls?: string[];
   }) => {
     try {
       const newReview = await apiService.admin.reviews.createExternal({
@@ -1272,6 +1273,7 @@ export function AdminLayout() {
         user_name: data.userName,
         title: data.title,
         comment: data.comment,
+        image_urls: data.imageUrls,
       });
       const transformedReview = mapReviewToAdminReview(newReview);
       setReviews((prev) => [transformedReview, ...prev]);

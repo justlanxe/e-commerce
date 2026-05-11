@@ -11,7 +11,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 from orders.models import OrderItem
 from products.models import Product
 from .models import Review, ReviewLike
-from .serializers import ReviewSerializer, ReviewCreateSerializer, ReviewUpdateSerializer
+from .serializers import ReviewSerializer, ReviewCreateSerializer, ReviewUpdateSerializer, ExternalReviewCreateSerializer
 
 
 class ReviewViewSet(viewsets.GenericViewSet):
@@ -254,6 +254,41 @@ class ReviewViewSet(viewsets.GenericViewSet):
         )
     
     # Admin-only actions
+    @action(detail=False, methods=['post'], url_path='admin/create-external', permission_classes=[IsAdminUser])
+    def create_external(self, request):
+        """Create an externally-imported review (admin only — for Lazada / Shopee reviews)"""
+        serializer = ExternalReviewCreateSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        data = serializer.validated_data
+
+        try:
+            product = Product.objects.get(name__iexact=data['product_name'])
+        except Product.DoesNotExist:
+            return Response(
+                {'error': f"Product '{data['product_name']}' not found."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except Product.MultipleObjectsReturned:
+            product = Product.objects.filter(name__iexact=data['product_name']).first()
+
+        image_urls = data.get('image_urls', [])
+        review = Review.objects.create(
+            user=request.user,
+            product=product,
+            external_reviewer_name=data['user_name'],
+            rating=data['rating'],
+            title=data.get('title', ''),
+            comment=data['comment'],
+            image_url=image_urls[0] if image_urls else '',
+            image_urls=image_urls,
+            is_approved=True,
+        )
+
+        response_serializer = ReviewSerializer(review, context={'request': request})
+        return Response(response_serializer.data, status=status.HTTP_201_CREATED)
+
     @action(detail=False, methods=['get'], url_path='admin/all', permission_classes=[IsAdminUser])
     def list_all_reviews(self, request):
         """Get all reviews (including unapproved) for admin management"""

@@ -7,7 +7,7 @@ from rest_framework.views import APIView
 from django.shortcuts import get_object_or_404
 from django.db import transaction
 from django.db.models import (
-    Count, DecimalField, F, IntegerField, OuterRef, Q, Subquery, Sum,
+    Avg, Count, DecimalField, F, IntegerField, OuterRef, Q, Subquery, Sum,
 )
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -37,6 +37,8 @@ from .warehouse_serializers import (
     WarehouseInventoryMovementSerializer,
 )
 from users.models import UserAddress
+from django.contrib.auth.models import User
+from reviews.models import Review
 from ecommerce.serializers import (
     CategorySerializer,
     CategoryCreateUpdateSerializer,
@@ -79,6 +81,22 @@ class StorefrontSettingsView(APIView):
         by_slug = {category.slug: category for category in categories}
         return [by_slug[slug] for slug in slugs if slug in by_slug]
 
+    @staticmethod
+    def _compute_total_customers():
+        """Count active non-staff registered users as a proxy for happy customers."""
+        return User.objects.filter(is_active=True, is_staff=False, is_superuser=False).count()
+
+    @staticmethod
+    def _compute_total_products():
+        """Count all active products in the catalog."""
+        return Product.objects.filter(is_active=True).count()
+
+    @staticmethod
+    def _compute_average_rating():
+        """Average rating across all approved reviews, rounded to 1 decimal."""
+        result = Review.objects.filter(is_approved=True).aggregate(avg=Avg('rating'))
+        return round(result['avg'] or 0, 1)
+
     def _serialize(self, settings_obj):
         configured_slugs = [
             slug.strip()
@@ -99,12 +117,23 @@ class StorefrontSettingsView(APIView):
             active_slugs = [category.slug for category in selected_categories]
             source = 'fallback'
 
+        overrides = settings_obj.trust_stats_overrides or {}
+
         return {
             'hero_category_limit': self.HERO_CATEGORY_LIMIT,
             'hero_category_slugs': active_slugs,
             'hero_categories': CategorySerializer(selected_categories, many=True).data,
             'source': source,
             'updated_at': settings_obj.updated_at,
+            'total_customers': self._compute_total_customers(),
+            'total_products': self._compute_total_products(),
+            'average_rating': self._compute_average_rating(),
+            'trust_stats_overrides': {
+                'happy_customers': overrides.get('happy_customers', None),
+                'show_happy_customers': overrides.get('show_happy_customers', True),
+                'show_average_rating': overrides.get('show_average_rating', True),
+                'show_products_created': overrides.get('show_products_created', True),
+            },
         }
 
     def get(self, request):
@@ -112,6 +141,26 @@ class StorefrontSettingsView(APIView):
         return Response(self._serialize(settings_obj))
 
     def patch(self, request):
+        raw_trust = request.data.get('trust_stats_overrides')
+        if raw_trust is not None:
+            if not isinstance(raw_trust, dict):
+                return Response(
+                    {'trust_stats_overrides': 'Expected an object.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            allowed_keys = {'happy_customers', 'show_happy_customers', 'show_average_rating', 'show_products_created'}
+            happy = raw_trust.get('happy_customers')
+            if happy is not None and (not isinstance(happy, int) or happy < 0):
+                return Response(
+                    {'trust_stats_overrides': 'happy_customers must be a non-negative integer or null.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            cleaned_trust = {k: v for k, v in raw_trust.items() if k in allowed_keys}
+            settings_obj = StorefrontSettings.get_solo()
+            settings_obj.trust_stats_overrides = cleaned_trust
+            settings_obj.save(update_fields=['trust_stats_overrides', 'updated_at'])
+            return Response(self._serialize(settings_obj))
+
         raw_slugs = request.data.get('hero_category_slugs')
         if not isinstance(raw_slugs, list):
             return Response(
