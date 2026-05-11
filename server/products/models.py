@@ -62,6 +62,16 @@ class StorefrontSettings(models.Model):
         help_text="Ordered category slugs shown in the home hero panel.",
     )
 
+    trust_stats_overrides = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            "Optional admin overrides for the landing-page trust stats. "
+            "Keys: happy_customers (int|null), show_happy_customers (bool), "
+            "show_average_rating (bool), show_products_created (bool)."
+        ),
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -13,7 +13,7 @@ const ITEMS_PER_PAGE = 20;
 type AdminDesignsTab = "elements" | "ready-made";
 
 export function AdminDesigns() {
-  const [activeTab, setActiveTab] = useState<AdminDesignsTab>("elements");
+  const [activeTab, setActiveTab] = useState<AdminDesignsTab>("ready-made");
 
   // -- Elements state --
   const [elements, setElements] = useState<DesignElementResponse[]>([]);
@@ -262,17 +262,6 @@ export function AdminDesigns() {
       <div className="flex gap-2 border-b border-border">
         <button
           type="button"
-          onClick={() => setActiveTab("elements")}
-          className={`px-4 py-2 text-sm font-medium transition-colors ${
-            activeTab === "elements"
-              ? "border-b-2 border-primary text-foreground"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          Elements
-        </button>
-        <button
-          type="button"
           onClick={() => setActiveTab("ready-made")}
           className={`px-4 py-2 text-sm font-medium transition-colors ${
             activeTab === "ready-made"
@@ -281,6 +270,17 @@ export function AdminDesigns() {
           }`}
         >
           Ready-Made
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("elements")}
+          className={`px-4 py-2 text-sm font-medium transition-colors ${
+            activeTab === "elements"
+              ? "border-b-2 border-primary text-foreground"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          Elements
         </button>
       </div>
 

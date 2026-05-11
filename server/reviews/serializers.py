@@ -51,13 +51,18 @@ class ReviewSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'user', 'created_at', 'updated_at']
     
     def get_user_display_name(self, obj):
-        """Get user display name (first+last or username)"""
+        """Get user display name — external_reviewer_name takes priority for imported reviews"""
+        if obj.external_reviewer_name:
+            return obj.external_reviewer_name
         if obj.user.first_name or obj.user.last_name:
             return f"{obj.user.first_name} {obj.user.last_name}".strip()
         return obj.user.username
 
     def get_user_avatar_url(self, obj):
-        """Return profile photo URL when available for testimonial/review avatars."""
+        """Return profile photo URL when available for testimonial/review avatars.
+        External reviews always return '' so the UI renders the reviewer's initials."""
+        if obj.external_reviewer_name:
+            return ''
         try:
             profile = obj.user.profile
         except UserProfile.DoesNotExist:
@@ -142,6 +147,21 @@ class ReviewCreateSerializer(serializers.Serializer):
         attrs['image_urls'] = merged_urls
         attrs['image_url'] = merged_urls[0] if merged_urls else ''
         return attrs
+
+
+class ExternalReviewCreateSerializer(serializers.Serializer):
+    """Serializer for admin-created external reviews (Lazada / Shopee imports)"""
+    rating = serializers.IntegerField(min_value=1, max_value=5)
+    product_name = serializers.CharField(max_length=300)
+    user_name = serializers.CharField(max_length=200)
+    title = serializers.CharField(max_length=200, required=False, allow_blank=True, default='')
+    comment = serializers.CharField()
+    image_urls = serializers.ListField(
+        child=serializers.URLField(max_length=500),
+        required=False,
+        allow_empty=True,
+        default=list,
+    )
 
 
 class ReviewUpdateSerializer(serializers.Serializer):

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import {
   Star,
   Trash2,
@@ -7,7 +7,9 @@ import {
   MessageSquare,
   Eye,
   Plus,
+  ImagePlus,
 } from "lucide-react";
+import { apiService } from "../../services/api";
 import AdminReviewDetailModal from "../../components/admin/AdminReviewDetailModal";
 import type { Product, Review } from "../../types/admin";
 import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
@@ -42,6 +44,7 @@ interface AdminReviewsProps {
     userName: string;
     title?: string;
     comment: string;
+    imageUrls?: string[];
   }) => void;
 }
 
@@ -67,7 +70,28 @@ export default function AdminReviews({
   const [newReviewUserName, setNewReviewUserName] = useState("");
   const [newReviewTitle, setNewReviewTitle] = useState("");
   const [newReviewComment, setNewReviewComment] = useState("");
+  const [newReviewImageUrls, setNewReviewImageUrls] = useState<string[]>([]);
+  const [uploadingImages, setUploadingImages] = useState(false);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const itemsPerPage = 10;
+
+  const handleImageFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    const slotsLeft = 5 - newReviewImageUrls.length;
+    const toUpload = files.slice(0, slotsLeft);
+    if (!toUpload.length) return;
+    setUploadingImages(true);
+    try {
+      const results = await Promise.all(toUpload.map((f) => apiService.reviews.uploadImage(f)));
+      setNewReviewImageUrls((prev) => [...prev, ...results.map((r) => r.image_url)]);
+    } catch (err) {
+      console.error("Image upload failed", err);
+    } finally {
+      setUploadingImages(false);
+      if (imageInputRef.current) imageInputRef.current.value = "";
+    }
+  };
 
   const filteredProducts = products.filter((p) =>
     p.name.toLowerCase().includes(newReviewProductSearch.toLowerCase())
@@ -397,6 +421,7 @@ export default function AdminReviews({
                   setNewReviewUserName("");
                   setNewReviewTitle("");
                   setNewReviewComment("");
+                  setNewReviewImageUrls([]);
                 }}
                 className="p-2 rounded-full hover:bg-muted transition-colors"
               >
@@ -535,38 +560,53 @@ export default function AdminReviews({
                 />
               </div>
 
-              {/* Live Preview Card */}
-              {(newReviewUserName || newReviewComment) && (
-                <div className="rounded-lg border border-dashed border-border/70 bg-muted/20 p-4">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60 mb-2">Preview</p>
-                  <div className="flex items-start gap-3">
-                    <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-                      <span className="text-sm font-bold text-primary">
-                        {newReviewUserName ? newReviewUserName.charAt(0).toUpperCase() : "?"}
-                      </span>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-foreground truncate">
-                        {newReviewUserName || "Reviewer Name"}
-                      </p>
-                      <div className="flex items-center gap-1 mt-0.5">
-                        {[1, 2, 3, 4, 5].map((star) => (
-                          <Star
-                            key={star}
-                            className={`w-3 h-3 ${star <= newReviewRating ? "fill-yellow-400 text-yellow-400" : "text-gray-300"}`}
-                          />
-                        ))}
+              {/* Images */}
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">
+                  Images <span className="font-normal normal-case text-muted-foreground/60">(optional, up to 5)</span>
+                </label>
+                {newReviewImageUrls.length > 0 && (
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {newReviewImageUrls.map((url, i) => (
+                      <div key={i} className="relative group">
+                        <img
+                          src={url}
+                          alt={`Review image ${i + 1}`}
+                          className="w-16 h-16 rounded-lg object-cover border border-border"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setNewReviewImageUrls((prev) => prev.filter((_, j) => j !== i))}
+                          className="absolute -top-1.5 -right-1.5 bg-red-500 text-white rounded-full w-4 h-4 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                        >
+                          <X className="w-2.5 h-2.5" />
+                        </button>
                       </div>
-                      {newReviewTitle && (
-                        <p className="text-xs font-medium text-foreground mt-1 truncate">{newReviewTitle}</p>
-                      )}
-                      <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
-                        {newReviewComment || "Review comment will appear here..."}
-                      </p>
-                    </div>
+                    ))}
                   </div>
-                </div>
-              )}
+                )}
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={handleImageFilesSelected}
+                />
+                <button
+                  type="button"
+                  onClick={() => imageInputRef.current?.click()}
+                  disabled={uploadingImages || newReviewImageUrls.length >= 5}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 border border-dashed border-border rounded-lg text-xs text-muted-foreground hover:border-primary hover:text-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {uploadingImages ? (
+                    <><div className="w-3 h-3 border border-current border-t-transparent rounded-full animate-spin" /><span>Uploading...</span></>
+                  ) : (
+                    <><ImagePlus className="w-3.5 h-3.5" /><span>{newReviewImageUrls.length >= 5 ? "Max 5 images reached" : "Add Images"}</span></>
+                  )}
+                </button>
+              </div>
+
             </div>
 
             {/* Footer */}
@@ -582,6 +622,7 @@ export default function AdminReviews({
                   setNewReviewUserName("");
                   setNewReviewTitle("");
                   setNewReviewComment("");
+                  setNewReviewImageUrls([]);
                 }}
                 className="px-4 py-2 text-sm font-medium text-foreground hover:bg-muted rounded-lg border border-border transition-colors"
               >
@@ -597,6 +638,7 @@ export default function AdminReviews({
                       userName: newReviewUserName,
                       title: newReviewTitle || undefined,
                       comment: newReviewComment,
+                      imageUrls: newReviewImageUrls.length > 0 ? newReviewImageUrls : undefined,
                     });
                     setIsAddReviewModalOpen(false);
                     setNewReviewRating(5);
@@ -606,6 +648,7 @@ export default function AdminReviews({
                     setNewReviewUserName("");
                     setNewReviewTitle("");
                     setNewReviewComment("");
+                    setNewReviewImageUrls([]);
                   }
                 }}
                 disabled={!newReviewProductName || !newReviewUserName || !newReviewComment}
