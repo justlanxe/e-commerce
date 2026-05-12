@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, Download, RefreshCcw } from "lucide-react";
+import { Activity, AlertTriangle, ArrowRightLeft, Download, Package, RefreshCcw } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { apiService } from "../../services/api";
 import type { Warehouse, WarehouseInventoryMovement } from "../../types/admin";
@@ -177,10 +177,12 @@ const mapMovementToLog = (movement: WarehouseInventoryMovement): WarehouseActivi
 
 export default function AdminWarehousesActivity({
   canEditOperatingFlow: _canEditOperatingFlow,
-  selectedWarehouseId,
-  onSelectedWarehouseChange,
+  selectedWarehouseId: _selectedWarehouseId,
+  onSelectedWarehouseChange: _onSelectedWarehouseChange,
 }: AdminWarehousesActivityProps) {
   void _canEditOperatingFlow;
+  void _selectedWarehouseId;
+  void _onSelectedWarehouseChange;
 
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [movements, setMovements] = useState<WarehouseInventoryMovement[]>([]);
@@ -188,10 +190,10 @@ export default function AdminWarehousesActivity({
   const [error, setError] = useState<string | null>(null);
 
   const [search, setSearch] = useState("");
-  const [warehouseFilter, setWarehouseFilter] = useState<string>(selectedWarehouseId || "all");
+  const [warehouseFilter, setWarehouseFilter] = useState<string>("all");
   const [eventTypeFilter, setEventTypeFilter] = useState<EventTypeFilter>("all");
   const [directionFilter, setDirectionFilter] = useState<DirectionFilter>("all");
-  const [dateRangeFilter, setDateRangeFilter] = useState<DateRangeFilter>("30d");
+  const [dateRangeFilter, setDateRangeFilter] = useState<DateRangeFilter>("all");
   const [page, setPage] = useState(1);
 
   const loadActivityData = useCallback(async () => {
@@ -266,22 +268,6 @@ export default function AdminWarehousesActivity({
     setPage(1);
   }, [warehouseFilter, eventTypeFilter, directionFilter, dateRangeFilter, search]);
 
-  useEffect(() => {
-    setWarehouseFilter(selectedWarehouseId || "all");
-  }, [selectedWarehouseId]);
-
-  useEffect(() => {
-    if (!onSelectedWarehouseChange) {
-      return;
-    }
-
-    if (warehouseFilter === "all") {
-      onSelectedWarehouseChange(null);
-      return;
-    }
-
-    onSelectedWarehouseChange(warehouseFilter);
-  }, [warehouseFilter, onSelectedWarehouseChange]);
 
   const handleExportCsv = () => {
     const headers = [
@@ -390,19 +376,31 @@ export default function AdminWarehousesActivity({
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div className="bg-card p-5 rounded-lg border">
               <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Events</p>
-              <p className="text-2xl font-bold text-foreground mt-2">{totalEvents.toLocaleString()}</p>
+              <div className="flex items-center gap-2 mt-2">
+                <Activity className="w-4 h-4 text-muted-foreground" />
+                <p className="text-2xl font-bold text-foreground">{totalEvents.toLocaleString()}</p>
+              </div>
             </div>
             <div className="bg-card p-5 rounded-lg border">
               <p className="text-xs uppercase tracking-wide text-muted-foreground">Transfer Events</p>
-              <p className="text-2xl font-bold text-foreground mt-2">{transferEvents.toLocaleString()}</p>
+              <div className="flex items-center gap-2 mt-2">
+                <ArrowRightLeft className="w-4 h-4 text-blue-500" />
+                <p className="text-2xl font-bold text-blue-600 dark:text-blue-400">{transferEvents.toLocaleString()}</p>
+              </div>
             </div>
             <div className="bg-card p-5 rounded-lg border">
               <p className="text-xs uppercase tracking-wide text-muted-foreground">Restocks</p>
-              <p className="text-2xl font-bold text-foreground mt-2">{restockEvents.toLocaleString()}</p>
+              <div className="flex items-center gap-2 mt-2">
+                <Package className="w-4 h-4 text-emerald-500" />
+                <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{restockEvents.toLocaleString()}</p>
+              </div>
             </div>
             <div className="bg-card p-5 rounded-lg border">
               <p className="text-xs uppercase tracking-wide text-muted-foreground">Issues / Adjustments</p>
-              <p className="text-2xl font-bold text-foreground mt-2">{issueEvents.toLocaleString()}</p>
+              <div className="flex items-center gap-2 mt-2">
+                <AlertTriangle className="w-4 h-4 text-amber-500" />
+                <p className={`text-2xl font-bold ${issueEvents > 0 ? "text-amber-600 dark:text-amber-400" : "text-foreground"}`}>{issueEvents.toLocaleString()}</p>
+              </div>
             </div>
           </div>
 

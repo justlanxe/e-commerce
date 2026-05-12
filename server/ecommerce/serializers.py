@@ -72,7 +72,8 @@ class CategorySerializer(serializers.ModelSerializer):
 
 class CategoryCreateUpdateSerializer(serializers.ModelSerializer):
     """Serializer for creating and updating categories"""
-    
+    image_url = serializers.CharField(max_length=500, required=False, allow_blank=True, default='')
+
     class Meta:
         model = Category
         fields = ['id', 'name', 'slug', 'description', 'image_url', 'is_active', 'display_order']
@@ -336,7 +337,7 @@ class ProductListSerializer(serializers.ModelSerializer):
         fields = ['id', 'name', 'slug', 'description', 'price', 'category_id', 'category_name',
                   'category_slug', 'image_url', 'images', 'in_stock', 'variant_attributes',
                   'available_attribute_values', 'variants', 'rating', 'review_count',
-                  'is_active', 'is_personalized', 'minimum_quantity', 'maximum_quantity', 'variant_count',
+                  'is_active', 'is_personalized', 'variant_count',
                   'allow_preorder', 'preorder_message',
                   'total_stock', 'total_sold', 'is_customizable', 'customization_product_type',
                   'customization_display_name', 'customization_preview_image_url',
@@ -383,7 +384,7 @@ class ProductCreateSerializer(serializers.ModelSerializer):
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'base_price', 'category_id',
                   'category_slug', 'image_url', 'image_urls', 'rating', 'review_count', 'is_personalized',
-                  'minimum_quantity', 'maximum_quantity', 'allow_preorder', 'preorder_message',
+                  'allow_preorder', 'preorder_message',
                   'is_active', 'variant_attributes',
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
@@ -692,7 +693,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
         fields = ['id', 'name', 'slug', 'description', 'price', 'category_id', 'category_name',
                   'category_slug', 'image_url', 'images', 'in_stock', 'variant_attributes',
                   'available_attribute_values', 'rating',
-                  'review_count', 'is_personalized', 'minimum_quantity', 'maximum_quantity', 'variants',
+                  'review_count', 'is_personalized', 'variants',
                   'allow_preorder', 'preorder_message',
                   'total_stock', 'total_sold', 'created_at', 'updated_at',
                   'is_customizable', 'customization_product_type', 'customization_display_name',

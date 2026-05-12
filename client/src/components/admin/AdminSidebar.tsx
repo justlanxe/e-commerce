@@ -45,8 +45,8 @@ const menuGroups = [
     id: "catalog",
     label: "Catalog",
     items: [
-      { id: "products", label: "Products", icon: Package },
       { id: "categories", label: "Categories", icon: FolderOpen },
+      { id: "products", label: "Products", icon: Package },
       { id: "designs", label: "Design", icon: Palette },
       { id: "warehouses", label: "Warehouses", icon: Warehouse },
     ],
@@ -90,7 +90,7 @@ export function AdminSidebar({
   const productSections = useMemo(
     () => [
       ...(isSectionAllowed("products")
-        ? ([{ id: "products", label: "All Products" }] as const)
+        ? ([{ id: "products", label: "Overview" }] as const)
         : []),
       ...(isSectionAllowed("add-product")
         ? ([{ id: "add-product", label: "Add Product" }] as const)

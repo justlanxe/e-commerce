@@ -37,6 +37,7 @@ from .warehouse_serializers import (
     WarehouseInventoryMovementSerializer,
 )
 from users.models import UserAddress
+from orders.models import log_activity
 from django.contrib.auth.models import User
 from reviews.models import Review
 from ecommerce.serializers import (
@@ -340,6 +341,30 @@ class CategoryViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
     
+    def perform_create(self, serializer):
+        category = serializer.save()
+        log_activity(
+            activity_type='category',
+            action='created',
+            message=f"Category \"{category.name}\" created",
+            user=self.request.user,
+            status='success',
+            target_type='Category',
+            target_id=str(category.id),
+        )
+
+    def perform_update(self, serializer):
+        category = serializer.save()
+        log_activity(
+            activity_type='category',
+            action='updated',
+            message=f"Category \"{category.name}\" updated",
+            user=self.request.user,
+            status='info',
+            target_type='Category',
+            target_id=str(category.id),
+        )
+
     def destroy(self, request, *args, **kwargs):
         """
         Prevent deletion of categories that have products.
@@ -355,18 +380,24 @@ class CategoryViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
+        log_activity(
+            activity_type='category',
+            action='deleted',
+            message=f"Category \"{category.name}\" deleted",
+            user=request.user,
+            status='warning',
+            target_type='Category',
+            target_id=str(category.id),
+        )
         return super().destroy(request, *args, **kwargs)
     
     @action(detail=True, methods=['get'], url_path='products', permission_classes=[AllowAny])
     def products(self, request, slug=None):
         """Get all products in this category (with prefetch + annotations)."""
         category = self.get_object()
-        products = (
-            category.products
-            .filter(is_active=True)
-            .select_related('category')
-            .prefetch_related('variants', 'images')
-        )
+        products = category.products.select_related('category').prefetch_related('variants', 'images')
+        if not (request.user and request.user.is_staff):
+            products = products.filter(is_active=True)
 
         paginator = ProductPagination()
         page = paginator.paginate_queryset(products, request)
@@ -377,6 +408,59 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
         serializer = ProductListSerializer(products, many=True)
         return Response(serializer.data)
+
+    @action(detail=True, methods=['post'], url_path='manage-products', permission_classes=[IsAdminUser])
+    def manage_products(self, request, slug=None):
+        """Bulk assign / remove products for this category.
+
+        Body:
+            add_product_ids: list[int]   – move these products INTO this category
+            remove_product_ids: list[int] – move these products OUT
+            target_category_id: int       – required when remove_product_ids is given
+        """
+        category = self.get_object()
+        add_ids = request.data.get('add_product_ids', [])
+        remove_ids = request.data.get('remove_product_ids', [])
+        target_category_id = request.data.get('target_category_id')
+
+        if not add_ids and not remove_ids:
+            return Response({'error': 'Provide add_product_ids or remove_product_ids.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        moved_in = 0
+        moved_out = 0
+
+        with transaction.atomic():
+            if add_ids:
+                moved_in = Product.objects.filter(id__in=add_ids).exclude(category=category).update(category=category)
+
+            if remove_ids:
+                if not target_category_id:
+                    return Response({'error': 'target_category_id is required when removing products.'}, status=status.HTTP_400_BAD_REQUEST)
+                try:
+                    target = Category.objects.get(pk=target_category_id, is_active=True)
+                except Category.DoesNotExist:
+                    return Response({'error': 'Target category not found or inactive.'}, status=status.HTTP_400_BAD_REQUEST)
+                if target.pk == category.pk:
+                    return Response({'error': 'Target category must differ from current category.'}, status=status.HTTP_400_BAD_REQUEST)
+                moved_out = Product.objects.filter(id__in=remove_ids, category=category).update(category=target)
+
+        if moved_in or moved_out:
+            parts = []
+            if moved_in:
+                parts.append(f"{moved_in} product(s) added")
+            if moved_out:
+                parts.append(f"{moved_out} product(s) removed")
+            log_activity(
+                activity_type='category',
+                action='updated',
+                message=f'Category "{category.name}": {", ".join(parts)}',
+                user=request.user,
+                status='info',
+                target_type='Category',
+                target_id=str(category.id),
+            )
+
+        return Response({'moved_in': moved_in, 'moved_out': moved_out})
 
 
 class ProductViewSet(viewsets.ModelViewSet):
@@ -389,7 +473,7 @@ class ProductViewSet(viewsets.ModelViewSet):
     lookup_field = 'pk'
     pagination_class = ProductPagination
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
-    search_fields = ['name', 'description', 'category']
+    search_fields = ['name', 'description', 'category__name']
     ordering_fields = ['base_price', 'created_at', 'rating', 'name', 'total_sold']
     ordering = ['-created_at']  # Default ordering by newest
 
@@ -451,7 +535,12 @@ class ProductViewSet(viewsets.ModelViewSet):
             )
         )
 
-        if not (self.request.user and self.request.user.is_staff):
+        show_inactive = (
+            self.request.user
+            and self.request.user.is_staff
+            and self.request.query_params.get('include_inactive') in ('1', 'true')
+        )
+        if not show_inactive:
             queryset = queryset.filter(is_active=True)
 
         category = self.request.query_params.get('category', None)
@@ -642,7 +731,15 @@ class ProductViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
         self.perform_update(serializer)
-        
+        log_activity(
+            activity_type='product',
+            action='updated',
+            message=f"Product \"{instance.name}\" updated",
+            user=request.user,
+            status='info',
+            target_type='Product',
+            target_id=str(instance.id),
+        )
         # Return full product data using ProductListSerializer
         response_serializer = ProductListSerializer(instance)
         return Response(response_serializer.data)
@@ -651,6 +748,34 @@ class ProductViewSet(viewsets.ModelViewSet):
         """Override to use update method with partial=True"""
         kwargs['partial'] = True
         return self.update(request, *args, **kwargs)
+
+    def perform_create(self, serializer):
+        product = serializer.save()
+        log_activity(
+            activity_type='product',
+            action='created',
+            message=f"Product \"{product.name}\" created",
+            user=self.request.user,
+            status='success',
+            target_type='Product',
+            target_id=str(product.id),
+        )
+
+    def destroy(self, request, *args, **kwargs):
+        product = self.get_object()
+        product_name = product.name
+        product_id = str(product.id)
+        self.perform_destroy(product)
+        log_activity(
+            activity_type='product',
+            action='deleted',
+            message=f"Product \"{product_name}\" deleted",
+            user=request.user,
+            status='warning',
+            target_type='Product',
+            target_id=product_id,
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=['get'], url_path='pricing-history')
     def pricing_history(self, request, pk=None):
@@ -752,6 +877,15 @@ class WarehouseViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         warehouse = serializer.save()
+        log_activity(
+            activity_type='warehouse',
+            action='created',
+            message=f"Warehouse \"{warehouse.name}\" created",
+            user=request.user,
+            status='success',
+            target_type='Warehouse',
+            target_id=str(warehouse.id),
+        )
         return Response(
             WarehouseSerializer(warehouse, context=self.get_serializer_context()).data,
             status=status.HTTP_201_CREATED,
@@ -763,6 +897,15 @@ class WarehouseViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
         warehouse = serializer.save()
+        log_activity(
+            activity_type='warehouse',
+            action='updated',
+            message=f"Warehouse \"{warehouse.name}\" updated",
+            user=request.user,
+            status='info',
+            target_type='Warehouse',
+            target_id=str(warehouse.id),
+        )
         return Response(WarehouseSerializer(warehouse, context=self.get_serializer_context()).data)
 
     def partial_update(self, request, *args, **kwargs):
@@ -779,7 +922,19 @@ class WarehouseViewSet(viewsets.ModelViewSet):
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        return super().destroy(request, *args, **kwargs)
+        warehouse_name = warehouse.name
+        warehouse_id = str(warehouse.id)
+        response = super().destroy(request, *args, **kwargs)
+        log_activity(
+            activity_type='warehouse',
+            action='deleted',
+            message=f"Warehouse \"{warehouse_name}\" deleted",
+            user=request.user,
+            status='warning',
+            target_type='Warehouse',
+            target_id=warehouse_id,
+        )
+        return response
 
     @action(detail=True, methods=['post'], url_path='retire')
     def retire(self, request, pk=None):
@@ -810,7 +965,17 @@ class WarehouseViewSet(viewsets.ModelViewSet):
                 )
 
             warehouse_name = warehouse.name
+            warehouse_id = str(warehouse.id)
             warehouse.delete()
+            log_activity(
+                activity_type='warehouse',
+                action='deleted',
+                message=f"Warehouse \"{warehouse_name}\" retired (deleted). Reason: {reason}",
+                user=request.user,
+                status='warning',
+                target_type='Warehouse',
+                target_id=warehouse_id,
+            )
             return Response(
                 {
                     'status': 'deleted',
@@ -836,6 +1001,15 @@ class WarehouseViewSet(viewsets.ModelViewSet):
             else reason_note
         )
         warehouse.save(update_fields=['status', 'description', 'updated_at'])
+        log_activity(
+            activity_type='warehouse',
+            action='deactivated',
+            message=f"Warehouse \"{warehouse.name}\" deactivated. Reason: {reason}",
+            user=request.user,
+            status='warning',
+            target_type='Warehouse',
+            target_id=str(warehouse.id),
+        )
 
         return Response(
             {
@@ -941,6 +1115,15 @@ class WarehouseInventoryViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         inventory_item = serializer.save()
+        log_activity(
+            activity_type='warehouse',
+            action='inventory_added',
+            message=f"Inventory \"{inventory_item.product_name}\" added to {inventory_item.warehouse.name}",
+            user=request.user,
+            status='info',
+            target_type='WarehouseInventory',
+            target_id=str(inventory_item.id),
+        )
         return Response(WarehouseInventorySerializer(inventory_item).data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
@@ -949,6 +1132,15 @@ class WarehouseInventoryViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
         inventory_item = serializer.save()
+        log_activity(
+            activity_type='warehouse',
+            action='inventory_updated',
+            message=f"Inventory \"{inventory_item.product_name}\" updated in {inventory_item.warehouse.name}",
+            user=request.user,
+            status='info',
+            target_type='WarehouseInventory',
+            target_id=str(inventory_item.id),
+        )
         return Response(WarehouseInventorySerializer(inventory_item).data)
 
     def partial_update(self, request, *args, **kwargs):

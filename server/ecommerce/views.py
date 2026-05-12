@@ -19,6 +19,7 @@ from .emails import (
     send_email_change_verification_email,
 )
 from users.models import UserProfile
+from orders.models import log_activity
 from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from decimal import Decimal, ROUND_HALF_UP
@@ -1222,6 +1223,15 @@ def admin_users(request):
         _assign_manager_membership(user, False)
 
     user.save()
+    log_activity(
+        activity_type='user',
+        action='created',
+        message=f"Admin created user: {email} (role: {role})",
+        user=request.user,
+        status='info',
+        target_type='User',
+        target_id=str(user.id),
+    )
 
     # Apply warehouse assignments if provided
     assigned_warehouse_ids_raw = payload.get('assignedWarehouseIds')
@@ -1250,6 +1260,15 @@ def admin_user_detail(request, user_id):
     if request.method == 'DELETE':
         if request.user.id == target.id:
             return Response({'error': 'You cannot delete your own account.'}, status=status.HTTP_400_BAD_REQUEST)
+        log_activity(
+            activity_type='user',
+            action='deleted',
+            message=f"Admin deleted user: {target.email or target.username}",
+            user=request.user,
+            status='warning',
+            target_type='User',
+            target_id=str(target.id),
+        )
         target.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -1328,6 +1347,15 @@ def admin_user_detail(request, user_id):
         if error is not None:
             return error
 
+    log_activity(
+        activity_type='user',
+        action='updated',
+        message=f"Admin updated user: {target.email or target.username}",
+        user=request.user,
+        status='info',
+        target_type='User',
+        target_id=str(target.id),
+    )
     return Response(_serialize_admin_user(target))
 
 

@@ -27,7 +27,6 @@ class CustomerFlowOrderTests(TestCase):
             description="Test mug",
             base_price=Decimal("199.00"),
             category=self.category,
-            minimum_quantity=1,
         )
 
         self.variant_red = ProductVariant.objects.create(

@@ -49,8 +49,6 @@ export interface Product {
   price: number;
   discountPrice?: number;
   stock: number;
-  minimumQuantity: number;
-  maximumQuantity: number;
   allowPreorder?: boolean;
   preorderMessage?: string;
   image: string;
@@ -59,7 +57,6 @@ export interface Product {
   sku: string;
   createdAt: string;
   updatedAt: string;
-  tags: string[];
   isPersonalized?: boolean;
   isCustomizable?: boolean;
   customizationProductType?: string;
@@ -174,7 +171,7 @@ export interface SalesAnalyticsResponse {
 
 export interface RecentActivity {
   id: string;
-  type: "order" | "product" | "user" | "system";
+  type: "order" | "product" | "user" | "warehouse" | "review" | "category" | "system";
   message: string;
   timestamp: string;
   user?: string;

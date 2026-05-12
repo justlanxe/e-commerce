@@ -14,15 +14,16 @@ import {
   Info,
   MapPin,
   Search,
-  Eye,
-  Pencil,
   ArrowRightLeft,
   CheckCircle2,
+  Edit,
   Send,
   Truck,
   Loader2,
   Trash2,
+  AlertTriangle,
 } from "lucide-react";
+import AdminActionButton from "../../components/admin/AdminActionButton";
 import type {
   AdminRole,
   Product,
@@ -3376,28 +3377,22 @@ export default function AdminWarehouses({
                                     Drop here
                                   </span>
                                 )}
-                                <button
-                                  type="button"
-                                  className="p-2 hover:bg-amber-50 dark:hover:bg-amber-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                                  aria-label={`Edit ${warehouse.name}`}
-                                  title={`Edit ${warehouse.name}`}
+                                <AdminActionButton
+                                  variant="edit"
                                   onClick={() => handleWarehouseEdit(warehouse)}
-                                >
-                                  <Pencil className="w-4 h-4 text-amber-600 group-hover:text-amber-700" />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                                  aria-label={isPreviewOpen ? `Hide ${warehouse.name} details` : `View ${warehouse.name} details`}
-                                  title={isPreviewOpen ? "Hide details" : "View details"}
+                                  title={`Edit ${warehouse.name}`}
+                                  ariaLabel={`Edit ${warehouse.name}`}
+                                />
+                                <AdminActionButton
+                                  variant="view"
                                   onClick={() =>
                                     setFlowPreviewWarehouseId((current) =>
                                       current === warehouseId ? null : warehouseId,
                                     )
                                   }
-                                >
-                                  <Eye className="w-4 h-4 text-blue-600 group-hover:text-blue-700" />
-                                </button>
+                                  title={isPreviewOpen ? "Hide details" : "View details"}
+                                  ariaLabel={isPreviewOpen ? `Hide ${warehouse.name} details` : `View ${warehouse.name} details`}
+                                />
                               </div>
 
                               <div className="flex h-full items-center gap-3 pr-16">
@@ -3512,19 +3507,31 @@ export default function AdminWarehouses({
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div className="bg-card p-5 rounded-lg border">
               <p className="text-xs uppercase tracking-wide text-muted-foreground">Warehouses</p>
-              <p className="text-2xl font-bold text-foreground mt-2">{warehouses.length}</p>
+              <div className="flex items-center gap-2 mt-2">
+                <Building2 className="w-4 h-4 text-muted-foreground" />
+                <p className="text-2xl font-bold text-foreground">{warehouses.length}</p>
+              </div>
             </div>
             <div className="bg-card p-5 rounded-lg border">
               <p className="text-xs uppercase tracking-wide text-muted-foreground">Stock Units</p>
-              <p className="text-2xl font-bold text-foreground mt-2">{totalProducts.toLocaleString()}</p>
+              <div className="flex items-center gap-2 mt-2">
+                <Package className="w-4 h-4 text-blue-500" />
+                <p className="text-2xl font-bold text-blue-600 dark:text-blue-400">{totalProducts.toLocaleString()}</p>
+              </div>
             </div>
             <div className="bg-card p-5 rounded-lg border">
               <p className="text-xs uppercase tracking-wide text-muted-foreground">Inventory Value</p>
-              <p className="text-2xl font-bold text-foreground mt-2">{formatCurrency(totalValue)}</p>
+              <div className="flex items-center gap-2 mt-2">
+                <span className="text-base font-bold text-green-500">₱</span>
+                <p className="text-2xl font-bold text-green-600 dark:text-green-400">{formatCurrency(totalValue).replace("₱", "").trim()}</p>
+              </div>
             </div>
             <div className="bg-card p-5 rounded-lg border">
               <p className="text-xs uppercase tracking-wide text-muted-foreground">Low Stock Items</p>
-              <p className="text-2xl font-bold text-amber-600 mt-2">{lowStockItems}</p>
+              <div className="flex items-center gap-2 mt-2">
+                <AlertTriangle className="w-4 h-4 text-amber-500" />
+                <p className={`text-2xl font-bold ${lowStockItems > 0 ? "text-amber-600 dark:text-amber-400" : "text-foreground"}`}>{lowStockItems}</p>
+              </div>
             </div>
             </div>
           )}
@@ -3664,23 +3671,23 @@ export default function AdminWarehouses({
                                 <Button
                                   type="button"
                                   size="icon"
-                                  variant="outline"
-                                  className="h-9 w-9 group hover:bg-amber-50 dark:hover:bg-amber-900/20 hover:border-amber-200 dark:hover:border-amber-800/40"
+                                  variant="ghost"
+                                  className="h-9 w-9 group hover:bg-amber-50 dark:hover:bg-amber-900/20"
                                   onClick={() => handleWarehouseEditAction(warehouse)}
                                   title={`Edit ${warehouse.name}`}
                                   aria-label={`Edit ${warehouse.name}`}
                                 >
-                                  <Pencil className="w-4 h-4 text-amber-600 group-hover:text-amber-700" />
+                                  <Edit className="w-4 h-4 text-amber-600 group-hover:text-amber-700" />
                                 </Button>
                                 <Button
                                   type="button"
                                   size="icon"
-                                  variant="outline"
+                                  variant="ghost"
                                   disabled={
                                     !canEditOperatingFlow ||
                                     retiringWarehouseId === warehouse.id
                                   }
-                                  className="h-9 w-9 group hover:bg-red-50 dark:hover:bg-red-900/20 hover:border-red-200 dark:hover:border-red-800/40"
+                                  className="h-9 w-9 group hover:bg-red-50 dark:hover:bg-red-900/20"
                                   onClick={() => handleWarehouseRetire(warehouse)}
                                   title={`Delete/Deactivate ${warehouse.name}`}
                                   aria-label={`Delete/Deactivate ${warehouse.name}`}
@@ -3742,8 +3749,8 @@ export default function AdminWarehouses({
               ) : (
                 <>
                   <div className="rounded-xl border bg-card p-5">
-                    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                      <div className="space-y-2">
+                    <div className="flex items-start gap-4">
+                      <div className="flex-1 min-w-0 space-y-2">
                         <p className="text-xs uppercase tracking-wide text-muted-foreground">
                           {showInventoryTable ? "Inventory Workspace" : "Activity Workspace"}
                         </p>
@@ -3760,7 +3767,7 @@ export default function AdminWarehouses({
                         </div>
                       </div>
 
-                      <div className="w-full max-w-sm space-y-2">
+                      <div className="w-[320px] xl:w-[340px] shrink-0 space-y-2">
                         <label className="block text-xs uppercase tracking-wide text-muted-foreground" htmlFor="warehouse-context-selector">
                           Switch Warehouse
                         </label>

@@ -95,8 +95,6 @@ class ProductAdmin(admin.ModelAdmin):
                 'is_active',
                 'in_stock',
                 'is_personalized',
-                'minimum_quantity',
-                'maximum_quantity',
                 'allow_preorder',
                 'preorder_message',
             )

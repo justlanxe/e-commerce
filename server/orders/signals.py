@@ -1,7 +1,7 @@
 from django.db.models.signals import post_save, pre_save
 from django.dispatch import receiver
 from django.contrib.auth.models import User
-from .models import Order, Activity, AdminNotification
+from .models import Order, Activity, AdminNotification, log_activity
 
 
 # ---------------------------------------------------------------------------
@@ -123,7 +123,7 @@ def log_order_activity(sender, instance, created, **kwargs):
 
 @receiver(post_save, sender=User)
 def notify_admin_new_user(sender, instance, created, **kwargs):
-    """Create an admin notification when a new user signs up."""
+    """Create an admin notification + activity log when a new user signs up."""
     if not created:
         return
 
@@ -132,6 +132,14 @@ def notify_admin_new_user(sender, instance, created, **kwargs):
         return
 
     display = instance.get_full_name().strip() or instance.username or instance.email
+    activity = log_activity(
+        activity_type='user',
+        action='registered',
+        message=f"New user registered: {display}",
+        status='info',
+        target_type='User',
+        target_id=str(instance.id),
+    )
     _create_admin_notification(
         notification_type='new_user',
         title='New User Registered',
@@ -139,6 +147,7 @@ def notify_admin_new_user(sender, instance, created, **kwargs):
         severity='info',
         target_type='User',
         target_id=str(instance.id),
+        activity=activity,
     )
 
 
@@ -147,7 +156,7 @@ def notify_admin_new_user(sender, instance, created, **kwargs):
 # ---------------------------------------------------------------------------
 
 def _on_review_created(sender, instance, created, **kwargs):
-    """Create admin notification when a new review is submitted."""
+    """Create admin notification + activity log when a new review is submitted."""
     if not created:
         return
 
@@ -159,13 +168,24 @@ def _on_review_created(sender, instance, created, **kwargs):
     if instance.product:
         product_name = instance.product.name
 
+    msg = f"{reviewer} left a {instance.rating}-star review on {product_name}"
+    activity = log_activity(
+        activity_type='review',
+        action='created',
+        message=msg,
+        user=instance.user if instance.user else None,
+        status='info',
+        target_type='Review',
+        target_id=str(instance.id),
+    )
     _create_admin_notification(
         notification_type='new_review',
         title='New Review Submitted',
-        message=f"{reviewer} left a {instance.rating}-star review on {product_name}",
+        message=msg,
         severity='info',
         target_type='Review',
         target_id=str(instance.id),
+        activity=activity,
     )
 
 
@@ -196,36 +216,6 @@ def _on_variant_saved(sender, instance, **kwargs):
 
 
 # ---------------------------------------------------------------------------
-# Utility (unchanged)
+# Re-export log_activity for backward compatibility
 # ---------------------------------------------------------------------------
-
-def log_activity(
-    activity_type: str,
-    action: str,
-    message: str,
-    user=None,
-    target_type: str = '',
-    target_id: str = '',
-    status: str = 'info'
-):
-    """
-    Utility function to log activities manually.
-    
-    Args:
-        activity_type: 'order', 'product', 'user', or 'system'
-        action: 'created', 'updated', 'deleted', etc.
-        message: Human-readable description
-        user: Django User object (optional, for system actions use None)
-        target_type: Model name (e.g., 'Order', 'Product')
-        target_id: ID of affected resource
-        status: 'success', 'warning', 'error', or 'info'
-    """
-    Activity.objects.create(
-        type=activity_type,
-        action=action,
-        message=message,
-        status=status,
-        user=user,
-        target_type=target_type,
-        target_id=target_id,
-    )
+# log_activity is defined in orders.models — imported at the top of this file.

@@ -56,8 +56,6 @@ def reset_catalog_to_defaults(apps, schema_editor):
             image_url="",
             is_active=True,
             is_personalized=True,
-            minimum_quantity=1,
-            maximum_quantity=1,
             variant_attributes=[],
             is_customizable=True,
             customization_product_type=config["customization_product_type"],
