@@ -1,9 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Plus,
-  Edit,
-  Trash2,
-  Eye,
   Users,
   AlertCircle,
   Shield,
@@ -11,12 +8,14 @@ import {
   CheckCircle,
   Calendar,
   ShoppingBag,
+  UserCheck,
 } from "lucide-react";
 import type { User } from "../../types/admin";
 import Avatar from "../../components/Avatar";
 import AdminSearchFilterBar from "./AdminSearchFilterBar";
 import type { FilterRow } from "./AdminSearchFilterBar";
 import AdminPagination from "./AdminPagination";
+import AdminActionButton from "./AdminActionButton";
 
 interface UserTableProps {
   users: User[];
@@ -49,6 +48,13 @@ export function UserTable({
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(8);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const userStats = useMemo(() => {
+    const active = users.filter((u) => u.status === "active").length;
+    const customers = users.filter((u) => u.role === "customer").length;
+    const admins = users.filter((u) => u.role === "admin" || u.role === "super-admin" || u.role === "manager").length;
+    return { active, customers, admins };
+  }, [users]);
 
   const roles = ["customer", "admin", "super-admin", "manager"];
   const statuses = ["active", "inactive", "suspended"];
@@ -219,6 +225,40 @@ export function UserTable({
         </div>
       </div>
 
+      {/* Stats Cards */}
+      <div className="p-6 border-b border-border/50">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-card p-5 rounded-lg border">
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Users</p>
+            <div className="flex items-center gap-2 mt-2">
+              <Users className="w-4 h-4 text-muted-foreground" />
+              <p className="text-2xl font-bold text-foreground">{users.length}</p>
+            </div>
+          </div>
+          <div className="bg-card p-5 rounded-lg border">
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">Active</p>
+            <div className="flex items-center gap-2 mt-2">
+              <UserCheck className="w-4 h-4 text-emerald-500" />
+              <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{userStats.active}</p>
+            </div>
+          </div>
+          <div className="bg-card p-5 rounded-lg border">
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">Customers</p>
+            <div className="flex items-center gap-2 mt-2">
+              <ShoppingBag className="w-4 h-4 text-blue-500" />
+              <p className="text-2xl font-bold text-blue-600 dark:text-blue-400">{userStats.customers}</p>
+            </div>
+          </div>
+          <div className="bg-card p-5 rounded-lg border">
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">Admins & Managers</p>
+            <div className="flex items-center gap-2 mt-2">
+              <Shield className="w-4 h-4 text-purple-500" />
+              <p className="text-2xl font-bold text-purple-600 dark:text-purple-400">{userStats.admins}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Filters */}
       <AdminSearchFilterBar
         searchQuery={searchTerm}
@@ -313,24 +353,13 @@ export function UserTable({
                 </td>
                 <td className="p-4">
                   <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => onView(user)}
-                      className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                      title="View user"
-                    >
-                      <Eye className="w-4 h-4 text-blue-600 group-hover:text-blue-700" />
-                    </button>
+                    <AdminActionButton variant="view" onClick={() => onView(user)} title="View user" />
                     {canManageUsers ? (
-                      <button
-                        onClick={() => onEdit(user)}
-                        className="p-2 hover:bg-amber-50 dark:hover:bg-amber-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                        title="Edit user"
-                      >
-                        <Edit className="w-4 h-4 text-amber-600 group-hover:text-amber-700" />
-                      </button>
+                      <AdminActionButton variant="edit" onClick={() => onEdit(user)} title="Edit user" />
                     ) : null}
                     {canManageUsers ? (
-                      <button
+                      <AdminActionButton
+                        variant="delete"
                         onClick={async () => {
                           if (
                             window.confirm(
@@ -349,13 +378,9 @@ export function UserTable({
                           }
                         }}
                         disabled={deletingId === user.id}
-                        className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all duration-200 hover:scale-105 group disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                        loading={deletingId === user.id}
                         title="Delete user"
-                      >
-                        <Trash2
-                          className={`w-4 h-4 text-red-500 group-hover:text-red-600 ${deletingId === user.id ? "animate-spin" : ""}`}
-                        />
-                      </button>
+                      />
                     ) : null}
                   </div>
                 </td>

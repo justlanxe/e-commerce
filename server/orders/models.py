@@ -296,6 +296,9 @@ class Activity(models.Model):
         ('order', 'Order'),
         ('product', 'Product'),
         ('user', 'User'),
+        ('warehouse', 'Warehouse'),
+        ('review', 'Review'),
+        ('category', 'Category'),
         ('system', 'System'),
     ]
     
@@ -335,6 +338,27 @@ class Activity(models.Model):
     
     def __str__(self):
         return f"{self.get_type_display()} - {self.action} - {self.created_at.strftime('%Y-%m-%d %H:%M')}"
+
+
+def log_activity(
+    activity_type: str,
+    action: str,
+    message: str,
+    user=None,
+    target_type: str = '',
+    target_id: str = '',
+    status: str = 'info',
+) -> 'Activity':
+    """Create an Activity record. Returns the created instance."""
+    return Activity.objects.create(
+        type=activity_type,
+        action=action,
+        message=message,
+        status=status,
+        user=user,
+        target_type=target_type,
+        target_id=target_id,
+    )
 
 
 class AdminNotification(models.Model):

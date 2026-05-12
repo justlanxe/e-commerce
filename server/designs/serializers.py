@@ -253,7 +253,6 @@ class SystemFontSerializer(serializers.ModelSerializer):
             'id',
             'name',
             'font_data',
-            'category',
             'is_active',
             'uploaded_by',
             'uploaded_by_username',
@@ -277,7 +276,6 @@ class SystemFontListSerializer(serializers.ModelSerializer):
         fields = [
             'id',
             'name',
-            'category',
             'is_active',
             'created_at',
             'updated_at',
@@ -293,6 +291,5 @@ class SystemFontCreateSerializer(serializers.ModelSerializer):
         fields = [
             'name',
             'font_data',
-            'category',
             'is_active',
         ]

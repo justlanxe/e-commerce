@@ -1,8 +1,7 @@
-import { useState } from "react";
-import { Plus } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Package, CheckCircle2, Paintbrush, PackageX } from "lucide-react";
 import { ProductTable } from "../../components/admin/ProductTable";
 import { ProductModal } from "../../components/admin/ProductModal";
-import { AddTemplateModal } from "../../components/admin/AddTemplateModal";
 import type { Product, ProductFormData } from "../../types/admin";
 
 interface AdminProductsProps {
@@ -25,7 +24,13 @@ export function AdminProducts({
   onTogglePersonalized,
   canDeleteProducts,
 }: AdminProductsProps) {
-  const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
+  const stats = useMemo(() => ({
+    total: products.length,
+    active: products.filter((p) => p.status === "active").length,
+    customizable: products.filter((p) => p.isCustomizable).length,
+    outOfStock: products.filter((p) => p.status === "out-of-stock").length,
+  }), [products]);
+
   const [modalState, setModalState] = useState<{
     isOpen: boolean;
     mode: "add" | "edit" | "view";
@@ -81,33 +86,65 @@ export function AdminProducts({
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-foreground">Products</h1>
-          <p className="text-muted-foreground">
-            Manage your product inventory and listings.
+      <section className="bg-card/95 backdrop-blur-md rounded-2xl border border-border/50 shadow-xl overflow-hidden">
+        {/* Header */}
+        <div className="p-8 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
+          <h2 className="text-2xl font-bold text-foreground flex items-center gap-3">
+            <Package className="w-6 h-6 text-primary" />
+            Product Management
+          </h2>
+          <p className="text-sm text-muted-foreground mt-1">
+            Manage your product inventory, pricing, and availability
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setIsTemplateModalOpen(true)}
-          className="inline-flex items-center justify-center gap-2 self-start rounded-lg bg-zinc-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
-        >
-          <Plus className="h-4 w-4" />
-          Add Template
-        </button>
-      </div>
 
-      {/* Product Table */}
-      <ProductTable
-        products={products}
-        onEdit={handleEdit}
-        onDelete={handleDelete}
-        onView={handleView}
-        onTogglePersonalized={onTogglePersonalized}
-        canDelete={canDeleteProducts}
-      />
+        {/* Body */}
+        <div className="p-6 space-y-6">
+          {/* Stats Row */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="bg-card p-5 rounded-lg border">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Products</p>
+              <div className="flex items-center gap-2 mt-2">
+                <Package className="w-4 h-4 text-muted-foreground" />
+                <p className="text-2xl font-bold text-foreground">{stats.total}</p>
+              </div>
+            </div>
+            <div className="bg-card p-5 rounded-lg border">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Active</p>
+              <div className="flex items-center gap-2 mt-2">
+                <CheckCircle2 className="w-4 h-4 text-green-500" />
+                <p className="text-2xl font-bold text-green-600 dark:text-green-400">{stats.active}</p>
+              </div>
+            </div>
+            <div className="bg-card p-5 rounded-lg border">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Customizable</p>
+              <div className="flex items-center gap-2 mt-2">
+                <Paintbrush className="w-4 h-4 text-blue-500" />
+                <p className="text-2xl font-bold text-blue-600 dark:text-blue-400">{stats.customizable}</p>
+              </div>
+            </div>
+            <div className="bg-card p-5 rounded-lg border">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Out of Stock</p>
+              <div className="flex items-center gap-2 mt-2">
+                <PackageX className="w-4 h-4 text-red-500" />
+                <p className={`text-2xl font-bold ${stats.outOfStock > 0 ? "text-red-600 dark:text-red-400" : "text-foreground"}`}>
+                  {stats.outOfStock}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Product Table */}
+          <ProductTable
+            products={products}
+            onEdit={handleEdit}
+            onDelete={handleDelete}
+            onView={handleView}
+            onTogglePersonalized={onTogglePersonalized}
+            canDelete={canDeleteProducts}
+          />
+        </div>
+      </section>
 
       {/* Product Modal */}
       <ProductModal
@@ -116,11 +153,6 @@ export function AdminProducts({
         onSave={handleSaveProduct}
         product={modalState.product}
         mode={modalState.mode}
-      />
-
-      <AddTemplateModal
-        isOpen={isTemplateModalOpen}
-        onClose={() => setIsTemplateModalOpen(false)}
       />
     </div>
   );

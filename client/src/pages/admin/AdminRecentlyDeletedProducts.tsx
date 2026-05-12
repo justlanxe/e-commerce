@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArchiveRestore, Clock3, RotateCcw, Trash2 } from "lucide-react";
+import { ArchiveRestore, Clock3 } from "lucide-react";
+import AdminActionButton from "../../components/admin/AdminActionButton";
 import { useToast } from "../../context/ToastContext";
 import type { RecentlyDeletedProductEntry } from "../../types/admin";
 
@@ -190,22 +191,22 @@ export default function AdminRecentlyDeletedProducts({
                       </td>
                       <td className="p-4">
                         <div className="flex items-center gap-2">
-                          <button
+                          <AdminActionButton
+                            variant="restore"
                             onClick={() => void handleRestore(product.id, product.name)}
                             disabled={Boolean(busyAction)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-sm font-medium text-foreground hover:bg-muted transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            {isRestoring ? "Restoring..." : "Restore"}
-                          </button>
-                          <button
+                            loading={isRestoring}
+                            title="Restore product"
+                            ariaLabel="Restore product"
+                          />
+                          <AdminActionButton
+                            variant="delete"
                             onClick={() => void handlePermanentDelete(product.id, product.name)}
                             disabled={Boolean(busyAction)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            {isDeleting ? "Deleting..." : "Delete now"}
-                          </button>
+                            loading={isDeleting}
+                            title="Delete permanently"
+                            ariaLabel="Delete permanently"
+                          />
                         </div>
                       </td>
                     </tr>

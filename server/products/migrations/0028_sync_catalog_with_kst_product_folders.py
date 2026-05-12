@@ -404,8 +404,6 @@ def _upsert_products(Category, Product):
                 "image_url": "",
                 "is_active": True,
                 "is_personalized": config.get("is_personalized", False),
-                "minimum_quantity": config.get("minimum_quantity", 1),
-                "maximum_quantity": config.get("maximum_quantity", 100),
                 "variant_attributes": [],
                 "is_customizable": config.get("is_customizable", False),
                 "customization_product_type": config.get("customization_product_type", ""),

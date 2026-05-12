@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshCw, Download, Trash2, Eye, X } from "lucide-react";
+import { RefreshCw, X } from "lucide-react";
+import AdminActionButton from "../../components/admin/AdminActionButton";
 import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
 import AdminPagination from "../../components/admin/AdminPagination";
 import { apiService } from "../../services/api";
@@ -319,30 +320,9 @@ export function AdminUserUploadedDesigns() {
                           <div className="space-y-1">
                             {user.uploadedFonts.map((font) => (
                               <div key={font.name} className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewFont(font)}
-                                  className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                                  title={`View ${font.name}`}
-                                >
-                                  <Eye className="w-4 h-4 text-blue-600 group-hover:text-blue-700" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDownloadFont(font, user.name)}
-                                  className="p-2 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                                  title={`Download ${font.name}`}
-                                >
-                                  <Download className="w-4 h-4 text-emerald-600 group-hover:text-emerald-700" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteFont(user.id, font.name)}
-                                  className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                                  title={`Delete ${font.name}`}
-                                >
-                                  <Trash2 className="w-4 h-4 text-red-500 group-hover:text-red-600" />
-                                </button>
+                                <AdminActionButton variant="view" onClick={() => setPreviewFont(font)} title={`View ${font.name}`} />
+                                <AdminActionButton variant="download" onClick={() => handleDownloadFont(font, user.name)} title={`Download ${font.name}`} />
+                                <AdminActionButton variant="delete" onClick={() => handleDeleteFont(user.id, font.name)} title={`Delete ${font.name}`} />
                               </div>
                             ))}
                           </div>
@@ -373,30 +353,9 @@ export function AdminUserUploadedDesigns() {
                           <div className="space-y-1">
                             {user.uploadedImages.map((image) => (
                               <div key={image.id} className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewImage(image)}
-                                  className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                                  title={`View ${image.name}`}
-                                >
-                                  <Eye className="w-4 h-4 text-blue-600 group-hover:text-blue-700" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDownloadImage(image, user.name)}
-                                  className="p-2 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                                  title={`Download ${image.name}`}
-                                >
-                                  <Download className="w-4 h-4 text-emerald-600 group-hover:text-emerald-700" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteImage(user.id, image.id)}
-                                  className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                                  title={`Delete ${image.name}`}
-                                >
-                                  <Trash2 className="w-4 h-4 text-red-500 group-hover:text-red-600" />
-                                </button>
+                                <AdminActionButton variant="view" onClick={() => setPreviewImage(image)} title={`View ${image.name}`} />
+                                <AdminActionButton variant="download" onClick={() => handleDownloadImage(image, user.name)} title={`Download ${image.name}`} />
+                                <AdminActionButton variant="delete" onClick={() => handleDeleteImage(user.id, image.id)} title={`Delete ${image.name}`} />
                               </div>
                             ))}
                           </div>

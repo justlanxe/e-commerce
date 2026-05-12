@@ -121,16 +121,6 @@ class Product(models.Model):
         default=False,
         help_text="If true, this product is personalized and limited to 1 per order"
     )
-    minimum_quantity = models.PositiveIntegerField(
-        default=1, 
-        validators=[MinValueValidator(1)],
-        help_text="Minimum quantity required when adding this product to cart"
-    )
-    maximum_quantity = models.PositiveIntegerField(
-        default=100,
-        validators=[MinValueValidator(1)],
-        help_text="Maximum quantity allowed when adding this product to cart"
-    )
     allow_preorder = models.BooleanField(
         default=False,
         help_text="Allow cart checkout when inventory is depleted"

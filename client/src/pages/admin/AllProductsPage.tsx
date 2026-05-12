@@ -54,9 +54,16 @@ interface ProductVariant {
 }
 
 const STATUS_OPTIONS = [
-  { value: "", label: "All statuses" },
+  { value: "", label: "All Status" },
   { value: "active", label: "Active" },
   { value: "inactive", label: "Inactive" },
+  { value: "out_of_stock", label: "Out Of Stock" },
+];
+
+const CUSTOMIZABLE_OPTIONS = [
+  { value: "", label: "All" },
+  { value: "yes", label: "Customizable" },
+  { value: "no", label: "Standard" },
 ];
 
 const SORT_OPTIONS = [
@@ -114,6 +121,7 @@ const AllProductsPage = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [activeFilter, setActiveFilter] = useState("");
+  const [customizableFilter, setCustomizableFilter] = useState("");
   const [sortBy, setSortBy] = useState("-created_at");
   const [categories, setCategories] = useState<
     Array<{ value: string; label: string }>
@@ -252,7 +260,7 @@ const AllProductsPage = () => {
   useEffect(() => {
     // Reset to page 1 when filters change
     setCurrentPage(1);
-  }, [searchQuery, categoryFilter, activeFilter, sortBy]);
+  }, [searchQuery, categoryFilter, activeFilter, customizableFilter, sortBy]);
 
   // Fetch categories from backend
   useEffect(() => {
@@ -278,11 +286,19 @@ const AllProductsPage = () => {
   }, []);
 
   const filteredProducts = useMemo(() => {
-    if (!activeFilter) return products;
-    return products.filter((product) =>
-      activeFilter === "active" ? product.is_active : !product.is_active,
-    );
-  }, [activeFilter, products]);
+    return products.filter((product) => {
+      // Status filter
+      if (activeFilter === "active" && !product.is_active) return false;
+      if (activeFilter === "inactive" && product.is_active) return false;
+      if (activeFilter === "out_of_stock" && product.in_stock) return false;
+
+      // Customizable filter
+      if (customizableFilter === "yes" && !product.is_personalized) return false;
+      if (customizableFilter === "no" && product.is_personalized) return false;
+
+      return true;
+    });
+  }, [activeFilter, customizableFilter, products]);
 
   const handleToggleExpand = async (productId: number) => {
     const nextId = expandedProductId === productId ? null : productId;
@@ -726,6 +742,14 @@ const AllProductsPage = () => {
               options: STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
               value: activeFilter,
               onChange: (v) => { setActiveFilter(v); setCurrentPage(1); },
+              resetValue: "",
+            },
+            {
+              key: "customizable",
+              label: "Customizable",
+              options: CUSTOMIZABLE_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
+              value: customizableFilter,
+              onChange: (v) => { setCustomizableFilter(v); setCurrentPage(1); },
               resetValue: "",
             },
             {

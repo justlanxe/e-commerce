@@ -257,8 +257,6 @@ export interface BackendProduct {
   available_attribute_values: Record<string, string[]>;
   rating: number;
   review_count: number;
-  minimum_quantity: number;
-  maximum_quantity: number;
   allow_preorder?: boolean;
   preorder_message?: string;
   is_active: boolean;
@@ -304,8 +302,6 @@ export interface CustomizableProductOption {
   imageRotation: number;
   imageScale: number;
   inStock?: boolean;
-  minimumQuantity?: number;
-  maximumQuantity?: number;
   totalStock?: number;
 }
 
@@ -356,11 +352,8 @@ export interface Product {
   inStock: boolean;
   variantAttributes?: Array<{ name: string; values: string[] }>;
   availableAttributeValues?: Record<string, string[]>;
-  tags?: string[];
   slug?: string;
   variants?: ProductVariant[];
-  minimumQuantity: number;
-  maximumQuantity?: number;
   allowPreorder?: boolean;
   preorderMessage?: string;
   isPersonalized: boolean;
@@ -420,8 +413,6 @@ export function transformProduct(
     slug: backendProduct.slug,
     variants:
       "variants" in backendProduct ? backendProduct.variants : undefined,
-    minimumQuantity: backendProduct.minimum_quantity,
-    maximumQuantity: backendProduct.maximum_quantity,
     allowPreorder: Boolean(backendProduct.allow_preorder),
     preorderMessage: backendProduct.preorder_message || undefined,
     isPersonalized: backendProduct.is_personalized,
@@ -483,9 +474,6 @@ function transformAdminProduct(
     sku: backendProduct.sku || `PROD-${backendProduct.id}`,
     createdAt: backendProduct.created_at || new Date().toISOString(),
     updatedAt: backendProduct.updated_at || new Date().toISOString(),
-    tags: backendProduct.tags || [],
-    minimumQuantity: backendProduct.minimum_quantity || 1,
-    maximumQuantity: backendProduct.maximum_quantity || 100,
     allowPreorder: Boolean(backendProduct.allow_preorder),
     preorderMessage:
       typeof backendProduct.preorder_message === "string"
@@ -623,6 +611,9 @@ function transformRecentActivity(activity: any): RecentActivity { // eslint-disa
     activity?.type === "order" ||
     activity?.type === "product" ||
     activity?.type === "user" ||
+    activity?.type === "warehouse" ||
+    activity?.type === "review" ||
+    activity?.type === "category" ||
     activity?.type === "system"
       ? activity.type
       : "system";
@@ -1020,13 +1011,10 @@ export interface DesignElementCreateInput {
   is_active?: boolean;
 }
 
-export type SystemFontCategory = "script" | "serif" | "sans" | "handwritten" | "display";
-
 export interface SystemFontResponse {
   id: number;
   name: string;
   font_data?: string;
-  category: SystemFontCategory;
   is_active: boolean;
   uploaded_by?: number | null;
   uploaded_by_username?: string;
@@ -1037,7 +1025,6 @@ export interface SystemFontResponse {
 export interface SystemFontCreateInput {
   name: string;
   font_data: string;
-  category: SystemFontCategory;
   is_active?: boolean;
 }
 
@@ -1448,8 +1435,6 @@ export const apiService = {
             return raw;
           })(),
           inStock: item.in_stock,
-          minimumQuantity: item.minimum_quantity,
-          maximumQuantity: item.maximum_quantity,
           totalStock:
             typeof (item as BackendProductDetail).total_stock === "number"
               ? (item as BackendProductDetail).total_stock
@@ -1832,7 +1817,7 @@ export const apiService = {
     // Products management
     getAllProducts: async (): Promise<AdminProduct[]> => {
       const response = await api.get("/products/", {
-        params: { page_size: 1000 }, // Get all products for admin
+        params: { page_size: 1000, include_inactive: 'true' }, // Get all products for admin
       });
       const data = response.data;
 
@@ -2896,7 +2881,6 @@ export const apiService = {
   // System fonts API (admin font management + editor loading)
   systemFonts: {
     list: async (params?: {
-      category?: SystemFontCategory;
       include_inactive?: 0 | 1;
       include_data?: 0 | 1;
     }): Promise<SystemFontResponse[]> => {

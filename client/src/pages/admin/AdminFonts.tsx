@@ -2,30 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus,
   RefreshCw,
-  ToggleLeft,
-  ToggleRight,
-  Trash2,
   Upload,
   Type,
   AlertCircle,
   Loader2,
 } from "lucide-react";
+import AdminActionButton from "../../components/admin/AdminActionButton";
 import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
 import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
 import AdminPagination from "../../components/admin/AdminPagination";
 import { apiService } from "../../services/api";
 import type {
-  SystemFontCategory,
   SystemFontResponse,
 } from "../../services/api";
-
-const CATEGORY_LABELS: Record<SystemFontCategory, string> = {
-  script: "Script / Cursive",
-  serif: "Serif / Classic",
-  sans: "Sans-Serif / Modern",
-  handwritten: "Handwritten",
-  display: "Display / Decorative",
-};
 
 const ACCEPTED_FONT_EXTENSIONS = [".ttf", ".otf", ".woff", ".woff2"];
 const ITEMS_PER_PAGE = 20;
@@ -52,14 +41,12 @@ export function AdminFonts() {
   const [fonts, setFonts] = useState<SystemFontResponse[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState<"all" | SystemFontCategory>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
   const [page, setPage] = useState(1);
 
   // Upload state
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [uploadFiles, setUploadFiles] = useState<File[]>([]);
-  const [uploadCategory, setUploadCategory] = useState<SystemFontCategory>("script");
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<string>("");
   const [uploadError, setUploadError] = useState<string>("");
@@ -67,7 +54,7 @@ export function AdminFonts() {
 
   // Bulk upload state
   const [bulkFiles, setBulkFiles] = useState<
-    Array<{ file: File; name: string; category: SystemFontCategory; status: "pending" | "uploading" | "done" | "error"; error?: string }>
+    Array<{ file: File; name: string; status: "pending" | "uploading" | "done" | "error"; error?: string }>
   >([]);
 
   const fetchFonts = useCallback(async () => {
@@ -94,17 +81,15 @@ export function AdminFonts() {
       const normalizedName = font.name.toLowerCase();
       const query = searchTerm.trim().toLowerCase();
       const matchesQuery = query.length === 0 || normalizedName.includes(query);
-      const matchesCategory =
-        categoryFilter === "all" || font.category === categoryFilter;
       const matchesStatus =
         statusFilter === "all" ||
         (statusFilter === "active" ? font.is_active : !font.is_active);
-      return matchesQuery && matchesCategory && matchesStatus;
+      return matchesQuery && matchesStatus;
     });
-  }, [categoryFilter, fonts, searchTerm, statusFilter]);
+  }, [fonts, searchTerm, statusFilter]);
 
   // Reset page when filters change
-  useEffect(() => { setPage(1); }, [searchTerm, categoryFilter, statusFilter]);
+  useEffect(() => { setPage(1); }, [searchTerm, statusFilter]);
 
   // Paginated slice
   const totalPages = Math.max(1, Math.ceil(filteredFonts.length / ITEMS_PER_PAGE));
@@ -115,17 +100,6 @@ export function AdminFonts() {
 
   // Filter row configs
   const filterRows: FilterRow[] = useMemo(() => [
-    {
-      key: "category",
-      label: "Category",
-      options: [
-        { value: "all", label: "All" },
-        ...Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label })),
-      ],
-      value: categoryFilter,
-      onChange: (v: string) => setCategoryFilter(v as "all" | SystemFontCategory),
-      resetValue: "all",
-    },
     {
       key: "status",
       label: "Status",
@@ -138,7 +112,7 @@ export function AdminFonts() {
       onChange: (v: string) => setStatusFilter(v as "all" | "active" | "inactive"),
       resetValue: "all",
     },
-  ], [categoryFilter, statusFilter]);
+  ], [statusFilter]);
 
   const handleToggleStatus = async (font: SystemFontResponse) => {
     try {
@@ -188,7 +162,6 @@ export function AdminFonts() {
       const entries = validFiles.map((file) => ({
         file,
         name: deriveFontNameFromFile(file.name),
-        category: uploadCategory,
         status: "pending" as const,
       }));
       setBulkFiles(entries);
@@ -216,7 +189,6 @@ export function AdminFonts() {
       await apiService.systemFonts.create({
         name: fontName,
         font_data: fontData,
-        category: uploadCategory,
         is_active: true,
       });
 
@@ -265,7 +237,6 @@ export function AdminFonts() {
         await apiService.systemFonts.create({
           name: entry.name,
           font_data: fontData,
-          category: entry.category,
           is_active: true,
         });
 
@@ -368,9 +339,6 @@ export function AdminFonts() {
                   Font
                 </th>
                 <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">
-                  Category
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">
                   Status
                 </th>
                 <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">
@@ -384,13 +352,13 @@ export function AdminFonts() {
             <tbody className="divide-y divide-border">
               {isLoading ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                  <td colSpan={4} className="px-4 py-8 text-center text-sm text-muted-foreground">
                     Loading fonts...
                   </td>
                 </tr>
               ) : filteredFonts.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                  <td colSpan={4} className="px-4 py-8 text-center text-sm text-muted-foreground">
                     {fonts.length === 0
                       ? "No fonts uploaded yet. Click \"Upload Fonts\" to get started."
                       : "No fonts match your filters."}
@@ -417,11 +385,6 @@ export function AdminFonts() {
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <span className="rounded-full bg-zinc-100 px-2 py-1 text-xs font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
-                        {CATEGORY_LABELS[font.category] || font.category}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
                       <span
                         className={[
                           "rounded-full px-2 py-1 text-xs font-semibold",
@@ -438,26 +401,16 @@ export function AdminFonts() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
-                        <button
-                          type="button"
+                        <AdminActionButton
+                          variant={font.is_active ? "deactivate" : "activate"}
                           onClick={() => void handleToggleStatus(font)}
-                          className="inline-flex items-center gap-1 rounded-md border border-input px-2 py-1 text-xs transition hover:bg-muted"
-                        >
-                          {font.is_active ? (
-                            <ToggleRight className="h-3.5 w-3.5 text-green-600" />
-                          ) : (
-                            <ToggleLeft className="h-3.5 w-3.5 text-amber-600" />
-                          )}
-                          {font.is_active ? "Deactivate" : "Activate"}
-                        </button>
-                        <button
-                          type="button"
+                          label={font.is_active ? "Deactivate" : "Activate"}
+                        />
+                        <AdminActionButton
+                          variant="delete"
                           onClick={() => void handleDeleteFont(font)}
-                          className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2 py-1 text-xs text-red-700 transition hover:bg-red-50 dark:border-red-900/40 dark:text-red-300 dark:hover:bg-red-900/20"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          Delete
-                        </button>
+                          label="Delete"
+                        />
                       </div>
                     </td>
                   </tr>
@@ -511,25 +464,6 @@ export function AdminFonts() {
                   />
                 </div>
 
-                {/* Category */}
-                <div className="mb-4">
-                  <label className="mb-1 block text-sm font-medium text-foreground">
-                    Category
-                  </label>
-                  <select
-                    value={uploadCategory}
-                    onChange={(event) =>
-                      setUploadCategory(event.target.value as SystemFontCategory)
-                    }
-                    className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none transition focus:border-primary focus:ring-1 focus:ring-primary"
-                  >
-                    {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
               </>
             )}
 
@@ -565,25 +499,6 @@ export function AdminFonts() {
                           <p className="mt-0.5 text-xs text-red-500">{entry.error}</p>
                         )}
                       </div>
-                      <select
-                        value={entry.category}
-                        disabled={entry.status === "done" || entry.status === "uploading"}
-                        onChange={(event) => {
-                          const newCat = event.target.value as SystemFontCategory;
-                          setBulkFiles((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, category: newCat } : item,
-                            ),
-                          );
-                        }}
-                        className="rounded border border-input bg-background px-1 py-1 text-xs outline-none disabled:opacity-50"
-                      >
-                        {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
-                          <option key={value} value={value}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
                       <div className="w-16 text-right">
                         {entry.status === "pending" && (
                           <span className="text-xs text-muted-foreground">Pending</span>

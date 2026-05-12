@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   ArrowLeft,
   GripVertical,
   Image as ImageIcon,
+  Italic,
   Loader2,
+  Minus,
   Plus,
   Save,
   Trash2,
@@ -21,21 +26,6 @@ import { useToast } from "../../context/ToastContext";
 
 const DEFAULT_CANVAS_W = 800;
 const DEFAULT_CANVAS_H = 800;
-
-const TEXT_ANCHOR_OPTIONS: Array<{ value: "start" | "middle" | "end"; label: string }> = [
-  { value: "start", label: "Left" },
-  { value: "middle", label: "Center" },
-  { value: "end", label: "Right" },
-];
-
-const FONT_WEIGHT_OPTIONS = [
-  { value: "300", label: "Light" },
-  { value: "400", label: "Regular" },
-  { value: "500", label: "Medium" },
-  { value: "600", label: "Semibold" },
-  { value: "700", label: "Bold" },
-  { value: "800", label: "Extra Bold" },
-];
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -214,7 +204,6 @@ export function ReadyMadeTemplateBuilder({
         const created = await apiService.systemFonts.create({
           name: fontName,
           font_data: fontData,
-          category: "display",
           is_active: true,
         });
 
@@ -576,68 +565,123 @@ export function ReadyMadeTemplateBuilder({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2">
-                    <label className="space-y-1 text-sm">
+                  {/* Size + Style — two labeled columns */}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
                       <span className="text-xs font-medium text-foreground">Size</span>
-                      <input
-                        type="number"
-                        min={8}
-                        max={200}
-                        value={selectedField.font_size}
-                        onChange={(e) => updateField(selectedField.id, { font_size: Math.max(8, Number(e.target.value) || 16) })}
-                        className="w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-                      />
-                    </label>
-                    <label className="space-y-1 text-sm">
-                      <span className="text-xs font-medium text-foreground">Weight</span>
-                      <select
-                        value={selectedField.font_weight}
-                        onChange={(e) => updateField(selectedField.id, { font_weight: e.target.value })}
-                        className="w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-                      >
-                        {FONT_WEIGHT_OPTIONS.map((o) => (
-                          <option key={o.value} value={o.value}>{o.label}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="space-y-1 text-sm">
+                      <div className="flex items-center rounded-lg border border-input bg-background">
+                        <button
+                          type="button"
+                          onClick={() => updateField(selectedField.id, { font_size: Math.max(8, selectedField.font_size - 1) })}
+                          className="flex h-8 w-7 shrink-0 items-center justify-center text-muted-foreground transition hover:text-foreground"
+                        >
+                          <Minus className="h-3 w-3" />
+                        </button>
+                        <input
+                          type="number"
+                          min={8}
+                          max={200}
+                          value={selectedField.font_size}
+                          onChange={(e) => updateField(selectedField.id, { font_size: Math.max(8, Number(e.target.value) || 16) })}
+                          className="h-8 w-full min-w-0 flex-1 border-x border-input bg-transparent text-center text-sm outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => updateField(selectedField.id, { font_size: Math.min(200, selectedField.font_size + 1) })}
+                          className="flex h-8 w-7 shrink-0 items-center justify-center text-muted-foreground transition hover:text-foreground"
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
                       <span className="text-xs font-medium text-foreground">Style</span>
-                      <select
-                        value={selectedField.font_style}
-                        onChange={(e) => updateField(selectedField.id, { font_style: e.target.value })}
-                        className="w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-                      >
-                        <option value="normal">Normal</option>
-                        <option value="italic">Italic</option>
-                      </select>
-                    </label>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => updateField(selectedField.id, { font_weight: selectedField.font_weight === "700" ? "400" : "700" })}
+                          className={[
+                            "flex h-8 w-8 items-center justify-center rounded-lg border text-sm transition",
+                            selectedField.font_weight === "700"
+                              ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
+                              : "border-input text-muted-foreground hover:bg-muted hover:text-foreground",
+                          ].join(" ")}
+                          title={selectedField.font_weight === "700" ? "Remove bold" : "Bold"}
+                        >
+                          <span className="text-xs font-bold">B</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateField(selectedField.id, { font_style: selectedField.font_style === "italic" ? "normal" : "italic" })}
+                          className={[
+                            "flex h-8 w-8 items-center justify-center rounded-lg border text-sm transition",
+                            selectedField.font_style === "italic"
+                              ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
+                              : "border-input text-muted-foreground hover:bg-muted hover:text-foreground",
+                          ].join(" ")}
+                          title={selectedField.font_style === "italic" ? "Remove italic" : "Italic"}
+                        >
+                          <Italic className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="space-y-1 text-sm">
-                      <span className="text-xs font-medium text-foreground">Text Align</span>
-                      <select
-                        value={selectedField.text_anchor}
-                        onChange={(e) => updateField(selectedField.id, { text_anchor: e.target.value as "start" | "middle" | "end" })}
-                        className="w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-                      >
-                        {TEXT_ANCHOR_OPTIONS.map((o) => (
-                          <option key={o.value} value={o.value}>{o.label}</option>
+                  {/* Align + Spacing — side by side */}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <span className="text-xs font-medium text-foreground">Align</span>
+                      <div className="flex rounded-lg border border-input bg-background p-0.5">
+                        {([
+                          { value: "end" as const, Icon: AlignLeft },
+                          { value: "middle" as const, Icon: AlignCenter },
+                          { value: "start" as const, Icon: AlignRight },
+                        ]).map((o) => (
+                          <button
+                            key={o.value}
+                            type="button"
+                            onClick={() => updateField(selectedField.id, { text_anchor: o.value })}
+                            className={[
+                              "flex-1 inline-flex items-center justify-center rounded-md py-1 transition",
+                              selectedField.text_anchor === o.value
+                                ? "bg-zinc-900 text-white shadow-sm dark:bg-white dark:text-zinc-900"
+                                : "text-muted-foreground hover:text-foreground",
+                            ].join(" ")}
+                          >
+                            <o.Icon className="h-3.5 w-3.5" />
+                          </button>
                         ))}
-                      </select>
-                    </label>
-                    <label className="space-y-1 text-sm">
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
                       <span className="text-xs font-medium text-foreground">Spacing</span>
-                      <input
-                        type="number"
-                        min={-10}
-                        max={50}
-                        step={0.5}
-                        value={selectedField.letter_spacing}
-                        onChange={(e) => updateField(selectedField.id, { letter_spacing: Number(e.target.value) || 0 })}
-                        className="w-full rounded-lg border border-input bg-background px-2 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-                      />
-                    </label>
+                      <div className="flex items-center rounded-lg border border-input bg-background">
+                        <button
+                          type="button"
+                          onClick={() => updateField(selectedField.id, { letter_spacing: Math.max(-10, (selectedField.letter_spacing ?? 0) - 0.5) })}
+                          className="flex h-8 w-7 shrink-0 items-center justify-center text-muted-foreground transition hover:text-foreground"
+                        >
+                          <Minus className="h-3 w-3" />
+                        </button>
+                        <input
+                          type="number"
+                          min={-10}
+                          max={50}
+                          step={0.5}
+                          value={selectedField.letter_spacing}
+                          onChange={(e) => updateField(selectedField.id, { letter_spacing: Number(e.target.value) || 0 })}
+                          className="h-8 w-full min-w-0 flex-1 border-x border-input bg-transparent text-center text-sm outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => updateField(selectedField.id, { letter_spacing: Math.min(50, (selectedField.letter_spacing ?? 0) + 0.5) })}
+                          className="flex h-8 w-7 shrink-0 items-center justify-center text-muted-foreground transition hover:text-foreground"
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">

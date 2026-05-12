@@ -56,10 +56,6 @@ def seed_default_customizable_products(apps, schema_editor):
                 "category": category,
                 "image_url": "",
                 "is_active": True,
-                "is_personalized": True,
-                "minimum_quantity": 1,
-                "maximum_quantity": 1,
-                "variant_attributes": [],
                 "is_customizable": True,
                 "customization_product_type": config["customization_product_type"],
                 "customization_display_name": config["customization_display_name"],
@@ -75,10 +71,6 @@ def seed_default_customizable_products(apps, schema_editor):
             product.base_price = Decimal(config["base_price"])
             product.category = category
             product.is_active = True
-            product.is_personalized = True
-            product.minimum_quantity = 1
-            product.maximum_quantity = 1
-            product.is_customizable = True
             product.customization_product_type = config["customization_product_type"]
             product.customization_display_name = config["customization_display_name"]
             product.save(
@@ -88,10 +80,6 @@ def seed_default_customizable_products(apps, schema_editor):
                     "base_price",
                     "category",
                     "is_active",
-                    "is_personalized",
-                    "minimum_quantity",
-                    "maximum_quantity",
-                    "is_customizable",
                     "customization_product_type",
                     "customization_display_name",
                     "updated_at",
