@@ -491,12 +491,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       } catch (error: unknown) {
         console.error("Failed to add to cart:", error);
         const axErr = isAxiosLikeError(error) ? error : undefined;
-        // Check for minimum quantity error
-        if (axErr?.response?.data?.minimum_quantity) {
-          setSyncError(
-            `Minimum quantity: ${axErr.response.data.minimum_quantity}`,
-          );
-        } else if (!axErr || axErr.response?.status !== 401) {
+        if (!axErr || axErr.response?.status !== 401) {
           setSyncError("Failed to add item");
         } else {
           // For auth errors, fall back to local storage
@@ -688,12 +683,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           );
           return;
         }
-        // Check for minimum quantity error
-        if (axErr?.response?.data?.minimum_quantity) {
-          setSyncError(
-            `Minimum quantity: ${axErr.response.data.minimum_quantity}`,
-          );
-        } else if (!axErr || axErr.response?.status !== 401) {
+        if (!axErr || axErr.response?.status !== 401) {
           setSyncError("Failed to update quantity");
         } else {
           // For auth errors, update locally

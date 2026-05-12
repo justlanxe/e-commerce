@@ -230,7 +230,7 @@ const Category: React.FC = () => {
         productId: productIdNum,
         name: product.name,
         price: product.price,
-        quantity: product.minimumQuantity || 1,
+        quantity: 1,
         image: product.image,
         isAvailable: product.inStock,
         availableStock: product.totalStock,

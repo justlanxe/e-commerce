@@ -231,25 +231,21 @@ const Product: React.FC = () => {
   const [showVariantValidationHint, setShowVariantValidationHint] =
     useState(false);
 
-  const getMinQuantity = (): number => {
-    return Math.max(product?.minimumQuantity ?? 1, 1);
-  };
+  const getMinQuantity = (): number => 1;
 
-  // Get max quantity based on product/business limit and stock
+  // Get max quantity based on stock
   const getMaxQuantity = (): number => {
     if (!product) return 1;
 
-    const modeLimit = Math.max(product.maximumQuantity ?? 100, 1);
-
     if (selectedVariant) {
-      return Math.max(1, Math.min(selectedVariant.stock_quantity, modeLimit));
+      return Math.max(1, selectedVariant.stock_quantity);
     }
 
     if (typeof product?.totalStock === "number" && product.totalStock > 0) {
-      return Math.max(1, Math.min(product.totalStock, modeLimit));
+      return Math.max(1, product.totalStock);
     }
 
-    return modeLimit;
+    return 100;
   };
 
   // Scroll to top when productSlug changes
@@ -285,17 +281,14 @@ const Product: React.FC = () => {
         const data = await apiService.getProductById(productSlug);
         setProduct(data);
 
-        const personalizedOnly =
-          Boolean(data.isPersonalized) &&
-          Math.max(data.maximumQuantity ?? 1, 1) <= 1;
+        const personalizedOnly = Boolean(data.isPersonalized);
         setSelectedDesignType(personalizedOnly ? "your-designs" : "default");
 
         // Start with no preselected variant options; user can choose if needed.
         setSelectedAttributes({});
         setShowVariantValidationHint(false);
 
-        // Initialize quantity from product minimum.
-        setQuantity(Math.max(data.minimumQuantity || 1, 1));
+        setQuantity(1);
 
         // Fetch related products (same category, exclude current product)
         try {
@@ -603,16 +596,14 @@ const Product: React.FC = () => {
 
 
   const canCustomizeDesign = Boolean(product?.isCustomizable || product?.isPersonalized);
-  const personalizedOnly =
-    Boolean(product?.isPersonalized) &&
-    Math.max(product?.maximumQuantity ?? 1, 1) <= 1;
+  const personalizedOnly = Boolean(product?.isPersonalized);
   const isYourDesignsMode = canCustomizeDesign && selectedDesignType === "your-designs";
   const hasAnySavedDesigns = savedDesigns.length > 0;
   const requiresCustomization = isYourDesignsMode && !hasAnySavedDesigns;
   const requiresSavedDesignSelection =
     isYourDesignsMode && hasAnySavedDesigns && !selectedSavedDesign;
 
-  const selectedBusinessLimit = Math.max(product?.maximumQuantity ?? 100, 1);
+  const selectedBusinessLimit = getMaxQuantity();
 
   const currentCartQuantity = hasValidVariantSelection
     ? cartItems
@@ -659,7 +650,6 @@ const Product: React.FC = () => {
     if (nextQty !== quantity) {
       setQuantity(nextQty);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product, quantity, maxAddableQuantityNow]);
 
   const stockStatusText = requiresCustomization
@@ -1133,7 +1123,7 @@ const Product: React.FC = () => {
                 <p className="text-xs text-muted-foreground">
                   {selectedDesignType === "your-designs"
                     ? "Select one of your saved designs below."
-                    : `Default mode adds this item directly to cart (up to ${Math.max(product.maximumQuantity ?? 100, 1)} per order).`}
+                    : `Default mode adds this item directly to cart.`}
                 </p>
 
                 {selectedDesignType === "default" && (
