@@ -75,7 +75,7 @@ const Login: React.FC = () => {
     if (user && !blockAutoRedirect && !navigationState?.requirePhoneCompletion) {
       // Redirect to admin dashboard if using admin login, otherwise go to category page
       const defaultPath =
-        authMethod === "admin" ? "/dashboard" : "/category/all";
+        authMethod === "admin" ? "/dashboard" : "/";
       const from =
         navigationState?.from?.pathname || defaultPath;
       navigate(from, { replace: true });
@@ -110,7 +110,7 @@ const Login: React.FC = () => {
         }
 
         if (phone && isValidPhilippineE164Phone(phone)) {
-          const defaultPath = user.isAdmin ? "/dashboard" : "/category/all";
+          const defaultPath = user.isAdmin ? "/dashboard" : "/";
           const from = navigationState?.from?.pathname || defaultPath;
           setBlockAutoRedirect(false);
           navigate(from, { replace: true });
@@ -325,7 +325,7 @@ const Login: React.FC = () => {
       setBlockAutoRedirect(false);
       addToast("Phone number saved.", "success");
 
-      const defaultPath = authMethod === "admin" ? "/dashboard" : "/category/all";
+      const defaultPath = authMethod === "admin" ? "/dashboard" : "/";
       const from =
         navigationState?.from?.pathname || defaultPath;
       navigate(from, { replace: true });

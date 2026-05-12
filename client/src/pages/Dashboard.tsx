@@ -31,6 +31,7 @@ interface SavedDesign {
   id: number;
   name: string;
   product_type: string;
+  product?: number | null;
   thumbnail_url: string;
   created_at: string;
   updated_at: string;
@@ -269,8 +270,10 @@ export default function Dashboard() {
     }
   };
 
-  const handleEditDesign = (designId: number) => {
-    navigate(`/design?design=${designId}`);
+  const handleEditDesign = (design: SavedDesign) => {
+    const params = new URLSearchParams({ design: String(design.id) });
+    if (design.product) params.set("productId", String(design.product));
+    navigate(`/design?${params.toString()}`);
   };
 
   const handleDeleteDesign = async () => {
@@ -501,7 +504,7 @@ export default function Dashboard() {
                         {/* Action Buttons Overlay */}
                         <div className="absolute inset-0 bg-black/0 group-hover:bg-black/50 transition-all duration-300 flex items-center justify-center gap-3 opacity-0 group-hover:opacity-100">
                           <button
-                            onClick={() => handleEditDesign(design.id)}
+                            onClick={() => handleEditDesign(design)}
                             className="size-10 rounded-full bg-white hover:bg-gray-100 transition-all flex items-center justify-center hover:scale-110"
                             title="Edit design"
                           >

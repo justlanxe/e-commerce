@@ -1357,6 +1357,16 @@ const Checkout: React.FC = () => {
                             ✦ Personalized
                           </span>
                         )}
+                        {(() => {
+                          const surcharge = item.isPersonalized && item.designPayload && typeof item.designPayload === "object" && "oversizeSurcharge" in item.designPayload
+                            ? (item.designPayload.oversizeSurcharge as { amount: number; label: string } | null)
+                            : null;
+                          return surcharge ? (
+                            <p className="text-[11px] text-orange-500 font-medium mt-0.5">
+                              +₱{surcharge.amount}.00 · {surcharge.label}
+                            </p>
+                          ) : null;
+                        })()}
                         {item.isPreorder && (
                           <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 text-[10px] font-medium">
                             Pre-order

@@ -166,7 +166,20 @@ const ensureUniqueCartItemIds = (items: CartItem[]): CartItem[] => {
 };
 
 // Transform backend cart item to frontend format
-const transformBackendCartItem = (item: CartItemResponse): CartItem => ({
+const transformBackendCartItem = (item: CartItemResponse): CartItem => {
+  const basePrice =
+    typeof item.unit_price === "string"
+      ? parseFloat(item.unit_price)
+      : item.unit_price;
+  const surchargeAmount =
+    item.design_payload &&
+    typeof item.design_payload === "object" &&
+    "oversizeSurcharge" in item.design_payload &&
+    item.design_payload.oversizeSurcharge &&
+    typeof (item.design_payload.oversizeSurcharge as Record<string, unknown>).amount === "number"
+      ? (item.design_payload.oversizeSurcharge as { amount: number }).amount
+      : 0;
+  return ({
   id: generateCartItemId(
     item.product_id,
     item.variant_id || undefined,
@@ -177,10 +190,7 @@ const transformBackendCartItem = (item: CartItemResponse): CartItem => ({
   productId: item.product_id,
   variantId: item.variant_id || undefined,
   name: item.product_name,
-  price:
-    typeof item.unit_price === "string"
-      ? parseFloat(item.unit_price)
-      : item.unit_price,
+  price: basePrice + surchargeAmount,
   quantity: item.quantity,
   image: item.product_image,
   variant: item.variant_info || undefined,
@@ -193,6 +203,7 @@ const transformBackendCartItem = (item: CartItemResponse): CartItem => ({
   designPreviewUrl: item.design_preview_url || undefined,
   designPayload: item.design_payload || undefined,
 });
+};
 
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
@@ -247,8 +258,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   // Fetch cart from backend
-  const fetchBackendCart = useCallback(async () => {
-    if (!currentUserId) return;
+  const fetchBackendCart = useCallback(async (): Promise<CartItem[]> => {
+    if (!currentUserId) return [];
 
     setIsLoading(true);
     setSyncError(null);
@@ -258,6 +269,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         response.items.map(transformBackendCartItem),
       );
       setCartItems(transformedItems);
+      return transformedItems;
     } catch (error: unknown) {
       console.error("[CartContext] Failed to fetch cart:", error);
       // Only show sync error for non-auth issues
@@ -268,9 +280,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         const localItems = loadLocalCart();
         setCartItems(localItems);
       }
+      return [];
     } finally {
       setIsLoading(false);
     }
+    return [];
   }, [currentUserId, loadLocalCart]);
 
   // Revalidate guest cart stock against live product/variant data
@@ -478,6 +492,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       setIsLoading(true);
       setSyncError(null);
       try {
+        const prevIds = new Set(cartItems.map((i) => i.id));
         await apiService.addToCart(
           normalizedItem.productId,
           normalizedItem.quantity,
@@ -487,7 +502,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           normalizedItem.designPreviewUrl,
           normalizedItem.designPayload,
         );
-        await fetchBackendCart(); // Refresh cart from backend
+        const freshItems = await fetchBackendCart();
+        // Select ONLY the newly added item(s) so checkout shows just this product
+        const newIds = freshItems
+          .filter((i) => !prevIds.has(i.id) && isItemCheckoutEligible(i))
+          .map((i) => i.id);
+        if (newIds.length > 0) {
+          setSelectedCartItemIds(new Set(newIds));
+        }
       } catch (error: unknown) {
         console.error("Failed to add to cart:", error);
         const axErr = isAxiosLikeError(error) ? error : undefined;
