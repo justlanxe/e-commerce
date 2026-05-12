@@ -79,8 +79,6 @@ interface EditorProductOption {
   imageRotation: number;
   imageScale: number;
   inStock?: boolean;
-  minimumQuantity?: number;
-  maximumQuantity?: number;
   totalStock?: number;
 }
 
@@ -488,14 +486,6 @@ const CANVAS_BOTTOM_TOOLS: Array<{ id: CanvasBottomTool; label: string }> = [
   { id: "elements", label: "Elements" },
   { id: "uploads", label: "Upload Image" },
   { id: "layers", label: "Layers" },
-];
-
-const CANVAS_NORMAL_FONT_STYLES: Array<{ label: string; stack: string }> = [
-  // Exact catalog fonts available on Google Fonts
-  { label: "Allura", stack: "'Allura', cursive" },
-  { label: "Gaegu", stack: "'Gaegu', cursive" },
-  { label: "Atma", stack: "'Atma', display" },
-  { label: "Spicy Rice", stack: "'Spicy Rice', display" },
 ];
 
 const SIDEBAR_WIDTH_CLASSES = [
@@ -1240,7 +1230,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
       }
     };
 
-    const handleMouseUp = (_e: PointerEvent) => {
+    const handleMouseUp = () => {
       if (latestTransformRef.current && onImageTransformChange) {
         onImageTransformChange(latestTransformRef.current);
       }
@@ -2516,16 +2506,15 @@ const Editor: React.FC = () => {
     );
   }, [activeTab.productType, editorProducts, selectedEditorProductId]);
 
-  const editorMinQuantity = Math.max(activeEditorProduct?.minimumQuantity ?? 1, 1);
-  const editorBusinessMaxQuantity = Math.max(activeEditorProduct?.maximumQuantity ?? 100, 1);
+  const editorMinQuantity = 1;
   const editorStockLimit =
     typeof activeEditorProduct?.totalStock === "number"
       ? Math.max(activeEditorProduct.totalStock, 0)
       : undefined;
   const editorMaxQuantity =
     typeof editorStockLimit === "number"
-      ? Math.min(editorBusinessMaxQuantity, editorStockLimit)
-      : editorBusinessMaxQuantity;
+      ? editorStockLimit
+      : 100;
 
   const editorCurrentCartQuantity = useMemo(() => {
     const productIdForLimit = activeEditorProduct?.productId;
@@ -2752,8 +2741,6 @@ const Editor: React.FC = () => {
       imageRotation: item.imageRotation,
       imageScale: item.imageScale,
       inStock: item.inStock,
-      minimumQuantity: item.minimumQuantity,
-      maximumQuantity: item.maximumQuantity,
       totalStock: item.totalStock,
     });
 
@@ -3129,7 +3116,7 @@ const Editor: React.FC = () => {
     const sourceFonts =
       canvasTextFontFilter === "downloaded"
         ? uploadedFontCards
-        : [...uploadedFontCards, ...systemFontCards, ...CANVAS_NORMAL_FONT_STYLES];
+        : [...uploadedFontCards, ...systemFontCards];
 
     const seen = new Set<string>();
     const unique = sourceFonts.filter((font) => {
@@ -6132,6 +6119,8 @@ const Editor: React.FC = () => {
     savedDesignSignature,
     currentDesignSignature,
     addToast,
+    productId,
+    selectedEditorProductId,
   ]);
 
   // @ts-expect-error reserved for future admin Save Template action
@@ -6426,16 +6415,15 @@ const Editor: React.FC = () => {
         (firstLayerWithImage?.designImage as string | undefined) ||
         product.image;
 
-      const productMinQuantity = Math.max(product.minimumQuantity ?? 1, 1);
-      const productMaxBusinessQuantity = Math.max(product.maximumQuantity ?? 100, 1);
+      const productMinQuantity = 1;
       const productStockLimit =
         typeof product.totalStock === "number"
           ? Math.max(product.totalStock, 0)
           : undefined;
       const productMaxQuantity =
         typeof productStockLimit === "number"
-          ? Math.min(productStockLimit, productMaxBusinessQuantity)
-          : productMaxBusinessQuantity;
+          ? productStockLimit
+          : 100;
 
       const currentCartQuantityForProduct = cartItems
         .filter(

@@ -794,7 +794,7 @@ const Home: React.FC = () => {
         productId: parseInt(product.id),
         name: product.name,
         price: product.price,
-        quantity: product.minimumQuantity || 1,
+        quantity: 1,
         image: product.image,
         isAvailable: product.inStock,
         availableStock: product.totalStock,
@@ -1676,8 +1676,8 @@ const Home: React.FC = () => {
       </section>
 
       {/* Featured Products */}
-      <section id="featured-products" className="scroll-reveal-section max-w-7xl mx-auto px-4 md:px-10 py-16 md:py-24">
-        <div className="flex items-end justify-between mb-14">
+      <section id="featured-products" className="scroll-reveal-section w-full max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12">
+        <div className="flex items-end justify-between mb-6">
           <div>
             <span className="inline-block text-xs font-bold tracking-[0.2em] uppercase text-primary mb-3">
               Featured
@@ -1711,8 +1711,8 @@ const Home: React.FC = () => {
           </Link>
         </div>
         {loading ? (
-          <div className="mx-auto w-full max-w-[1220px] space-y-5 md:space-y-6">
-            <div className="rounded-none border border-border bg-card/80 p-6 md:p-10 animate-pulse">
+          <div className="mx-auto w-full max-w-[1220px] space-y-3 md:space-y-4">
+            <div className="rounded-none border border-border bg-card/80 p-4 md:p-6 animate-pulse">
               <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-10">
                 <div className="h-[320px] md:h-[420px] rounded-[1.75rem] bg-muted/40"></div>
                 <div className="space-y-4">
@@ -1727,8 +1727,8 @@ const Home: React.FC = () => {
                 </div>
               </div>
             </div>
-            <div className="rounded-none border border-border bg-card/80 p-4 sm:p-5 md:p-6 animate-pulse">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div className="rounded-none border border-border bg-card/80 p-3 sm:p-4 animate-pulse">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[1, 2, 3, 4].map((item) => (
                   <div key={item} className="h-24 bg-muted/40 rounded-xl"></div>
                 ))}
@@ -1736,29 +1736,29 @@ const Home: React.FC = () => {
             </div>
           </div>
         ) : featuredTrendingProduct ? (
-          <div className="mx-auto w-full max-w-[1220px] space-y-5 md:space-y-6">
-            <div className="relative overflow-hidden rounded-none border border-border bg-card/80 p-6 md:p-10 backdrop-blur-sm">
+          <div className="mx-auto w-full max-w-[1220px] space-y-3 md:space-y-4">
+            <div className="relative overflow-hidden rounded-none border border-border bg-card/80 p-4 md:p-6 backdrop-blur-sm">
               {isFeaturedMostSold && (
                 <div className="absolute right-0 top-0 bg-red-600 px-6 py-2.5 text-sm font-bold uppercase tracking-[0.08em] text-white">
                   Most Sold Item
                 </div>
               )}
-              <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-10 xl:gap-14 items-center">
+              <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-6 xl:gap-8 items-center min-w-0">
               <Link
                 to={`/product/${featuredTrendingProduct.slug}`}
-                className="group relative flex items-end justify-center h-[320px] md:h-[440px]"
+                className="group relative flex items-end justify-center h-[200px] md:h-[280px] min-w-0"
                 style={{
                   animation: isTrendingEntering
                     ? `fadeIn ${TRENDING_SWAP_IN_MS}ms ease-out`
                     : "fadeIn 0.45s ease-out",
                 }}
               >
-                <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-[52%] h-10 bg-black/20 blur-[18px] rounded-full"></div>
+                <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-[40%] h-4 bg-black/15 blur-[10px] rounded-full"></div>
                 {featuredTrendingProduct.image ? (
                   <img
                     src={featuredTrendingProduct.image}
                     alt={featuredTrendingProduct.name}
-                    className={`h-[300px] md:h-[420px] w-full max-w-[640px] object-contain drop-shadow-[0_8px_12px_rgba(0,0,0,0.14)] transition-[opacity,transform,filter] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03] ${
+                    className={`h-[180px] md:h-[260px] w-full max-w-[640px] object-contain drop-shadow-[0_8px_12px_rgba(0,0,0,0.14)] transition-[opacity,transform,filter] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03] ${
                       isTrendingSwapping
                         ? `${trendingSwapDirection === "left" ? "-translate-x-5" : "translate-x-5"} opacity-0 blur-[1px]`
                         : "translate-x-0 opacity-100 blur-0"
@@ -1766,7 +1766,7 @@ const Home: React.FC = () => {
                     style={{ transitionDuration: `${TRENDING_SWAP_OUT_MS}ms` }}
                   />
                 ) : (
-                  <div className="h-[300px] md:h-[420px] w-full max-w-[640px] flex items-center justify-center">
+                  <div className="h-[180px] md:h-[260px] w-full max-w-[640px] flex items-center justify-center">
                     <span className="text-7xl font-black text-primary/30">
                       {featuredTrendingProduct.name.charAt(0)}
                     </span>
@@ -1776,7 +1776,7 @@ const Home: React.FC = () => {
 
               <div
                 key={featuredTrendingProduct.id}
-                className={`space-y-5 transition-[opacity,transform] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                className={`min-w-0 space-y-3 transition-[opacity,transform] ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   isTrendingSwapping
                     ? `${trendingSwapDirection === "left" ? "translate-x-5" : "-translate-x-5"} opacity-0`
                     : "translate-x-0 opacity-100"
@@ -1788,11 +1788,11 @@ const Home: React.FC = () => {
                   transitionDuration: `${TRENDING_SWAP_OUT_MS}ms`,
                 }}
               >
-                <h3 className="text-3xl md:text-[2.35rem] leading-tight font-bold text-foreground">
+                <h3 className="text-2xl md:text-3xl leading-tight font-bold text-foreground">
                   {featuredTrendingProduct.name}
                 </h3>
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <p className="text-2xl md:text-[1.8rem] font-bold text-foreground">
+                  <p className="text-xl md:text-2xl font-bold text-foreground">
                     ₱{Number(featuredTrendingProduct.price || 0).toLocaleString(undefined, {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
@@ -1803,7 +1803,7 @@ const Home: React.FC = () => {
                   </p>
                 </div>
 
-                <p className="text-muted-foreground leading-relaxed text-base md:text-lg max-w-xl line-clamp-4 md:line-clamp-5">
+                <p className="text-muted-foreground leading-relaxed text-sm md:text-base max-w-xl line-clamp-2 md:line-clamp-3">
                   {featuredTrendingProduct.description || "No description available for this product yet."}
                 </p>
 
@@ -1819,7 +1819,7 @@ const Home: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="flex flex-wrap gap-3 pt-5">
+                <div className="flex flex-wrap gap-3 pt-2">
                   <button
                     onClick={() => void handleCheckoutNow(featuredTrendingProduct)}
                     disabled={isTrendingSwapping || addingProductIds.has(featuredTrendingProduct.id)}
@@ -1876,8 +1876,8 @@ const Home: React.FC = () => {
             </div>
             </div>
 
-            <div className="rounded-none border border-border bg-card/80 p-4 sm:p-5 md:p-6 backdrop-blur-sm">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div className="rounded-none border border-border bg-card/80 p-3 sm:p-4 backdrop-blur-sm">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {trendingThumbnails.map((product, idx) => {
                   const isBusy = isTrendingSwapping || addingProductIds.has(product.id);
                   const isSwapTarget =
@@ -1889,7 +1889,7 @@ const Home: React.FC = () => {
                       type="button"
                       disabled={isBusy}
                       onClick={() => swapTrendingProducts(product.id)}
-                      className={`group relative h-28 sm:h-36 md:h-40 pb-3 flex items-end justify-center transition-[transform,opacity,filter] ease-[cubic-bezier(0.22,1,0.36,1)] disabled:opacity-70 disabled:cursor-not-allowed ${
+                      className={`group relative h-20 sm:h-24 pb-2 flex items-end justify-center transition-[transform,opacity,filter] ease-[cubic-bezier(0.22,1,0.36,1)] disabled:opacity-70 disabled:cursor-not-allowed ${
                         isSwapTarget
                           ? `${trendingSwapDirection === "left" ? "translate-x-5" : "-translate-x-5"} opacity-0 blur-[1px]`
                           : "translate-x-0 opacity-100 blur-0"
@@ -1900,7 +1900,7 @@ const Home: React.FC = () => {
                         <img
                           src={product.image}
                           alt={product.name}
-                          className="relative z-20 h-full max-h-[150px] w-auto max-w-full object-contain drop-shadow-[0_8px_10px_rgba(0,0,0,0.14)] transition-transform duration-300 group-hover:scale-105"
+                          className="relative z-20 h-full max-h-[90px] w-auto max-w-full object-contain drop-shadow-[0_8px_10px_rgba(0,0,0,0.14)] transition-transform duration-300 group-hover:scale-105"
                         />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center relative z-20">
@@ -1909,7 +1909,7 @@ const Home: React.FC = () => {
                           </span>
                         </div>
                       )}
-                      <div className="absolute left-1/2 -translate-x-1/2 bottom-0 w-20 sm:w-24 md:w-28 h-5 rounded-full bg-black/25 blur-[10px] opacity-90"></div>
+                      <div className="absolute left-1/2 -translate-x-1/2 bottom-0 w-12 sm:w-14 h-3 rounded-full bg-black/20 blur-[6px] opacity-80"></div>
                     </button>
                   );
                 })}
