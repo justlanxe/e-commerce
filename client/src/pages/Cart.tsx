@@ -499,6 +499,19 @@ const Cart: React.FC = () => {
                                       ₱{itemPrice.toFixed(2)} each
                                     </p>
                                   )}
+                                  {(() => {
+                                    const s = item.isPersonalized && item.designPayload && typeof item.designPayload === "object" && "oversizeSurcharge" in item.designPayload
+                                      ? (item.designPayload.oversizeSurcharge as { amount: number; label: string } | null)
+                                      : null;
+                                    if (!s) return null;
+                                    const basePrice = itemPrice - s.amount;
+                                    return (
+                                      <div className="mt-1 text-right text-[11px] text-muted-foreground space-y-0.5">
+                                        <p>₱{basePrice.toFixed(2)} base</p>
+                                        <p className="text-orange-500 font-medium">+₱{s.amount}.00 · {s.label}</p>
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
                               </div>
                             </div>

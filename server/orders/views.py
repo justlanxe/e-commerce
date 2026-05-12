@@ -173,7 +173,7 @@ class CartViewSet(viewsets.GenericViewSet):
             )
 
         requires_variant_selection = bool(product.variant_attributes)
-        if requires_variant_selection and variant is None:
+        if requires_variant_selection and variant is None and not (is_personalized or has_custom_design):
             return Response(
                 {
                     'error': f'Select required options for {product.name} before adding to cart.',

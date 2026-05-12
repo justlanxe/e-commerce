@@ -546,6 +546,7 @@ const ELEMENT_PRESETS: ElementPreset[] = [
 ];
 
 const ELEMENT_PRESET_DRAG_MIME = "application/x-kst-element-preset";
+const UPLOAD_IMAGE_DRAG_MIME = "application/x-kst-upload-image";
 
 const buildIconifySvgUrl = (iconifyIcon: string, colorHex: string): string => {
   const normalized = iconifyIcon.replace(":", "/");
@@ -886,6 +887,8 @@ interface ProductPreviewProps {
   zoomTranslate?: { x: number; y: number };
   hideZoneBorders?: boolean;
   onImageTransformChange?: (t: ImageTransform) => void;
+  onResizeLive?: (w: number, h: number) => void;
+  onResizeEnd?: () => void;
   onLayerSelect?: (index: number) => void;
   onLayerDoubleClick?: (index: number) => void;
   onLayerContextMenu?: (
@@ -895,6 +898,10 @@ interface ProductPreviewProps {
   ) => void;
   onElementPresetDrop?: (
     presetId: string,
+    position: DesignPosition | null,
+  ) => void;
+  onUploadedImageDrop?: (
+    imageId: string,
     position: DesignPosition | null,
   ) => void;
   placementsOverride?: PositionConfig[];
@@ -950,10 +957,13 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
   zoomTranslate = { x: 0, y: 0 },
   hideZoneBorders = false,
   onImageTransformChange,
+  onResizeLive,
+  onResizeEnd,
   onLayerSelect,
   onLayerDoubleClick,
   onLayerContextMenu,
   onElementPresetDrop,
+  onUploadedImageDrop,
   placementsOverride,
   imageRotationDeg = 0,
   imageScale = 1,
@@ -1093,13 +1103,13 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
   );
 
   const previewCanAcceptElementDrop =
-    !presentationMode && Boolean(onElementPresetDrop);
+    !presentationMode && (Boolean(onElementPresetDrop) || Boolean(onUploadedImageDrop));
 
   const handleElementDragOver = useCallback(
     (event: React.DragEvent<HTMLDivElement>) => {
       if (!previewCanAcceptElementDrop) return;
       const types = Array.from(event.dataTransfer.types);
-      if (!types.includes(ELEMENT_PRESET_DRAG_MIME)) return;
+      if (!types.includes(ELEMENT_PRESET_DRAG_MIME) && !types.includes(UPLOAD_IMAGE_DRAG_MIME)) return;
 
       event.preventDefault();
       event.dataTransfer.dropEffect = "copy";
@@ -1124,7 +1134,9 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
       if (!previewCanAcceptElementDrop) return;
 
       const types = Array.from(event.dataTransfer.types);
-      if (!types.includes(ELEMENT_PRESET_DRAG_MIME)) {
+      const hasElement = types.includes(ELEMENT_PRESET_DRAG_MIME);
+      const hasUpload = types.includes(UPLOAD_IMAGE_DRAG_MIME);
+      if (!hasElement && !hasUpload) {
         setIsElementDragOver(false);
         return;
       }
@@ -1132,20 +1144,25 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
       event.preventDefault();
       event.stopPropagation();
 
-      const presetId = event.dataTransfer.getData(ELEMENT_PRESET_DRAG_MIME);
-      if (!presetId) {
-        setIsElementDragOver(false);
-        return;
+      const nearestPosition = getClosestPositionForDrop(event.clientX, event.clientY);
+
+      if (hasElement) {
+        const presetId = event.dataTransfer.getData(ELEMENT_PRESET_DRAG_MIME);
+        if (presetId) {
+          onElementPresetDrop?.(presetId, nearestPosition);
+          if (nearestPosition) onPlacementZoneSelect?.(nearestPosition);
+        }
+      } else {
+        const imageId = event.dataTransfer.getData(UPLOAD_IMAGE_DRAG_MIME);
+        if (imageId) {
+          onUploadedImageDrop?.(imageId, nearestPosition);
+          if (nearestPosition) onPlacementZoneSelect?.(nearestPosition);
+        }
       }
 
-      const nearestPosition = getClosestPositionForDrop(event.clientX, event.clientY);
-      onElementPresetDrop?.(presetId, nearestPosition);
-      if (nearestPosition) {
-        onPlacementZoneSelect?.(nearestPosition);
-      }
       setIsElementDragOver(false);
     },
-    [getClosestPositionForDrop, onElementPresetDrop, onPlacementZoneSelect, previewCanAcceptElementDrop],
+    [getClosestPositionForDrop, onElementPresetDrop, onUploadedImageDrop, onPlacementZoneSelect, previewCanAcceptElementDrop],
   );
 
   // Reset drag-over state when preview can no longer accept drops â€” derived state.
@@ -1218,12 +1235,16 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
 
       latestTransformRef.current = next;
       setLiveTransform(next);
+      if (type.startsWith("resize")) {
+        onResizeLive?.(Math.round(next.width), Math.round(next.height));
+      }
     };
 
     const handleMouseUp = (_e: PointerEvent) => {
       if (latestTransformRef.current && onImageTransformChange) {
         onImageTransformChange(latestTransformRef.current);
       }
+      onResizeEnd?.();
       setDragState(null);
       setLiveTransform(null);
       latestTransformRef.current = null;
@@ -2287,6 +2308,11 @@ const Editor: React.FC = () => {
   const [previewMode, setPreviewMode] = useState<"flat" | "3d">("flat");
   const [canvasPlacementSelection, setCanvasPlacementSelection] = useState<DesignPosition | null>(null);
   const [isCanvasPreviewOpen, setIsCanvasPreviewOpen] = useState(false);
+  const [resizeDims, setResizeDims] = useState<{ w: number; h: number } | null>(null);
+  const overSizeRevertRef = useRef<ImageTransform | null>(null);
+  const lastValidTransformRef = useRef<ImageTransform | null>(null);
+  const oversizeWarnedRef = useRef(false);
+  const [oversizeSurcharge, setOversizeSurcharge] = useState<{ amount: number; label: string } | null>(null);
   const [initialScale, setInitialScale] = useState(1);
   const [zoomScale, setZoomScale] = useState(1);
   const [zoomTranslate, setZoomTranslate] = useState({ x: 0, y: 0 });
@@ -2335,7 +2361,7 @@ const Editor: React.FC = () => {
   const [uploadedFonts, setUploadedFonts] = useState<UploadedFontItem[]>([]);
   const [hasHydratedAccountFonts, setHasHydratedAccountFonts] = useState(false);
   const [systemFonts, setSystemFonts] = useState<SystemFontResponse[]>([]);
-  const [uploadedImages, setUploadedImages] = useState<{ id: string; name: string; source: string }[]>([]);
+  const [uploadedImages, setUploadedImages] = useState<{ id: string; name: string; source: string; width?: number; height?: number }[]>([]);
   const [fontSizeInput, setFontSizeInput] = useState("16");
   const [isLoadingDesign, setIsLoadingDesign] = useState(false);
   const [selectedElementCategory] =
@@ -4003,6 +4029,86 @@ const Editor: React.FC = () => {
     [applyElementPreset],
   );
 
+  const applyUploadedImage = useCallback(
+    (imageUrl: string, dropPosition?: DesignPosition) => {
+      setTabs((prev) =>
+        prev.map((tab, i) => {
+          if (i !== activeTabIndex) return tab;
+          const newLayers = [...tab.layers];
+          let layerIdx = tab.activeLayerIndex;
+          const currentLayer = newLayers[layerIdx];
+
+          if (!currentLayer) {
+            const fallbackPosition = dropPosition ?? (getProductPositions()[0]?.id as DesignPosition | undefined) ?? "center";
+            newLayers.push(createNewLayer(fallbackPosition));
+            layerIdx = newLayers.length - 1;
+          } else {
+            const shouldCreateLayer =
+              currentLayer.isLocked === true ||
+              currentLayer.hasOwnDesign ||
+              Boolean(currentLayer.designImagePreview) ||
+              currentLayer.text.trim().length > 0;
+
+            if (shouldCreateLayer) {
+              const targetPosition = dropPosition ?? currentLayer.designPosition;
+              newLayers.push(createNewLayer(targetPosition));
+              layerIdx = newLayers.length - 1;
+            }
+          }
+
+          const targetLayer = newLayers[layerIdx];
+          if (!targetLayer || targetLayer.isLocked) return tab;
+
+          newLayers[layerIdx] = {
+            ...targetLayer,
+            hasOwnDesign: true,
+            designImageSource: "upload" as const,
+            elementPresetId: null,
+            designImageFile: null,
+            designImagePreview: imageUrl,
+            designImageTransform: getDefaultTransform(targetLayer.designPosition),
+          };
+
+          return {
+            ...tab,
+            layers: newLayers,
+            activeLayerIndex: layerIdx,
+          };
+        }),
+      );
+      setShowCanvasDesignOverlay(true);
+    },
+    [activeTabIndex],
+  );
+
+  const handleUploadedImageDragStart = useCallback(
+    (event: React.DragEvent<HTMLButtonElement>, imageId: string) => {
+      if (activeLayerLocked) {
+        event.preventDefault();
+        return;
+      }
+      event.dataTransfer.effectAllowed = "copy";
+      event.dataTransfer.setData(UPLOAD_IMAGE_DRAG_MIME, imageId);
+      event.dataTransfer.setData("text/plain", "Uploaded Image");
+      setShowCanvasDesignOverlay(true);
+    },
+    [activeLayerLocked],
+  );
+
+  const handleUploadedImageDrop = useCallback(
+    (imageId: string, dropPosition: DesignPosition | null) => {
+      const image = uploadedImages.find((img) => img.id === imageId);
+      if (!image) return;
+
+      if (dropPosition) {
+        setCanvasPlacementSelection(dropPosition);
+      }
+
+      applyUploadedImage(image.source, dropPosition ?? undefined);
+    },
+    [uploadedImages, applyUploadedImage],
+  );
+
   const updateLayerText = useCallback(
     (layerIndex: number, text: string) => {
       setTabs((prev) =>
@@ -5142,19 +5248,26 @@ const Editor: React.FC = () => {
     (file: File | null) => {
       if (!file) return;
       const url = URL.createObjectURL(file);
-      
-      // Save image to localStorage as base64
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const base64 = reader.result as string;
-        const newImage = {
-          id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-          name: file.name,
-          source: base64,
+
+      // Load image dimensions
+      const img = new Image();
+      img.onload = () => {
+        // Save image to localStorage as base64
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const base64 = reader.result as string;
+          const newImage = {
+            id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+            name: file.name,
+            source: base64,
+            width: img.naturalWidth,
+            height: img.naturalHeight,
+          };
+          setUploadedImages((prev) => [...prev, newImage]);
         };
-        setUploadedImages((prev) => [...prev, newImage]);
+        reader.readAsDataURL(file);
       };
-      reader.readAsDataURL(file);
+      img.src = url;
       
       setTabs((prev) =>
         prev.map((tab, i) => {
@@ -5374,12 +5487,128 @@ const Editor: React.FC = () => {
     setDragOverLayerId(null);
   }, [activeTabIndex]);
 
+  const MAX_SIZE_CM = 4;
+  const latestIncomingTransformRef = useRef<ImageTransform | null>(null);
+
   const handleImageTransformChange = useCallback(
     (transform: ImageTransform) => {
+      latestIncomingTransformRef.current = transform;
       updateActiveLayer({ designImageTransform: transform });
+      const cmW = transform.width * 2.54 / 96;
+      if (cmW < 4.05) { // mirrors the >= 4.05 show threshold (displayed as 4.0)
+        lastValidTransformRef.current = transform;
+        oversizeWarnedRef.current = false;
+        setOversizeSurcharge(null);
+      }
     },
     [updateActiveLayer],
   );
+
+  const getSurchargeForCm = (cmW: number): { amount: number; label: string } => {
+    const extra = cmW - MAX_SIZE_CM; // cm beyond the free 4 cm
+    if (extra <= 1) return { amount: 50, label: "+1 cm over limit" };
+    if (extra <= 2) return { amount: 70, label: "+2 cm over limit" };
+    return { amount: 100, label: "+3 cm or more over limit" };
+  };
+
+  const showOversizeModal = useCallback((cmW: number) => {
+    if (document.getElementById("kst-oversize-modal")) return; // already visible
+
+    const overlay = document.createElement("div");
+    overlay.id = "kst-oversize-modal";
+    overlay.style.cssText = "position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:999999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.45);padding:16px;";
+    overlay.innerHTML = `
+      <div style="background:#fff;border-radius:16px;padding:28px;width:100%;max-width:460px;box-shadow:0 25px 60px rgba(0,0,0,0.3);">
+        <div style="margin-bottom:16px;">
+            <h3 style="margin:0;font-size:17px;font-weight:700;color:#111;">Additional cost applies</h3>
+            <p style="margin:4px 0 0;font-size:13px;color:#6b7280;">Your element exceeds the <b>4 cm</b> free size limit. An extra engraving charge will be added based on the size range below.</p>
+        </div>
+        <p style="font-size:12px;color:#9ca3af;margin:0 0 10px 0;">Charges are based on how many cm your element goes <b>over the free 4 cm limit</b>.</p>
+        <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:20px;">
+          <thead>
+            <tr style="background:#f9fafb;">
+              <th style="text-align:left;padding:8px 12px;font-weight:600;color:#374151;border:1px solid #e5e7eb;">Extra cm over 4 cm</th>
+              <th style="text-align:right;padding:8px 12px;font-weight:600;color:#374151;border:1px solid #e5e7eb;">Additional Cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">+1 cm &nbsp;<span style="color:#9ca3af;font-size:12px;">(4–5 cm total)</span></td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ ₱50.00</td>
+            </tr>
+            <tr style="background:#f9fafb;">
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">+2 cm &nbsp;<span style="color:#9ca3af;font-size:12px;">(5–6 cm total)</span></td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ ₱70.00</td>
+            </tr>
+            <tr>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">+3 cm or more &nbsp;<span style="color:#9ca3af;font-size:12px;">(6 cm+ total)</span></td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#dc2626;">+ ₱100.00</td>
+            </tr>
+          </tbody>
+        </table>
+        <div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;">
+          <button id="kst-oversize-revert" style="border:1px solid #d1d5db;border-radius:10px;padding:9px 22px;font-size:13px;font-weight:500;color:#374151;background:#fff;cursor:pointer;">Don't use it</button>
+          <button id="kst-oversize-continue" style="border-radius:10px;padding:9px 22px;font-size:13px;font-weight:600;color:#fff;background:#ef4444;border:none;cursor:pointer;">Yes, continue</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+
+    // Stop the active resize drag so the element can't be resized while modal is open
+    document.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true }));
+
+    const closeModal = () => overlay.remove();
+
+    overlay.querySelector("#kst-oversize-continue")?.addEventListener("click", () => {
+      oversizeWarnedRef.current = true;
+      setOversizeSurcharge(getSurchargeForCm(cmW));
+      closeModal();
+    });
+
+    overlay.querySelector("#kst-oversize-revert")?.addEventListener("click", () => {
+      const current = latestIncomingTransformRef.current;
+      if (current) {
+        const maxSvg = MAX_SIZE_CM * 96 / 2.54;
+        const scale = current.width > 0 ? maxSvg / current.width : 1;
+        const capped = { ...current, width: maxSvg, height: current.height * scale };
+        updateActiveLayer({ designImageTransform: capped });
+        latestIncomingTransformRef.current = capped;
+        lastValidTransformRef.current = capped;
+      }
+      setOversizeSurcharge(null);
+      closeModal();
+    });
+  }, [updateActiveLayer]);
+
+  // Watch resizeDims — show modal when crossing 4.1; update surcharge live when already accepted
+  useEffect(() => {
+    if (!resizeDims) return;
+    const cmW = resizeDims.w * 2.54 / 96;
+    if (cmW >= 4.05) {
+      if (!oversizeWarnedRef.current) {
+        overSizeRevertRef.current = lastValidTransformRef.current;
+        showOversizeModal(cmW);
+      } else {
+        setOversizeSurcharge(getSurchargeForCm(cmW));
+      }
+    } else {
+      oversizeWarnedRef.current = false;
+      setOversizeSurcharge(null);
+    }
+  }, [resizeDims, showOversizeModal]);
+
+  // Clean up modal on component unmount
+  useEffect(() => {
+    return () => { document.getElementById("kst-oversize-modal")?.remove(); };
+  }, []);
+
+  const handleResizeLive = useCallback((w: number, h: number) => {
+    setResizeDims({ w, h });
+  }, []);
+
+  const handleResizeEnd = useCallback(() => {
+    setResizeDims(null);
+  }, []);
 
   // Design saving state
   const [showSaveDialog, setShowSaveDialog] = useState(false);
@@ -5669,6 +5898,12 @@ const Editor: React.FC = () => {
               activeTabIndex: 0,
             }),
           );
+        }
+
+        // Restore the saved product so the correct product image shows in the canvas
+        const savedProductId = savedDesign.product ? Number(savedDesign.product) : null;
+        if (savedProductId && Number.isFinite(savedProductId) && !initialProductId) {
+          setSelectedEditorProductId(savedProductId);
         }
       } catch (error) {
         console.error("Failed to load saved design:", error);
@@ -6248,7 +6483,7 @@ const Editor: React.FC = () => {
         id: `custom-${Date.now()}`,
         productId: resolvedProductId,
         name: `${product.name} (Custom Design)`,
-        price: product.price,
+        price: product.price + (oversizeSurcharge?.amount ?? 0),
         quantity: quantityToSubmit,
         image: cartDesignPreviewUrl,
         isPersonalized: true,
@@ -6260,11 +6495,12 @@ const Editor: React.FC = () => {
           productSlug: searchParams.get("productSlug") || product.slug || "",
           productCategory: selectedProductCategory,
           designs: allDesigns,
+          ...(oversizeSurcharge ? { oversizeSurcharge } : {}),
         },
       });
 
       addToast("Custom design added to cart", "success");
-      navigate("/cart?customized=true");
+      navigate("/checkout");
     } catch (error: unknown) {
       console.error("Failed to save custom design to cart:", error);
 
@@ -6354,6 +6590,23 @@ const Editor: React.FC = () => {
       }
     },
     [activeTool],
+  );
+
+  const switchToolForLayer = useCallback(
+    (layer: DesignLayer) => {
+      if (layer.readyMadePayload && layer.readyMadeValues) return;
+      let tool: EditorTool;
+      if (layer.hasOwnDesign && layer.elementPresetId) {
+        tool = "elements";
+      } else if (layer.hasOwnDesign && layer.designImagePreview) {
+        tool = "uploads";
+      } else {
+        tool = "text";
+      }
+      handleEditorToolSwitch(tool);
+      setCanvasBottomTool(tool);
+    },
+    [handleEditorToolSwitch],
   );
 
   const requestLeaveAction = useCallback(
@@ -6657,11 +6910,16 @@ const Editor: React.FC = () => {
                 {activeEditorProduct?.label || "Product name"}
               </p>
               <p className="mt-0.5 text-sm text-foreground sm:mt-1 sm:text-2xl sm:font-light">
-                ₱{Number(activeEditorProduct?.price || 0).toLocaleString(undefined, {
+                ₱{Number((activeEditorProduct?.price || 0) + (oversizeSurcharge?.amount ?? 0)).toLocaleString(undefined, {
                   minimumFractionDigits: 2,
                   maximumFractionDigits: 2,
                 })}
               </p>
+              {oversizeSurcharge && (
+                <p className="mt-0.5 text-xs text-orange-500 font-medium">
+                  +₱{oversizeSurcharge.amount}.00 · {oversizeSurcharge.label}
+                </p>
+              )}
             </div>
 
             <div
@@ -7053,6 +7311,8 @@ const Editor: React.FC = () => {
                     zoomTranslate={zoomTranslate}
                     hideZoneBorders={isCanvasPreviewOpen}
                     onImageTransformChange={handleImageTransformChange}
+                    onResizeLive={handleResizeLive}
+                    onResizeEnd={handleResizeEnd}
                     onCanvasPointerDown={() => { setShowCanvasDesignOverlay(false); setReadyMadeSubPage("pick"); }}
                     onPlacementZoneSelect={handleCanvasPlacementZoneSelect}
                     onLayerSelect={(idx) => {
@@ -7065,6 +7325,7 @@ const Editor: React.FC = () => {
                       if (originalIndex >= 0) {
                         updateActiveTab({ activeLayerIndex: originalIndex });
                       }
+                      switchToolForLayer(selected);
                       if (selected.readyMadePayload && selected.readyMadeValues) {
                         setCanvasBottomTool("templates");
                         setReadyMadeSubPage("edit");
@@ -7079,6 +7340,7 @@ const Editor: React.FC = () => {
                       if (originalIndex >= 0) {
                         updateActiveTab({ activeLayerIndex: originalIndex });
                       }
+                      switchToolForLayer(selected);
                       if (selected.readyMadePayload && selected.readyMadeValues) {
                         setCanvasBottomTool("templates");
                         setReadyMadeSubPage("edit");
@@ -7097,6 +7359,7 @@ const Editor: React.FC = () => {
                       if (originalIndex < 0) return;
                       setShowCanvasDesignOverlay(true);
                       updateActiveTab({ activeLayerIndex: originalIndex });
+                      switchToolForLayer(selected);
                       setLayerContextMenu({
                         x: clientX,
                         y: clientY,
@@ -7104,6 +7367,7 @@ const Editor: React.FC = () => {
                       });
                     }}
                     onElementPresetDrop={handleElementPresetDrop}
+                    onUploadedImageDrop={handleUploadedImageDrop}
                   />
                 </div>
               )}
@@ -7241,7 +7505,26 @@ const Editor: React.FC = () => {
                     )}
                   </div>
 
-                  <div className="order-3 flex justify-start md:justify-end">
+                  <div className="order-3 flex items-center justify-start gap-2 md:justify-end">
+                    {canvasBottomTool === "elements" && (() => {
+                      const dims = resizeDims ?? (activeLayer?.hasOwnDesign && activeLayer?.designImageTransform
+                        ? { w: Math.round(activeLayer.designImageTransform.width), h: Math.round(activeLayer.designImageTransform.height) }
+                        : null);
+                      if (!dims) return null;
+                      const toCm = (v: number) => (v * 2.54 / 96).toFixed(1);
+                      const cmVal = parseFloat(toCm(dims.w));
+                      const isOverMax = cmVal > 4;
+                      return (
+                        <div className="flex shrink-0 flex-col items-end gap-0.5">
+                          <div className={["rounded-lg border px-3 py-1.5 text-xs font-medium", isOverMax ? "border-orange-300 bg-orange-50 text-orange-700" : "border-zinc-200 bg-white text-zinc-800"].join(" ")}>
+                            {toCm(dims.w)} cm
+                          </div>
+                          {isOverMax && (
+                            <p className="text-[10px] text-orange-500">Max 4 cm · additional cost applies</p>
+                          )}
+                        </div>
+                      );
+                    })()}
                     {canvasBottomTool === "text" && (
                       <Button
                         type="button"
@@ -7610,77 +7893,54 @@ const Editor: React.FC = () => {
                         }
                       >
                         <div className="grid grid-cols-2 gap-2">
-                          {uploadedImages.map((image) => (
-                            <div
-                              key={`uploaded-image-${image.id}`}
-                              className="relative overflow-hidden rounded-xl border bg-zinc-50/80 dark:bg-zinc-900/40"
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const url = image.source;
-                                  setTabs((prev) =>
-                                    prev.map((tab, i) => {
-                                      if (i !== activeTabIndex) return tab;
-                                      const newLayers = [...tab.layers];
-                                      let layerIdx = tab.activeLayerIndex;
-                                      const currentLayer = newLayers[layerIdx];
-
-                                      if (!currentLayer) {
-                                        const fallbackPosition =
-                                          (getProductPositions()[0]?.id as
-                                            | DesignPosition
-                                            | undefined) ?? "center";
-                                        newLayers.push(createNewLayer(fallbackPosition));
-                                        layerIdx = newLayers.length - 1;
-                                      }
-
-                                      const targetLayer = newLayers[layerIdx];
-                                      if (!targetLayer || targetLayer.isLocked) return tab;
-
-                                      newLayers[layerIdx] = {
-                                        ...targetLayer,
-                                        hasOwnDesign: true,
-                                        designImageSource: "upload" as const,
-                                        elementPresetId: null,
-                                        designImageFile: null,
-                                        designImagePreview: url,
-                                        designImageTransform: getDefaultTransform(
-                                          targetLayer.designPosition,
-                                        ),
-                                      };
-
-                                      return {
-                                        ...tab,
-                                        layers: newLayers,
-                                      };
-                                    })
-                                  );
-                                }}
-                                className="w-full"
-                                title={`Use ${image.name}`}
+                          {uploadedImages.map((image) => {
+                            const toCm = (v: number) => (v * 2.54 / 96).toFixed(1);
+                            const cmVal = image.width ? parseFloat(toCm(image.width)) : 0;
+                            const isOverMax = cmVal > 4;
+                            return (
+                              <div
+                                key={`uploaded-image-${image.id}`}
+                                className="relative overflow-hidden rounded-xl border bg-zinc-50/80 dark:bg-zinc-900/40"
                               >
-                                <img
-                                  src={image.source}
-                                  alt={image.name}
-                                  className="h-24 w-full object-contain"
-                                />
-                              </button>
+                                <button
+                                  type="button"
+                                  draggable={!activeLayerLocked}
+                                  onDragStart={(event) => handleUploadedImageDragStart(event, image.id)}
+                                  onClick={() => void applyUploadedImage(image.source)}
+                                  disabled={activeLayerLocked}
+                                  className="w-full"
+                                  title={`Drag ${image.name} to canvas or click to insert`}
+                                >
+                                  <img
+                                    src={image.source}
+                                    alt={image.name}
+                                    className="h-24 w-full object-contain"
+                                  />
+                                </button>
 
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setUploadedImages((prev) => prev.filter((img) => img.id !== image.id));
-                                }}
-                                className="absolute right-1.5 top-1.5 inline-flex h-10 w-10 sm:h-6 sm:w-6 items-center justify-center rounded-full bg-white/90 text-red-500 shadow-sm transition-colors hover:bg-white dark:bg-zinc-900/90 dark:hover:bg-zinc-900"
-                                title="Delete image"
-                                aria-label={`Delete ${image.name}`}
-                              >
-                                <Trash2 className="h-5 w-5 sm:h-3.5 sm:w-3.5" />
-                              </button>
-                            </div>
-                          ))}
+                                {image.width && (
+                                  <div className="absolute bottom-1 right-1">
+                                    <div className={["rounded-lg border px-2 py-0.5 text-[10px] font-medium", isOverMax ? "border-orange-300 bg-orange-50 text-orange-700" : "border-zinc-200 bg-white text-zinc-800"].join(" ")}>
+                                      {toCm(image.width)} cm
+                                    </div>
+                                  </div>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setUploadedImages((prev) => prev.filter((img) => img.id !== image.id));
+                                  }}
+                                  className="absolute right-1.5 top-1.5 inline-flex h-10 w-10 sm:h-6 sm:w-6 items-center justify-center rounded-full bg-white/90 text-red-500 shadow-sm transition-colors hover:bg-white dark:bg-zinc-900/90 dark:hover:bg-zinc-900"
+                                  title="Delete image"
+                                  aria-label={`Delete ${image.name}`}
+                                >
+                                  <Trash2 className="h-5 w-5 sm:h-3.5 sm:w-3.5" />
+                                </button>
+                              </div>
+                            );
+                          })}
                         </div>
                         {uploadedImages.length === 0 && (
                           <div className="flex h-28 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground">
@@ -8754,42 +9014,57 @@ const Editor: React.FC = () => {
                           }
                         >
                           <div className="grid grid-cols-2 gap-2">
-                            {uploadedImageLayers.map((item) => (
-                              <div
-                                key={`sidebar-upload-${item.id}`}
-                                className={[
-                                  "relative overflow-hidden rounded-lg border",
-                                  item.isActive ? "border-primary" : "border-border",
-                                ].join(" ")}
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => handleSelectUploadedImageLayer(item.layerIndex)}
-                                  className="w-full"
-                                  title={`Use ${item.label}`}
+                            {uploadedImageLayers.map((item) => {
+                              const layer = activeTab.layers[item.layerIndex];
+                              const dims = layer?.designImageTransform ? { w: layer.designImageTransform.width } : null;
+                              const toCm = (v: number) => (v * 2.54 / 96).toFixed(1);
+                              const cmVal = dims ? parseFloat(toCm(dims.w)) : 0;
+                              const isOverMax = cmVal > 4;
+                              return (
+                                <div
+                                  key={`sidebar-upload-${item.id}`}
+                                  className={[
+                                    "relative overflow-hidden rounded-lg border",
+                                    item.isActive ? "border-primary" : "border-border",
+                                  ].join(" ")}
                                 >
-                                  <img
-                                    src={item.preview ?? ""}
-                                    alt={item.label}
-                                    className="h-20 w-full object-contain bg-zinc-50 dark:bg-muted/30"
-                                  />
-                                </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSelectUploadedImageLayer(item.layerIndex)}
+                                    className="w-full"
+                                    title={`Use ${item.label}`}
+                                  >
+                                    <img
+                                      src={item.preview ?? ""}
+                                      alt={item.label}
+                                      className="h-20 w-full object-contain bg-zinc-50 dark:bg-muted/30"
+                                    />
+                                  </button>
 
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleRemoveUploadedImageLayer(item.layerIndex);
-                                  }}
-                                  disabled={item.isLocked}
-                                  className="absolute right-1.5 top-1.5 inline-flex h-10 w-10 sm:h-5 sm:w-5 items-center justify-center rounded-full bg-white/90 text-red-500 shadow-sm transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-900/90 dark:hover:bg-zinc-900"
-                                  title={item.isLocked ? "Layer is locked" : "Delete image"}
-                                  aria-label={`Delete ${item.label}`}
-                                >
-                                  <Trash2 className="h-5 w-5 sm:h-3 sm:w-3" />
-                                </button>
-                              </div>
-                            ))}
+                                  {dims && (
+                                    <div className="absolute bottom-1 right-1">
+                                      <div className={["rounded-lg border px-2 py-0.5 text-[10px] font-medium", isOverMax ? "border-orange-300 bg-orange-50 text-orange-700" : "border-zinc-200 bg-white text-zinc-800"].join(" ")}>
+                                        {toCm(dims.w)} cm
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleRemoveUploadedImageLayer(item.layerIndex);
+                                    }}
+                                    disabled={item.isLocked}
+                                    className="absolute right-1.5 top-1.5 inline-flex h-10 w-10 sm:h-5 sm:w-5 items-center justify-center rounded-full bg-white/90 text-red-500 shadow-sm transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:bg-zinc-900/90 dark:hover:bg-zinc-900"
+                                    title={item.isLocked ? "Layer is locked" : "Delete image"}
+                                    aria-label={`Delete ${item.label}`}
+                                  >
+                                    <Trash2 className="h-5 w-5 sm:h-3 sm:w-3" />
+                                  </button>
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       ) : (
@@ -9115,6 +9390,8 @@ const Editor: React.FC = () => {
                     activeLayerIndex={activeVisibleLayerIndex}
                     hideZoneBorders={false}
                     onImageTransformChange={handleImageTransformChange}
+                    onResizeLive={handleResizeLive}
+                    onResizeEnd={handleResizeEnd}
                     onLayerSelect={(idx) => {
                       const selected = visibleLayers[idx];
                       if (!selected) return;
@@ -9124,6 +9401,7 @@ const Editor: React.FC = () => {
                       if (originalIndex >= 0) {
                         updateActiveTab({ activeLayerIndex: originalIndex });
                       }
+                      switchToolForLayer(selected);
                       if (selected.readyMadePayload && selected.readyMadeValues) {
                         setCanvasBottomTool("templates");
                         setReadyMadeSubPage("edit");
@@ -9138,6 +9416,7 @@ const Editor: React.FC = () => {
                       if (originalIndex >= 0) {
                         updateActiveTab({ activeLayerIndex: originalIndex });
                       }
+                      switchToolForLayer(selected);
                       if (selected.readyMadePayload && selected.readyMadeValues) {
                         setCanvasBottomTool("templates");
                         setReadyMadeSubPage("edit");
@@ -9156,6 +9435,7 @@ const Editor: React.FC = () => {
                       if (originalIndex < 0) return;
                       setShowCanvasDesignOverlay(true);
                       updateActiveTab({ activeLayerIndex: originalIndex });
+                      switchToolForLayer(selected);
                       setLayerContextMenu({
                         x: clientX,
                         y: clientY,
@@ -9163,6 +9443,7 @@ const Editor: React.FC = () => {
                       });
                     }}
                     onElementPresetDrop={handleElementPresetDrop}
+                    onUploadedImageDrop={handleUploadedImageDrop}
                   />
                 )}
               </div>
@@ -9210,6 +9491,7 @@ const Editor: React.FC = () => {
           </button>
         </div>
       )}
+
 
       {showSaveDialog && (
         <div className="fixed inset-0 !m-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">

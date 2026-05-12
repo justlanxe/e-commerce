@@ -98,7 +98,7 @@ const Signup: React.FC = () => {
     if (user) {
       const from =
         (location.state as SignupNavigationState | undefined)?.from
-          ?.pathname || "/dashboard";
+          ?.pathname || "/";
       navigate(from, { replace: true });
     }
   }, [user, navigate, location]);
