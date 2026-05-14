@@ -511,8 +511,9 @@ const Cart: React.FC = () => {
                                     const multiS = dp.multiElementSurcharge as { amount: number; label: string } | undefined;
                                     const multiTextS = dp.multiTextPlacementSurcharge as { amount: number; label: string } | undefined;
                                     const comboS = dp.elementTextComboSurcharge as { amount: number; label: string } | undefined;
-                                    const totalSurcharge = overSurcharges.reduce((s, v) => s + v.amount, 0) + (multiS?.amount ?? 0) + (multiTextS?.amount ?? 0) + (comboS?.amount ?? 0);
-                                    if (overSurcharges.length === 0 && !multiS && !multiTextS && !comboS) return null;
+                                    const largeFontS = dp.largeFontSurcharge as { amount: number; label: string } | undefined;
+                                    const totalSurcharge = overSurcharges.reduce((s, v) => s + v.amount, 0) + (multiS?.amount ?? 0) + (multiTextS?.amount ?? 0) + (comboS?.amount ?? 0) + (largeFontS?.amount ?? 0);
+                                    if (overSurcharges.length === 0 && !multiS && !multiTextS && !comboS && !largeFontS) return null;
                                     return (
                                       <div className="mt-1 text-right text-[11px] text-muted-foreground space-y-0.5">
                                         <p>₱{(itemPrice - totalSurcharge).toFixed(2)} base</p>
@@ -522,6 +523,7 @@ const Cart: React.FC = () => {
                                         {multiS && <p className="text-orange-500 font-medium">+₱{multiS.amount}.00 · {multiS.label}</p>}
                                         {multiTextS && <p className="text-orange-500 font-medium">+₱{multiTextS.amount}.00 · {multiTextS.label}</p>}
                                         {comboS && <p className="text-orange-500 font-medium">+₱{comboS.amount}.00 · {comboS.label}</p>}
+                                        {largeFontS && <p className="text-orange-500 font-medium">+₱{largeFontS.amount}.00 · {largeFontS.label}</p>}
                                       </div>
                                     );
                                   })()}

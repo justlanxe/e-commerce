@@ -2345,6 +2345,8 @@ const Editor: React.FC = () => {
   const [multiElementSurcharge, setMultiElementSurcharge] = useState<{ amount: number; label: string } | null>(null);
   const [multiTextPlacementSurcharge, setMultiTextPlacementSurcharge] = useState<{ amount: number; label: string } | null>(null);
   const [elementTextComboSurcharge, setElementTextComboSurcharge] = useState<{ amount: number; label: string } | null>(null);
+  const [largeFontSurcharge, setLargeFontSurcharge] = useState<{ amount: number; label: string } | null>(null);
+  const largeFontWarnedRef = useRef(false);
   const [isSurchargeDetailOpen, setIsSurchargeDetailOpen] = useState(false);
   const activeLayerIdRef = useRef<string>("");
   const [initialScale, setInitialScale] = useState(1);
@@ -3018,6 +3020,15 @@ const Editor: React.FC = () => {
 
     updatePlacementControlLayer({ fontSize: next });
     setFontSizeInput(String(next));
+    if (next > 20 && !largeFontWarnedRef.current) {
+      const surcharge = getLargeFontSurcharge(next);
+      showLargeFontModal(
+        surcharge?.amount ?? 50,
+        () => { largeFontWarnedRef.current = true; },
+        () => { updatePlacementControlLayer({ fontSize: 20 }); setFontSizeInput("20"); },
+      );
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fontSizeInput, placementControlLayer.fontSize, updatePlacementControlLayer]);
 
   useEffect(() => {
@@ -3128,6 +3139,20 @@ const Editor: React.FC = () => {
         .map((l) => l.designPosition),
     ).size;
     setMultiTextPlacementSurcharge(getMultiTextPlacementSurcharge(occupiedZones));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTabIndex, tabs]);
+
+  // Reactively recompute large-font surcharge whenever layers change
+  useEffect(() => {
+    const currentLayers = tabs[activeTabIndex]?.layers ?? [];
+    const maxFontSize = currentLayers
+      .filter((l) => !l.hasOwnDesign)
+      .reduce((max, l) => Math.max(max, l.fontSize), 0);
+    const surcharge = getLargeFontSurcharge(maxFontSize);
+    setLargeFontSurcharge(surcharge);
+    if (!surcharge) {
+      largeFontWarnedRef.current = false;
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTabIndex, tabs]);
 
@@ -3737,6 +3762,29 @@ const Editor: React.FC = () => {
     });
   }, []);
 
+  const showLargeFontModal = useCallback((amount: number, onConfirm: () => void, onCancel: () => void) => {
+    if (document.getElementById("kst-large-font-modal")) return;
+    const overlay = document.createElement("div");
+    overlay.id = "kst-large-font-modal";
+    overlay.style.cssText = "position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:999999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.45);padding:16px;";
+    overlay.innerHTML = `
+      <div style="background:#fff;border-radius:16px;padding:28px;width:100%;max-width:460px;box-shadow:0 25px 60px rgba(0,0,0,0.3);">
+        <div style="margin-bottom:16px;">
+          <h3 style="margin:0;font-size:17px;font-weight:700;color:#111;">Additional cost applies</h3>
+          <p style="margin:4px 0 0;font-size:13px;color:#6b7280;">Font sizes above <b>20</b> require deeper engraving and will incur an additional charge of <b>+₱${amount}.00</b>.</p>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:20px;">
+          <button id="kst-large-font-cancel" style="border:1px solid #d1d5db;border-radius:10px;padding:9px 22px;font-size:13px;font-weight:500;color:#374151;background:#fff;cursor:pointer;">Don't use it</button>
+          <button id="kst-large-font-confirm" style="border-radius:10px;padding:9px 22px;font-size:13px;font-weight:600;color:#fff;background:#ef4444;border:none;cursor:pointer;">Yes, continue</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    const closeModal = () => overlay.remove();
+    overlay.querySelector("#kst-large-font-confirm")?.addEventListener("click", () => { closeModal(); onConfirm(); });
+    overlay.querySelector("#kst-large-font-cancel")?.addEventListener("click", () => { closeModal(); onCancel(); });
+  }, []);
+
   const handleCanvasPlacementZoneSelect = useCallback(
     (positionId: DesignPosition) => {
       const position = shapePositions.find((item) => item.id === positionId);
@@ -3744,6 +3792,8 @@ const Editor: React.FC = () => {
 
       const applySelection = () => {
         setPlacementForActiveLayerGroup(position);
+        handleEditorToolSwitch("text");
+        selectCanvasTool("text");
         if (typeof window !== "undefined" && window.innerWidth < 640) {
           focusMobilePlacementPrimaryInput();
         } else {
@@ -3782,6 +3832,7 @@ const Editor: React.FC = () => {
 
       applySelection();
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [activeTool, activeTabIndex, focusMobilePlacementPrimaryInput, setPlacementForActiveLayerGroup, shapePositions, showMultiPlacementModal, tabs],
   );
 
@@ -5849,6 +5900,12 @@ const Editor: React.FC = () => {
     return { amount: 100, label: "+3 text placements" };
   };
 
+  const getLargeFontSurcharge = (maxSize: number): { amount: number; label: string } | null => {
+    if (maxSize <= 20) return null;
+    if (maxSize <= 30) return { amount: 50, label: "large font size" };
+    return { amount: 70, label: "extra large font size" };
+  };
+
   // Keep a ref in sync so effects/callbacks can read the current active layer ID without stale closures
   activeLayerIdRef.current = tabs[activeTabIndex]?.layers[tabs[activeTabIndex]?.activeLayerIndex ?? 0]?.id ?? "";
 
@@ -6894,7 +6951,7 @@ const Editor: React.FC = () => {
         id: `custom-${Date.now()}`,
         productId: resolvedProductId,
         name: `${product.name} (Custom Design)`,
-        price: product.price + Object.values(oversizeSurcharges).reduce((s, v) => s + v.amount, 0) + (multiElementSurcharge?.amount ?? 0) + (multiTextPlacementSurcharge?.amount ?? 0) + (elementTextComboSurcharge?.amount ?? 0),
+        price: product.price + Object.values(oversizeSurcharges).reduce((s, v) => s + v.amount, 0) + (multiElementSurcharge?.amount ?? 0) + (multiTextPlacementSurcharge?.amount ?? 0) + (elementTextComboSurcharge?.amount ?? 0) + (largeFontSurcharge?.amount ?? 0),
         quantity: quantityToSubmit,
         image: cartDesignPreviewUrl,
         isPersonalized: true,
@@ -6910,6 +6967,7 @@ const Editor: React.FC = () => {
           ...(multiElementSurcharge ? { multiElementSurcharge } : {}),
           ...(multiTextPlacementSurcharge ? { multiTextPlacementSurcharge } : {}),
           ...(elementTextComboSurcharge ? { elementTextComboSurcharge } : {}),
+          ...(largeFontSurcharge ? { largeFontSurcharge } : {}),
         },
       });
 
@@ -6947,6 +7005,11 @@ const Editor: React.FC = () => {
     navigate,
     searchParams,
     editorProducts,
+    oversizeSurcharges,
+    multiElementSurcharge,
+    multiTextPlacementSurcharge,
+    elementTextComboSurcharge,
+    largeFontSurcharge,
   ]);
 
   const openSaveDialog = useCallback(() => {
@@ -7281,6 +7344,7 @@ const Editor: React.FC = () => {
       ...(multiElementSurcharge ? [multiElementSurcharge] : []),
       ...(multiTextPlacementSurcharge ? [multiTextPlacementSurcharge] : []),
       ...(elementTextComboSurcharge ? [elementTextComboSurcharge] : []),
+      ...(largeFontSurcharge ? [largeFontSurcharge] : []),
     ];
     const _totalSurcharge = _surchargeLines.reduce((s, v) => s + v.amount, 0);
     const _basePrice = activeEditorProduct?.price || 0;
@@ -7561,6 +7625,14 @@ const Editor: React.FC = () => {
                                       const next = Math.min(64, placementControlLayer.fontSize + 1);
                                       updatePlacementControlLayer({ fontSize: next });
                                       setFontSizeInput(String(next));
+                                      if (next > 20 && !largeFontWarnedRef.current) {
+                                        const surcharge = getLargeFontSurcharge(next);
+                                        showLargeFontModal(
+                                          surcharge?.amount ?? 50,
+                                          () => { largeFontWarnedRef.current = true; },
+                                          () => { updatePlacementControlLayer({ fontSize: 20 }); setFontSizeInput("20"); },
+                                        );
+                                      }
                                     }}
                                     className="h-8 w-7 rounded-lg text-sm text-zinc-700 hover:bg-zinc-200"
                                     title="Increase size"
@@ -7748,6 +7820,14 @@ const Editor: React.FC = () => {
                       const next = Math.min(64, placementControlLayer.fontSize + 1);
                       updatePlacementControlLayer({ fontSize: next });
                       setFontSizeInput(String(next));
+                      if (next > 20 && !largeFontWarnedRef.current) {
+                        const surcharge = getLargeFontSurcharge(next);
+                        showLargeFontModal(
+                          surcharge?.amount ?? 50,
+                          () => { largeFontWarnedRef.current = true; },
+                          () => { updatePlacementControlLayer({ fontSize: 20 }); setFontSizeInput("20"); },
+                        );
+                      }
                     }}
                     onPlacementStyleColorChange={(value) =>
                       handlePlacementControlColorChange(value)
