@@ -1369,7 +1369,8 @@ const Checkout: React.FC = () => {
                           const multiS = dp.multiElementSurcharge as { amount: number; label: string } | undefined;
                           const multiTextS = dp.multiTextPlacementSurcharge as { amount: number; label: string } | undefined;
                           const comboS = dp.elementTextComboSurcharge as { amount: number; label: string } | undefined;
-                          if (overSurcharges.length === 0 && !multiS && !multiTextS && !comboS) return null;
+                          const largeFontS = dp.largeFontSurcharge as { amount: number; label: string } | undefined;
+                          if (overSurcharges.length === 0 && !multiS && !multiTextS && !comboS && !largeFontS) return null;
                           return (
                             <>
                               {overSurcharges.map((s, i) => (
@@ -1378,6 +1379,7 @@ const Checkout: React.FC = () => {
                               {multiS && <p className="text-[11px] text-orange-500 font-medium mt-0.5">+₱{multiS.amount}.00 · {multiS.label}</p>}
                               {multiTextS && <p className="text-[11px] text-orange-500 font-medium mt-0.5">+₱{multiTextS.amount}.00 · {multiTextS.label}</p>}
                               {comboS && <p className="text-[11px] text-orange-500 font-medium mt-0.5">+₱{comboS.amount}.00 · {comboS.label}</p>}
+                              {largeFontS && <p className="text-[11px] text-orange-500 font-medium mt-0.5">+₱{largeFontS.amount}.00 · {largeFontS.label}</p>}
                             </>
                           );
                         })()}

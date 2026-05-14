@@ -596,7 +596,6 @@ const Product: React.FC = () => {
 
 
   const canCustomizeDesign = Boolean(product?.isCustomizable || product?.isPersonalized);
-  const personalizedOnly = Boolean(product?.isPersonalized);
   const isYourDesignsMode = canCustomizeDesign && selectedDesignType === "your-designs";
   const hasAnySavedDesigns = savedDesigns.length > 0;
   const requiresCustomization = isYourDesignsMode && !hasAnySavedDesigns;
@@ -1098,12 +1097,11 @@ const Product: React.FC = () => {
                 <div className="border-b border-border/60 flex items-center gap-8">
                   <button
                     onClick={() => setSelectedDesignType("default")}
-                    disabled={personalizedOnly}
                     className={`pb-3 text-sm font-semibold transition-all duration-300 ${
                       selectedDesignType === "default"
                         ? "text-foreground border-b-2 border-foreground"
                         : "text-muted-foreground hover:text-foreground"
-                    } ${personalizedOnly ? "opacity-40 cursor-not-allowed" : ""}`}
+                    }`}
                   >
                     Default
                   </button>

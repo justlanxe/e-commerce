@@ -194,6 +194,10 @@ const transformBackendCartItem = (item: CartItemResponse): CartItem => {
       typeof (dp.elementTextComboSurcharge as Record<string, unknown>).amount === "number") {
       surchargeAmount += (dp.elementTextComboSurcharge as { amount: number }).amount;
     }
+    if ("largeFontSurcharge" in dp && dp.largeFontSurcharge &&
+      typeof (dp.largeFontSurcharge as Record<string, unknown>).amount === "number") {
+      surchargeAmount += (dp.largeFontSurcharge as { amount: number }).amount;
+    }
   }
   return ({
   id: generateCartItemId(
