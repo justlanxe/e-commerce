@@ -1743,7 +1743,7 @@ const Home: React.FC = () => {
                   Most Sold Item
                 </div>
               )}
-              <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-6 xl:gap-8 items-center min-w-0">
+              <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-4 xl:gap-5 items-center min-w-0">
               <Link
                 to={`/product/${featuredTrendingProduct.slug}`}
                 className="group relative flex items-end justify-center h-[200px] md:h-[280px] min-w-0"

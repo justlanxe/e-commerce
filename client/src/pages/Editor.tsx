@@ -2354,6 +2354,7 @@ const Editor: React.FC = () => {
   const [zoomTranslate, setZoomTranslate] = useState({ x: 0, y: 0 });
   const [isCanvasActionMenuOpen, setIsCanvasActionMenuOpen] = useState(false);
   const [isCanvasStyleMenuOpen, setIsCanvasStyleMenuOpen] = useState(false);
+  const [isMobilePlacementInputOpen, setIsMobilePlacementInputOpen] = useState(false);
   const [canvasBottomTool, setCanvasBottomTool] = useState<CanvasBottomTool>("templates");
   const [toolNavItems, setToolNavItems] = useState(() => buildToolNavItems(0));
   const toolNavCenterIndexRef = useRef(0);
@@ -2959,15 +2960,6 @@ const Editor: React.FC = () => {
       : placementInputLayerIndex ?? activeTab.activeLayerIndex;
   const placementControlLayer =
     activeTab.layers[placementControlLayerIndex] ?? activeLayer;
-  const canAdjustPlacementTextStyle =
-    canvasPlacementSelection !== null &&
-    hasPlacementInputText &&
-    !placementControlLayer.hasOwnDesign;
-  const canAdjustPlacementElementColor =
-    placementControlLayer.hasOwnDesign &&
-    placementControlLayer.designImageSource === "element";
-  const canShowMobileStyleControls =
-    canAdjustPlacementTextStyle || canAdjustPlacementElementColor;
 
   const focusPlacementPrimaryLine = useCallback(() => {
     if (placementInputLayerIndex === null) return;
@@ -3795,6 +3787,7 @@ const Editor: React.FC = () => {
         handleEditorToolSwitch("text");
         selectCanvasTool("text");
         if (typeof window !== "undefined" && window.innerWidth < 640) {
+          setIsMobilePlacementInputOpen(true);
           focusMobilePlacementPrimaryInput();
         } else {
           const centerX = 400;
@@ -7556,134 +7549,110 @@ const Editor: React.FC = () => {
                   )}
                 </div>
 
-                {hasEditedContent && (
-                  <div className="relative">
-                    <Button
-                      ref={canvasStyleMenuTriggerRef}
-                      type="button"
-                      onClick={() => {
-                        setIsCanvasActionMenuOpen(false);
-                        setIsCanvasStyleMenuOpen((prev) => !prev);
-                      }}
-                      className="h-10 w-10 rounded-full border border-zinc-900 bg-background/90 p-0 text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.12)] backdrop-blur-sm hover:bg-zinc-100 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-zinc-900"
-                      aria-label="Open style controls"
-                      title="Style controls"
+                {(hasEditedContent || canvasPlacementSelection !== null) && (
+                  <Button
+                    ref={canvasStyleMenuTriggerRef}
+                    type="button"
+                    onClick={() => {
+                      setIsCanvasActionMenuOpen(false);
+                      setIsMobilePlacementInputOpen(true);
+                    }}
+                    className="h-10 w-10 rounded-full border border-zinc-900 bg-background/90 p-0 text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.12)] backdrop-blur-sm hover:bg-zinc-100 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-zinc-900"
+                    aria-label="Edit text"
+                    title="Edit text"
+                  >
+                    <Type className="h-4 w-4" />
+                  </Button>
+                )}
+                {isMobilePlacementInputOpen && createPortal(
+                  <div
+                    className="fixed inset-0 z-[9999] flex items-center justify-center px-5"
+                    style={{ background: "rgba(0,0,0,0.35)" }}
+                    onClick={() => setIsMobilePlacementInputOpen(false)}
+                  >
+                    <div
+                      className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl"
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      <Type className="h-4 w-4" />
-                    </Button>
-
-                    {isCanvasStyleMenuOpen && (
-                      <>
+                      <div className="mb-4 flex items-center justify-between">
+                        <span className="text-xs font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                          {canvasPlacementSelection ?? "Text"}
+                        </span>
                         <button
                           type="button"
-                          onClick={() => setIsCanvasStyleMenuOpen(false)}
-                          className="fixed inset-0 z-10"
-                          aria-label="Close style controls"
-                        />
-                        <div
-                          ref={canvasStyleMenuRef}
-                          className="absolute right-0 top-12 z-20 w-56 rounded-2xl border border-border bg-background p-3 shadow-xl"
+                          onClick={() => setIsMobilePlacementInputOpen(false)}
+                          className="flex h-7 w-7 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 hover:bg-zinc-200"
+                          aria-label="Close"
                         >
-                          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.08em] text-zinc-500">
-                            Text Style
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <div className="space-y-3">
+                        <div className="space-y-1">
+                          <p className="pl-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                            Primary line
                           </p>
-
-                          {canShowMobileStyleControls ? (
-                            <div className="space-y-2">
-                              {canAdjustPlacementTextStyle && (
-                                <div className="flex items-center gap-1 rounded-xl border border-zinc-300 bg-zinc-50 px-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const next = Math.max(10, placementControlLayer.fontSize - 1);
-                                      updatePlacementControlLayer({ fontSize: next });
-                                      setFontSizeInput(String(next));
-                                    }}
-                                    className="h-8 w-7 rounded-lg text-sm text-zinc-700 hover:bg-zinc-200"
-                                    title="Decrease size"
-                                  >
-                                    -
-                                  </button>
-                                  <input
-                                    type="text"
-                                    inputMode="numeric"
-                                    value={fontSizeInput}
-                                    onChange={(e) => setFontSizeInput(e.target.value)}
-                                    onBlur={commitPlacementFontSizeInput}
-                                    onKeyDown={(e) => {
-                                      if (e.key === "Enter") {
-                                        e.preventDefault();
-                                        commitPlacementFontSizeInput();
-                                      }
-                                    }}
-                                    className="h-8 w-full min-w-0 border-x border-zinc-300 bg-transparent px-1 text-center text-xs text-black caret-black selection:text-black [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                                    title="Font size"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const next = Math.min(64, placementControlLayer.fontSize + 1);
-                                      updatePlacementControlLayer({ fontSize: next });
-                                      setFontSizeInput(String(next));
-                                      if (next > 20 && !largeFontWarnedRef.current) {
-                                        const surcharge = getLargeFontSurcharge(next);
-                                        showLargeFontModal(
-                                          surcharge?.amount ?? 50,
-                                          () => { largeFontWarnedRef.current = true; },
-                                          () => { updatePlacementControlLayer({ fontSize: 20 }); setFontSizeInput("20"); },
-                                        );
-                                      }
-                                    }}
-                                    className="h-8 w-7 rounded-lg text-sm text-zinc-700 hover:bg-zinc-200"
-                                    title="Increase size"
-                                  >
-                                    +
-                                  </button>
-                                </div>
-                              )}
-
-                              <label
-                                className="relative flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-zinc-50 text-zinc-700 transition-colors hover:bg-zinc-100"
-                                style={{
-                                  color: placementControlLayer.textColor,
-                                  borderColor:
-                                    placementControlLayer.textColor.toLowerCase() === "#ffffff"
-                                      ? "rgb(212 212 216)"
-                                      : `${placementControlLayer.textColor}88`,
-                                  backgroundColor: `${placementControlLayer.textColor}1f`,
-                                }}
-                                title={
-                                  canAdjustPlacementElementColor
-                                    ? "Element color"
-                                    : "Text color"
-                                }
-                              >
-                                <Palette className="h-4 w-4" />
-                                <span className="text-xs font-medium text-zinc-700 dark:text-zinc-200">
-                                  {canAdjustPlacementElementColor ? "Element color" : "Text color"}
-                                </span>
-                                <input
-                                  type="color"
-                                  value={placementControlLayer.textColor}
-                                  onChange={(e) => handlePlacementControlColorChange(e.target.value)}
-                                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                                  title={
-                                    canAdjustPlacementElementColor
-                                      ? "Choose element color"
-                                      : "Choose text color"
-                                  }
-                                />
-                              </label>
-                            </div>
-                          ) : (
-                            <p className="text-xs text-zinc-500">
-                              Add text or select an element layer to adjust style color.
-                            </p>
-                          )}
+                          <input
+                            ref={mobilePlacementPrimaryInputRef}
+                            type="text"
+                            value={placementInputTextValue}
+                            disabled={placementInputLocked}
+                            placeholder={placementInputLocked ? "Layer is locked" : "Enter Primary Text"}
+                            onFocus={focusPlacementPrimaryLine}
+                            onChange={(e) => handlePlacementInputChange(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                setIsMobilePlacementInputOpen(false);
+                              }
+                            }}
+                            autoFocus
+                            className="h-11 w-full rounded-xl border border-zinc-200 bg-white px-4 text-sm text-zinc-700 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
+                          />
                         </div>
-                      </>
-                    )}
-                  </div>
+                        {showPlacementSecondaryInput ? (
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between pl-1">
+                              <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                                Second line
+                              </p>
+                              <button
+                                type="button"
+                                onClick={handlePlacementSecondaryInputRemove}
+                                className="inline-flex h-5 w-5 items-center justify-center rounded-full text-red-500 hover:bg-red-50"
+                                title="Remove second line"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                            <input
+                              type="text"
+                              value={placementSecondaryInputValue}
+                              disabled={placementSecondaryInputLocked}
+                              placeholder={placementSecondaryInputLocked ? "Second line is locked" : "Enter Second line"}
+                              onFocus={focusPlacementSecondaryLine}
+                              onChange={(e) => handlePlacementSecondaryInputChange(e.target.value)}
+                              className="h-11 w-full rounded-xl border border-zinc-200 bg-white px-4 text-sm text-zinc-700 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
+                            />
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handlePlacementSecondaryInputChange("")}
+                            className="inline-flex items-center gap-2 pl-0.5 text-zinc-500 transition-colors hover:text-zinc-700"
+                          >
+                            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-zinc-100 text-zinc-500">
+                              <Plus className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="text-[10px] font-semibold uppercase tracking-[0.08em]">
+                              Second line
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>,
+                  document.body,
                 )}
               </div>
 

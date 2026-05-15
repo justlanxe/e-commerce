@@ -73,11 +73,12 @@ const Login: React.FC = () => {
   // Redirect if already logged in
   useEffect(() => {
     if (user && !blockAutoRedirect && !navigationState?.requirePhoneCompletion) {
-      // Redirect to admin dashboard if using admin login, otherwise go to category page
-      const defaultPath =
-        authMethod === "admin" ? "/dashboard" : "/";
-      const from =
-        navigationState?.from?.pathname || defaultPath;
+      // Admin logins always go to /admin panel; other logins return to their original page
+      if (authMethod === "admin" || user.isAdmin) {
+        navigate("/admin", { replace: true });
+        return;
+      }
+      const from = navigationState?.from?.pathname || "/";
       navigate(from, { replace: true });
     }
   }, [
@@ -97,6 +98,13 @@ const Login: React.FC = () => {
         return;
       }
 
+      // Admin / manager / superadmin users skip phone completion — go straight to admin panel
+      if (user.isAdmin) {
+        setBlockAutoRedirect(false);
+        navigate("/admin", { replace: true });
+        return;
+      }
+
       setBlockAutoRedirect(true);
 
       try {
@@ -110,7 +118,7 @@ const Login: React.FC = () => {
         }
 
         if (phone && isValidPhilippineE164Phone(phone)) {
-          const defaultPath = user.isAdmin ? "/dashboard" : "/";
+          const defaultPath = user.isAdmin ? "/admin" : "/";
           const from = navigationState?.from?.pathname || defaultPath;
           setBlockAutoRedirect(false);
           navigate(from, { replace: true });
@@ -398,23 +406,6 @@ const Login: React.FC = () => {
             </div>
           )}
 
-          {(location.state as { verificationRequired?: boolean } | undefined)
-            ?.verificationRequired && (
-            <div className="mb-4 p-4 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 animate-scaleIn">
-              <div className="flex items-start gap-3">
-                <Mail className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-sm font-medium text-blue-900 dark:text-blue-100">
-                    Verify your email first
-                  </p>
-                  <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
-                    We sent a verification link to your email address. Open it
-                    before logging in with your email and password.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
 
           {showPhoneCompletionModal && (
             <div className="mb-8 animate-scaleIn">

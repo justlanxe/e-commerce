@@ -19,6 +19,7 @@ interface ProductTableProps {
   onView: (product: Product) => void;
   onTogglePersonalized: (productId: string, isPersonalized: boolean) => void;
   canDelete?: boolean;
+  canEdit?: boolean;
 }
 
 export function ProductTable({
@@ -28,6 +29,7 @@ export function ProductTable({
   onView,
   onTogglePersonalized,
   canDelete = true,
+  canEdit = true,
 }: ProductTableProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
@@ -346,7 +348,7 @@ export function ProductTable({
                 <td className="p-4">
                   <div className="flex items-center gap-2">
                     <AdminActionButton variant="view" onClick={() => onView(product)} title="View product" />
-                    <AdminActionButton variant="edit" onClick={() => onEdit(product)} title="Edit product" />
+                    {canEdit ? <AdminActionButton variant="edit" onClick={() => onEdit(product)} title="Edit product" /> : null}
                     {canDelete ? (
                       <AdminActionButton
                         variant="delete"

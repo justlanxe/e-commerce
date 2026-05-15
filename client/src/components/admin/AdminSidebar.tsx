@@ -19,15 +19,20 @@ import {
   Star,
   ShoppingCart,
   ChevronDown,
+  ExternalLink,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { useAuth } from "../../context/AuthContext";
+import kstLogo from "../../assets/KST LOGO.png";
+
+type AdminRole = "super-admin" | "admin" | "manager" | "graphic-designer";
 
 interface SidebarProps {
   activeSection: string;
   onSectionChange: (section: string) => void;
   onCollapseChange?: (isCollapsed: boolean) => void;
   canAccessRecentlyDeleted?: boolean;
+  adminRole?: AdminRole;
   allowedSectionIds?: string[];
 }
 
@@ -70,12 +75,20 @@ const menuGroups = [
   },
 ];
 
+const roleLabel: Record<AdminRole, string> = {
+  "super-admin": "Super Admin",
+  "admin": "Admin",
+  "manager": "Manager",
+  "graphic-designer": "Designer",
+};
+
 export function AdminSidebar({
   activeSection,
   onSectionChange,
   onCollapseChange,
   canAccessRecentlyDeleted = false,
   allowedSectionIds,
+  adminRole,
 }: SidebarProps) {
   const allowedSectionSet = useMemo(
     () => (allowedSectionIds ? new Set(allowedSectionIds) : null),
@@ -247,14 +260,12 @@ export function AdminSidebar({
           <div className="flex items-center justify-between p-6 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent flex-shrink-0">
             {!isCollapsed && (
               <div className="flex items-center gap-4">
-                <div className="size-10 bg-gradient-to-br from-primary to-primary/70 rounded-xl flex items-center justify-center shadow-lg">
-                  <span className="text-primary-foreground font-bold text-lg">
-                    K
-                  </span>
+                <div className="size-10 rounded-xl overflow-hidden shadow-lg flex items-center justify-center bg-[#1e2235]">
+                  <img src={kstLogo} alt="KST Logo" className="size-8 object-contain" />
                 </div>
                 <div>
                   <h2 className="font-bold text-foreground text-lg">
-                    KST Admin
+                    {adminRole ? roleLabel[adminRole] : "KST Admin"}
                   </h2>
                   <p className="text-xs text-muted-foreground font-medium">
                     Management Portal
@@ -308,6 +319,40 @@ export function AdminSidebar({
                         const isProductsSectionActive = productSections.some(
                           (section) => section.id === activeSection,
                         );
+
+                        // If only one sub-section (Overview), skip the accordion
+                        if (productSections.length <= 1) {
+                          return (
+                            <li key={item.id}>
+                              <button
+                                onClick={() => {
+                                  onSectionChange("products");
+                                  setIsMobileOpen(false);
+                                }}
+                                className={cn(
+                                  "w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all duration-200 ease-out",
+                                  isProductsSectionActive
+                                    ? "bg-primary text-primary-foreground shadow-md"
+                                    : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                                  isCollapsed && "justify-center px-2",
+                                )}
+                                title={isCollapsed ? item.label : undefined}
+                              >
+                                <Icon
+                                  className={cn(
+                                    "flex-shrink-0",
+                                    isCollapsed ? "w-5 h-5" : "w-4 h-4",
+                                  )}
+                                />
+                                {!isCollapsed && (
+                                  <span className="font-medium text-sm truncate flex-1 text-left">
+                                    {item.label}
+                                  </span>
+                                )}
+                              </button>
+                            </li>
+                          );
+                        }
 
                         return (
                           <li key={item.id}>
@@ -571,8 +616,32 @@ export function AdminSidebar({
               ))}
             </ul>
 
-            {/* Logout Button */}
+            {/* View Store Button */}
             <div className="mt-4 pt-4 border-t border-border/50">
+              <a
+                href="/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cn(
+                  "w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all duration-200 ease-out text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                  isCollapsed && "justify-center px-2",
+                )}
+                title={isCollapsed ? "View Store" : undefined}
+              >
+                <ExternalLink
+                  className={cn(
+                    "flex-shrink-0",
+                    isCollapsed ? "w-5 h-5" : "w-4 h-4",
+                  )}
+                />
+                {!isCollapsed && (
+                  <span className="font-medium text-sm truncate">View Store</span>
+                )}
+              </a>
+            </div>
+
+            {/* Logout Button */}
+            <div className="pt-2">
               <button
                 onClick={handleLogout}
                 className={cn(

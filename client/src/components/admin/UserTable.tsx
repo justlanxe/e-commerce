@@ -9,6 +9,7 @@ import {
   Calendar,
   ShoppingBag,
   UserCheck,
+  Paintbrush,
 } from "lucide-react";
 import type { User } from "../../types/admin";
 import Avatar from "../../components/Avatar";
@@ -52,11 +53,11 @@ export function UserTable({
   const userStats = useMemo(() => {
     const active = users.filter((u) => u.status === "active").length;
     const customers = users.filter((u) => u.role === "customer").length;
-    const admins = users.filter((u) => u.role === "admin" || u.role === "super-admin" || u.role === "manager").length;
+    const admins = users.filter((u) => u.role === "admin" || u.role === "super-admin" || u.role === "manager" || u.role === "graphic-designer").length;
     return { active, customers, admins };
   }, [users]);
 
-  const roles = ["customer", "admin", "super-admin", "manager"];
+  const roles = ["customer", "admin", "super-admin", "manager", "graphic-designer"];
   const statuses = ["active", "inactive", "suspended"];
 
   const filteredUsers = users.filter((user) => {
@@ -170,6 +171,13 @@ export function UserTable({
           <span className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-full bg-orange-100 text-orange-700 dark:bg-orange-900/20 dark:text-orange-400">
             <Shield className="w-3 h-3" />
             Manager
+          </span>
+        );
+      case "graphic-designer":
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-full bg-pink-100 text-pink-700 dark:bg-pink-900/20 dark:text-pink-400">
+            <Paintbrush className="w-3 h-3" />
+            Graphic Designer
           </span>
         );
       case "customer":

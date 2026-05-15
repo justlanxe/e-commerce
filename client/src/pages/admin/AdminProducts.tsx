@@ -14,6 +14,7 @@ interface AdminProductsProps {
   onAddProduct: (productData: ProductFormData) => Promise<void>;
   onTogglePersonalized: (productId: string, isPersonalized: boolean) => void;
   canDeleteProducts: boolean;
+  canEditProducts?: boolean;
 }
 
 export function AdminProducts({
@@ -23,6 +24,7 @@ export function AdminProducts({
   onAddProduct,
   onTogglePersonalized,
   canDeleteProducts,
+  canEditProducts = true,
 }: AdminProductsProps) {
   const stats = useMemo(() => ({
     total: products.length,
@@ -142,6 +144,7 @@ export function AdminProducts({
             onView={handleView}
             onTogglePersonalized={onTogglePersonalized}
             canDelete={canDeleteProducts}
+            canEdit={canEditProducts}
           />
         </div>
       </section>
