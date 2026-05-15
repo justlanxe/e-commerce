@@ -12,12 +12,6 @@ import { SalesChart } from "../../components/admin/SalesChart";
 import { RecentActivityTable } from "../../components/admin/RecentActivityTable";
 import { Button } from "../../components/ui/button";
 import { apiService } from "../../services/api";
-import {
-  mockAdminOrders,
-  mockConnectedRecentActivity,
-  mockConnectedUsers,
-  mockProducts,
-} from "../../data/mockAdminData";
 import type { AdminOrderResponse } from "../../services/api";
 import type {
   DashboardStats,
@@ -63,7 +57,6 @@ export function AdminDashboard({
   canAccessUsers = true,
   canAccessActivities = true,
 }: AdminDashboardProps) {
-  const useMockData = import.meta.env.VITE_USE_MOCK_DATA === "true";
   const navigate = useNavigate();
   const [activeModal, setActiveModal] = useState<ModalType>(null);
   const [modalProducts, setModalProducts] = useState<AdminProduct[]>([]);
@@ -139,15 +132,6 @@ export function AdminDashboard({
     const fetchModalData = async () => {
       try {
         setModalDataError(null);
-        if (useMockData) {
-          setModalProducts(mockProducts);
-          setModalOrders(mockAdminOrders);
-          setModalUsers(mockConnectedUsers);
-          setRecentActivity(
-            mockConnectedRecentActivity.slice(0, DASHBOARD_RECENT_ACTIVITY_LIMIT),
-          );
-          return;
-        }
 
         const usersPromise = canAccessUsers
           ? apiService.admin.users.getAll()
@@ -170,7 +154,7 @@ export function AdminDashboard({
     };
 
     fetchModalData();
-  }, [canAccessUsers, useMockData]);
+  }, [canAccessUsers]);
 
   const formatDate = (isoDate: string) => {
     const date = new Date(isoDate);
