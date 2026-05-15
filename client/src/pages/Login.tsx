@@ -78,6 +78,7 @@ const Login: React.FC = () => {
         addToast("Staff accounts must use the Staff Portal to sign in.", "error");
         return;
       }
+      addToast("Login successful!", "success");
       const from = navigationState?.from?.pathname || "/";
       navigate(from, { replace: true });
     }
@@ -227,7 +228,6 @@ const Login: React.FC = () => {
     try {
       await setAuthPersistence(rememberMe);
       await signInWithEmail(email, password);
-      addToast("Login successful!", "success");
     } catch {
       // Error is handled by auth context
     } finally {
@@ -290,7 +290,6 @@ const Login: React.FC = () => {
       }
 
       setBlockAutoRedirect(false);
-      addToast("Login successful!", "success");
     } catch {
       setBlockAutoRedirect(false);
       // Error is handled by auth context
@@ -349,7 +348,6 @@ const Login: React.FC = () => {
     try {
       await setAuthPersistence(rememberMe);
       await signInWithFacebook();
-      addToast("Login successful!", "success");
     } catch {
       // Error is handled by auth context
     }
