@@ -3,7 +3,6 @@ import {
   X,
   User,
   Shield,
-  Briefcase,
   KeyRound,
   Warehouse as WarehouseIcon,
   BarChart3,
@@ -24,18 +23,9 @@ import {
 /*  Constants                                                          */
 /* ------------------------------------------------------------------ */
 
-const STAFF_ROLES: UserType["role"][] = ["admin", "manager", "super-admin", "graphic-designer"];
+const STAFF_ROLES: UserType["role"][] = ["admin", "super-admin", "warehouse-manager", "warehouse-staff", "graphic-designer"];
 const ALL_ROLES: UserType["role"][] = ["customer", ...STAFF_ROLES];
 const STATUSES: UserType["status"][] = ["active", "inactive", "suspended"];
-
-const DEPARTMENTS = [
-  "Operations",
-  "Warehouse / Logistics",
-  "Marketing / Content",
-  "Customer Support",
-  "Finance",
-  "IT / Development",
-] as const;
 
 const COMPANY_DOMAIN = "kstmerchandising.net";
 const DEFAULT_PASSWORD = "OPC1985!";
@@ -43,8 +33,10 @@ const DEFAULT_PASSWORD = "OPC1985!";
 const ROLE_LABELS: Record<string, string> = {
   customer: "Customer",
   admin: "Admin",
-  manager: "Warehouse Manager",
   "super-admin": "Super Admin",
+  "warehouse-manager": "Warehouse Manager",
+  "warehouse-staff": "Warehouse Staff",
+  "graphic-designer": "Graphic Designer",
 };
 
 /* ------------------------------------------------------------------ */
@@ -168,8 +160,9 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
   /* ---- Derived ---- */
   const isReadOnly = mode === "view";
   const isStaffRole = formData.role !== "customer";
-  const isSuperAdmin = formData.role === "super-admin";
-  const isManager = formData.role === "manager";
+  const isWarehouseStaff = formData.role === "warehouse-staff";
+  const isWarehouseManager = formData.role === "warehouse-manager";
+  const showWarehouseSection = isWarehouseStaff || isWarehouseManager;
 
   /* ---- Field setter shorthand ---- */
   const set = useCallback(
@@ -178,15 +171,25 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
     [],
   );
 
-  /* ---- Warehouse toggle ---- */
+  /* ---- Warehouse toggle (only used for warehouse-staff, single select) ---- */
   const toggleWarehouse = (id: string) => {
     setFormData((prev) => {
       const cur = prev.assignedWarehouseIds || [];
       if (cur.includes(id)) return { ...prev, assignedWarehouseIds: cur.filter((x) => x !== id) };
-      if (prev.role === "manager") return { ...prev, assignedWarehouseIds: [id] };
-      return { ...prev, assignedWarehouseIds: [...cur, id] };
+      // warehouse-staff: exactly one
+      return { ...prev, assignedWarehouseIds: [id] };
     });
   };
+
+  /* ---- Auto-assign all warehouses when role is warehouse-manager ---- */
+  useEffect(() => {
+    if (isWarehouseManager && !warehousesLoading && warehouses.length > 0) {
+      setFormData((prev) => ({
+        ...prev,
+        assignedWarehouseIds: warehouses.map((wh) => wh.id),
+      }));
+    }
+  }, [isWarehouseManager, warehousesLoading, warehouses]);
 
   /* ---- Submit ---- */
   const handleSubmit = (e: React.FormEvent) => {
@@ -280,8 +283,8 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
                 />
               </div>
 
-              {/* Phone Number — edit/view only */}
-              {mode !== "add" && (
+              {/* Phone Number — edit/view only, customers only */}
+              {mode !== "add" && !isStaffRole && (
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-1.5">
                     Phone Number
@@ -305,8 +308,8 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
                 </div>
               )}
 
-              {/* Avatar URL — edit/view only */}
-              {mode !== "add" && (
+              {/* Avatar URL — edit/view only, customers only */}
+              {mode !== "add" && !isStaffRole && (
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-1.5">Avatar URL</label>
                   <input
@@ -341,11 +344,11 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
                     setFormData((prev) => ({
                       ...prev,
                       role: newRole,
-                      // Reset warehouse assignments when switching to customer or super-admin
+                      // warehouse-manager auto-assigns via useEffect; warehouse-staff starts fresh (pick 1)
                       assignedWarehouseIds:
-                        newRole === "customer" || newRole === "super-admin"
-                          ? []
-                          : prev.assignedWarehouseIds,
+                        newRole === "warehouse-manager"
+                          ? prev.assignedWarehouseIds
+                          : [],
                     }));
                   }}
                   className={inputCls}
@@ -360,9 +363,11 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
                 {!isReadOnly && (
                   <p className="mt-1 text-xs text-muted-foreground">
                     {formData.role === "customer" && "Regular shopper account."}
-                    {formData.role === "admin" && "Full admin panel access. Optional warehouse scoping."}
-                    {formData.role === "manager" && "Warehouse-scoped. Must be assigned to exactly one warehouse."}
+                    {formData.role === "admin" && "Content & operations management. No user management."}
                     {formData.role === "super-admin" && "Full system control including user management."}
+                    {formData.role === "warehouse-manager" && "Supervises all warehouses. Read-heavy access."}
+                    {formData.role === "warehouse-staff" && "Scoped to exactly one warehouse. Inventory & orders."}
+                    {formData.role === "graphic-designer" && "Designs, fonts, and personalization only."}
                   </p>
                 )}
               </div>
@@ -387,80 +392,26 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
           </section>
 
           {/* ============================================================ */}
-          {/*  SECTION 3 — Staff / Organisation (only for non-customer)    */}
+          {/*  SECTION 3 — Warehouse Assignments                           */}
           {/* ============================================================ */}
-          {(isStaffRole || (mode === "view" && user && user.role !== "customer")) && (
-            <section className="space-y-4">
-              <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
-                <Briefcase className="w-4 h-4 text-primary" />
-                Organisation
-              </h3>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {/* Job Title */}
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-1.5">Job Title</label>
-                  <input
-                    type="text"
-                    value={formData.jobTitle || ""}
-                    onChange={(e) => set("jobTitle", e.target.value)}
-                    className={inputCls}
-                    placeholder="e.g. Warehouse Supervisor"
-                    readOnly={isReadOnly}
-                  />
-                </div>
-
-                {/* Department */}
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-1.5">Department</label>
-                  {isReadOnly ? (
-                    <input type="text" value={formData.department || ""} className={inputCls} readOnly />
-                  ) : (
-                    <select
-                      value={formData.department || ""}
-                      onChange={(e) => set("department", e.target.value)}
-                      className={inputCls}
-                    >
-                      <option value="">Select department...</option>
-                      {DEPARTMENTS.map((d) => (
-                        <option key={d} value={d}>
-                          {d}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-
-                {/* Employee ID */}
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-1.5">Employee ID</label>
-                  <input
-                    type="text"
-                    value={formData.employeeId || ""}
-                    onChange={(e) => set("employeeId", e.target.value)}
-                    className={inputCls}
-                    placeholder="Optional"
-                    readOnly={isReadOnly}
-                  />
-                </div>
-              </div>
-            </section>
-          )}
-
-          {/* ============================================================ */}
-          {/*  SECTION 4 — Warehouse Assignments                           */}
-          {/* ============================================================ */}
-          {isStaffRole && !isSuperAdmin && (
+          {showWarehouseSection && (
             <section className="space-y-4">
               <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
                 <WarehouseIcon className="w-4 h-4 text-primary" />
-                Warehouse Assignment{isManager ? "" : "s"}
+                Warehouse Assignment{isWarehouseStaff ? "" : "s"}
               </h3>
-              <p className="text-xs text-muted-foreground">
-                {isManager
-                  ? "Managers must be assigned to exactly one warehouse."
-                  : "Select warehouses this user can manage inventory for. Leave empty for unrestricted access."}
-              </p>
+
+              {isWarehouseManager && (
+                <p className="text-xs text-muted-foreground">
+                  Warehouse managers are automatically assigned to all warehouses.
+                </p>
+              )}
+
+              {isWarehouseStaff && (
+                <p className="text-xs text-muted-foreground">
+                  Warehouse staff must be assigned to exactly one warehouse.
+                </p>
+              )}
 
               {warehousesLoading ? (
                 <p className="text-sm text-muted-foreground animate-pulse">Loading warehouses...</p>
@@ -473,15 +424,19 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
                     return (
                       <label
                         key={wh.id}
-                        className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
+                        className={`flex items-center gap-3 p-3 rounded-lg border transition-colors ${
                           assigned ? "border-primary bg-primary/5" : "border-border hover:bg-muted/50"
-                        } ${isReadOnly ? "pointer-events-none opacity-70" : ""}`}
+                        } ${
+                          isReadOnly || isWarehouseManager
+                            ? "pointer-events-none opacity-70"
+                            : "cursor-pointer"
+                        }`}
                       >
                         <input
                           type="checkbox"
                           className="size-4 rounded border-border text-primary focus:ring-primary"
                           checked={assigned}
-                          disabled={isReadOnly}
+                          disabled={isReadOnly || isWarehouseManager}
                           onChange={() => toggleWarehouse(wh.id)}
                         />
                         <div className="min-w-0">

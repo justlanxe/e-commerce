@@ -35,7 +35,7 @@ interface UserTableProps {
   belowStats?: React.ReactNode;
 }
 
-const STAFF_ROLES: User["role"][] = ["admin", "manager", "super-admin", "graphic-designer"];
+const STAFF_ROLES: User["role"][] = ["admin", "super-admin", "warehouse-manager", "warehouse-staff", "graphic-designer"];
 
 export function UserTable({
   mode,
@@ -85,7 +85,7 @@ export function UserTable({
   }, [modeUsers, isStaffMode]);
 
   const roles = isStaffMode
-    ? ["admin", "super-admin", "manager", "graphic-designer"]
+    ? ["admin", "super-admin", "warehouse-manager", "warehouse-staff", "graphic-designer"]
     : ["customer"];
   const statuses = ["active", "inactive", "suspended"];
 
@@ -186,11 +186,18 @@ export function UserTable({
             Admin
           </span>
         );
-      case "manager":
+      case "warehouse-manager":
         return (
           <span className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-full bg-orange-100 text-orange-700 dark:bg-orange-900/20 dark:text-orange-400">
             <Shield className="w-3 h-3" />
-            Manager
+            Warehouse Manager
+          </span>
+        );
+      case "warehouse-staff":
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/20 dark:text-amber-400">
+            <Shield className="w-3 h-3" />
+            Warehouse Staff
           </span>
         );
       case "graphic-designer":

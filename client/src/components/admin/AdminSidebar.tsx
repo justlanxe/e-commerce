@@ -24,8 +24,7 @@ import {
 import { cn } from "../../lib/utils";
 import { useAuth } from "../../context/AuthContext";
 import kstLogo from "../../assets/KST LOGO.png";
-
-type AdminRole = "super-admin" | "admin" | "manager" | "graphic-designer";
+import type { AdminRole } from "../../types/admin";
 
 interface SidebarProps {
   activeSection: string;
@@ -78,7 +77,8 @@ const menuGroups = [
 const roleLabel: Record<AdminRole, string> = {
   "super-admin": "Super Admin",
   "admin": "Admin",
-  "manager": "Manager",
+  "warehouse-manager": "Warehouse Manager",
+  "warehouse-staff": "Warehouse Staff",
   "graphic-designer": "Designer",
 };
 
@@ -87,8 +87,8 @@ export function AdminSidebar({
   onSectionChange,
   onCollapseChange,
   canAccessRecentlyDeleted = false,
-  allowedSectionIds,
   adminRole,
+  allowedSectionIds,
 }: SidebarProps) {
   const allowedSectionSet = useMemo(
     () => (allowedSectionIds ? new Set(allowedSectionIds) : null),

@@ -374,6 +374,7 @@ class AdminNotification(models.Model):
         ('out_of_stock', 'Out of Stock Alert'),
         ('new_user', 'New User Registered'),
         ('new_review', 'New Review'),
+        ('password_reset_request', 'Password Reset Request'),
         ('system', 'System'),
     ]
 

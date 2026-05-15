@@ -88,7 +88,7 @@ const AddProductForm = ({
     [isScopedUser, assignedWarehouseIds],
   );
   const isManagerSingleWarehouse =
-    currentAdminRole === "manager" &&
+    currentAdminRole === "warehouse-staff" &&
     (assignedWarehouseIds?.length || 0) === 1;
 
   const visibleWarehouses = useMemo(() => {

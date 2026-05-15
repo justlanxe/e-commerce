@@ -13,6 +13,7 @@ import {
   Star,
   Info,
   X,
+  KeyRound,
 } from "lucide-react";
 import { apiService } from "../../services/api";
 import type { AdminNotificationItem } from "../../services/api";
@@ -31,6 +32,7 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   out_of_stock: AlertTriangle,
   new_user: UserPlus,
   new_review: Star,
+  password_reset_request: KeyRound,
   system: Info,
 };
 
@@ -44,8 +46,13 @@ const SEVERITY_STYLES: Record<string, string> = {
 const TARGET_SECTION_MAP: Record<string, string> = {
   Order: "orders",
   Product: "products",
-  User: "users",
+  User: "staffs",
   Review: "reviews",
+};
+
+const NOTIFICATION_TYPE_SECTION_MAP: Record<string, string> = {
+  password_reset_request: "staffs",
+  new_user: "customers",
 };
 
 function timeAgo(dateStr: string): string {
@@ -152,7 +159,9 @@ export default function AdminNotificationsPanel({
       void handleMarkRead(notification.id);
     }
 
-    const section = TARGET_SECTION_MAP[notification.target_type];
+    const section =
+      NOTIFICATION_TYPE_SECTION_MAP[notification.notification_type] ||
+      TARGET_SECTION_MAP[notification.target_type];
     if (section && onNavigate) {
       onNavigate(section);
       setIsOpen(false);

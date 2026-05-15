@@ -19,7 +19,7 @@ from .emails import (
     send_email_change_verification_email,
 )
 from users.models import UserProfile, PasswordResetRequest
-from orders.models import log_activity
+from orders.models import log_activity, AdminNotification
 from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from decimal import Decimal, ROUND_HALF_UP
@@ -33,8 +33,11 @@ logger = logging.getLogger(__name__)
 
 EMAIL_CHANGE_SALT = 'email-change-verification'
 EMAIL_CHANGE_MAX_AGE_SECONDS = 60 * 60
-MANAGER_GROUP_NAME = 'manager'
+WAREHOUSE_STAFF_GROUP_NAME = 'warehouse-staff'
+WAREHOUSE_MANAGER_GROUP_NAME = 'warehouse-manager'
 GRAPHIC_DESIGNER_GROUP_NAME = 'graphic-designer'
+# All role-specific Django groups (super-admin uses is_superuser, admin uses is_staff, customer has neither)
+ROLE_GROUP_NAMES = {WAREHOUSE_STAFF_GROUP_NAME, WAREHOUSE_MANAGER_GROUP_NAME, GRAPHIC_DESIGNER_GROUP_NAME}
 ANALYTICS_ALLOWED_GRANULARITIES = {'day', 'week', 'month', 'year'}
 ANALYTICS_ALLOWED_WEEK_START = {'monday', 'sunday'}
 ANALYTICS_MAX_SPAN_DAYS = {
@@ -223,24 +226,18 @@ def _aggregate_sales_period(
     return summary, series
 
 
-def _assign_manager_membership(user: User, is_manager: bool) -> None:
-    manager_group, _ = Group.objects.get_or_create(name=MANAGER_GROUP_NAME)
-    graphic_designer_group, _ = Group.objects.get_or_create(name=GRAPHIC_DESIGNER_GROUP_NAME)
-    if is_manager:
-        user.groups.add(manager_group)
-        user.groups.remove(graphic_designer_group)
-    else:
-        user.groups.remove(manager_group)
-
-
-def _assign_graphic_designer_membership(user: User, is_graphic_designer: bool) -> None:
-    graphic_designer_group, _ = Group.objects.get_or_create(name=GRAPHIC_DESIGNER_GROUP_NAME)
-    manager_group, _ = Group.objects.get_or_create(name=MANAGER_GROUP_NAME)
-    if is_graphic_designer:
-        user.groups.add(graphic_designer_group)
-        user.groups.remove(manager_group)
-    else:
-        user.groups.remove(graphic_designer_group)
+def _set_role_group(user: User, target_group_name: str | None) -> None:
+    """
+    Ensure *user* belongs to exactly *target_group_name* among the role-specific
+    Django groups, and is removed from every other role group.
+    Pass ``None`` to remove the user from all role groups.
+    """
+    for gname in ROLE_GROUP_NAMES:
+        group, _ = Group.objects.get_or_create(name=gname)
+        if gname == target_group_name:
+            user.groups.add(group)
+        else:
+            user.groups.remove(group)
 
 
 def _apply_assigned_warehouses(user: User, role: str, raw_ids) -> Response | None:
@@ -251,8 +248,8 @@ def _apply_assigned_warehouses(user: User, role: str, raw_ids) -> Response | Non
     Rules:
       - Must be a list of IDs (strings or ints).
       - Super-admins: empty list (they don't need scoping); rejected if non-empty to avoid confusion.
-      - Manager: exactly one warehouse required.
-      - Admin/others: any count (empty = no scoping).
+      - Warehouse-staff: exactly one warehouse required.
+      - Warehouse-manager / Admin / others: any count (empty = no scoping).
       - Unknown warehouse IDs are rejected.
     """
     from products.models import Warehouse
@@ -283,9 +280,9 @@ def _apply_assigned_warehouses(user: User, role: str, raw_ids) -> Response | Non
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    if role == 'manager' and len(cleaned_ids) != 1:
+    if role == 'warehouse-staff' and len(cleaned_ids) != 1:
         return Response(
-            {'error': 'Managers must be assigned to exactly one warehouse.'},
+            {'error': 'Warehouse staff must be assigned to exactly one warehouse.'},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -361,8 +358,10 @@ def _resolve_firebase_uid_for_user(user: User, profile: UserProfile | None) -> s
 def _get_role_from_user(user: User) -> str:
     if user.is_superuser:
         return 'super-admin'
-    if user.is_staff and user.groups.filter(name=MANAGER_GROUP_NAME).exists():
-        return 'manager'
+    if user.is_staff and user.groups.filter(name=WAREHOUSE_MANAGER_GROUP_NAME).exists():
+        return 'warehouse-manager'
+    if user.is_staff and user.groups.filter(name=WAREHOUSE_STAFF_GROUP_NAME).exists():
+        return 'warehouse-staff'
     if user.is_staff and user.groups.filter(name=GRAPHIC_DESIGNER_GROUP_NAME).exists():
         return 'graphic-designer'
     if user.is_staff:
@@ -1226,6 +1225,26 @@ def confirm_email_change(request):
     return redirect(f"{frontend_base}/dashboard?emailChanged=success&email={new_email}")
 
 
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, IsAdminUser])
+def admin_me(request):
+    """Lightweight endpoint returning the current admin's role and warehouse assignments."""
+    user = request.user
+    profile = getattr(user, 'profile', None)
+    assigned_warehouse_ids: list[str] = []
+    if profile is not None:
+        try:
+            assigned_warehouse_ids = [
+                str(pk) for pk in profile.assigned_warehouses.values_list('pk', flat=True)
+            ]
+        except Exception:
+            assigned_warehouse_ids = []
+    return Response({
+        'role': _get_role_from_user(user),
+        'assignedWarehouseIds': assigned_warehouse_ids,
+    })
+
+
 @api_view(['GET', 'POST'])
 @permission_classes([IsAuthenticated, IsAdminUser])
 def admin_users(request):
@@ -1288,28 +1307,24 @@ def admin_users(request):
     )
     user.set_unusable_password()
 
+    # Map role string → Django flags + group
+    ROLE_TO_GROUP = {
+        'warehouse-staff': WAREHOUSE_STAFF_GROUP_NAME,
+        'warehouse-manager': WAREHOUSE_MANAGER_GROUP_NAME,
+        'graphic-designer': GRAPHIC_DESIGNER_GROUP_NAME,
+    }
     if role == 'super-admin':
         user.is_staff = True
         user.is_superuser = True
-        _assign_manager_membership(user, False)
-        _assign_graphic_designer_membership(user, False)
-    elif role in ['admin', 'manager']:
+    elif role in ('admin', 'warehouse-manager', 'warehouse-staff', 'graphic-designer'):
         user.is_staff = True
         user.is_superuser = False
-        _assign_manager_membership(user, role == 'manager')
-        _assign_graphic_designer_membership(user, False)
-    elif role == 'graphic-designer':
-        user.is_staff = True
-        user.is_superuser = False
-        _assign_manager_membership(user, False)
-        _assign_graphic_designer_membership(user, True)
     else:
         user.is_staff = False
         user.is_superuser = False
-        _assign_manager_membership(user, False)
-        _assign_graphic_designer_membership(user, False)
 
     user.save()
+    _set_role_group(user, ROLE_TO_GROUP.get(role))
 
     # Create UserProfile with Firebase UID + staff fields
     profile, _profile_created = UserProfile.objects.get_or_create(
@@ -1408,26 +1423,21 @@ def admin_user_detail(request, user_id):
 
     if 'role' in payload:
         role = str(payload.get('role')).strip()
+        ROLE_TO_GROUP = {
+            'warehouse-staff': WAREHOUSE_STAFF_GROUP_NAME,
+            'warehouse-manager': WAREHOUSE_MANAGER_GROUP_NAME,
+            'graphic-designer': GRAPHIC_DESIGNER_GROUP_NAME,
+        }
         if role == 'super-admin':
             target.is_staff = True
             target.is_superuser = True
-            _assign_manager_membership(target, False)
-            _assign_graphic_designer_membership(target, False)
-        elif role in ['admin', 'manager']:
+        elif role in ('admin', 'warehouse-manager', 'warehouse-staff', 'graphic-designer'):
             target.is_staff = True
             target.is_superuser = False
-            _assign_manager_membership(target, role == 'manager')
-            _assign_graphic_designer_membership(target, False)
-        elif role == 'graphic-designer':
-            target.is_staff = True
-            target.is_superuser = False
-            _assign_manager_membership(target, False)
-            _assign_graphic_designer_membership(target, True)
         else:
             target.is_staff = False
             target.is_superuser = False
-            _assign_manager_membership(target, False)
-            _assign_graphic_designer_membership(target, False)
+        _set_role_group(target, ROLE_TO_GROUP.get(role))
 
     target.save()
 
@@ -1690,6 +1700,16 @@ def staff_request_password_reset(request):
         return Response({'message': 'You already have a pending reset request. Please wait for admin approval.'})
 
     PasswordResetRequest.objects.create(user=user, reason=reason)
+
+    full_name = f"{user.first_name} {user.last_name}".strip() or user.username
+    AdminNotification.objects.create(
+        notification_type='password_reset_request',
+        severity='warning',
+        title='Password Reset Request',
+        message=f"{full_name} ({email}) has requested a password reset.{' Reason: ' + reason if reason else ''}",
+        target_type='User',
+        target_id=str(user.id),
+    )
 
     log_activity(
         activity_type='user',

@@ -36,6 +36,7 @@ import {
   mockProducts,
 } from "../../data/mockAdminData";
 import type {
+  AdminRole,
   DashboardStats,
   Product,
   ProductFormData,
@@ -51,7 +52,6 @@ const RECENTLY_DELETED_PRODUCTS_STORAGE_KEY =
 const RECENTLY_DELETED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 type GlobalSearchSection = "products" | "orders" | "users" | "customers";
-type AdminRole = "super-admin" | "admin" | "manager" | "graphic-designer";
 
 interface AdminPermissions {
   allowedSections: Set<string>;
@@ -61,6 +61,7 @@ interface AdminPermissions {
   canAccessRecentlyDeleted: boolean;
   canManageUsers: boolean;
   canAddUsers: boolean;
+  canDeleteUsers: boolean;
   canAccessUsers: boolean;
   canAccessActivities: boolean;
   canAccessSettings: boolean;
@@ -268,6 +269,7 @@ export function AdminLayout() {
         canAccessRecentlyDeleted: true,
         canManageUsers: true,
         canAddUsers: true,
+        canDeleteUsers: true,
         canAccessUsers: true,
         canAccessActivities: true,
         canAccessSettings: true,
@@ -275,38 +277,28 @@ export function AdminLayout() {
       };
     }
 
-    if (currentAdminRole === "graphic-designer") {
-      return {
-        allowedSections: new Set([
-          "products",
-          "designs",
-          "system-fonts",
-          "user-uploaded-designs",
-          "personalization-layout",
-        ]),
-        defaultSection: "products",
-        canDeleteProducts: false,
-        canEditProducts: false,
-        canAccessRecentlyDeleted: false,
-        canManageUsers: false,
-        canAddUsers: false,
-        canAccessUsers: false,
-        canAccessActivities: false,
-        canAccessSettings: false,
-        canViewSpendData: false,
-      };
-    }
-
-    if (currentAdminRole === "manager") {
+    if (currentAdminRole === "admin") {
       return {
         allowedSections: new Set([
           "dashboard",
           "sales-analytics",
           "orders",
+          "activities",
           "products",
           "add-product",
           "add-variant",
+          "categories",
+          "designs",
+          "user-uploaded-designs",
+          "personalization-layout",
+          "system-fonts",
+          "warehouses",
+          "warehouses-overview",
+          "warehouses-operating-flow",
+          "warehouses-inventory",
+          "warehouses-activity",
           "reviews",
+          "testimonials",
         ]),
         defaultSection: "dashboard",
         canDeleteProducts: false,
@@ -314,48 +306,103 @@ export function AdminLayout() {
         canAccessRecentlyDeleted: false,
         canManageUsers: false,
         canAddUsers: false,
-        canAccessUsers: true,
+        canDeleteUsers: false,
+        canAccessUsers: false,
+        canAccessActivities: true,
+        canAccessSettings: false,
+        canViewSpendData: true,
+      };
+    }
+
+    if (currentAdminRole === "warehouse-manager") {
+      return {
+        allowedSections: new Set([
+          "dashboard",
+          "orders",
+          "sales-analytics",
+          "products",
+          "warehouses",
+          "warehouses-overview",
+          "warehouses-operating-flow",
+          "warehouses-inventory",
+          "warehouses-activity",
+        ]),
+        defaultSection: "dashboard",
+        canDeleteProducts: false,
+        canEditProducts: false,
+        canAccessRecentlyDeleted: false,
+        canManageUsers: false,
+        canAddUsers: false,
+        canDeleteUsers: false,
+        canAccessUsers: false,
         canAccessActivities: false,
         canAccessSettings: false,
         canViewSpendData: true,
       };
     }
 
+    if (currentAdminRole === "warehouse-staff") {
+      return {
+        allowedSections: new Set([
+          "dashboard",
+          "orders",
+          "products",
+          "warehouses",
+          "warehouses-overview",
+          "warehouses-inventory",
+          "warehouses-activity",
+        ]),
+        defaultSection: "dashboard",
+        canDeleteProducts: false,
+        canEditProducts: false,
+        canAccessRecentlyDeleted: false,
+        canManageUsers: false,
+        canAddUsers: false,
+        canDeleteUsers: false,
+        canAccessUsers: false,
+        canAccessActivities: false,
+        canAccessSettings: false,
+        canViewSpendData: false,
+      };
+    }
+
+    if (currentAdminRole === "graphic-designer") {
+      return {
+        allowedSections: new Set([
+          "designs",
+          "system-fonts",
+          "user-uploaded-designs",
+          "personalization-layout",
+          "products",
+        ]),
+        defaultSection: "designs",
+        canDeleteProducts: false,
+        canEditProducts: false,
+        canAccessRecentlyDeleted: false,
+        canManageUsers: false,
+        canAddUsers: false,
+        canDeleteUsers: false,
+        canAccessUsers: false,
+        canAccessActivities: false,
+        canAccessSettings: false,
+        canViewSpendData: false,
+      };
+    }
+
+    // Fallback (should not happen) — minimal access
     return {
-      allowedSections: new Set([
-        "dashboard",
-        "sales-analytics",
-        "orders",
-        "activities",
-        "products",
-        "add-product",
-        "add-variant",
-        "categories",
-        "designs",
-        "user-uploaded-designs",
-        "personalization-layout",
-        "system-fonts",
-        "warehouses",
-        "warehouses-overview",
-        "warehouses-operating-flow",
-        "warehouses-inventory",
-        "warehouses-activity",
-        "users",
-        "customers",
-        "staffs",
-        "reviews",
-        "testimonials",
-      ]),
+      allowedSections: new Set(["dashboard"]),
       defaultSection: "dashboard",
       canDeleteProducts: false,
-      canEditProducts: true,
+      canEditProducts: false,
       canAccessRecentlyDeleted: false,
       canManageUsers: false,
-      canAddUsers: true,
-      canAccessUsers: true,
-      canAccessActivities: true,
+      canAddUsers: false,
+      canDeleteUsers: false,
+      canAccessUsers: false,
+      canAccessActivities: false,
       canAccessSettings: false,
-      canViewSpendData: true,
+      canViewSpendData: false,
     };
   }, [currentAdminRole]);
 
@@ -474,21 +521,21 @@ export function AdminLayout() {
     const resolveCurrentAdminRole = async () => {
       setHasResolvedAdminRole(false);
       try {
-        const adminUsers = await apiService.admin.users.getAll();
-        const normalizedEmail = authUser.email?.toLowerCase() || "";
-        const currentAdmin = adminUsers.find(
-          (candidate) => candidate.email?.toLowerCase() === normalizedEmail,
-        );
-        const resolvedRole = currentAdmin?.role;
+        const me = await apiService.admin.me();
+        const resolvedRole = me.role as AdminRole | undefined;
+        const VALID_ROLES: AdminRole[] = [
+          "super-admin",
+          "admin",
+          "warehouse-manager",
+          "warehouse-staff",
+          "graphic-designer",
+        ];
         const normalizedRole: AdminRole =
-          resolvedRole === "super-admin" ||
-          resolvedRole === "admin" ||
-          resolvedRole === "manager" ||
-          resolvedRole === "graphic-designer"
+          resolvedRole && VALID_ROLES.includes(resolvedRole)
             ? resolvedRole
             : "admin";
-        const assignedIds = Array.isArray(currentAdmin?.assignedWarehouseIds)
-          ? currentAdmin!.assignedWarehouseIds!.map((id) => String(id))
+        const assignedIds = Array.isArray(me.assignedWarehouseIds)
+          ? me.assignedWarehouseIds.map((id: string | number) => String(id))
           : [];
 
         if (!isCancelled) {
@@ -922,7 +969,7 @@ export function AdminLayout() {
   const qaColor = "bg-muted/50 text-foreground hover:bg-muted dark:bg-muted/30 dark:hover:bg-muted/60";
   const quickActions = useMemo(() => [
     { label: "Add Product", icon: Plus, section: "add-product", onClick: undefined as (() => void) | undefined },
-    { label: "Add User", icon: UserPlus, section: "users", onClick: undefined as (() => void) | undefined },
+    { label: "Add User", icon: UserPlus, section: "staffs", onClick: undefined as (() => void) | undefined },
     { label: "Add Element", icon: Layers, section: "designs", onClick: undefined as (() => void) | undefined },
     { label: "Add Font", icon: Type, section: "system-fonts", onClick: undefined as (() => void) | undefined },
     { label: "Add Review", icon: Star, section: "reviews", onClick: undefined as (() => void) | undefined },

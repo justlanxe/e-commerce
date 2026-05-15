@@ -68,9 +68,10 @@ export function AdminUsers({
   }, []);
 
   useEffect(() => {
-    if (mode === "staffs" && canManageUsers) {
-      fetchResetRequests();
-    }
+    if (mode !== "staffs" || !canManageUsers) return;
+    void fetchResetRequests();
+    const interval = setInterval(() => void fetchResetRequests(), 60_000);
+    return () => clearInterval(interval);
   }, [mode, canManageUsers, fetchResetRequests]);
 
   const handleResetAction = async (id: number, action: "approve" | "deny") => {
