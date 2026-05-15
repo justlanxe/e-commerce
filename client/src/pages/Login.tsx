@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
-import { ArrowLeft, Phone, Mail, Shield } from "lucide-react";
+import { ArrowLeft, Phone, Mail, Shield, X } from "lucide-react";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
@@ -36,6 +36,11 @@ const Login: React.FC = () => {
   const [verificationCode, setVerificationCode] = useState("");
   const [rememberMe, setRememberMe] = useState(true);
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
+  const [staffResetOpen, setStaffResetOpen] = useState(false);
+  const [staffResetEmail, setStaffResetEmail] = useState("");
+  const [staffResetReason, setStaffResetReason] = useState("");
+  const [staffResetLoading, setStaffResetLoading] = useState(false);
+  const [staffResetMessage, setStaffResetMessage] = useState("");
   const [showPhoneCompletionModal, setShowPhoneCompletionModal] = useState(false);
   const [googlePhoneNumber, setGooglePhoneNumber] = useState("");
   const [googlePhoneError, setGooglePhoneError] = useState("");
@@ -672,7 +677,7 @@ const Login: React.FC = () => {
                       ? "border-red-500 focus:ring-red-500"
                       : "border-border focus:ring-primary"
                   } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
-                  placeholder="admin@kst-merch.com"
+                  placeholder="your.name@kstmerchandising.net"
                   disabled={isLoading}
                 />
                 {errors.email && (
@@ -710,7 +715,7 @@ const Login: React.FC = () => {
                 )}
               </div>
 
-              {/* Remember Me */}
+              {/* Remember Me & Forgot Password */}
               <div className="flex items-center justify-between">
                 <label className="flex items-center gap-2 cursor-pointer text-foreground hover:text-primary transition-colors duration-300">
                   <input
@@ -721,6 +726,16 @@ const Login: React.FC = () => {
                   />
                   <span className="text-sm">Remember me</span>
                 </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStaffResetOpen(true);
+                    setStaffResetMessage("");
+                  }}
+                  className="text-sm text-primary hover:underline transition-all duration-300"
+                >
+                  Forgot password?
+                </button>
               </div>
 
               {/* Login Button */}
@@ -741,7 +756,122 @@ const Login: React.FC = () => {
                   </>
                 )}
               </button>
+
             </form>
+          )}
+
+          {/* Staff Password Reset Request Modal */}
+          {staffResetOpen && (
+            <div className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
+              <div className="bg-background rounded-lg shadow-xl max-w-md w-full mx-4">
+                <div className="flex items-center justify-between p-6 border-b border-border">
+                  <h2 className="text-xl font-semibold text-foreground">
+                    Request Password Reset
+                  </h2>
+                  <button
+                    onClick={() => {
+                      setStaffResetOpen(false);
+                      setStaffResetMessage("");
+                      setStaffResetEmail("");
+                      setStaffResetReason("");
+                    }}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+
+                <div className="p-6">
+                  <p className="text-sm text-muted-foreground mb-4">
+                    Enter your staff email below. An admin will reset your
+                    password to the default and you'll be notified.
+                  </p>
+
+                  {staffResetMessage && (
+                    <div className="mb-4 p-2.5 rounded-lg bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800 text-sm text-green-700 dark:text-green-300">
+                      {staffResetMessage}
+                    </div>
+                  )}
+
+                  <div className="mb-4">
+                    <label
+                      htmlFor="staff-reset-email"
+                      className="block text-sm font-medium text-foreground mb-2"
+                    >
+                      Email Address
+                    </label>
+                    <input
+                      id="staff-reset-email"
+                      type="email"
+                      value={staffResetEmail}
+                      onChange={(e) => setStaffResetEmail(e.target.value)}
+                      className="w-full px-4 py-2 border border-border rounded-md bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+                      placeholder="your.name@kstmerchandising.net"
+                      disabled={staffResetLoading}
+                    />
+                  </div>
+
+                  <div className="mb-4">
+                    <label
+                      htmlFor="staff-reset-reason"
+                      className="block text-sm font-medium text-foreground mb-2"
+                    >
+                      Reason <span className="text-muted-foreground font-normal">(optional)</span>
+                    </label>
+                    <textarea
+                      id="staff-reset-reason"
+                      value={staffResetReason}
+                      onChange={(e) => setStaffResetReason(e.target.value)}
+                      className="w-full px-4 py-2 border border-border rounded-md bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary resize-none h-16"
+                      placeholder="Why do you need a reset?"
+                      disabled={staffResetLoading}
+                    />
+                  </div>
+
+                  <div className="flex gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStaffResetOpen(false);
+                        setStaffResetMessage("");
+                        setStaffResetEmail("");
+                        setStaffResetReason("");
+                      }}
+                      className="flex-1 py-2 px-4 border border-border rounded-md text-foreground hover:bg-card transition-colors font-medium"
+                      disabled={staffResetLoading}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={staffResetLoading || !staffResetEmail.trim()}
+                      onClick={async () => {
+                        setStaffResetLoading(true);
+                        setStaffResetMessage("");
+                        try {
+                          const res = await apiService.staffRequestPasswordReset(
+                            staffResetEmail.trim(),
+                            staffResetReason.trim() || undefined,
+                          );
+                          setStaffResetMessage(res.message);
+                          setStaffResetEmail("");
+                          setStaffResetReason("");
+                        } catch {
+                          setStaffResetMessage(
+                            "Something went wrong. Please try again.",
+                          );
+                        } finally {
+                          setStaffResetLoading(false);
+                        }
+                      }}
+                      className="flex-1 py-2 px-4 bg-primary text-primary-foreground rounded-md hover:brightness-95 transition-all font-medium disabled:opacity-50 flex items-center justify-center gap-2"
+                    >
+                      {staffResetLoading ? "Submitting..." : "Submit Request"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
           )}
 
           {/* Phone Login Form */}

@@ -103,7 +103,7 @@ export const AdminProtectedRoute: React.FC<ProtectedRouteProps> = ({
   children,
   redirectTo = "/admin/login",
 }) => {
-  const { user, loading } = useAuth();
+  const { user, loading, mustChangePassword } = useAuth();
   const location = useLocation();
 
   // Show loading spinner while checking auth state
@@ -122,6 +122,11 @@ export const AdminProtectedRoute: React.FC<ProtectedRouteProps> = ({
   if (!user || !user.isAdmin) {
     // Save the attempted URL for redirecting after login
     return <Navigate to={redirectTo} state={{ from: location }} replace />;
+  }
+
+  // Force password change for admin-created staff accounts
+  if (mustChangePassword && location.pathname !== "/change-password") {
+    return <Navigate to="/change-password" state={{ from: location }} replace />;
   }
 
   // Render the protected admin content

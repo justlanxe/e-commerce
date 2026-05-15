@@ -5,8 +5,6 @@ import {
   Warehouse as WarehouseIcon,
   MapPin,
   User,
-  Phone,
-  Mail,
   Package,
   TrendingUp,
   Activity,
@@ -234,16 +232,6 @@ export function WarehouseTable({
                       <User className="w-4 h-4 text-muted-foreground" />
                       {warehouse.manager}
                     </p>
-                    <div className="flex items-center gap-3 mt-1">
-                      <p className="text-xs text-muted-foreground flex items-center gap-1">
-                        <Phone className="w-3 h-3" />
-                        {warehouse.phone}
-                      </p>
-                      <p className="text-xs text-muted-foreground flex items-center gap-1">
-                        <Mail className="w-3 h-3" />
-                        {warehouse.email}
-                      </p>
-                    </div>
                   </div>
                 </td>
                 <td className="px-6 py-4">

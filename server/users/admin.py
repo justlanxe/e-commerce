@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import UserProfile, UserAddress
+from .models import UserProfile, UserAddress, PasswordResetRequest
 
 
 @admin.register(UserProfile)
@@ -19,6 +19,10 @@ class UserProfileAdmin(admin.ModelAdmin):
         ('Firebase Info', {
             'fields': ('phone_number', 'photo_url')
         }),
+        ('Staff / Organisation', {
+            'fields': ('job_title', 'department', 'employee_id', 'internal_notes'),
+            'description': 'Optional fields primarily used for admin/manager accounts.',
+        }),
         ('Warehouse Scoping', {
             'fields': ('assigned_warehouses',),
             'description': (
@@ -36,6 +40,14 @@ class UserProfileAdmin(admin.ModelAdmin):
     @admin.display(description='Assigned Warehouses')
     def assigned_warehouses_count(self, obj):
         return obj.assigned_warehouses.count()
+
+
+@admin.register(PasswordResetRequest)
+class PasswordResetRequestAdmin(admin.ModelAdmin):
+    list_display = ['user', 'status', 'reviewed_by', 'created_at', 'reviewed_at']
+    list_filter = ['status', 'created_at']
+    search_fields = ['user__username', 'user__email']
+    readonly_fields = ['created_at']
 
 
 @admin.register(UserAddress)

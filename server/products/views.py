@@ -844,7 +844,7 @@ class WarehouseViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAdminUser]
     queryset = Warehouse.objects.all().order_by('flow_position', 'name')
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
-    search_fields = ['name', 'manager', 'city', 'state', 'email']
+    search_fields = ['name', 'manager', 'city', 'state']
     ordering_fields = ['flow_position', 'name', 'capacity', 'status', 'created_at', 'updated_at']
     ordering = ['flow_position', 'name']
 
