@@ -628,7 +628,7 @@ export default function AdminWarehouses({
     [isScopedUser, assignedWarehouseIds],
   );
   const isManagerSingleWarehouse =
-    currentAdminRole === "manager" && (assignedWarehouseIds?.length || 0) === 1;
+    currentAdminRole === "warehouse-staff" && (assignedWarehouseIds?.length || 0) === 1;
 
   const visibleWarehouses = useMemo(() => {
     if (!isScopedUser || !scopedWarehouseIdSet) return warehouses;
@@ -688,7 +688,7 @@ export default function AdminWarehouses({
         apiService.admin.getAllProducts(),
         apiService.admin.users.getAll(),
       ]);
-      const staffRoles: string[] = ["admin", "manager", "super-admin"];
+      const staffRoles: string[] = ["admin", "warehouse-manager", "warehouse-staff", "super-admin"];
       setStaffUsers(
         usersData
           .filter((u) => staffRoles.includes(u.role))

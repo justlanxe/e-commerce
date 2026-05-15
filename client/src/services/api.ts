@@ -1812,6 +1812,11 @@ export const apiService = {
 
   // Admin API functions
   admin: {
+    me: async (): Promise<{ role: string; assignedWarehouseIds: string[] }> => {
+      const response = await api.get("/admin/me/");
+      return response.data;
+    },
+
     storefrontSettings: {
       get: async (): Promise<StorefrontSettingsResponse> => {
         const response = await api.get("/storefront-settings/");

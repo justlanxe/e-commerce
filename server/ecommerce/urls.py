@@ -65,7 +65,8 @@ urlpatterns = [
     path('api/auth/email-change/request/', views.request_email_change_verification, name='request_email_change_verification'),
     path('api/auth/email-change/confirm/', views.confirm_email_change, name='confirm_email_change'),
 
-    # Admin user management endpoints
+    # Admin endpoints
+    path('api/admin/me/', views.admin_me, name='admin_me'),
     path('api/admin/users/', views.admin_users, name='admin_users'),
     path('api/admin/users/<int:user_id>/', views.admin_user_detail, name='admin_user_detail'),
     path('api/admin/analytics/sales/', views.admin_sales_analytics, name='admin_sales_analytics'),

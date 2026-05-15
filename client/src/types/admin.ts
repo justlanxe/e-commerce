@@ -1,4 +1,4 @@
-export type AdminRole = "super-admin" | "admin" | "manager" | "graphic-designer";
+export type AdminRole = "super-admin" | "admin" | "warehouse-manager" | "warehouse-staff" | "graphic-designer";
 
 export interface AdminUser {
   id: string;
@@ -14,7 +14,7 @@ export interface User {
   email: string;
   avatar?: string;
   status: "active" | "inactive" | "suspended";
-  role: "customer" | "admin" | "super-admin" | "manager" | "graphic-designer";
+  role: "customer" | "admin" | "super-admin" | "warehouse-manager" | "warehouse-staff" | "graphic-designer";
   createdAt: string;
   updatedAt: string;
   lastLogin?: string;
@@ -208,6 +208,8 @@ export interface UserFormData {
   employeeId?: string;
   internalNotes?: string;
   assignedWarehouseIds?: string[];
+  uploaded_fonts?: Array<{ name: string; source: string }>;
+  uploaded_images?: Array<{ id: string; name: string; source: string }>;
   credentialMode?: "invite" | "temporary_password";
   temporaryPassword?: string;
   // Read-only stats passed through for edit/view modes (not sent to server on create)

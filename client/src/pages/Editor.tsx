@@ -2292,6 +2292,40 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
 };
 
 // ---------------------------------------------------------------------------
+// Pure surcharge helpers (module-level — no state/props dependency)
+// ---------------------------------------------------------------------------
+
+const MAX_SIZE_CM = 4;
+const OVERSIZE_TRIGGER_CM = 4.1;
+
+const getSurchargeForCm = (cmW: number): { amount: number; label: string } => {
+  const extra = cmW - MAX_SIZE_CM;
+  if (extra <= 1) return { amount: 50, label: "+1 cm over limit" };
+  if (extra <= 2) return { amount: 70, label: "+2 cm over limit" };
+  return { amount: 100, label: "+3 cm or more over limit" };
+};
+
+const getMultiElementSurcharge = (count: number): { amount: number; label: string } | null => {
+  if (count < 2) return null;
+  if (count === 2) return { amount: 50, label: "+1 element" };
+  if (count === 3) return { amount: 70, label: "+2 elements" };
+  return { amount: 100, label: "+3 or more elements" };
+};
+
+const getMultiTextPlacementSurcharge = (zoneCount: number): { amount: number; label: string } | null => {
+  if (zoneCount < 2) return null;
+  if (zoneCount === 2) return { amount: 50, label: "+1 text placement" };
+  if (zoneCount === 3) return { amount: 70, label: "+2 text placements" };
+  return { amount: 100, label: "+3 text placements" };
+};
+
+const getLargeFontSurcharge = (maxSize: number): { amount: number; label: string } | null => {
+  if (maxSize <= 20) return null;
+  if (maxSize <= 30) return { amount: 50, label: "large font size" };
+  return { amount: 70, label: "extra large font size" };
+};
+
+// ---------------------------------------------------------------------------
 // Editor Component
 // ---------------------------------------------------------------------------
 
@@ -3099,7 +3133,6 @@ const Editor: React.FC = () => {
     if (isMobile || canvasPlacementSelection !== null) return;
     setZoomScale(1);
     setZoomTranslate({ x: 0, y: 0 });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canvasPlacementSelection]);
 
   // Update zoom when placement changes on mobile
@@ -3131,7 +3164,6 @@ const Editor: React.FC = () => {
         .map((l) => l.designPosition),
     ).size;
     setMultiTextPlacementSurcharge(getMultiTextPlacementSurcharge(occupiedZones));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTabIndex, tabs]);
 
   // Reactively recompute large-font surcharge whenever layers change
@@ -3145,7 +3177,6 @@ const Editor: React.FC = () => {
     if (!surcharge) {
       largeFontWarnedRef.current = false;
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTabIndex, tabs]);
 
   // Clear elementTextComboSurcharge when the element+text combo no longer exists
@@ -3156,7 +3187,6 @@ const Editor: React.FC = () => {
     );
     const hasText = currentLayers.some((l) => !l.hasOwnDesign && l.text?.trim());
     if (!hasElement || !hasText) setElementTextComboSurcharge(null);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTabIndex, tabs]);
 
   const handleEditorProductSelect = useCallback(
@@ -4171,6 +4201,7 @@ const Editor: React.FC = () => {
       updateActiveLayer,
       tabs,
       showMultiElementModal,
+      showElementTextComboModal,
     ],
   );
 
@@ -5846,8 +5877,6 @@ const Editor: React.FC = () => {
     setDragOverLayerId(null);
   }, [activeTabIndex]);
 
-  const MAX_SIZE_CM = 4;
-  const OVERSIZE_TRIGGER_CM = 4.1;
   const latestIncomingTransformRef = useRef<ImageTransform | null>(null);
 
   const handleImageTransformChange = useCallback(
@@ -5872,37 +5901,10 @@ const Editor: React.FC = () => {
     [updateActiveLayer],
   );
 
-  const getSurchargeForCm = (cmW: number): { amount: number; label: string } => {
-    const extra = cmW - MAX_SIZE_CM; // cm beyond the free 4 cm
-    if (extra <= 1) return { amount: 50, label: "+1 cm over limit" };
-    if (extra <= 2) return { amount: 70, label: "+2 cm over limit" };
-    return { amount: 100, label: "+3 cm or more over limit" };
-  };
-
-  const getMultiElementSurcharge = (count: number): { amount: number; label: string } | null => {
-    if (count < 2) return null;
-    if (count === 2) return { amount: 50, label: "+1 element" };
-    if (count === 3) return { amount: 70, label: "+2 elements" };
-    return { amount: 100, label: "+3 or more elements" };
-  };
-
-  const getMultiTextPlacementSurcharge = (zoneCount: number): { amount: number; label: string } | null => {
-    if (zoneCount < 2) return null;
-    if (zoneCount === 2) return { amount: 50, label: "+1 text placement" };
-    if (zoneCount === 3) return { amount: 70, label: "+2 text placements" };
-    return { amount: 100, label: "+3 text placements" };
-  };
-
-  const getLargeFontSurcharge = (maxSize: number): { amount: number; label: string } | null => {
-    if (maxSize <= 20) return null;
-    if (maxSize <= 30) return { amount: 50, label: "large font size" };
-    return { amount: 70, label: "extra large font size" };
-  };
-
   // Keep a ref in sync so effects/callbacks can read the current active layer ID without stale closures
   activeLayerIdRef.current = tabs[activeTabIndex]?.layers[tabs[activeTabIndex]?.activeLayerIndex ?? 0]?.id ?? "";
 
-  const showOversizeModal = useCallback((_cmW: number) => {
+  const showOversizeModal = useCallback(() => {
     if (document.getElementById("kst-oversize-modal")) return; // already visible
 
     const overlay = document.createElement("div");
@@ -6040,11 +6042,10 @@ const Editor: React.FC = () => {
     setResizeDims(null);
   }, []);
 
-  const handleResizePastCap = useCallback((attemptedWidthPx: number) => {
+  const handleResizePastCap = useCallback(() => {
     if (oversizeWarnedRef.current) return;
-    const cmW = attemptedWidthPx * 2.54 / 96;
     overSizeRevertRef.current = lastValidTransformRef.current;
-    showOversizeModal(Math.max(cmW, 4.1));
+    showOversizeModal();
   }, [showOversizeModal]);
 
   // Design saving state
@@ -6983,7 +6984,6 @@ const Editor: React.FC = () => {
 
       addToast(backendMessage || "Failed to add custom design to cart", "error");
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isValid,
     productId,
