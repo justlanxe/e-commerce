@@ -166,7 +166,40 @@ const ensureUniqueCartItemIds = (items: CartItem[]): CartItem[] => {
 };
 
 // Transform backend cart item to frontend format
-const transformBackendCartItem = (item: CartItemResponse): CartItem => ({
+const transformBackendCartItem = (item: CartItemResponse): CartItem => {
+  const basePrice =
+    typeof item.unit_price === "string"
+      ? parseFloat(item.unit_price)
+      : item.unit_price;
+  const dp = item.design_payload;
+  let surchargeAmount = 0;
+  if (dp && typeof dp === "object") {
+    // New format: oversizeSurcharges is a Record<layerId, {amount, label}>
+    if ("oversizeSurcharges" in dp && dp.oversizeSurcharges && typeof dp.oversizeSurcharges === "object") {
+      surchargeAmount += Object.values(dp.oversizeSurcharges as Record<string, { amount: number }>)
+        .reduce((s, v) => s + (v?.amount ?? 0), 0);
+    } else if ("oversizeSurcharge" in dp && dp.oversizeSurcharge &&
+      typeof (dp.oversizeSurcharge as Record<string, unknown>).amount === "number") {
+      surchargeAmount += (dp.oversizeSurcharge as { amount: number }).amount;
+    }
+    if ("multiElementSurcharge" in dp && dp.multiElementSurcharge &&
+      typeof (dp.multiElementSurcharge as Record<string, unknown>).amount === "number") {
+      surchargeAmount += (dp.multiElementSurcharge as { amount: number }).amount;
+    }
+    if ("multiTextPlacementSurcharge" in dp && dp.multiTextPlacementSurcharge &&
+      typeof (dp.multiTextPlacementSurcharge as Record<string, unknown>).amount === "number") {
+      surchargeAmount += (dp.multiTextPlacementSurcharge as { amount: number }).amount;
+    }
+    if ("elementTextComboSurcharge" in dp && dp.elementTextComboSurcharge &&
+      typeof (dp.elementTextComboSurcharge as Record<string, unknown>).amount === "number") {
+      surchargeAmount += (dp.elementTextComboSurcharge as { amount: number }).amount;
+    }
+    if ("largeFontSurcharge" in dp && dp.largeFontSurcharge &&
+      typeof (dp.largeFontSurcharge as Record<string, unknown>).amount === "number") {
+      surchargeAmount += (dp.largeFontSurcharge as { amount: number }).amount;
+    }
+  }
+  return ({
   id: generateCartItemId(
     item.product_id,
     item.variant_id || undefined,
@@ -177,10 +210,7 @@ const transformBackendCartItem = (item: CartItemResponse): CartItem => ({
   productId: item.product_id,
   variantId: item.variant_id || undefined,
   name: item.product_name,
-  price:
-    typeof item.unit_price === "string"
-      ? parseFloat(item.unit_price)
-      : item.unit_price,
+  price: basePrice + surchargeAmount,
   quantity: item.quantity,
   image: item.product_image,
   variant: item.variant_info || undefined,
@@ -193,6 +223,7 @@ const transformBackendCartItem = (item: CartItemResponse): CartItem => ({
   designPreviewUrl: item.design_preview_url || undefined,
   designPayload: item.design_payload || undefined,
 });
+};
 
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
@@ -247,8 +278,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   // Fetch cart from backend
-  const fetchBackendCart = useCallback(async () => {
-    if (!currentUserId) return;
+  const fetchBackendCart = useCallback(async (): Promise<CartItem[]> => {
+    if (!currentUserId) return [];
 
     setIsLoading(true);
     setSyncError(null);
@@ -258,6 +289,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         response.items.map(transformBackendCartItem),
       );
       setCartItems(transformedItems);
+      return transformedItems;
     } catch (error: unknown) {
       console.error("[CartContext] Failed to fetch cart:", error);
       // Only show sync error for non-auth issues
@@ -268,9 +300,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
         const localItems = loadLocalCart();
         setCartItems(localItems);
       }
+      return [];
     } finally {
       setIsLoading(false);
     }
+    return [];
   }, [currentUserId, loadLocalCart]);
 
   // Revalidate guest cart stock against live product/variant data
@@ -310,7 +344,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           return normalizeCartItem({
             ...item,
             name: product.name || item.name,
-            price: product.price ?? item.price,
+            // Personalized items carry surcharge-inclusive prices — never overwrite with base product price
+            price: item.isPersonalized ? item.price : (product.price ?? item.price),
             image: product.image || item.image,
             isAvailable: isAvailable || isPreorder,
             availableStock,
@@ -478,6 +513,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       setIsLoading(true);
       setSyncError(null);
       try {
+        const prevIds = new Set(cartItems.map((i) => i.id));
         await apiService.addToCart(
           normalizedItem.productId,
           normalizedItem.quantity,
@@ -487,16 +523,18 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           normalizedItem.designPreviewUrl,
           normalizedItem.designPayload,
         );
-        await fetchBackendCart(); // Refresh cart from backend
+        const freshItems = await fetchBackendCart();
+        // Select ONLY the newly added item(s) so checkout shows just this product
+        const newIds = freshItems
+          .filter((i) => !prevIds.has(i.id) && isItemCheckoutEligible(i))
+          .map((i) => i.id);
+        if (newIds.length > 0) {
+          setSelectedCartItemIds(new Set(newIds));
+        }
       } catch (error: unknown) {
         console.error("Failed to add to cart:", error);
         const axErr = isAxiosLikeError(error) ? error : undefined;
-        // Check for minimum quantity error
-        if (axErr?.response?.data?.minimum_quantity) {
-          setSyncError(
-            `Minimum quantity: ${axErr.response.data.minimum_quantity}`,
-          );
-        } else if (!axErr || axErr.response?.status !== 401) {
+        if (!axErr || axErr.response?.status !== 401) {
           setSyncError("Failed to add item");
         } else {
           // For auth errors, fall back to local storage
@@ -688,12 +726,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           );
           return;
         }
-        // Check for minimum quantity error
-        if (axErr?.response?.data?.minimum_quantity) {
-          setSyncError(
-            `Minimum quantity: ${axErr.response.data.minimum_quantity}`,
-          );
-        } else if (!axErr || axErr.response?.status !== 401) {
+        if (!axErr || axErr.response?.status !== 401) {
           setSyncError("Failed to update quantity");
         } else {
           // For auth errors, update locally

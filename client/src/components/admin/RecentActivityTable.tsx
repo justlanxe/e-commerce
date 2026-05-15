@@ -92,33 +92,28 @@ export function RecentActivityTable({
                 {getActivityIcon(activity.type)}
               </div>
 
-              <div className="flex-1 min-w-0">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex-1">
-                    <p className="text-sm font-medium text-foreground line-clamp-2">
-                      {activity.message}
-                    </p>
-                    {activity.user && (
-                      <p className="text-xs text-muted-foreground mt-1">
-                        by {activity.user}
-                      </p>
+              <div className="flex-1 min-w-0 relative pr-36">
+                <p className="text-sm font-medium text-foreground line-clamp-2">
+                  {activity.message}
+                </p>
+                {activity.user && (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    by {activity.user}
+                  </p>
+                )}
+                <div className="absolute top-0 right-0 flex items-center gap-1.5 flex-shrink-0">
+                  {getStatusIcon(activity.status)}
+                  <span className="text-xs text-muted-foreground whitespace-nowrap">
+                    {new Date(activity.timestamp).toLocaleDateString(
+                      "en-US",
+                      {
+                        month: "short",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      },
                     )}
-                  </div>
-
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    {getStatusIcon(activity.status)}
-                    <span className="text-xs text-muted-foreground">
-                      {new Date(activity.timestamp).toLocaleDateString(
-                        "en-US",
-                        {
-                          month: "short",
-                          day: "numeric",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        },
-                      )}
-                    </span>
-                  </div>
+                  </span>
                 </div>
               </div>
             </div>

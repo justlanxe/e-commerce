@@ -68,6 +68,35 @@ class UserAddress(models.Model):
         return ', '.join(filter(None, parts))
 
 
+class PasswordResetRequest(models.Model):
+    """Tracks staff password-reset requests that require admin approval."""
+
+    STATUS_CHOICES = [
+        ('pending', 'Pending'),
+        ('approved', 'Approved'),
+        ('denied', 'Denied'),
+    ]
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='password_reset_requests')
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending')
+    reason = models.TextField(blank=True, default='', help_text="Optional reason from the employee")
+    admin_note = models.TextField(blank=True, default='', help_text="Note from admin when approving/denying")
+    reviewed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='reviewed_reset_requests',
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Password Reset Request'
+        verbose_name_plural = 'Password Reset Requests'
+
+    def __str__(self):
+        return f"{self.user.email} — {self.status} ({self.created_at:%Y-%m-%d})"
+
+
 class UserProfile(models.Model):
     """
     Extended user profile linked to Firebase authentication.
@@ -90,6 +119,20 @@ class UserProfile(models.Model):
         default=list,
         blank=True,
         help_text="Account-scoped custom images uploaded in the design editor",
+    )
+
+    # Staff / organisational fields (optional — primarily for admin/manager accounts).
+    job_title = models.CharField(max_length=120, blank=True, default='',
+                                 help_text="Position title, e.g. Warehouse Supervisor")
+    department = models.CharField(max_length=80, blank=True, default='',
+                                  help_text="Department, e.g. Operations, Logistics")
+    employee_id = models.CharField(max_length=50, blank=True, default='',
+                                   help_text="Internal employee / staff ID")
+    internal_notes = models.TextField(blank=True, default='',
+                                      help_text="Admin-only notes — never shown to the user")
+    must_change_password = models.BooleanField(
+        default=False,
+        help_text="When True, user is prompted to change their password on next login.",
     )
 
     # Warehouse scoping (admin/manager role-based access).

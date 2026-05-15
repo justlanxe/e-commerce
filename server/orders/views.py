@@ -62,14 +62,6 @@ class CartViewSet(viewsets.GenericViewSet):
             'requested_quantity': quantity,
         }
 
-    def _maximum_quantity_error(self, product, quantity):
-        max_allowed = max(product.maximum_quantity, 1)
-        return {
-            'error': f'Maximum quantity for {product.name} is {max_allowed}',
-            'maximum_quantity': max_allowed,
-            'requested_quantity': quantity,
-        }
-
     def _get_default_variant(self, product):
         """Pick a default purchasable variant for quick-add flows."""
         return (
@@ -155,25 +147,8 @@ class CartViewSet(viewsets.GenericViewSet):
         design_payload = serializer.validated_data.get('design_payload', {})
         has_custom_design = bool(design_name or design_preview_url or design_payload)
         
-        # Check minimum quantity requirement
-        if quantity < product.minimum_quantity:
-            return Response(
-                {
-                    'error': f'Minimum quantity for {product.name} is {product.minimum_quantity}',
-                    'minimum_quantity': product.minimum_quantity
-                },
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        max_allowed = max(product.maximum_quantity, 1)
-        if quantity > max_allowed:
-            return Response(
-                self._maximum_quantity_error(product, quantity),
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
         requires_variant_selection = bool(product.variant_attributes)
-        if requires_variant_selection and variant is None:
+        if requires_variant_selection and variant is None and not (is_personalized or has_custom_design):
             return Response(
                 {
                     'error': f'Select required options for {product.name} before adding to cart.',
@@ -191,12 +166,6 @@ class CartViewSet(viewsets.GenericViewSet):
         )
         existing_selection_quantity = sum(item.quantity for item in selection_items)
         requested_total_quantity = existing_selection_quantity + quantity
-
-        if requested_total_quantity > max_allowed:
-            return Response(
-                self._maximum_quantity_error(product, requested_total_quantity),
-                status=status.HTTP_400_BAD_REQUEST,
-            )
 
         stock_ok, stock_error = self._validate_stock(product, variant, requested_total_quantity)
         if not stock_ok:
@@ -230,15 +199,6 @@ class CartViewSet(viewsets.GenericViewSet):
         
         if existing_item:
             new_quantity = existing_item.quantity + quantity
-            
-            if new_quantity < product.minimum_quantity:
-                return Response(
-                    {
-                        'error': f'Total quantity for {product.name} must be at least {product.minimum_quantity}',
-                        'minimum_quantity': product.minimum_quantity
-                    },
-                    status=status.HTTP_400_BAD_REQUEST
-                )
             existing_item.quantity = new_quantity
             existing_item.save()
             item_serializer = CartItemSerializer(existing_item)
@@ -277,22 +237,6 @@ class CartViewSet(viewsets.GenericViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        # Check minimum quantity requirement
-        if quantity < cart_item.product.minimum_quantity:
-            return Response(
-                {
-                    'error': f'Minimum quantity for {cart_item.product.name} is {cart_item.product.minimum_quantity}',
-                    'minimum_quantity': cart_item.product.minimum_quantity
-                },
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        if quantity > max(cart_item.product.maximum_quantity, 1):
-            return Response(
-                self._maximum_quantity_error(cart_item.product, quantity),
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
         sibling_quantity = sum(
             item.quantity
             for item in CartItem.objects.filter(
@@ -302,12 +246,6 @@ class CartViewSet(viewsets.GenericViewSet):
             ).exclude(id=cart_item.id)
         )
         requested_total_quantity = sibling_quantity + quantity
-
-        if requested_total_quantity > max(cart_item.product.maximum_quantity, 1):
-            return Response(
-                self._maximum_quantity_error(cart_item.product, requested_total_quantity),
-                status=status.HTTP_400_BAD_REQUEST,
-            )
 
         stock_ok, stock_error = self._validate_stock(
             cart_item.product,
@@ -380,8 +318,6 @@ class CartViewSet(viewsets.GenericViewSet):
                         continue
                 # Keep variant unset when local item has no variant_id.
 
-                max_allowed = max(product.maximum_quantity, 1)
-
                 if product.variant_attributes and variant is None:
                     continue
                 selection_items = CartItem.objects.filter(
@@ -391,9 +327,6 @@ class CartViewSet(viewsets.GenericViewSet):
                 )
                 existing_selection_quantity = sum(item.quantity for item in selection_items)
                 requested_total_quantity = existing_selection_quantity + quantity
-
-                if requested_total_quantity > max_allowed:
-                    continue
 
                 stock_ok, _ = self._validate_stock(product, variant, requested_total_quantity)
                 if not stock_ok:

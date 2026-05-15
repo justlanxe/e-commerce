@@ -588,7 +588,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
               alt="KST Merchandising logo"
               className="h-12 w-12 shrink-0"
             />
-            <h2 className="text-lg md:text-xl font-bold tracking-tight hidden sm:block">
+            <h2 className="text-sm sm:text-lg md:text-xl font-bold tracking-tight">
               KST Merchandising
             </h2>
           </Link>
@@ -768,7 +768,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
           {/* Dark Mode Toggle */}
           <button
             onClick={toggleDarkMode}
-            className="flex items-center justify-center size-10 rounded-full bg-card hover:bg-primary/10 transition-all border border-border hover:border-primary hover:scale-105"
+            className="hidden md:flex items-center justify-center size-10 rounded-full bg-card hover:bg-primary/10 transition-all border border-border hover:border-primary hover:scale-105"
             aria-label={`Switch to ${isDark ? "light" : "dark"} mode`}
             title={`Switch to ${isDark ? "light" : "dark"} mode`}
           >
@@ -797,7 +797,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
           {/* Wishlist */}
           <Link
             to="/wishlist"
-            className="relative flex items-center justify-center size-10 rounded-full bg-card hover:bg-accent transition-all hover:scale-105"
+            className="relative hidden md:flex items-center justify-center size-10 rounded-full bg-card hover:bg-accent transition-all hover:scale-105"
             aria-label={`View wishlist (${wishlistItems.length} items)`}
             title={`${wishlistItems.length} items in wishlist`}
             onClick={(event) => {
@@ -915,8 +915,39 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
 
       {/* Mobile Menu */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-border bg-background/95 backdrop-blur-md">
-          <div className="px-4 py-4 space-y-3">
+        <div className="md:hidden border-t border-border bg-background/95 backdrop-blur-md max-h-[calc(100vh-72px)] overflow-y-auto">
+          <div className="px-4 py-4 space-y-4">
+            {/* Quick Actions */}
+            <div className="flex items-center gap-2">
+              <Link
+                to="/wishlist"
+                className="relative flex-1 flex items-center justify-center gap-2 h-10 rounded-full bg-card border border-border text-sm font-medium hover:bg-primary/10 transition-colors"
+                onClick={(event) => {
+                  event.preventDefault();
+                  runNavigationAction("/wishlist", () => {
+                    setMobileMenuOpen(false);
+                    navigate("/wishlist");
+                  });
+                }}
+              >
+                <Heart className="size-4" />
+                Wishlist
+                {wishlistItems.length > 0 && (
+                  <span className="ml-0.5 size-5 bg-red-500 text-white rounded-full text-xs font-bold flex items-center justify-center">
+                    {wishlistItems.length > 9 ? "9+" : wishlistItems.length}
+                  </span>
+                )}
+              </Link>
+              <button
+                onClick={toggleDarkMode}
+                className="flex items-center justify-center gap-2 h-10 px-4 rounded-full bg-card border border-border text-sm font-medium hover:bg-primary/10 transition-colors"
+                aria-label={`Switch to ${isDark ? "light" : "dark"} mode`}
+              >
+                {isDark ? <Sun className="size-4 text-amber-500" /> : <Moon className="size-4 text-slate-700" />}
+                {isDark ? "Light" : "Dark"}
+              </button>
+            </div>
+
             {/* Mobile Search */}
             <div ref={mobileSearchRef} className="relative">
               <form
@@ -982,47 +1013,58 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
             </div>
 
             {/* Mobile Nav Links */}
-            <nav className="space-y-2">
-              {navCategories.map((category) => (
+            <div className="border-t border-border pt-3">
+              <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider px-4 mb-2">Browse</p>
+              <nav className="space-y-1">
                 <Link
-                  key={category.slug}
-                  to={`/category/${category.slug}`}
-                  className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
+                  to="/category/all"
+                  className="flex items-center gap-3 px-4 py-2.5 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
                   onClick={(event) =>
-                    handleGuardedLinkClick(event, `/category/${category.slug}`, () => {
+                    handleGuardedLinkClick(event, "/category/all", () => {
                       setMobileMenuOpen(false);
                     })
                   }
                 >
-                  {category.name}
+                  All Products
                 </Link>
-              ))}
-              <Link
-                to="/category/all"
-                className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
-                onClick={(event) =>
-                  handleGuardedLinkClick(event, "/category/all", () => {
-                    setMobileMenuOpen(false);
-                  })
-                }
-              >
-                All Products
-              </Link>
-              <Link
-                to="/design"
-                className="block px-4 py-2 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
-                onClick={(event) =>
-                  handleGuardedLinkClick(event, "/design", () => {
-                    setMobileMenuOpen(false);
-                  })
-                }
-              >
-                Design Your Own
-              </Link>
-            </nav>
+                {navCategories.map((category) => (
+                  <Link
+                    key={category.slug}
+                    to={`/category/${category.slug}`}
+                    className="flex items-center gap-3 px-4 py-2.5 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
+                    onClick={(event) =>
+                      handleGuardedLinkClick(event, `/category/${category.slug}`, () => {
+                        setMobileMenuOpen(false);
+                      })
+                    }
+                  >
+                    <img
+                      src={getCategoryIcon(category)}
+                      alt=""
+                      className="size-4 rounded object-contain dark:invert"
+                      loading="lazy"
+                    />
+                    {category.name}
+                  </Link>
+                ))}
+                <Link
+                  to="/design"
+                  className="flex items-center gap-3 px-4 py-2.5 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
+                  onClick={(event) =>
+                    handleGuardedLinkClick(event, "/design", () => {
+                      setMobileMenuOpen(false);
+                    })
+                  }
+                >
+                  Design Your Own
+                </Link>
+              </nav>
+            </div>
 
             {/* Mobile Actions */}
-            <div className="flex gap-2 pt-2">
+            <div className="border-t border-border pt-3">
+            <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider px-4 mb-2">Account</p>
+            <div className="flex flex-wrap gap-2">
               {authLoading ? (
                 <div className="flex-1 h-9 px-4 flex items-center justify-center rounded-full bg-card">
                   <div className="size-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
@@ -1085,6 +1127,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                   Log In
                 </Link>
               )}
+            </div>
             </div>
           </div>
         </div>

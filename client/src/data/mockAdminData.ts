@@ -28,9 +28,7 @@ export const mockProducts: Product[] = [
     sku: "CB-001",
     createdAt: "2024-01-15T10:00:00Z",
     updatedAt: "2024-01-20T14:30:00Z",
-    tags: ["bamboo", "kitchen", "premium"],
-    minimumQuantity: 1,
-    maximumQuantity: 100,
+
   },
   {
     id: "2",
@@ -45,9 +43,7 @@ export const mockProducts: Product[] = [
     sku: "KN-001",
     createdAt: "2024-01-12T09:00:00Z",
     updatedAt: "2024-01-22T11:15:00Z",
-    tags: ["knife", "kitchen", "chef"],
-    minimumQuantity: 1,
-    maximumQuantity: 100,
+
   },
   {
     id: "3",
@@ -62,9 +58,7 @@ export const mockProducts: Product[] = [
     sku: "ELEC-001",
     createdAt: "2024-01-10T16:20:00Z",
     updatedAt: "2024-01-25T13:45:00Z",
-    tags: ["wireless", "charging", "electronics"],
-    minimumQuantity: 1,
-    maximumQuantity: 100,
+
   },
   {
     id: "4",
@@ -79,9 +73,7 @@ export const mockProducts: Product[] = [
     sku: "STAT-001",
     createdAt: "2024-01-08T12:00:00Z",
     updatedAt: "2024-01-24T15:30:00Z",
-    tags: ["notebook", "artisan", "paper", "set"],
-    minimumQuantity: 1,
-    maximumQuantity: 100,
+
   },
   {
     id: "5",
@@ -97,9 +89,7 @@ export const mockProducts: Product[] = [
     sku: "ELEC-002",
     createdAt: "2024-01-05T14:30:00Z",
     updatedAt: "2024-01-26T10:00:00Z",
-    tags: ["bluetooth", "headphones", "noise-canceling"],
-    minimumQuantity: 1,
-    maximumQuantity: 100,
+
   },
   {
     id: "6",
@@ -114,9 +104,7 @@ export const mockProducts: Product[] = [
     sku: "DRINK-001",
     createdAt: "2024-01-03T08:45:00Z",
     updatedAt: "2024-01-23T16:20:00Z",
-    tags: ["travel", "insulated", "stainless-steel"],
-    minimumQuantity: 1,
-    maximumQuantity: 100,
+
   },
   {
     id: "7",
@@ -131,9 +119,7 @@ export const mockProducts: Product[] = [
     sku: "CO-001",
     createdAt: "2024-01-02T09:10:00Z",
     updatedAt: "2024-01-22T10:45:00Z",
-    tags: ["kitchen", "tools", "stainless"],
-    minimumQuantity: 1,
-    maximumQuantity: 120,
+
   },
   {
     id: "8",
@@ -148,9 +134,7 @@ export const mockProducts: Product[] = [
     sku: "STAND-001",
     createdAt: "2024-01-07T13:30:00Z",
     updatedAt: "2024-01-24T12:15:00Z",
-    tags: ["office", "ergonomic", "aluminum"],
-    minimumQuantity: 1,
-    maximumQuantity: 80,
+
   },
   {
     id: "9",
@@ -165,9 +149,7 @@ export const mockProducts: Product[] = [
     sku: "BOTTLE-001",
     createdAt: "2024-01-09T11:05:00Z",
     updatedAt: "2024-01-25T09:20:00Z",
-    tags: ["hydration", "portable", "bpa-free"],
-    minimumQuantity: 1,
-    maximumQuantity: 200,
+
   },
   {
     id: "10",
@@ -182,9 +164,7 @@ export const mockProducts: Product[] = [
     sku: "SPEAK-001",
     createdAt: "2024-01-06T10:20:00Z",
     updatedAt: "2024-01-26T11:10:00Z",
-    tags: ["audio", "wireless", "portable"],
-    minimumQuantity: 1,
-    maximumQuantity: 90,
+
   },
 ];
 
@@ -207,8 +187,6 @@ export const mockWarehouses: Warehouse[] = [
       country: "United States",
     },
     manager: "Michael Rodriguez",
-    phone: "+1 (555) 987-6543",
-    email: "michael.rodriguez@mightymart.com",
     totalProducts: 2156,
     totalValue: 287950.75,
     capacity: 3500,
@@ -233,8 +211,6 @@ export const mockWarehouses: Warehouse[] = [
       country: "United States",
     },
     manager: "Sarah Johnson",
-    phone: "+1 (555) 123-4567",
-    email: "sarah.johnson@kst.com",
     totalProducts: 1247,
     totalValue: 156780.5,
     capacity: 2000,
@@ -259,8 +235,6 @@ export const mockWarehouses: Warehouse[] = [
       country: "United States",
     },
     manager: "Ana Ramirez",
-    phone: "+1 (555) 321-7788",
-    email: "ana.ramirez@kst.com",
     totalProducts: 842,
     totalValue: 93250.0,
     capacity: 1500,
@@ -1569,7 +1543,7 @@ const mockStaffUsers: User[] = [
     email: "marco.reyes@kst.com",
     avatar: "https://i.pravatar.cc/150?img=41",
     status: "active",
-    role: "manager",
+    role: "warehouse-staff",
     createdAt: "2024-03-12T10:15:00Z",
     updatedAt: "2026-04-28T09:15:00Z",
     lastLogin: "2026-04-28T09:15:00Z",

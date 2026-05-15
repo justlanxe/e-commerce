@@ -57,7 +57,7 @@ class DesignTemplateAdmin(admin.ModelAdmin):
 
 @admin.register(SystemFont)
 class SystemFontAdmin(admin.ModelAdmin):
-	list_display = ('name', 'category', 'is_active', 'uploaded_by', 'created_at')
-	list_filter = ('category', 'is_active')
+	list_display = ('name', 'is_active', 'uploaded_by', 'created_at')
+	list_filter = ('is_active',)
 	search_fields = ('name',)
 	readonly_fields = ('created_at', 'updated_at')

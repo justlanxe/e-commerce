@@ -19,15 +19,19 @@ import {
   Star,
   ShoppingCart,
   ChevronDown,
+  ExternalLink,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { useAuth } from "../../context/AuthContext";
+import kstLogo from "../../assets/KST LOGO.png";
+import type { AdminRole } from "../../types/admin";
 
 interface SidebarProps {
   activeSection: string;
   onSectionChange: (section: string) => void;
   onCollapseChange?: (isCollapsed: boolean) => void;
   canAccessRecentlyDeleted?: boolean;
+  adminRole?: AdminRole;
   allowedSectionIds?: string[];
 }
 
@@ -45,8 +49,8 @@ const menuGroups = [
     id: "catalog",
     label: "Catalog",
     items: [
-      { id: "products", label: "Products", icon: Package },
       { id: "categories", label: "Categories", icon: FolderOpen },
+      { id: "products", label: "Products", icon: Package },
       { id: "designs", label: "Design", icon: Palette },
       { id: "warehouses", label: "Warehouses", icon: Warehouse },
     ],
@@ -70,11 +74,20 @@ const menuGroups = [
   },
 ];
 
+const roleLabel: Record<AdminRole, string> = {
+  "super-admin": "Super Admin",
+  "admin": "Admin",
+  "warehouse-manager": "Warehouse Manager",
+  "warehouse-staff": "Warehouse Staff",
+  "graphic-designer": "Designer",
+};
+
 export function AdminSidebar({
   activeSection,
   onSectionChange,
   onCollapseChange,
   canAccessRecentlyDeleted = false,
+  adminRole,
   allowedSectionIds,
 }: SidebarProps) {
   const allowedSectionSet = useMemo(
@@ -90,7 +103,7 @@ export function AdminSidebar({
   const productSections = useMemo(
     () => [
       ...(isSectionAllowed("products")
-        ? ([{ id: "products", label: "All Products" }] as const)
+        ? ([{ id: "products", label: "Overview" }] as const)
         : []),
       ...(isSectionAllowed("add-product")
         ? ([{ id: "add-product", label: "Add Product" }] as const)
@@ -134,6 +147,22 @@ export function AdminSidebar({
     [designElementsSections],
   );
   
+  const usersSections = useMemo(
+    () => [
+      ...(isSectionAllowed("customers")
+        ? ([{ id: "customers", label: "Customers" }] as const)
+        : []),
+      ...(isSectionAllowed("staffs")
+        ? ([{ id: "staffs", label: "Staffs" }] as const)
+        : []),
+    ],
+    [isSectionAllowed],
+  );
+  const usersSectionIds = useMemo(
+    () => usersSections.map((section) => section.id),
+    [usersSections],
+  );
+
   const warehouseSections = useMemo(
     () => [
       ...(isSectionAllowed("warehouses-overview")
@@ -167,6 +196,9 @@ export function AdminSidebar({
   const [isWarehousesOpen, setIsWarehousesOpen] = useState(() =>
     warehouseSectionIds.some((id) => id === activeSection),
   );
+  const [isUsersOpen, setIsUsersOpen] = useState(() =>
+    usersSectionIds.some((id) => id === activeSection),
+  );
 
   const filteredMenuGroups = useMemo(
     () =>
@@ -192,6 +224,9 @@ export function AdminSidebar({
   }
   if (warehouseSectionIds.some((id) => id === activeSection) && !isWarehousesOpen) {
     setIsWarehousesOpen(true);
+  }
+  if (usersSectionIds.some((id) => id === activeSection) && !isUsersOpen) {
+    setIsUsersOpen(true);
   }
 
   const handleToggleCollapse = () => {
@@ -247,14 +282,12 @@ export function AdminSidebar({
           <div className="flex items-center justify-between p-6 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent flex-shrink-0">
             {!isCollapsed && (
               <div className="flex items-center gap-4">
-                <div className="size-10 bg-gradient-to-br from-primary to-primary/70 rounded-xl flex items-center justify-center shadow-lg">
-                  <span className="text-primary-foreground font-bold text-lg">
-                    K
-                  </span>
+                <div className="size-10 rounded-xl overflow-hidden shadow-lg flex items-center justify-center bg-[#1e2235]">
+                  <img src={kstLogo} alt="KST Logo" className="size-8 object-contain" />
                 </div>
                 <div>
                   <h2 className="font-bold text-foreground text-lg">
-                    KST Admin
+                    {adminRole ? roleLabel[adminRole] : "KST Admin"}
                   </h2>
                   <p className="text-xs text-muted-foreground font-medium">
                     Management Portal
@@ -308,6 +341,40 @@ export function AdminSidebar({
                         const isProductsSectionActive = productSections.some(
                           (section) => section.id === activeSection,
                         );
+
+                        // If only one sub-section (Overview), skip the accordion
+                        if (productSections.length <= 1) {
+                          return (
+                            <li key={item.id}>
+                              <button
+                                onClick={() => {
+                                  onSectionChange("products");
+                                  setIsMobileOpen(false);
+                                }}
+                                className={cn(
+                                  "w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all duration-200 ease-out",
+                                  isProductsSectionActive
+                                    ? "bg-primary text-primary-foreground shadow-md"
+                                    : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                                  isCollapsed && "justify-center px-2",
+                                )}
+                                title={isCollapsed ? item.label : undefined}
+                              >
+                                <Icon
+                                  className={cn(
+                                    "flex-shrink-0",
+                                    isCollapsed ? "w-5 h-5" : "w-4 h-4",
+                                  )}
+                                />
+                                {!isCollapsed && (
+                                  <span className="font-medium text-sm truncate flex-1 text-left">
+                                    {item.label}
+                                  </span>
+                                )}
+                              </button>
+                            </li>
+                          );
+                        }
 
                         return (
                           <li key={item.id}>
@@ -458,6 +525,83 @@ export function AdminSidebar({
                         );
                       }
 
+                      if (item.id === "users") {
+                        const isUsersSectionActive = usersSections.some(
+                          (section) => section.id === activeSection,
+                        );
+
+                        return (
+                          <li key={item.id}>
+                            <button
+                              onClick={() => {
+                                if (isCollapsed) {
+                                  onSectionChange("customers");
+                                  setIsMobileOpen(false);
+                                  return;
+                                }
+                                setIsUsersOpen((prev) => !prev);
+                              }}
+                              className={cn(
+                                "w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all duration-200 ease-out",
+                                isUsersSectionActive
+                                  ? "bg-primary text-primary-foreground shadow-md"
+                                  : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                                isCollapsed && "justify-center px-2",
+                              )}
+                              title={isCollapsed ? item.label : undefined}
+                            >
+                              <Icon
+                                className={cn(
+                                  "flex-shrink-0",
+                                  isCollapsed ? "w-5 h-5" : "w-4 h-4",
+                                )}
+                              />
+                              {!isCollapsed && (
+                                <>
+                                  <span className="font-medium text-sm truncate flex-1 text-left">
+                                    {item.label}
+                                  </span>
+                                  <ChevronDown
+                                    className={cn(
+                                      "w-4 h-4 transition-transform duration-200",
+                                      isUsersOpen && "rotate-180",
+                                    )}
+                                  />
+                                </>
+                              )}
+                            </button>
+
+                            {!isCollapsed && isUsersOpen && (
+                              <ul className="mt-1 space-y-1 pl-10 pr-2 pb-1">
+                                {usersSections.map((section) => {
+                                  const isSubItemActive =
+                                    activeSection === section.id;
+
+                                  return (
+                                    <li key={section.id}>
+                                      <button
+                                        onClick={() => {
+                                          onSectionChange(section.id);
+                                          setIsMobileOpen(false);
+                                        }}
+                                        className={cn(
+                                          "w-full text-left px-3 py-1.5 rounded-md text-sm transition-all duration-200",
+                                          isSubItemActive
+                                            ? "bg-primary/15 text-primary font-semibold"
+                                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                                        )}
+                                      >
+                                        {section.label}
+                                      </button>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            )}
+                          </li>
+                        );
+                      }
+
                       if (item.id === "designs") {
                         const isDesignElementsSectionActive = designElementsSections.some(
                           (section) => section.id === activeSection,
@@ -571,8 +715,32 @@ export function AdminSidebar({
               ))}
             </ul>
 
-            {/* Logout Button */}
+            {/* View Store Button */}
             <div className="mt-4 pt-4 border-t border-border/50">
+              <a
+                href="/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cn(
+                  "w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all duration-200 ease-out text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                  isCollapsed && "justify-center px-2",
+                )}
+                title={isCollapsed ? "View Store" : undefined}
+              >
+                <ExternalLink
+                  className={cn(
+                    "flex-shrink-0",
+                    isCollapsed ? "w-5 h-5" : "w-4 h-4",
+                  )}
+                />
+                {!isCollapsed && (
+                  <span className="font-medium text-sm truncate">View Store</span>
+                )}
+              </a>
+            </div>
+
+            {/* Logout Button */}
+            <div className="pt-2">
               <button
                 onClick={handleLogout}
                 className={cn(

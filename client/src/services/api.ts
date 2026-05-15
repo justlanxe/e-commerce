@@ -257,8 +257,6 @@ export interface BackendProduct {
   available_attribute_values: Record<string, string[]>;
   rating: number;
   review_count: number;
-  minimum_quantity: number;
-  maximum_quantity: number;
   allow_preorder?: boolean;
   preorder_message?: string;
   is_active: boolean;
@@ -304,8 +302,6 @@ export interface CustomizableProductOption {
   imageRotation: number;
   imageScale: number;
   inStock?: boolean;
-  minimumQuantity?: number;
-  maximumQuantity?: number;
   totalStock?: number;
 }
 
@@ -356,11 +352,8 @@ export interface Product {
   inStock: boolean;
   variantAttributes?: Array<{ name: string; values: string[] }>;
   availableAttributeValues?: Record<string, string[]>;
-  tags?: string[];
   slug?: string;
   variants?: ProductVariant[];
-  minimumQuantity: number;
-  maximumQuantity?: number;
   allowPreorder?: boolean;
   preorderMessage?: string;
   isPersonalized: boolean;
@@ -420,8 +413,6 @@ export function transformProduct(
     slug: backendProduct.slug,
     variants:
       "variants" in backendProduct ? backendProduct.variants : undefined,
-    minimumQuantity: backendProduct.minimum_quantity,
-    maximumQuantity: backendProduct.maximum_quantity,
     allowPreorder: Boolean(backendProduct.allow_preorder),
     preorderMessage: backendProduct.preorder_message || undefined,
     isPersonalized: backendProduct.is_personalized,
@@ -483,9 +474,6 @@ function transformAdminProduct(
     sku: backendProduct.sku || `PROD-${backendProduct.id}`,
     createdAt: backendProduct.created_at || new Date().toISOString(),
     updatedAt: backendProduct.updated_at || new Date().toISOString(),
-    tags: backendProduct.tags || [],
-    minimumQuantity: backendProduct.minimum_quantity || 1,
-    maximumQuantity: backendProduct.maximum_quantity || 100,
     allowPreorder: Boolean(backendProduct.allow_preorder),
     preorderMessage:
       typeof backendProduct.preorder_message === "string"
@@ -623,6 +611,9 @@ function transformRecentActivity(activity: any): RecentActivity { // eslint-disa
     activity?.type === "order" ||
     activity?.type === "product" ||
     activity?.type === "user" ||
+    activity?.type === "warehouse" ||
+    activity?.type === "review" ||
+    activity?.type === "category" ||
     activity?.type === "system"
       ? activity.type
       : "system";
@@ -678,8 +669,6 @@ function transformAdminWarehouse(raw: any): Warehouse { // eslint-disable-line @
       country: String(location?.country ?? raw?.country ?? ""),
     },
     manager: String(raw?.manager ?? ""),
-    phone: String(raw?.phone ?? ""),
-    email: String(raw?.email ?? ""),
     totalProducts: Number(raw?.total_products ?? 0),
     totalValue: parseDecimal(raw?.total_value),
     capacity: Number(raw?.capacity ?? 0),
@@ -1020,13 +1009,10 @@ export interface DesignElementCreateInput {
   is_active?: boolean;
 }
 
-export type SystemFontCategory = "script" | "serif" | "sans" | "handwritten" | "display";
-
 export interface SystemFontResponse {
   id: number;
   name: string;
   font_data?: string;
-  category: SystemFontCategory;
   is_active: boolean;
   uploaded_by?: number | null;
   uploaded_by_username?: string;
@@ -1037,7 +1023,6 @@ export interface SystemFontResponse {
 export interface SystemFontCreateInput {
   name: string;
   font_data: string;
-  category: SystemFontCategory;
   is_active?: boolean;
 }
 
@@ -1448,8 +1433,6 @@ export const apiService = {
             return raw;
           })(),
           inStock: item.in_stock,
-          minimumQuantity: item.minimum_quantity,
-          maximumQuantity: item.maximum_quantity,
           totalStock:
             typeof (item as BackendProductDetail).total_stock === "number"
               ? (item as BackendProductDetail).total_stock
@@ -1468,6 +1451,36 @@ export const apiService = {
       headers.Authorization = `Bearer ${idToken}`;
     }
     const response = await api.post("/auth/sync-profile/", {}, { headers });
+    return response.data;
+  },
+
+// Acknowledge password change (clears must_change_password flag)
+  acknowledgePasswordChange: async (): Promise<void> => {
+    await api.post("/auth/acknowledge-password-change/", {});
+  },
+
+// Staff password reset request (unauthenticated)
+  staffRequestPasswordReset: async (email: string, reason?: string): Promise<{ message: string }> => {
+    const response = await api.post("/auth/staff-reset-request/", { email, reason });
+    return response.data;
+  },
+
+  // Admin: list password reset requests
+  getPasswordResetRequests: async (statusFilter?: string): Promise<unknown[]> => {
+    const params = statusFilter ? { status: statusFilter } : {};
+    const response = await api.get("/admin/password-reset-requests/", { params });
+    return response.data;
+  },
+
+  // Admin: approve or deny a password reset request
+  reviewPasswordResetRequest: async (id: number, action: 'approve' | 'deny', adminNote?: string): Promise<unknown> => {
+    const response = await api.patch("/admin/password-reset-requests/", { id, action, adminNote });
+    return response.data;
+  },
+
+  // Admin: directly reset a staff user's password to default
+  adminResetUserPassword: async (userId: number): Promise<{ message: string }> => {
+    const response = await api.post(`/admin/users/${userId}/reset-password/`, {});
     return response.data;
   },
 
@@ -1494,12 +1507,8 @@ export const apiService = {
       name: string;
       source: string;
     }>;
-  }, idToken?: string): Promise<unknown> => {
-    const headers: Record<string, string> = {};
-    if (idToken) {
-      headers.Authorization = `Bearer ${idToken}`;
-    }
-    const response = await api.patch("/auth/profile/", data, { headers });
+  }): Promise<unknown> => {
+    const response = await api.patch("/auth/profile/", data);
     return response.data;
   },
 
@@ -1592,11 +1601,6 @@ export const apiService = {
       ...createUploadProgressConfig(onProgress),
     });
     return response.data;
-  },
-
-  // Request password reset email
-  requestPasswordReset: async (email: string): Promise<void> => {
-    await api.post("/auth/password-reset/", { email });
   },
 
   // Send email verification
@@ -1808,6 +1812,11 @@ export const apiService = {
 
   // Admin API functions
   admin: {
+    me: async (): Promise<{ role: string; assignedWarehouseIds: string[] }> => {
+      const response = await api.get("/admin/me/");
+      return response.data;
+    },
+
     storefrontSettings: {
       get: async (): Promise<StorefrontSettingsResponse> => {
         const response = await api.get("/storefront-settings/");
@@ -1836,7 +1845,7 @@ export const apiService = {
     // Products management
     getAllProducts: async (): Promise<AdminProduct[]> => {
       const response = await api.get("/products/", {
-        params: { page_size: 1000 }, // Get all products for admin
+        params: { page_size: 1000, include_inactive: 'true' }, // Get all products for admin
       });
       const data = response.data;
 
@@ -2900,7 +2909,6 @@ export const apiService = {
   // System fonts API (admin font management + editor loading)
   systemFonts: {
     list: async (params?: {
-      category?: SystemFontCategory;
       include_inactive?: 0 | 1;
       include_data?: 0 | 1;
     }): Promise<SystemFontResponse[]> => {

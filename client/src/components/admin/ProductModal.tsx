@@ -25,12 +25,9 @@ const defaultFormData: ProductFormData = {
   category: "",
   price: 0,
   stock: 0,
-  minimumQuantity: 1,
-  maximumQuantity: 100,
   image: "",
   status: "active",
   sku: "",
-  tags: [],
   isCustomizable: false,
   customizationProductType: "",
   customizationDisplayName: "",
@@ -50,7 +47,6 @@ export function ProductModal({
   const [formData, setFormData] = useState<ProductFormData>(defaultFormData);
   const [imageUrls, setImageUrls] = useState<string[]>([""]);
 
-  const [newTag, setNewTag] = useState("");
   const [categories, setCategories] = useState<
     Array<{ id: number; value: string; label: string }>
   >([]);
@@ -163,13 +159,10 @@ export function ProductModal({
           category: String(product.category || ""),
           price: Number(product.price || 0),
           stock: Number(product.stock || 0),
-          minimumQuantity: Math.max(1, Number(product.minimumQuantity || 1)),
-          maximumQuantity: Math.max(1, Number(product.maximumQuantity || 100)),
           image: product.image || "",
           images: Array.isArray(product.images) ? product.images : [],
           status: product.status,
           sku: product.sku || "",
-          tags: Array.isArray(product.tags) ? product.tags : [],
           isCustomizable: Boolean(product.isCustomizable),
           customizationProductType: product.customizationProductType || "",
           customizationDisplayName: String(product.customizationDisplayName || ""),
@@ -374,23 +367,6 @@ export function ProductModal({
         addToast("Failed to save product changes", "error");
       }
     }
-  };
-
-  const addTag = () => {
-    if (newTag.trim() && !formData.tags.includes(newTag.trim())) {
-      setFormData((prev) => ({
-        ...prev,
-        tags: [...prev.tags, newTag.trim()],
-      }));
-      setNewTag("");
-    }
-  };
-
-  const removeTag = (tagToRemove: string) => {
-    setFormData((prev) => ({
-      ...prev,
-      tags: prev.tags.filter((tag) => tag !== tagToRemove),
-    }));
   };
 
   const handleImageUrlChange = (index: number, value: string) => {
@@ -746,47 +722,6 @@ export function ProductModal({
               )}
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-2">
-                Minimum Order Quantity
-              </label>
-              <input
-                type="number"
-                min="1"
-                value={formData.minimumQuantity || 1}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    minimumQuantity: parseInt(e.target.value) || 1,
-                  }))
-                }
-                className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                required
-                readOnly={isReadOnly}
-                placeholder="1"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-2">
-                Maximum Order Quantity
-              </label>
-              <input
-                type="number"
-                min="1"
-                value={formData.maximumQuantity || 100}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    maximumQuantity: parseInt(e.target.value) || 100,
-                  }))
-                }
-                className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                required
-                readOnly={isReadOnly}
-                placeholder="100"
-              />
-            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -877,69 +812,6 @@ export function ProductModal({
             </div>
           </div>
 
-          <div className="space-y-3 rounded-lg border border-border/60 p-4">
-            <label className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
-              <input
-                type="checkbox"
-                checked={Boolean(formData.customizationSupports3d)}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    isCustomizable: e.target.checked ? true : prev.isCustomizable,
-                    customizationSupports3d: e.target.checked,
-                    customization3dModelUrl: e.target.checked
-                      ? (prev.customization3dModelUrl || "")
-                      : "",
-                  }))
-                }
-                disabled={isReadOnly}
-                className="h-4 w-4 rounded border-input"
-              />
-              Enable 3D preview in editor
-            </label>
-
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-2">
-                3D Model URL
-              </label>
-              {!isReadOnly && formData.customizationSupports3d && (
-                <div className="mb-2">
-                  <label className="inline-flex cursor-pointer items-center rounded-lg border border-input px-3 py-2 text-xs hover:bg-muted transition-colors">
-                    {uploadingProductModel ? "Uploading model..." : "Upload .glb/.gltf"}
-                    <input
-                      type="file"
-                      accept=".glb,.gltf,model/gltf-binary,model/gltf+json"
-                      className="hidden"
-                      disabled={uploadingProductModel}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          void handleUploadProductModel(file);
-                        }
-                        e.target.value = "";
-                      }}
-                    />
-                  </label>
-                </div>
-              )}
-              <input
-                type="url"
-                value={formData.customization3dModelUrl || ""}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    customization3dModelUrl: e.target.value,
-                  }))
-                }
-                className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                readOnly={isReadOnly || !formData.customizationSupports3d}
-                placeholder="https://.../model.glb"
-              />
-              <p className="mt-1 text-xs text-muted-foreground">
-                Upload a model file or paste a direct URL used by the custom editor.
-              </p>
-            </div>
-          </div>
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
@@ -960,57 +832,62 @@ export function ProductModal({
                 </button>
               )}
             </div>
-            <div className="space-y-3">
+            <div className="space-y-2">
               {imageUrls.map((url, index) => (
                 <div
                   key={index}
-                  className="flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/20 p-3"
+                  className="flex items-center gap-3 rounded-lg border border-border/60 bg-muted/20 px-3 py-2"
                 >
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-muted-foreground min-w-[100px]">
-                      {index === 0 ? "Primary image" : `Image ${index + 1}`}
-                    </span>
-                    <input
-                      type="url"
-                      value={url}
-                      onChange={(e) =>
-                        handleImageUrlChange(index, e.target.value)
-                      }
-                      className="flex-1 px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring text-sm"
-                      placeholder="https://example.com/image.jpg"
-                      readOnly={isReadOnly}
-                    />
-                    {!isReadOnly && (
-                      <>
-                        {index > 0 && url.trim() && (
-                          <button
-                            type="button"
-                            onClick={() => setPrimaryImage(index)}
-                            className="px-3 py-2 text-xs text-blue-600 hover:text-blue-700 transition-colors"
-                          >
-                            Use as Primary
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => removeImageUrl(index)}
-                          className="px-3 py-2 text-xs text-muted-foreground hover:text-red-500 transition-colors"
-                        >
-                          Remove
-                        </button>
-                      </>
-                    )}
-                  </div>
-                  {url && (
-                    <div className="mt-1">
+                  {/* Inline thumbnail */}
+                  <div className="size-10 shrink-0 rounded-md overflow-hidden border border-border bg-muted flex items-center justify-center">
+                    {url ? (
                       <img
                         src={url}
                         alt={`Preview ${index + 1}`}
-                        className="w-16 h-16 object-cover rounded-lg border border-border"
+                        className="w-full h-full object-cover"
                         onError={(e) => {
                           (e.target as HTMLImageElement).style.display = "none";
                         }}
                       />
+                    ) : (
+                      <span className="text-[10px] text-muted-foreground">No img</span>
+                    )}
+                  </div>
+
+                  {/* Label */}
+                  <span className="text-xs font-medium text-muted-foreground w-[72px] shrink-0">
+                    {index === 0 ? "Primary" : `Image ${index + 1}`}
+                  </span>
+
+                  {/* URL input */}
+                  <input
+                    type="url"
+                    value={url}
+                    onChange={(e) => handleImageUrlChange(index, e.target.value)}
+                    className="flex-1 min-w-0 px-3 py-1.5 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring text-sm"
+                    placeholder="https://example.com/image.jpg"
+                    readOnly={isReadOnly}
+                  />
+
+                  {/* Actions */}
+                  {!isReadOnly && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      {index > 0 && url.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setPrimaryImage(index)}
+                          className="px-2 py-1 text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/30 rounded transition-colors"
+                        >
+                          Set Primary
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => removeImageUrl(index)}
+                        className="px-2 py-1 text-xs text-muted-foreground hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 rounded transition-colors"
+                      >
+                        Remove
+                      </button>
                     </div>
                   )}
                 </div>
@@ -1018,50 +895,73 @@ export function ProductModal({
             </div>
           </div>
 
-          {/* Tags */}
-          <div>
-            <label className="block text-sm font-medium text-foreground mb-2">
-              Tags
-            </label>
-            {!isReadOnly && (
-              <div className="flex gap-2 mb-2">
-                <input
-                  type="text"
-                  value={newTag}
-                  onChange={(e) => setNewTag(e.target.value)}
-                  className="flex-1 px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                  placeholder="Add a tag"
-                  onKeyPress={(e) =>
-                    e.key === "Enter" && (e.preventDefault(), addTag())
-                  }
-                />
-                <button
-                  type="button"
-                  onClick={addTag}
-                  className="px-3 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-            <div className="flex flex-wrap gap-2">
-              {formData.tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="inline-flex items-center gap-1 px-2 py-1 bg-muted rounded-full text-xs"
-                >
-                  {tag}
-                  {!isReadOnly && (
-                    <button
-                      type="button"
-                      onClick={() => removeTag(tag)}
-                      className="hover:text-red-500 transition-colors"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  )}
+          {/* 3D Preview */}
+          <div className={`rounded-xl border-2 transition-colors ${formData.customizationSupports3d ? "border-blue-400 dark:border-blue-600 bg-blue-50/40 dark:bg-blue-950/20" : "border-border/60 bg-muted/20"}`}>
+            {/* Header row */}
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border/40">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold text-foreground">3D Preview</span>
+                <span className={`text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full ${formData.customizationSupports3d ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300" : "bg-muted text-muted-foreground"}`}>
+                  {formData.customizationSupports3d ? "Enabled" : "Optional"}
                 </span>
-              ))}
+              </div>
+              {/* Toggle switch */}
+              <button
+                type="button"
+                disabled={isReadOnly}
+                onClick={() =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    isCustomizable: !prev.customizationSupports3d ? true : prev.isCustomizable,
+                    customizationSupports3d: !prev.customizationSupports3d,
+                    customization3dModelUrl: !prev.customizationSupports3d
+                      ? (prev.customization3dModelUrl || "")
+                      : "",
+                  }))
+                }
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${formData.customizationSupports3d ? "bg-blue-500" : "bg-muted-foreground/30"}`}
+                title={formData.customizationSupports3d ? "Disable 3D preview" : "Enable 3D preview"}
+              >
+                <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${formData.customizationSupports3d ? "translate-x-6" : "translate-x-1"}`} />
+              </button>
+            </div>
+
+            {/* URL section — always visible, dimmed when disabled */}
+            <div className={`p-4 space-y-3 transition-opacity ${formData.customizationSupports3d ? "opacity-100" : "opacity-40 pointer-events-none"}`}>
+              <div className="flex items-center justify-between">
+                <label className="block text-sm font-medium text-foreground">
+                  3D Model URL
+                </label>
+                {!isReadOnly && formData.customizationSupports3d && (
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-input bg-background px-3 py-1.5 text-xs hover:bg-muted transition-colors">
+                    {uploadingProductModel ? "Uploading..." : "Upload .glb / .gltf"}
+                    <input
+                      type="file"
+                      accept=".glb,.gltf,model/gltf-binary,model/gltf+json"
+                      className="hidden"
+                      disabled={uploadingProductModel}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void handleUploadProductModel(file);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                )}
+              </div>
+              <input
+                type="url"
+                value={formData.customization3dModelUrl || ""}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, customization3dModelUrl: e.target.value }))
+                }
+                className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring text-sm"
+                readOnly={isReadOnly || !formData.customizationSupports3d}
+                placeholder="https://.../model.glb"
+              />
+              <p className="text-xs text-muted-foreground">
+                Upload a model file or paste a direct URL used by the custom editor.
+              </p>
             </div>
           </div>
 

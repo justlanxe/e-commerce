@@ -1357,6 +1357,32 @@ const Checkout: React.FC = () => {
                             ✦ Personalized
                           </span>
                         )}
+                        {(() => {
+                          if (!item.isPersonalized || !item.designPayload || typeof item.designPayload !== "object") return null;
+                          const dp = item.designPayload as Record<string, unknown>;
+                          const overSurcharges: { amount: number; label: string }[] = [];
+                          if (dp.oversizeSurcharges && typeof dp.oversizeSurcharges === "object") {
+                            overSurcharges.push(...Object.values(dp.oversizeSurcharges as Record<string, { amount: number; label: string }>));
+                          } else if (dp.oversizeSurcharge && typeof dp.oversizeSurcharge === "object") {
+                            overSurcharges.push(dp.oversizeSurcharge as { amount: number; label: string });
+                          }
+                          const multiS = dp.multiElementSurcharge as { amount: number; label: string } | undefined;
+                          const multiTextS = dp.multiTextPlacementSurcharge as { amount: number; label: string } | undefined;
+                          const comboS = dp.elementTextComboSurcharge as { amount: number; label: string } | undefined;
+                          const largeFontS = dp.largeFontSurcharge as { amount: number; label: string } | undefined;
+                          if (overSurcharges.length === 0 && !multiS && !multiTextS && !comboS && !largeFontS) return null;
+                          return (
+                            <>
+                              {overSurcharges.map((s, i) => (
+                                <p key={i} className="text-[11px] text-orange-500 font-medium mt-0.5">+₱{s.amount}.00 · {s.label}</p>
+                              ))}
+                              {multiS && <p className="text-[11px] text-orange-500 font-medium mt-0.5">+₱{multiS.amount}.00 · {multiS.label}</p>}
+                              {multiTextS && <p className="text-[11px] text-orange-500 font-medium mt-0.5">+₱{multiTextS.amount}.00 · {multiTextS.label}</p>}
+                              {comboS && <p className="text-[11px] text-orange-500 font-medium mt-0.5">+₱{comboS.amount}.00 · {comboS.label}</p>}
+                              {largeFontS && <p className="text-[11px] text-orange-500 font-medium mt-0.5">+₱{largeFontS.amount}.00 · {largeFontS.label}</p>}
+                            </>
+                          );
+                        })()}
                         {item.isPreorder && (
                           <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 text-[10px] font-medium">
                             Pre-order

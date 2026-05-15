@@ -442,54 +442,6 @@ export function AdminDashboard({
 
   const liveSalesData = getDailySalesData(14);
 
-  const handleAddNewProduct = () => {
-    navigate("/admin/add-product");
-  };
-
-  const handleManageUsers = () => {
-    navigate("/admin/users");
-  };
-
-  const handleExportData = () => {
-    const headers = [
-      "order_number",
-      "status",
-      "total",
-      "shipping_cost",
-      "created_at",
-      "customer_name",
-      "customer_email",
-    ];
-
-    const rows = modalOrders.map((order) => [
-      order.order_number,
-      order.status,
-      order.total,
-      order.shipping_cost,
-      order.created_at,
-      order.user_name || "",
-      order.user_email || "",
-    ]);
-
-    const csvContent = [headers, ...rows]
-      .map((row) =>
-        row
-          .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
-          .join(","),
-      )
-      .join("\n");
-
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `sales-report-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
-
   const orderStatusInsights = Object.entries(
     modalOrders.reduce<Record<string, number>>((acc, order) => {
       const status = String(order.status || "unknown").toLowerCase();
@@ -886,7 +838,7 @@ export function AdminDashboard({
         </div>
         <Button
           variant="ghost"
-          className="self-start"
+          className="self-start border border-foreground/80 hover:border-foreground"
           onClick={() => navigate("/")}
         >
           View Store
@@ -1010,53 +962,6 @@ export function AdminDashboard({
           )}
         </div>
 
-        <div className="bg-card rounded-xl border border-border p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold text-foreground">Quick Actions</h3>
-          </div>
-          <div className="space-y-3">
-            <button
-              type="button"
-              onClick={handleAddNewProduct}
-              className="w-full p-3 text-left bg-primary/10 hover:bg-primary/20 rounded-lg transition-colors"
-            >
-              <div className="font-medium text-primary text-sm">
-                Add New Product
-              </div>
-              <div className="text-xs text-muted-foreground">
-                Create a new product listing
-              </div>
-            </button>
-            {canViewSpendData ? (
-              <button
-                type="button"
-                onClick={handleExportData}
-                className="w-full p-3 text-left bg-muted hover:bg-muted/80 rounded-lg transition-colors"
-              >
-                <div className="font-medium text-foreground text-sm">
-                  Export Data
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  Download sales report
-                </div>
-              </button>
-            ) : null}
-            {canAccessUsers ? (
-              <button
-                type="button"
-                onClick={handleManageUsers}
-                className="w-full p-3 text-left bg-muted hover:bg-muted/80 rounded-lg transition-colors"
-              >
-                <div className="font-medium text-foreground text-sm">
-                  Manage Users
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  View customer accounts
-                </div>
-              </button>
-            ) : null}
-          </div>
-        </div>
       </div>
 
       {/* Detailed View Modal */}

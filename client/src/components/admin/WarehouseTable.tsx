@@ -2,14 +2,9 @@ import { useState } from "react";
 import {
   Search,
   Plus,
-  Edit,
-  Trash2,
-  Eye,
   Warehouse as WarehouseIcon,
   MapPin,
   User,
-  Phone,
-  Mail,
   Package,
   TrendingUp,
   Activity,
@@ -18,6 +13,7 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import type { Warehouse } from "../../types/admin";
+import AdminActionButton from "./AdminActionButton";
 
 interface WarehouseTableProps {
   warehouses: Warehouse[];
@@ -236,16 +232,6 @@ export function WarehouseTable({
                       <User className="w-4 h-4 text-muted-foreground" />
                       {warehouse.manager}
                     </p>
-                    <div className="flex items-center gap-3 mt-1">
-                      <p className="text-xs text-muted-foreground flex items-center gap-1">
-                        <Phone className="w-3 h-3" />
-                        {warehouse.phone}
-                      </p>
-                      <p className="text-xs text-muted-foreground flex items-center gap-1">
-                        <Mail className="w-3 h-3" />
-                        {warehouse.email}
-                      </p>
-                    </div>
                   </div>
                 </td>
                 <td className="px-6 py-4">
@@ -285,21 +271,10 @@ export function WarehouseTable({
                 </td>
                 <td className="px-6 py-4 text-right">
                   <div className="flex items-center justify-end gap-2">
-                    <button
-                      onClick={() => onView(warehouse)}
-                      className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                      title="View Details"
-                    >
-                      <Eye className="w-4 h-4 text-blue-600 group-hover:text-blue-700" />
-                    </button>
-                    <button
-                      onClick={() => onEdit(warehouse)}
-                      className="p-2 hover:bg-amber-50 dark:hover:bg-amber-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                      title="Edit Warehouse"
-                    >
-                      <Edit className="w-4 h-4 text-amber-600 group-hover:text-amber-700" />
-                    </button>
-                    <button
+                    <AdminActionButton variant="view" onClick={() => onView(warehouse)} title="View Details" />
+                    <AdminActionButton variant="edit" onClick={() => onEdit(warehouse)} title="Edit Warehouse" />
+                    <AdminActionButton
+                      variant="delete"
                       onClick={async () => {
                         if (
                           window.confirm(
@@ -311,22 +286,16 @@ export function WarehouseTable({
                             await onDelete(warehouse.id);
                           } catch (error) {
                             console.error("Failed to delete warehouse:", error);
-                            alert(
-                              "Failed to delete warehouse. Please try again.",
-                            );
+                            alert("Failed to delete warehouse. Please try again.");
                           } finally {
                             setDeletingId(null);
                           }
                         }
                       }}
                       disabled={deletingId === warehouse.id}
-                      className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all duration-200 hover:scale-105 group disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                      loading={deletingId === warehouse.id}
                       title="Delete Warehouse"
-                    >
-                      <Trash2
-                        className={`w-4 h-4 text-red-500 group-hover:text-red-600 ${deletingId === warehouse.id ? "animate-spin" : ""}`}
-                      />
-                    </button>
+                    />
                   </div>
                 </td>
               </tr>

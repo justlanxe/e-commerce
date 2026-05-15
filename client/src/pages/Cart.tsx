@@ -499,6 +499,34 @@ const Cart: React.FC = () => {
                                       ₱{itemPrice.toFixed(2)} each
                                     </p>
                                   )}
+                                  {(() => {
+                                    if (!item.isPersonalized || !item.designPayload || typeof item.designPayload !== "object") return null;
+                                    const dp = item.designPayload as Record<string, unknown>;
+                                    const overSurcharges: { amount: number; label: string }[] = [];
+                                    if (dp.oversizeSurcharges && typeof dp.oversizeSurcharges === "object") {
+                                      overSurcharges.push(...Object.values(dp.oversizeSurcharges as Record<string, { amount: number; label: string }>));
+                                    } else if (dp.oversizeSurcharge && typeof dp.oversizeSurcharge === "object") {
+                                      overSurcharges.push(dp.oversizeSurcharge as { amount: number; label: string });
+                                    }
+                                    const multiS = dp.multiElementSurcharge as { amount: number; label: string } | undefined;
+                                    const multiTextS = dp.multiTextPlacementSurcharge as { amount: number; label: string } | undefined;
+                                    const comboS = dp.elementTextComboSurcharge as { amount: number; label: string } | undefined;
+                                    const largeFontS = dp.largeFontSurcharge as { amount: number; label: string } | undefined;
+                                    const totalSurcharge = overSurcharges.reduce((s, v) => s + v.amount, 0) + (multiS?.amount ?? 0) + (multiTextS?.amount ?? 0) + (comboS?.amount ?? 0) + (largeFontS?.amount ?? 0);
+                                    if (overSurcharges.length === 0 && !multiS && !multiTextS && !comboS && !largeFontS) return null;
+                                    return (
+                                      <div className="mt-1 text-right text-[11px] text-muted-foreground space-y-0.5">
+                                        <p>₱{(itemPrice - totalSurcharge).toFixed(2)} base</p>
+                                        {overSurcharges.map((s, i) => (
+                                          <p key={i} className="text-orange-500 font-medium">+₱{s.amount}.00 · {s.label}</p>
+                                        ))}
+                                        {multiS && <p className="text-orange-500 font-medium">+₱{multiS.amount}.00 · {multiS.label}</p>}
+                                        {multiTextS && <p className="text-orange-500 font-medium">+₱{multiTextS.amount}.00 · {multiTextS.label}</p>}
+                                        {comboS && <p className="text-orange-500 font-medium">+₱{comboS.amount}.00 · {comboS.label}</p>}
+                                        {largeFontS && <p className="text-orange-500 font-medium">+₱{largeFontS.amount}.00 · {largeFontS.label}</p>}
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
                               </div>
                             </div>

@@ -1,5 +1,14 @@
-import { useEffect, useState } from "react";
-import { X, User, MapPin, Shield, Warehouse as WarehouseIcon } from "lucide-react";
+import { useEffect, useState, useCallback } from "react";
+import {
+  X,
+  User,
+  Shield,
+  KeyRound,
+  Warehouse as WarehouseIcon,
+  BarChart3,
+  Eye,
+  EyeOff,
+} from "lucide-react";
 import type { User as UserType, UserFormData, Warehouse } from "../../types/admin";
 import { apiService } from "../../services/api";
 import {
@@ -10,13 +19,42 @@ import {
   toPhilippineE164Phone,
 } from "../../lib/phoneValidation";
 
-const emptyAddress = {
-  street: "",
-  city: "",
-  state: "",
-  zipCode: "",
-  country: "",
+/* ------------------------------------------------------------------ */
+/*  Constants                                                          */
+/* ------------------------------------------------------------------ */
+
+const STAFF_ROLES: UserType["role"][] = ["admin", "super-admin", "warehouse-manager", "warehouse-staff", "graphic-designer"];
+const ALL_ROLES: UserType["role"][] = ["customer", ...STAFF_ROLES];
+const STATUSES: UserType["status"][] = ["active", "inactive", "suspended"];
+
+const COMPANY_DOMAIN = "kstmerchandising.net";
+const DEFAULT_PASSWORD = "OPC1985!";
+
+const ROLE_LABELS: Record<string, string> = {
+  customer: "Customer",
+  admin: "Admin",
+  "super-admin": "Super Admin",
+  "warehouse-manager": "Warehouse Manager",
+  "warehouse-staff": "Warehouse Staff",
+  "graphic-designer": "Graphic Designer",
 };
+
+/* ------------------------------------------------------------------ */
+/*  Helpers                                                            */
+/* ------------------------------------------------------------------ */
+
+const generateCompanyEmail = (fullName: string): string => {
+  const parts = fullName.trim().toLowerCase().split(/\s+/);
+  if (parts.length === 0 || !parts[0]) return "";
+  const first = parts[0].replace(/[^a-z]/g, "");
+  const last = parts.length > 1 ? parts[parts.length - 1].replace(/[^a-z]/g, "") : "";
+  if (!first) return "";
+  return last ? `${first}.${last}@${COMPANY_DOMAIN}` : `${first}@${COMPANY_DOMAIN}`;
+};
+
+/* ------------------------------------------------------------------ */
+/*  Types                                                              */
+/* ------------------------------------------------------------------ */
 
 interface UserModalProps {
   isOpen: boolean;
@@ -26,28 +64,31 @@ interface UserModalProps {
   mode: "add" | "edit" | "view";
 }
 
+/* ------------------------------------------------------------------ */
+/*  Default / builder                                                  */
+/* ------------------------------------------------------------------ */
+
 const defaultFormData: UserFormData = {
   name: "",
   email: "",
   avatar: "",
   status: "active",
-  role: "customer",
+  role: "admin",
+  phoneNumber: "",
+  jobTitle: "",
+  department: "",
+  employeeId: "",
+  internalNotes: "",
+  assignedWarehouseIds: [],
+  temporaryPassword: DEFAULT_PASSWORD,
   totalOrders: 0,
   completedOrders: 0,
   cancelledOrders: 0,
   totalSpent: 0,
-  phoneNumber: "",
-  address: emptyAddress,
-  assignedWarehouseIds: [],
 };
 
 const buildFormData = (user?: UserType): UserFormData => {
-  if (!user) {
-    return {
-      ...defaultFormData,
-      address: { ...emptyAddress },
-    };
-  }
+  if (!user) return { ...defaultFormData };
 
   return {
     name: user.name,
@@ -55,28 +96,39 @@ const buildFormData = (user?: UserType): UserFormData => {
     avatar: user.avatar || "",
     status: user.status,
     role: user.role,
+    phoneNumber: user.phoneNumber || "",
+    jobTitle: user.jobTitle || "",
+    department: user.department || "",
+    employeeId: user.employeeId || "",
+    internalNotes: user.internalNotes || "",
+    assignedWarehouseIds: user.assignedWarehouseIds || [],
+    temporaryPassword: DEFAULT_PASSWORD,
     totalOrders: user.totalOrders,
     completedOrders: user.completedOrders ?? 0,
     cancelledOrders: user.cancelledOrders ?? 0,
     totalSpent: user.totalSpent,
-    phoneNumber: user.phoneNumber || "",
-    address: user.address || { ...emptyAddress },
-    assignedWarehouseIds: user.assignedWarehouseIds || [],
   };
 };
 
-export function UserModal({
-  isOpen,
-  onClose,
-  onSave,
-  user,
-  mode,
-}: UserModalProps) {
+/* ------------------------------------------------------------------ */
+/*  Shared input class                                                 */
+/* ------------------------------------------------------------------ */
+
+const inputCls =
+  "w-full px-3 py-2 border border-input rounded-lg bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50";
+
+/* ------------------------------------------------------------------ */
+/*  Component                                                          */
+/* ------------------------------------------------------------------ */
+
+export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProps) {
   const [formData, setFormData] = useState<UserFormData>(buildFormData(user));
   const [phoneError, setPhoneError] = useState("");
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [warehousesLoading, setWarehousesLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
+  /* ---- Reset on open ---- */
   useEffect(() => {
     if (!isOpen) return;
     const nextData = buildFormData(mode === "add" ? undefined : user);
@@ -85,8 +137,8 @@ export function UserModal({
       phoneNumber: toPhilippineE164Phone(nextData.phoneNumber || ""),
     });
     setPhoneError("");
+    setShowPassword(false);
 
-    // Load warehouses for assignment picker
     let cancelled = false;
     const loadWarehouses = async () => {
       setWarehousesLoading(true);
@@ -105,29 +157,41 @@ export function UserModal({
     };
   }, [isOpen, mode, user]);
 
+  /* ---- Derived ---- */
   const isReadOnly = mode === "view";
-  const roles = ["customer", "admin", "manager", "super-admin"];
-  const statuses = ["active", "inactive", "suspended"];
+  const isStaffRole = formData.role !== "customer";
+  const isWarehouseStaff = formData.role === "warehouse-staff";
+  const isWarehouseManager = formData.role === "warehouse-manager";
+  const showWarehouseSection = isWarehouseStaff || isWarehouseManager;
 
-  const isSuperAdmin = formData.role === "super-admin";
-  const isManager = formData.role === "manager";
+  /* ---- Field setter shorthand ---- */
+  const set = useCallback(
+    <K extends keyof UserFormData>(key: K, value: UserFormData[K]) =>
+      setFormData((prev) => ({ ...prev, [key]: value })),
+    [],
+  );
 
-  const toggleWarehouseAssignment = (warehouseId: string) => {
+  /* ---- Warehouse toggle (only used for warehouse-staff, single select) ---- */
+  const toggleWarehouse = (id: string) => {
     setFormData((prev) => {
-      const current = prev.assignedWarehouseIds || [];
-      if (current.includes(warehouseId)) {
-        return { ...prev, assignedWarehouseIds: current.filter((id) => id !== warehouseId) };
-      }
-      // For manager, enforce exactly one
-      if (isManager) {
-        return { ...prev, assignedWarehouseIds: [warehouseId] };
-      }
-      return { ...prev, assignedWarehouseIds: [...current, warehouseId] };
+      const cur = prev.assignedWarehouseIds || [];
+      if (cur.includes(id)) return { ...prev, assignedWarehouseIds: cur.filter((x) => x !== id) };
+      // warehouse-staff: exactly one
+      return { ...prev, assignedWarehouseIds: [id] };
     });
   };
 
-  if (!isOpen) return null;
+  /* ---- Auto-assign all warehouses when role is warehouse-manager ---- */
+  useEffect(() => {
+    if (isWarehouseManager && !warehousesLoading && warehouses.length > 0) {
+      setFormData((prev) => ({
+        ...prev,
+        assignedWarehouseIds: warehouses.map((wh) => wh.id),
+      }));
+    }
+  }, [isWarehouseManager, warehousesLoading, warehouses]);
 
+  /* ---- Submit ---- */
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const normalizedPhone = toPhilippineE164Phone(formData.phoneNumber || "");
@@ -138,343 +202,245 @@ export function UserModal({
     }
 
     if (mode !== "view") {
-      onSave({
-        ...formData,
-        phoneNumber: normalizedPhone,
-      });
+      onSave({ ...formData, phoneNumber: normalizedPhone });
       onClose();
     }
   };
 
+  if (!isOpen) return null;
+
+  /* ================================================================ */
+  /*  Render                                                           */
+  /* ================================================================ */
   return (
     <div className="fixed inset-0 !m-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-card rounded-xl border border-border w-full max-w-4xl max-h-[90vh] overflow-y-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-border">
+      <div className="bg-card rounded-xl border border-border w-full max-w-3xl max-h-[90vh] overflow-y-auto">
+        {/* ---- Header ---- */}
+        <div className="flex items-center justify-between p-6 border-b border-border sticky top-0 bg-card z-10">
           <div>
             <h2 className="text-xl font-semibold text-foreground">
-              {mode === "add" && "Add User"}
+              {mode === "add" && "Create Account"}
               {mode === "edit" && "Edit User"}
               {mode === "view" && "User Details"}
             </h2>
             <p className="text-sm text-muted-foreground mt-1">
-              {mode === "add" && "Create a new user account"}
+              {mode === "add" && "Set up a new user account"}
               {mode === "edit" && "Update user information"}
               {mode === "view" && "View user information and statistics"}
             </p>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 hover:bg-muted rounded-lg transition-colors"
-            title="Close modal"
-          >
+          <button onClick={onClose} className="p-2 hover:bg-muted rounded-lg transition-colors" title="Close modal">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Form */}
         <form onSubmit={handleSubmit} className="p-6 space-y-8">
-          {/* Basic Information */}
-          <div className="space-y-4">
-            <h3 className="text-lg font-semibold text-foreground flex items-center gap-2">
-              <User className="w-5 h-5 text-primary" />
-              Basic Information
+
+          {/* ============================================================ */}
+          {/*  SECTION 1 — Identity                                        */}
+          {/* ============================================================ */}
+          <section className="space-y-4">
+            <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
+              <User className="w-4 h-4 text-primary" />
+              Identity
             </h3>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Full Name */}
               <div>
-                <label className="block text-sm font-medium text-foreground mb-2">
-                  Full Name *
-                </label>
+                <label className="block text-sm font-medium text-foreground mb-1.5">Full Name *</label>
                 <input
                   type="text"
                   value={formData.name}
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, name: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                  title="Full name"
+                  onChange={(e) => {
+                    const newName = e.target.value;
+                    setFormData((prev) => ({
+                      ...prev,
+                      name: newName,
+                      ...(mode === "add" ? { email: generateCompanyEmail(newName) } : {}),
+                    }));
+                  }}
+                  className={inputCls}
+                  placeholder="e.g. Juan Dela Cruz"
                   required
                   readOnly={isReadOnly}
                 />
               </div>
 
+              {/* Email */}
               <div>
-                <label className="block text-sm font-medium text-foreground mb-2">
+                <label className="block text-sm font-medium text-foreground mb-1.5">
                   Email Address *
                 </label>
                 <input
                   type="email"
                   value={formData.email}
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, email: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                  title="Email address"
+                  onChange={(e) => set("email", e.target.value)}
+                  className={inputCls}
+                  placeholder={mode === "add" ? `first.last@${COMPANY_DOMAIN}` : "user@example.com"}
                   required
                   readOnly={isReadOnly}
                 />
               </div>
 
+              {/* Phone Number — edit/view only, customers only */}
+              {mode !== "add" && !isStaffRole && (
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1.5">
+                    Phone Number
+                  </label>
+                  <input
+                    type="tel"
+                    value={formatPhilippinePhoneDisplay(formData.phoneNumber || "")}
+                    onChange={(e) => {
+                      setPhoneError("");
+                      set("phoneNumber", toPhilippineE164Phone(e.target.value));
+                    }}
+                    className={inputCls}
+                    placeholder="+63 9XX XXX XXXX"
+                    inputMode="tel"
+                    maxLength={PHONE_PH_DISPLAY_MAX_LENGTH}
+                    readOnly={isReadOnly}
+                  />
+                  {!isReadOnly && phoneError && (
+                    <p className="mt-1 text-xs text-destructive">{phoneError}</p>
+                  )}
+                </div>
+              )}
+
+              {/* Avatar URL — edit/view only, customers only */}
+              {mode !== "add" && !isStaffRole && (
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-1.5">Avatar URL</label>
+                  <input
+                    type="url"
+                    value={formData.avatar}
+                    onChange={(e) => set("avatar", e.target.value)}
+                    className={inputCls}
+                    readOnly={isReadOnly}
+                  />
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* ============================================================ */}
+          {/*  SECTION 2 — Role & Scope                                    */}
+          {/* ============================================================ */}
+          <section className="space-y-4">
+            <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
+              <Shield className="w-4 h-4 text-primary" />
+              Role &amp; Access
+            </h3>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Role */}
               <div>
-                <label className="block text-sm font-medium text-foreground mb-2">
-                  Phone Number
-                </label>
-                <input
-                  type="tel"
-                  value={formatPhilippinePhoneDisplay(formData.phoneNumber || "")}
+                <label className="block text-sm font-medium text-foreground mb-1.5">Role *</label>
+                <select
+                  value={formData.role}
                   onChange={(e) => {
-                    setPhoneError("");
+                    const newRole = e.target.value as UserType["role"];
                     setFormData((prev) => ({
                       ...prev,
-                      phoneNumber: toPhilippineE164Phone(e.target.value),
+                      role: newRole,
+                      // warehouse-manager auto-assigns via useEffect; warehouse-staff starts fresh (pick 1)
+                      assignedWarehouseIds:
+                        newRole === "warehouse-manager"
+                          ? prev.assignedWarehouseIds
+                          : [],
                     }));
                   }}
-                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                  title="Phone number"
-                  inputMode="tel"
-                  maxLength={PHONE_PH_DISPLAY_MAX_LENGTH}
-                  readOnly={isReadOnly}
-                />
+                  className={inputCls}
+                  disabled={isReadOnly}
+                >
+                  {(mode === "add" ? STAFF_ROLES : ALL_ROLES).map((r) => (
+                    <option key={r} value={r}>
+                      {ROLE_LABELS[r] || r}
+                    </option>
+                  ))}
+                </select>
                 {!isReadOnly && (
-                  <p className={`mt-2 text-xs ${phoneError ? "text-red-500" : "text-muted-foreground"}`}>
-                    {phoneError}
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {formData.role === "customer" && "Regular shopper account."}
+                    {formData.role === "admin" && "Content & operations management. No user management."}
+                    {formData.role === "super-admin" && "Full system control including user management."}
+                    {formData.role === "warehouse-manager" && "Supervises all warehouses. Read-heavy access."}
+                    {formData.role === "warehouse-staff" && "Scoped to exactly one warehouse. Inventory & orders."}
+                    {formData.role === "graphic-designer" && "Designs, fonts, and personalization only."}
                   </p>
                 )}
               </div>
 
+              {/* Status */}
               <div>
-                <label className="block text-sm font-medium text-foreground mb-2">
-                  Avatar URL
-                </label>
-                <input
-                  type="url"
-                  value={formData.avatar}
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, avatar: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                  title="Avatar URL"
-                  readOnly={isReadOnly}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Role & Status */}
-          <div className="space-y-4">
-            <h3 className="text-lg font-semibold text-foreground flex items-center gap-2">
-              <Shield className="w-5 h-5 text-primary" />
-              Role & Status
-            </h3>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-2">
-                  Role
-                </label>
-                <select
-                  value={formData.role}
-                  onChange={(e) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      role: e.target.value as UserType["role"],
-                    }))
-                  }
-                  title="User role"
-                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                  disabled={isReadOnly}
-                >
-                  {roles.map((role) => (
-                    <option key={role} value={role}>
-                      {role
-                        .split("-")
-                        .map(
-                          (word) =>
-                            word.charAt(0).toUpperCase() + word.slice(1),
-                        )
-                        .join(" ")}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-2">
-                  Status
-                </label>
+                <label className="block text-sm font-medium text-foreground mb-1.5">Status</label>
                 <select
                   value={formData.status}
-                  onChange={(e) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      status: e.target.value as UserType["status"],
-                    }))
-                  }
-                  title="User status"
-                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                  onChange={(e) => set("status", e.target.value as UserType["status"])}
+                  className={inputCls}
                   disabled={isReadOnly}
                 >
-                  {statuses.map((status) => (
-                    <option key={status} value={status}>
-                      {status.charAt(0).toUpperCase() + status.slice(1)}
+                  {STATUSES.map((s) => (
+                    <option key={s} value={s}>
+                      {s.charAt(0).toUpperCase() + s.slice(1)}
                     </option>
                   ))}
                 </select>
               </div>
             </div>
-          </div>
+          </section>
 
-          {/* Address Information */}
-          <div className="space-y-4">
-            <h3 className="text-lg font-semibold text-foreground flex items-center gap-2">
-              <MapPin className="w-5 h-5 text-primary" />
-              Address Information
-            </h3>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="md:col-span-2">
-                <label className="block text-sm font-medium text-foreground mb-2">
-                  Street Address
-                </label>
-                <input
-                  type="text"
-                  value={formData.address?.street || ""}
-                  onChange={(e) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      address: { ...prev.address!, street: e.target.value },
-                    }))
-                  }
-                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                  title="Street address"
-                  readOnly={isReadOnly}
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-2">
-                  City
-                </label>
-                <input
-                  type="text"
-                  value={formData.address?.city || ""}
-                  onChange={(e) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      address: { ...prev.address!, city: e.target.value },
-                    }))
-                  }
-                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                  title="City"
-                  readOnly={isReadOnly}
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-2">
-                  State
-                </label>
-                <input
-                  type="text"
-                  value={formData.address?.state || ""}
-                  onChange={(e) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      address: { ...prev.address!, state: e.target.value },
-                    }))
-                  }
-                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                  title="State or province"
-                  readOnly={isReadOnly}
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-2">
-                  ZIP Code
-                </label>
-                <input
-                  type="text"
-                  value={formData.address?.zipCode || ""}
-                  onChange={(e) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      address: { ...prev.address!, zipCode: e.target.value },
-                    }))
-                  }
-                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                  title="ZIP code"
-                  readOnly={isReadOnly}
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-2">
-                  Country
-                </label>
-                <input
-                  type="text"
-                  value={formData.address?.country || ""}
-                  onChange={(e) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      address: { ...prev.address!, country: e.target.value },
-                    }))
-                  }
-                  className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                  title="Country"
-                  readOnly={isReadOnly}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Warehouse Assignments */}
-          {!isReadOnly && formData.role !== "customer" && (
-            <div className="space-y-4">
-              <h3 className="text-lg font-semibold text-foreground flex items-center gap-2">
-                <WarehouseIcon className="w-5 h-5 text-primary" />
-                Warehouse Assignments
+          {/* ============================================================ */}
+          {/*  SECTION 3 — Warehouse Assignments                           */}
+          {/* ============================================================ */}
+          {showWarehouseSection && (
+            <section className="space-y-4">
+              <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
+                <WarehouseIcon className="w-4 h-4 text-primary" />
+                Warehouse Assignment{isWarehouseStaff ? "" : "s"}
               </h3>
-              <p className="text-sm text-muted-foreground">
-                {isSuperAdmin
-                  ? "Super-admins do not need warehouse assignments (they have access to all warehouses)."
-                  : isManager
-                    ? "Managers must be assigned to exactly one warehouse."
-                    : "Select warehouses this user can create/edit inventory for. Leave empty to allow all warehouses."}
-              </p>
+
+              {isWarehouseManager && (
+                <p className="text-xs text-muted-foreground">
+                  Warehouse managers are automatically assigned to all warehouses.
+                </p>
+              )}
+
+              {isWarehouseStaff && (
+                <p className="text-xs text-muted-foreground">
+                  Warehouse staff must be assigned to exactly one warehouse.
+                </p>
+              )}
 
               {warehousesLoading ? (
-                <div className="text-sm text-muted-foreground">Loading warehouses...</div>
+                <p className="text-sm text-muted-foreground animate-pulse">Loading warehouses...</p>
               ) : warehouses.length === 0 ? (
-                <div className="text-sm text-destructive">
-                  No warehouses configured. Create warehouses first.
-                </div>
+                <p className="text-sm text-destructive">No warehouses found. Create warehouses first.</p>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {warehouses.map((wh) => {
                     const assigned = (formData.assignedWarehouseIds || []).includes(wh.id);
                     return (
                       <label
                         key={wh.id}
-                        className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
-                          assigned
-                            ? "border-primary bg-primary/5"
-                            : "border-border hover:bg-muted/50"
-                        } ${isSuperAdmin ? "opacity-50 cursor-not-allowed" : ""}`}
+                        className={`flex items-center gap-3 p-3 rounded-lg border transition-colors ${
+                          assigned ? "border-primary bg-primary/5" : "border-border hover:bg-muted/50"
+                        } ${
+                          isReadOnly || isWarehouseManager
+                            ? "pointer-events-none opacity-70"
+                            : "cursor-pointer"
+                        }`}
                       >
                         <input
                           type="checkbox"
                           className="size-4 rounded border-border text-primary focus:ring-primary"
                           checked={assigned}
-                          disabled={isSuperAdmin}
-                          onChange={() => toggleWarehouseAssignment(wh.id)}
+                          disabled={isReadOnly || isWarehouseManager}
+                          onChange={() => toggleWarehouse(wh.id)}
                         />
                         <div className="min-w-0">
-                          <p className="text-sm font-medium text-foreground truncate">
-                            {wh.name}
-                          </p>
+                          <p className="text-sm font-medium text-foreground truncate">{wh.name}</p>
                           <p className="text-xs text-muted-foreground truncate">
                             {wh.location?.city || "No location"}
                           </p>
@@ -484,118 +450,126 @@ export function UserModal({
                   })}
                 </div>
               )}
-            </div>
+            </section>
           )}
 
-          {/* Statistics (View only) */}
-          {mode === "view" && (
-            <div className="space-y-6 pt-6 border-t border-border">
-              <h3 className="text-lg font-medium text-foreground flex items-center gap-2">
-                📊 User Statistics
+          {/* ============================================================ */}
+          {/*  SECTION 5 — Default Credentials (add mode only)             */}
+          {/* ============================================================ */}
+          {mode === "add" && (
+            <section className="space-y-4">
+              <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-primary" />
+                Credentials
               </h3>
 
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
-                  <p className="text-sm font-medium text-muted-foreground mb-1">
-                    Total Orders
-                  </p>
-                  <p className="text-2xl font-bold text-blue-600">
-                    {formData.totalOrders}
-                  </p>
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-1.5">Password *</label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    value={formData.temporaryPassword || ""}
+                    onChange={(e) => set("temporaryPassword", e.target.value)}
+                    className={`${inputCls} pr-10`}
+                    placeholder="Enter password"
+                    required
+                    minLength={6}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((p) => !p)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground"
+                    title={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
-                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
-                  <p className="text-sm font-medium text-muted-foreground mb-1">
-                    Total Spent
-                  </p>
-                  <p className="text-2xl font-bold text-green-600">
-                    ${formData.totalSpent.toFixed(2)}
-                  </p>
-                </div>
-                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
-                  <p className="text-sm font-medium text-muted-foreground mb-1">
-                    Completed
-                  </p>
-                  <p className="text-2xl font-bold text-emerald-600">
-                    {formData.completedOrders ?? 0}
-                  </p>
-                </div>
-                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
-                  <p className="text-sm font-medium text-muted-foreground mb-1">
-                    Cancelled
-                  </p>
-                  <p className="text-2xl font-bold text-red-600">
-                    {formData.cancelledOrders ?? 0}
-                  </p>
-                </div>
-                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
-                  <p className="text-sm font-medium text-muted-foreground mb-1">
-                    Status
-                  </p>
+              </div>
+            </section>
+          )}
+
+          {/* ============================================================ */}
+          {/*  SECTION 6 — Statistics (view only)                          */}
+          {/* ============================================================ */}
+          {mode === "view" && (
+            <section className="space-y-4 pt-4 border-t border-border">
+              <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-primary" />
+                User Statistics
+              </h3>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                {[
+                  { label: "Total Orders", value: formData.totalOrders ?? 0, color: "text-blue-600" },
+                  {
+                    label: "Total Spent",
+                    value: `$${(formData.totalSpent ?? 0).toFixed(2)}`,
+                    color: "text-green-600",
+                  },
+                  { label: "Completed", value: formData.completedOrders ?? 0, color: "text-emerald-600" },
+                  { label: "Cancelled", value: formData.cancelledOrders ?? 0, color: "text-red-600" },
+                ].map((stat) => (
+                  <div key={stat.label} className="bg-muted/20 p-3 rounded-lg border border-border/50">
+                    <p className="text-xs font-medium text-muted-foreground mb-1">{stat.label}</p>
+                    <p className={`text-xl font-bold ${stat.color}`}>{stat.value}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div className="bg-muted/20 p-3 rounded-lg border border-border/50">
+                  <p className="text-xs font-medium text-muted-foreground mb-1">Status</p>
                   <p
-                    className={`text-xl font-bold capitalize ${
-                      formData.status === "active"
-                        ? "text-green-600"
-                        : formData.status === "suspended"
-                          ? "text-red-600"
-                          : "text-gray-600"
+                    className={`text-lg font-bold capitalize ${
+                      formData.status === "active" ? "text-green-600" : "text-gray-500"
                     }`}
                   >
                     {formData.status}
                   </p>
                 </div>
-                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
-                  <p className="text-sm font-medium text-muted-foreground mb-1">
-                    Role
-                  </p>
-                  <p className="text-xl font-bold text-purple-600 capitalize">
-                    {formData.role}
-                  </p>
+                <div className="bg-muted/20 p-3 rounded-lg border border-border/50">
+                  <p className="text-xs font-medium text-muted-foreground mb-1">Role</p>
+                  <p className="text-lg font-bold text-purple-600">{ROLE_LABELS[formData.role] || formData.role}</p>
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
-                  <p className="text-sm font-medium text-muted-foreground mb-1">
-                    Average Order
-                  </p>
+                <div className="bg-muted/20 p-3 rounded-lg border border-border/50">
+                  <p className="text-xs font-medium text-muted-foreground mb-1">Avg Order</p>
                   <p className="text-lg font-semibold text-foreground">
-                    $
-                    {(formData.completedOrders ?? 0) > 0
-                      ? (formData.totalSpent / (formData.completedOrders ?? 1)).toFixed(2)
+                    ${(formData.completedOrders ?? 0) > 0
+                      ? ((formData.totalSpent ?? 0) / (formData.completedOrders ?? 1)).toFixed(2)
                       : "0.00"}
                   </p>
                 </div>
-                <div className="bg-muted/20 p-4 rounded-lg border border-border/50">
-                  <p className="text-sm font-medium text-muted-foreground mb-1">
-                    Customer Type
-                  </p>
+                <div className="bg-muted/20 p-3 rounded-lg border border-border/50">
+                  <p className="text-xs font-medium text-muted-foreground mb-1">Type</p>
                   <p className="text-lg font-semibold text-foreground">
-                    {formData.totalSpent > 1000
+                    {(formData.totalSpent ?? 0) > 1000
                       ? "Premium"
-                      : formData.totalSpent > 500
+                      : (formData.totalSpent ?? 0) > 500
                         ? "Regular"
                         : "New"}
                   </p>
                 </div>
               </div>
-            </div>
+            </section>
           )}
 
-          {/* Form Actions */}
+          {/* ============================================================ */}
+          {/*  Actions                                                     */}
+          {/* ============================================================ */}
           <div className="flex justify-end gap-3 pt-6 border-t border-border">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 border border-border rounded-lg hover:bg-muted transition-colors"
+              className="px-4 py-2 border border-border rounded-lg hover:bg-muted transition-colors text-sm"
             >
-              {mode === "view" ? "Close" : "Cancel"}
+              {isReadOnly ? "Close" : "Cancel"}
             </button>
             {!isReadOnly && (
               <button
                 type="submit"
-                className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
+                className="px-5 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
               >
-                {mode === "add" ? "Create User" : "Update User"}
+                {mode === "add" ? "Create Account" : "Save Changes"}
               </button>
             )}
           </div>

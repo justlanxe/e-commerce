@@ -98,7 +98,7 @@ const Signup: React.FC = () => {
     if (user) {
       const from =
         (location.state as SignupNavigationState | undefined)?.from
-          ?.pathname || "/dashboard";
+          ?.pathname || "/";
       navigate(from, { replace: true });
     }
   }, [user, navigate, location]);
@@ -208,7 +208,7 @@ const Signup: React.FC = () => {
         displayName,
         toPhilippineE164Phone(formData.phone),
       );
-      addToast("Account created. Please verify your email before logging in.", "success");
+      addToast("Account created successfully! You can now log in.", "success");
       navigate("/login", {
         replace: true,
         state: {

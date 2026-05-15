@@ -1,9 +1,6 @@
 import { useState } from "react";
 import {
   Plus,
-  Edit,
-  Trash2,
-  Eye,
   Package,
   AlertTriangle,
   TrendingDown,
@@ -16,6 +13,7 @@ import type { InventoryItem } from "../../types/admin";
 import AdminSearchFilterBar from "./AdminSearchFilterBar";
 import type { FilterRow } from "./AdminSearchFilterBar";
 import AdminPagination from "./AdminPagination";
+import AdminActionButton from "./AdminActionButton";
 
 interface InventoryTableProps {
   inventoryItems: InventoryItem[];
@@ -313,21 +311,10 @@ export function InventoryTable({
                 </td>
                 <td className="px-6 py-4 text-right">
                   <div className="flex items-center justify-end gap-2">
-                    <button
-                      onClick={() => onView(item)}
-                      className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                      title="View Details"
-                    >
-                      <Eye className="w-4 h-4 text-blue-600 group-hover:text-blue-700" />
-                    </button>
-                    <button
-                      onClick={() => onEdit(item)}
-                      className="p-2 hover:bg-amber-50 dark:hover:bg-amber-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                      title="Edit Inventory"
-                    >
-                      <Edit className="w-4 h-4 text-amber-600 group-hover:text-amber-700" />
-                    </button>
-                    <button
+                    <AdminActionButton variant="view" onClick={() => onView(item)} title="View Details" />
+                    <AdminActionButton variant="edit" onClick={() => onEdit(item)} title="Edit Inventory" />
+                    <AdminActionButton
+                      variant="delete"
                       onClick={async () => {
                         if (
                           window.confirm(
@@ -338,26 +325,17 @@ export function InventoryTable({
                             setDeletingId(item.id);
                             await onDelete(item.id);
                           } catch (error) {
-                            console.error(
-                              "Failed to delete inventory item:",
-                              error,
-                            );
-                            alert(
-                              "Failed to delete inventory item. Please try again.",
-                            );
+                            console.error("Failed to delete inventory item:", error);
+                            alert("Failed to delete inventory item. Please try again.");
                           } finally {
                             setDeletingId(null);
                           }
                         }
                       }}
                       disabled={deletingId === item.id}
-                      className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all duration-200 hover:scale-105 group disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                      loading={deletingId === item.id}
                       title="Delete Inventory"
-                    >
-                      <Trash2
-                        className={`w-4 h-4 text-red-500 group-hover:text-red-600 ${deletingId === item.id ? "animate-spin" : ""}`}
-                      />
-                    </button>
+                    />
                   </div>
                 </td>
               </tr>

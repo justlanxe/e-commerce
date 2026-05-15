@@ -353,10 +353,6 @@ class SystemFontViewSet(viewsets.ViewSet):
 		if not include_inactive or not self.request.user.is_authenticated or not self.request.user.is_staff:
 			queryset = queryset.filter(is_active=True)
 
-		category = (self.request.query_params.get('category') or '').strip()
-		if category:
-			queryset = queryset.filter(category=category)
-
 		return queryset
 
 	def list(self, request):

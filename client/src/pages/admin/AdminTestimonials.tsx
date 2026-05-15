@@ -6,6 +6,8 @@ import {
   Trash2,
   Check,
   X,
+  Clock,
+  MessageSquare,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import type { Testimonial } from "../../types/admin";
@@ -125,50 +127,39 @@ export default function AdminTestimonials({
         </div>
 
         <div className="p-6 space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-card p-6 rounded-lg border">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Total Reviews</p>
-                  <p className="text-2xl font-bold">{stats.total}</p>
-                </div>
-                <Star className="h-8 w-8 text-yellow-500" />
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-card p-5 rounded-lg border">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Testimonials</p>
+              <div className="flex items-center gap-2 mt-2">
+                <MessageSquare className="w-4 h-4 text-muted-foreground" />
+                <p className="text-2xl font-bold text-foreground">{stats.total}</p>
               </div>
             </div>
-
-            <div className="bg-card p-6 rounded-lg border">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Average Rating</p>
-                  <p className="text-2xl font-bold">{stats.avgRating}</p>
-                </div>
-                <div className="text-2xl">⭐</div>
+            <div className="bg-card p-5 rounded-lg border">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Average Rating</p>
+              <div className="flex items-center gap-2 mt-2">
+                <Star className="w-4 h-4 text-yellow-500" />
+                <p className="text-2xl font-bold text-yellow-600 dark:text-yellow-400">{stats.avgRating}</p>
               </div>
             </div>
-
-            <div className="bg-card p-6 rounded-lg border">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Shown on Landing</p>
-                  <p className="text-2xl font-bold">{stats.shown}</p>
-                </div>
-                <Eye className="h-8 w-8 text-green-500" />
+            <div className="bg-card p-5 rounded-lg border">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Shown on Landing</p>
+              <div className="flex items-center gap-2 mt-2">
+                <Eye className="w-4 h-4 text-emerald-500" />
+                <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{stats.shown}</p>
               </div>
             </div>
-
-            <div className="bg-card p-6 rounded-lg border">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Pending Approval</p>
-                  <p className="text-2xl font-bold">{stats.pending}</p>
-                  {stats.lowRatings > 0 && (
-                    <p className="text-sm text-red-600 dark:text-red-400">
-                      {stats.lowRatings} low ratings
-                    </p>
-                  )}
-                </div>
-                <div className="text-2xl">⏳</div>
+            <div className="bg-card p-5 rounded-lg border">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Pending Approval</p>
+              <div className="flex items-center gap-2 mt-2">
+                <Clock className="w-4 h-4 text-amber-500" />
+                <p className={`text-2xl font-bold ${stats.pending > 0 ? "text-amber-600 dark:text-amber-400" : "text-foreground"}`}>{stats.pending}</p>
               </div>
+              {stats.lowRatings > 0 && (
+                <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+                  {stats.lowRatings} low ratings
+                </p>
+              )}
             </div>
           </div>
 

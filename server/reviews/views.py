@@ -8,7 +8,7 @@ from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
-from orders.models import OrderItem
+from orders.models import OrderItem, log_activity
 from products.models import Product
 from .models import Review, ReviewLike
 from .serializers import ReviewSerializer, ReviewCreateSerializer, ReviewUpdateSerializer, ExternalReviewCreateSerializer
@@ -111,6 +111,15 @@ class ReviewViewSet(viewsets.GenericViewSet):
             return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         
         response_serializer = ReviewSerializer(review, context={'request': request})
+        log_activity(
+            activity_type='review',
+            action='created',
+            message=f"{request.user.get_full_name().strip() or request.user.username} submitted a {review.rating}-star review on {review.product.name if review.product else 'a product'}",
+            user=request.user,
+            status='info',
+            target_type='Review',
+            target_id=str(review.id),
+        )
         return Response(response_serializer.data, status=status.HTTP_201_CREATED)
     
     def update(self, request, pk=None):
@@ -142,7 +151,19 @@ class ReviewViewSet(viewsets.GenericViewSet):
         except Review.DoesNotExist:
             return Response({'error': 'Review not found'}, status=status.HTTP_404_NOT_FOUND)
         
+        review_id = str(review.id)
+        product_name = review.product.name if review.product else 'a product'
         review.delete()
+        if request.user.is_staff:
+            log_activity(
+                activity_type='review',
+                action='deleted',
+                message=f"Admin deleted review on {product_name}",
+                user=request.user,
+                status='warning',
+                target_type='Review',
+                target_id=review_id,
+            )
         return Response(status=status.HTTP_204_NO_CONTENT)
     
     @action(detail=False, methods=['get'], url_path='my-reviews')
@@ -311,7 +332,15 @@ class ReviewViewSet(viewsets.GenericViewSet):
         
         review.is_approved = True
         review.save()
-        
+        log_activity(
+            activity_type='review',
+            action='approved',
+            message=f"Review on {review.product.name if review.product else 'a product'} approved",
+            user=request.user,
+            status='success',
+            target_type='Review',
+            target_id=str(review.id),
+        )
         serializer = ReviewSerializer(review, context={'request': request})
         return Response(serializer.data)
     
@@ -326,7 +355,15 @@ class ReviewViewSet(viewsets.GenericViewSet):
         review.is_approved = False
         review.show_on_landing = False
         review.save()
-        
+        log_activity(
+            activity_type='review',
+            action='rejected',
+            message=f"Review on {review.product.name if review.product else 'a product'} rejected",
+            user=request.user,
+            status='warning',
+            target_type='Review',
+            target_id=str(review.id),
+        )
         serializer = ReviewSerializer(review, context={'request': request})
         return Response(serializer.data)
 

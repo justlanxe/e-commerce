@@ -2,11 +2,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  CheckCircle2,
   Info,
+  XCircle,
   Package,
   RefreshCw,
   User,
   Download,
+  Warehouse,
+  Star,
+  Tag,
 } from "lucide-react";
 import { apiService } from "../../services/api";
 import type { RecentActivity } from "../../types/admin";
@@ -16,7 +21,7 @@ import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
 import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
 import AdminPagination from "../../components/admin/AdminPagination";
 
-const activityTypes = ["all", "order", "product", "user", "system"] as const;
+const activityTypes = ["all", "order", "product", "user", "warehouse", "review", "category", "system"] as const;
 const activityStatuses = ["all", "success", "warning", "error", "info"] as const;
 
 function getActivityIcon(type: string) {
@@ -26,6 +31,12 @@ function getActivityIcon(type: string) {
       return <Package className="w-4 h-4" />;
     case "user":
       return <User className="w-4 h-4" />;
+    case "warehouse":
+      return <Warehouse className="w-4 h-4" />;
+    case "review":
+      return <Star className="w-4 h-4" />;
+    case "category":
+      return <Tag className="w-4 h-4" />;
     case "system":
       return <AlertTriangle className="w-4 h-4" />;
     default:
@@ -161,19 +172,31 @@ export default function AdminSystemActivities() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-card border rounded-xl p-4">
               <p className="text-xs text-muted-foreground uppercase tracking-wide">Total</p>
-              <p className="text-2xl font-bold mt-1">{stats.total}</p>
+              <div className="flex items-center gap-2 mt-1">
+                <Activity className="w-4 h-4 text-muted-foreground" />
+                <p className="text-2xl font-bold text-foreground">{stats.total}</p>
+              </div>
             </div>
             <div className="bg-card border rounded-xl p-4">
               <p className="text-xs text-muted-foreground uppercase tracking-wide">Success</p>
-              <p className="text-2xl font-bold mt-1 text-green-600">{stats.successful}</p>
+              <div className="flex items-center gap-2 mt-1">
+                <CheckCircle2 className="w-4 h-4 text-green-500" />
+                <p className="text-2xl font-bold text-green-600 dark:text-green-400">{stats.successful}</p>
+              </div>
             </div>
             <div className="bg-card border rounded-xl p-4">
               <p className="text-xs text-muted-foreground uppercase tracking-wide">Warnings</p>
-              <p className="text-2xl font-bold mt-1 text-yellow-600">{stats.warnings}</p>
+              <div className="flex items-center gap-2 mt-1">
+                <AlertTriangle className="w-4 h-4 text-yellow-500" />
+                <p className={`text-2xl font-bold ${stats.warnings > 0 ? "text-yellow-600 dark:text-yellow-400" : "text-foreground"}`}>{stats.warnings}</p>
+              </div>
             </div>
             <div className="bg-card border rounded-xl p-4">
               <p className="text-xs text-muted-foreground uppercase tracking-wide">Errors</p>
-              <p className="text-2xl font-bold mt-1 text-red-600">{stats.errors}</p>
+              <div className="flex items-center gap-2 mt-1">
+                <XCircle className="w-4 h-4 text-red-500" />
+                <p className={`text-2xl font-bold ${stats.errors > 0 ? "text-red-600 dark:text-red-400" : "text-foreground"}`}>{stats.errors}</p>
+              </div>
             </div>
           </div>
 

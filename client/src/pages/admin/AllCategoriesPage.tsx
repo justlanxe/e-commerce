@@ -5,13 +5,13 @@ import { Spinner } from "../../components/ui/Loading";
 import {
   FolderOpen,
   Plus,
-  Eye,
-  Edit2,
   Trash2,
   X,
   Package,
 } from "lucide-react";
+import AdminActionButton from "../../components/admin/AdminActionButton";
 import api, { apiService, invalidateCategoriesCache } from "../../services/api";
+import ManageCategoryProductsModal from "../../components/admin/ManageCategoryProductsModal";
 
 interface Category {
   id: number;
@@ -58,6 +58,7 @@ const AllCategoriesPage = () => {
   const [showViewModal, setShowViewModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [showManageModal, setShowManageModal] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(
     null,
   );
@@ -274,11 +275,17 @@ const AllCategoriesPage = () => {
     }
   };
 
+  const handleManageClick = (category: Category) => {
+    setSelectedCategory(category);
+    setShowManageModal(true);
+  };
+
   const handleCloseModal = () => {
     setShowAddModal(false);
     setShowViewModal(false);
     setShowEditModal(false);
     setShowDeleteModal(false);
+    setShowManageModal(false);
     setSelectedCategory(null);
     setFormData({
       name: "",
@@ -466,30 +473,10 @@ const AllCategoriesPage = () => {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-center gap-2">
-                        <button
-                          onClick={() => handleViewClick(category)}
-                          className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                          title="View category"
-                          aria-label="View category"
-                        >
-                          <Eye className="w-4 h-4 text-blue-600 group-hover:text-blue-700" />
-                        </button>
-                        <button
-                          onClick={() => handleEditClick(category)}
-                          className="p-2 hover:bg-amber-50 dark:hover:bg-amber-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                          title="Edit category"
-                          aria-label="Edit category"
-                        >
-                          <Edit2 className="w-4 h-4 text-amber-600 group-hover:text-amber-700" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteClick(category)}
-                          className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                          title="Delete category"
-                          aria-label="Delete category"
-                        >
-                          <Trash2 className="w-4 h-4 text-red-500 group-hover:text-red-600" />
-                        </button>
+                        <AdminActionButton variant="view" onClick={() => handleViewClick(category)} title="View category" />
+                        <AdminActionButton variant="manage" onClick={() => handleManageClick(category)} title="Manage products" />
+                        <AdminActionButton variant="edit" onClick={() => handleEditClick(category)} title="Edit category" />
+                        <AdminActionButton variant="delete" onClick={() => handleDeleteClick(category)} title="Delete category" />
                       </div>
                     </td>
                   </tr>
@@ -1007,6 +994,15 @@ const AllCategoriesPage = () => {
             </div>
           </div>
         </div>
+      )}
+      {/* Manage Products Modal */}
+      {showManageModal && selectedCategory && (
+        <ManageCategoryProductsModal
+          category={selectedCategory}
+          allCategories={categories}
+          onClose={handleCloseModal}
+          onUpdate={() => void fetchCategories()}
+        />
       )}
     </div>
   );

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Image as ImageIcon, Plus, RefreshCw, ToggleLeft, ToggleRight, Trash2 } from "lucide-react";
+import { Image as ImageIcon, Plus, RefreshCw } from "lucide-react";
+import AdminActionButton from "../../components/admin/AdminActionButton";
 import { AddElementModal } from "../../components/admin/AddElementModal";
 import { ReadyMadeTemplateBuilder } from "../../components/admin/ReadyMadeTemplateBuilder";
 import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
@@ -377,26 +378,16 @@ export function AdminDesigns() {
                           </td>
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2">
-                              <button
-                                type="button"
+                              <AdminActionButton
+                                variant={element.is_active ? "deactivate" : "activate"}
                                 onClick={() => void handleToggleStatus(element)}
-                                className="inline-flex items-center gap-1 rounded-md border border-input px-2 py-1 text-xs transition hover:bg-muted"
-                              >
-                                {element.is_active ? (
-                                  <ToggleRight className="h-3.5 w-3.5 text-green-600" />
-                                ) : (
-                                  <ToggleLeft className="h-3.5 w-3.5 text-amber-600" />
-                                )}
-                                {element.is_active ? "Deactivate" : "Activate"}
-                              </button>
-                              <button
-                                type="button"
+                                label={element.is_active ? "Deactivate" : "Activate"}
+                              />
+                              <AdminActionButton
+                                variant="delete"
                                 onClick={() => void handleDeleteElement(element)}
-                                className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2 py-1 text-xs text-red-700 transition hover:bg-red-50 dark:border-red-900/40 dark:text-red-300 dark:hover:bg-red-900/20"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                Delete
-                              </button>
+                                label="Delete"
+                              />
                             </div>
                           </td>
                         </tr>
@@ -513,26 +504,16 @@ export function AdminDesigns() {
                           </td>
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2">
-                              <button
-                                type="button"
+                              <AdminActionButton
+                                variant={tpl.is_active ? "deactivate" : "activate"}
                                 onClick={() => void handleToggleReadyMade(tpl)}
-                                className="inline-flex items-center gap-1 rounded-md border border-input px-2 py-1 text-xs transition hover:bg-muted"
-                              >
-                                {tpl.is_active ? (
-                                  <ToggleRight className="h-3.5 w-3.5 text-green-600" />
-                                ) : (
-                                  <ToggleLeft className="h-3.5 w-3.5 text-amber-600" />
-                                )}
-                                {tpl.is_active ? "Deactivate" : "Activate"}
-                              </button>
-                              <button
-                                type="button"
+                                label={tpl.is_active ? "Deactivate" : "Activate"}
+                              />
+                              <AdminActionButton
+                                variant="delete"
                                 onClick={() => void handleDeleteReadyMade(tpl)}
-                                className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2 py-1 text-xs text-red-700 transition hover:bg-red-50 dark:border-red-900/40 dark:text-red-300 dark:hover:bg-red-900/20"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                Delete
-                              </button>
+                                label="Delete"
+                              />
                             </div>
                           </td>
                         </tr>

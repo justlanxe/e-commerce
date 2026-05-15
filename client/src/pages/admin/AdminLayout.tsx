@@ -1,7 +1,7 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { usePageTitle } from "../../hooks/usePageTitle";
-import { Search, Moon, Sun } from "lucide-react";
+import { Search, Moon, Sun, MessageCircleQuestion, X, Plus, UserPlus, Star, LayoutGrid, Warehouse, Type, Layers, Quote, Download } from "lucide-react";
 import AdminNotificationsPanel from "../../components/admin/AdminNotificationsPanel";
 import { AdminSidebar } from "../../components/admin/AdminSidebar";
 import { AdminDashboard } from "./AdminDashboard";
@@ -36,6 +36,7 @@ import {
   mockProducts,
 } from "../../data/mockAdminData";
 import type {
+  AdminRole,
   DashboardStats,
   Product,
   ProductFormData,
@@ -50,16 +51,17 @@ const RECENTLY_DELETED_PRODUCTS_STORAGE_KEY =
   "admin_recently_deleted_products_v1";
 const RECENTLY_DELETED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
-type GlobalSearchSection = "products" | "orders" | "users";
-type AdminRole = "super-admin" | "admin" | "manager";
+type GlobalSearchSection = "products" | "orders" | "users" | "customers";
 
 interface AdminPermissions {
   allowedSections: Set<string>;
   defaultSection: string;
   canDeleteProducts: boolean;
+  canEditProducts: boolean;
   canAccessRecentlyDeleted: boolean;
   canManageUsers: boolean;
   canAddUsers: boolean;
+  canDeleteUsers: boolean;
   canAccessUsers: boolean;
   canAccessActivities: boolean;
   canAccessSettings: boolean;
@@ -255,15 +257,19 @@ export function AdminLayout() {
           "warehouses-inventory",
           "warehouses-activity",
           "users",
+          "customers",
+          "staffs",
           "reviews",
           "testimonials",
           "settings",
         ]),
         defaultSection: "dashboard",
         canDeleteProducts: true,
+        canEditProducts: true,
         canAccessRecentlyDeleted: true,
         canManageUsers: true,
         canAddUsers: true,
+        canDeleteUsers: true,
         canAccessUsers: true,
         canAccessActivities: true,
         canAccessSettings: true,
@@ -271,22 +277,88 @@ export function AdminLayout() {
       };
     }
 
-    if (currentAdminRole === "manager") {
+    if (currentAdminRole === "admin") {
       return {
         allowedSections: new Set([
           "dashboard",
           "sales-analytics",
           "orders",
+          "activities",
           "products",
           "add-product",
           "add-variant",
+          "categories",
+          "designs",
+          "user-uploaded-designs",
+          "personalization-layout",
+          "system-fonts",
+          "warehouses",
+          "warehouses-overview",
+          "warehouses-operating-flow",
+          "warehouses-inventory",
+          "warehouses-activity",
           "reviews",
+          "testimonials",
         ]),
         defaultSection: "dashboard",
         canDeleteProducts: false,
+        canEditProducts: true,
         canAccessRecentlyDeleted: false,
         canManageUsers: false,
         canAddUsers: false,
+        canDeleteUsers: false,
+        canAccessUsers: false,
+        canAccessActivities: true,
+        canAccessSettings: false,
+        canViewSpendData: true,
+      };
+    }
+
+    if (currentAdminRole === "warehouse-manager") {
+      return {
+        allowedSections: new Set([
+          "dashboard",
+          "orders",
+          "sales-analytics",
+          "products",
+          "warehouses",
+          "warehouses-overview",
+          "warehouses-operating-flow",
+          "warehouses-inventory",
+          "warehouses-activity",
+        ]),
+        defaultSection: "dashboard",
+        canDeleteProducts: false,
+        canEditProducts: false,
+        canAccessRecentlyDeleted: false,
+        canManageUsers: false,
+        canAddUsers: false,
+        canDeleteUsers: false,
+        canAccessUsers: false,
+        canAccessActivities: false,
+        canAccessSettings: false,
+        canViewSpendData: true,
+      };
+    }
+
+    if (currentAdminRole === "warehouse-staff") {
+      return {
+        allowedSections: new Set([
+          "dashboard",
+          "orders",
+          "products",
+          "warehouses",
+          "warehouses-overview",
+          "warehouses-inventory",
+          "warehouses-activity",
+        ]),
+        defaultSection: "dashboard",
+        canDeleteProducts: false,
+        canEditProducts: false,
+        canAccessRecentlyDeleted: false,
+        canManageUsers: false,
+        canAddUsers: false,
+        canDeleteUsers: false,
         canAccessUsers: false,
         canAccessActivities: false,
         canAccessSettings: false,
@@ -294,38 +366,43 @@ export function AdminLayout() {
       };
     }
 
+    if (currentAdminRole === "graphic-designer") {
+      return {
+        allowedSections: new Set([
+          "designs",
+          "system-fonts",
+          "user-uploaded-designs",
+          "personalization-layout",
+          "products",
+        ]),
+        defaultSection: "designs",
+        canDeleteProducts: false,
+        canEditProducts: false,
+        canAccessRecentlyDeleted: false,
+        canManageUsers: false,
+        canAddUsers: false,
+        canDeleteUsers: false,
+        canAccessUsers: false,
+        canAccessActivities: false,
+        canAccessSettings: false,
+        canViewSpendData: false,
+      };
+    }
+
+    // Fallback (should not happen) — minimal access
     return {
-      allowedSections: new Set([
-        "dashboard",
-        "sales-analytics",
-        "orders",
-        "activities",
-        "products",
-        "add-product",
-        "add-variant",
-        "categories",
-        "designs",
-        "user-uploaded-designs",
-        "personalization-layout",
-        "system-fonts",
-        "warehouses",
-        "warehouses-overview",
-        "warehouses-operating-flow",
-        "warehouses-inventory",
-        "warehouses-activity",
-        "users",
-        "reviews",
-        "testimonials",
-      ]),
+      allowedSections: new Set(["dashboard"]),
       defaultSection: "dashboard",
       canDeleteProducts: false,
+      canEditProducts: false,
       canAccessRecentlyDeleted: false,
       canManageUsers: false,
-      canAddUsers: true,
-      canAccessUsers: true,
-      canAccessActivities: true,
+      canAddUsers: false,
+      canDeleteUsers: false,
+      canAccessUsers: false,
+      canAccessActivities: false,
       canAccessSettings: false,
-      canViewSpendData: true,
+      canViewSpendData: false,
     };
   }, [currentAdminRole]);
 
@@ -378,7 +455,7 @@ export function AdminLayout() {
           .slice(0, 5)
           .map((user) => ({
             id: `user-${user.id}`,
-            section: "users" as const,
+            section: "customers" as const,
             entityLabel: "Customer" as const,
             title: user.name,
             subtitle: user.email,
@@ -444,20 +521,21 @@ export function AdminLayout() {
     const resolveCurrentAdminRole = async () => {
       setHasResolvedAdminRole(false);
       try {
-        const adminUsers = await apiService.admin.users.getAll();
-        const normalizedEmail = authUser.email?.toLowerCase() || "";
-        const currentAdmin = adminUsers.find(
-          (candidate) => candidate.email?.toLowerCase() === normalizedEmail,
-        );
-        const resolvedRole = currentAdmin?.role;
+        const me = await apiService.admin.me();
+        const resolvedRole = me.role as AdminRole | undefined;
+        const VALID_ROLES: AdminRole[] = [
+          "super-admin",
+          "admin",
+          "warehouse-manager",
+          "warehouse-staff",
+          "graphic-designer",
+        ];
         const normalizedRole: AdminRole =
-          resolvedRole === "super-admin" ||
-          resolvedRole === "admin" ||
-          resolvedRole === "manager"
+          resolvedRole && VALID_ROLES.includes(resolvedRole)
             ? resolvedRole
             : "admin";
-        const assignedIds = Array.isArray(currentAdmin?.assignedWarehouseIds)
-          ? currentAdmin!.assignedWarehouseIds!.map((id) => String(id))
+        const assignedIds = Array.isArray(me.assignedWarehouseIds)
+          ? me.assignedWarehouseIds.map((id: string | number) => String(id))
           : [];
 
         if (!isCancelled) {
@@ -498,6 +576,8 @@ export function AdminLayout() {
       "products",
       "categories",
       "users",
+      "customers",
+      "staffs",
       "orders",
       "warehouses",
       "warehouses-overview",
@@ -520,6 +600,8 @@ export function AdminLayout() {
         ? "sales-analytics"
         : requestedSection === "warehouses"
           ? "warehouses-overview"
+        : requestedSection === "users"
+          ? "customers"
         : requestedSection;
 
     const nextSection = permissions.allowedSections.has(normalizedRequestedSection)
@@ -697,7 +779,7 @@ export function AdminLayout() {
   }, [activeSection]);
 
   useEffect(() => {
-    if (activeSection === "users") {
+    if (activeSection === "customers" || activeSection === "staffs") {
       if (permissions.canAccessUsers) {
         void fetchUsers();
       }
@@ -864,6 +946,39 @@ export function AdminLayout() {
     setIsDarkMode(!isDarkMode);
   };
 
+  const [showQuickActions, setShowQuickActions] = useState(false);
+
+  const handleExportData = useCallback(() => {
+    const headers = ["Name", "SKU", "Category", "Price", "Stock", "Status"];
+    const rows = products.map((p) =>
+      [p.name, p.sku, p.category, p.price, p.stock ?? "", p.status].map(
+        (v) => `"${String(v ?? "").replace(/"/g, '""')}"`
+      ).join(",")
+    );
+    const csv = [headers.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `products-export-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setShowQuickActions(false);
+  }, [products]);
+
+  const qaColor = "bg-muted/50 text-foreground hover:bg-muted dark:bg-muted/30 dark:hover:bg-muted/60";
+  const quickActions = useMemo(() => [
+    { label: "Add Product", icon: Plus, section: "add-product", onClick: undefined as (() => void) | undefined },
+    { label: "Add User", icon: UserPlus, section: "staffs", onClick: undefined as (() => void) | undefined },
+    { label: "Add Element", icon: Layers, section: "designs", onClick: undefined as (() => void) | undefined },
+    { label: "Add Font", icon: Type, section: "system-fonts", onClick: undefined as (() => void) | undefined },
+    { label: "Add Review", icon: Star, section: "reviews", onClick: undefined as (() => void) | undefined },
+    { label: "Add Warehouse", icon: Warehouse, section: "warehouses-overview", onClick: undefined as (() => void) | undefined },
+    { label: "Set Placement", icon: LayoutGrid, section: "personalization-layout", onClick: undefined as (() => void) | undefined },
+    { label: "Set Testimonials", icon: Quote, section: "testimonials", onClick: undefined as (() => void) | undefined },
+    { label: "Export Data", icon: Download, section: "", onClick: handleExportData },
+  ].filter((action) => action.onClick != null || permissions.allowedSections.has(action.section)), [permissions.allowedSections, handleExportData]);
+
   const showSearchDropdown =
     isSearchFocused && normalizedSearchQuery.length > 0;
 
@@ -906,8 +1021,6 @@ export function AdminLayout() {
         base_price: productData.price,
         image_url: productData.image || "",
         is_active: productData.status === "active",
-        minimum_quantity: productData.minimumQuantity,
-        maximum_quantity: productData.maximumQuantity,
         allow_preorder: Boolean(productData.allowPreorder),
         preorder_message: productData.allowPreorder
           ? (productData.preorderMessage || "")
@@ -945,8 +1058,6 @@ export function AdminLayout() {
         image_url: productData.image || "",
         image_urls: productData.images || [],
         is_active: productData.status === "active",
-        minimum_quantity: productData.minimumQuantity,
-        maximum_quantity: productData.maximumQuantity,
         allow_preorder: Boolean(productData.allowPreorder),
         preorder_message: productData.allowPreorder
           ? (productData.preorderMessage || "")
@@ -1366,6 +1477,7 @@ export function AdminLayout() {
             onDeleteProduct={handleDeleteProduct}
             onTogglePersonalized={handleTogglePersonalized}
             canDeleteProducts={permissions.canDeleteProducts}
+            canEditProducts={permissions.canEditProducts}
           />
         );
       case "recently-deleted":
@@ -1399,9 +1511,25 @@ export function AdminLayout() {
         );
       case "categories":
         return <AllCategoriesPage />;
-      case "users":
+      case "customers":
         return (
           <AdminUsers
+            mode="customers"
+            users={filteredUsers}
+            isLoading={usersLoading}
+            errorMessage={usersError}
+            onAddUser={handleAddUser}
+            onUpdateUser={handleUpdateUser}
+            onDeleteUser={handleDeleteUser}
+            canManageUsers={permissions.canManageUsers}
+            canAddUsers={permissions.canAddUsers}
+            canViewSpendData={permissions.canViewSpendData}
+          />
+        );
+      case "staffs":
+        return (
+          <AdminUsers
+            mode="staffs"
             users={filteredUsers}
             isLoading={usersLoading}
             errorMessage={usersError}
@@ -1505,6 +1633,7 @@ export function AdminLayout() {
           hasResolvedAdminRole && permissions.canAccessRecentlyDeleted
         }
         allowedSectionIds={Array.from(permissions.allowedSections)}
+        adminRole={currentAdminRole}
       />
 
       {/* Main Content */}
@@ -1574,8 +1703,17 @@ export function AdminLayout() {
             </div>
           </div>
 
-          {/* Right side - Theme Toggle and Notifications */}
+          {/* Right side - Quick Actions, Theme Toggle and Notifications */}
           <div className="flex items-center gap-3">
+            {/* Quick Actions */}
+            <button
+              onClick={() => setShowQuickActions(true)}
+              className="p-2 hover:bg-muted/50 rounded-lg transition-all duration-200 group"
+              title="Quick Actions"
+            >
+              <MessageCircleQuestion className="w-5 h-5 text-muted-foreground group-hover:text-foreground transition-colors" />
+            </button>
+
             {/* Theme Toggle */}
             <button
               onClick={handleThemeToggle}
@@ -1630,6 +1768,58 @@ export function AdminLayout() {
           </div>
         </div>
       )}
+
+      {/* Quick Actions Right Drawer */}
+      {showQuickActions && (
+        <div
+          className="fixed inset-0 !m-0 z-50"
+          onClick={() => setShowQuickActions(false)}
+        />
+      )}
+      <div
+        className={`fixed top-0 right-0 h-full w-72 bg-card border-l border-border shadow-2xl z-50 flex flex-col transition-transform duration-300 ease-in-out ${
+          showQuickActions ? "translate-x-0" : "translate-x-full"
+        }`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
+          <div className="flex items-center gap-2">
+            <MessageCircleQuestion className="w-5 h-5 text-muted-foreground" />
+            <h2 className="text-base font-semibold text-foreground">Quick Actions</h2>
+          </div>
+          <button
+            onClick={() => setShowQuickActions(false)}
+            className="p-1.5 hover:bg-muted rounded-lg transition-colors"
+          >
+            <X className="w-4 h-4 text-muted-foreground" />
+          </button>
+        </div>
+
+        {/* Actions list */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-2">
+          {quickActions.map((action) => {
+            const Icon = action.icon;
+            return (
+              <button
+                key={`${action.label}-${action.section}`}
+                onClick={() => {
+                  if (action.onClick) {
+                    action.onClick();
+                  } else {
+                    handleSectionChange(action.section);
+                    setShowQuickActions(false);
+                  }
+                }}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 font-medium text-sm ${qaColor}`}
+              >
+                <Icon className="w-5 h-5 flex-shrink-0" />
+                <span>{action.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }

@@ -358,71 +358,90 @@ export default function AdminSettings() {
     }
   };
 
-  const settingsSections = [
+  const settingsGroups = [
     {
-      id: "store",
-      title: "Store Settings",
-      description: "Manage your store information and general settings",
-      icon: Store,
-      color: "text-blue-600",
-      bgColor: "bg-blue-100 dark:bg-blue-900/20",
+      group: "Storefront",
+      items: [
+        {
+          id: "store",
+          title: "Store Profile",
+          description: "Your store name, contact info, currency, and timezone",
+          icon: Store,
+          color: "text-blue-600",
+          bgColor: "bg-blue-100 dark:bg-blue-900/20",
+        },
+        {
+          id: "hero",
+          title: "Hero Categories",
+          description: "Choose up to 4 categories to feature in the homepage hero panel",
+          icon: Globe,
+          color: "text-indigo-600",
+          bgColor: "bg-indigo-100 dark:bg-indigo-900/20",
+        },
+        {
+          id: "landing-stats",
+          title: "Homepage Stats",
+          description: "Control the trust stats shown on the homepage (customers, rating, products)",
+          icon: BarChart2,
+          color: "text-rose-600",
+          bgColor: "bg-rose-100 dark:bg-rose-900/20",
+        },
+      ],
     },
     {
-      id: "email",
-      title: "Email Configuration",
-      description: "Configure SMTP settings for sending emails",
-      icon: Mail,
-      color: "text-green-600",
-      bgColor: "bg-green-100 dark:bg-green-900/20",
+      group: "Commerce",
+      items: [
+        {
+          id: "payment",
+          title: "Payment Methods",
+          description: "Set up and manage payment gateways for your store",
+          icon: CreditCard,
+          color: "text-purple-600",
+          bgColor: "bg-purple-100 dark:bg-purple-900/20",
+        },
+        {
+          id: "coupons",
+          title: "Coupons & Discounts",
+          description: "Create and manage discount codes for your customers",
+          icon: Ticket,
+          color: "text-teal-600",
+          bgColor: "bg-teal-100 dark:bg-teal-900/20",
+        },
+      ],
     },
     {
-      id: "payment",
-      title: "Payment Settings",
-      description: "Manage payment gateways and methods",
-      icon: CreditCard,
-      color: "text-purple-600",
-      bgColor: "bg-purple-100 dark:bg-purple-900/20",
+      group: "Communication",
+      items: [
+        {
+          id: "email",
+          title: "Email Setup",
+          description: "Configure SMTP credentials for outgoing emails",
+          icon: Mail,
+          color: "text-green-600",
+          bgColor: "bg-green-100 dark:bg-green-900/20",
+        },
+        {
+          id: "notifications",
+          title: "Notifications",
+          description: "Choose which events trigger automated email alerts",
+          icon: Bell,
+          color: "text-amber-600",
+          bgColor: "bg-amber-100 dark:bg-amber-900/20",
+        },
+      ],
     },
     {
-      id: "security",
-      title: "Security & Privacy",
-      description: "Configure security policies and authentication",
-      icon: Shield,
-      color: "text-red-600",
-      bgColor: "bg-red-100 dark:bg-red-900/20",
-    },
-    {
-      id: "notifications",
-      title: "Notification Preferences",
-      description: "Manage email notification settings",
-      icon: Bell,
-      color: "text-amber-600",
-      bgColor: "bg-amber-100 dark:bg-amber-900/20",
-    },
-    {
-      id: "hero",
-      title: "Homepage Category Highlights",
-      description:
-        "Select up to 4 active categories to show in the right hero panel",
-      icon: Globe,
-      color: "text-indigo-600",
-      bgColor: "bg-indigo-100 dark:bg-indigo-900/20",
-    },
-    {
-      id: "coupons",
-      title: "Coupons",
-      description: "Create and manage discount coupons for your store",
-      icon: Ticket,
-      color: "text-teal-600",
-      bgColor: "bg-teal-100 dark:bg-teal-900/20",
-    },
-    {
-      id: "landing-stats",
-      title: "Landing Page Stats",
-      description: "Configure the trust stat cards shown on the homepage (Happy Customers, Rating, Products)",
-      icon: BarChart2,
-      color: "text-rose-600",
-      bgColor: "bg-rose-100 dark:bg-rose-900/20",
+      group: "Security",
+      items: [
+        {
+          id: "security",
+          title: "Security",
+          description: "Manage authentication rules, session timeouts, and access policies",
+          icon: Shield,
+          color: "text-red-600",
+          bgColor: "bg-red-100 dark:bg-red-900/20",
+        },
+      ],
     },
   ];
 
@@ -1540,7 +1559,7 @@ export default function AdminSettings() {
   const renderModal = () => {
     if (!activeModal) return null;
 
-    const section = settingsSections.find((s) => s.id === activeModal);
+    const section = settingsGroups.flatMap((g) => g.items).find((s) => s.id === activeModal);
     const isHeroModal = activeModal === "hero";
 
     return (
@@ -1657,35 +1676,46 @@ export default function AdminSettings() {
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {settingsSections.map((section) => {
-              const Icon = section.icon;
-              return (
-                <div
-                  key={section.id}
-                  className="bg-card rounded-xl border border-border p-6 hover:shadow-lg transition-all duration-200 cursor-pointer group"
-                  onClick={() => handleOpenModal(section.id as ModalType)}
-                >
-                  <div className="flex items-start justify-between mb-4">
-                    <div
-                      className={`size-12 rounded-xl ${section.bgColor} flex items-center justify-center group-hover:scale-110 transition-transform`}
-                    >
-                      <Icon className={`w-6 h-6 ${section.color}`} />
-                    </div>
-                    <Edit className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
-                  </div>
-                  <h3 className="font-semibold text-foreground mb-2">
-                    {section.title}
-                  </h3>
-                  <p className="text-sm text-muted-foreground">
-                    {section.description}
-                  </p>
-                  <button className="mt-4 text-sm font-medium text-primary hover:underline">
-                    Configure →
-                  </button>
+          <div className="space-y-8">
+            {settingsGroups.map((group) => (
+              <div key={group.group}>
+                <h3 className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-4 flex items-center gap-2">
+                  <span className="h-px flex-1 bg-border" />
+                  {group.group}
+                  <span className="h-px flex-1 bg-border" />
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {group.items.map((section) => {
+                    const Icon = section.icon;
+                    return (
+                      <div
+                        key={section.id}
+                        className="bg-card rounded-xl border border-border p-6 hover:shadow-lg transition-all duration-200 cursor-pointer group"
+                        onClick={() => handleOpenModal(section.id as ModalType)}
+                      >
+                        <div className="flex items-start justify-between mb-4">
+                          <div
+                            className={`size-12 rounded-xl ${section.bgColor} flex items-center justify-center group-hover:scale-110 transition-transform`}
+                          >
+                            <Icon className={`w-6 h-6 ${section.color}`} />
+                          </div>
+                          <Edit className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
+                        </div>
+                        <h3 className="font-semibold text-foreground mb-2">
+                          {section.title}
+                        </h3>
+                        <p className="text-sm text-muted-foreground">
+                          {section.description}
+                        </p>
+                        <button className="mt-4 text-sm font-medium text-primary hover:underline">
+                          Configure →
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
+              </div>
+            ))}
           </div>
         </div>
       </section>

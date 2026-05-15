@@ -7,7 +7,6 @@ import {
   Edit3,
   Plus,
   Trash2,
-  User as UserIcon,
   X,
   Check,
   Camera,
@@ -648,7 +647,7 @@ const handleVerifyEmail = async () => {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-muted-foreground">Account Status</p>
                     <span className="inline-flex items-center gap-2 font-medium text-green-600">
-                      <div className="w-2 h-2 rounded-full bg-green-600"></div>
+                      <span className="w-2 h-2 rounded-full bg-green-600 inline-block"></span>
                       Active
                     </span>
                   </div>
@@ -692,7 +691,7 @@ const handleVerifyEmail = async () => {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <div className="size-12 rounded-full bg-primary/10 flex items-center justify-center">
-                      <UserIcon className="w-6 h-6 text-primary" />
+                      <User className="w-6 h-6 text-primary" />
                     </div>
                     <h3 id="edit-profile-title" className="text-xl sm:text-2xl font-bold text-foreground">
                       Edit Profile Information
@@ -777,8 +776,8 @@ const handleVerifyEmail = async () => {
                 <div className="px-4 sm:px-8">
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-1xl mx-auto">
                     <div>
-                      <label className="block text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-                        <UserIcon className="w-4 h-4 text-primary" />
+                      <label className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
+                        <User className="w-4 h-4 text-primary" />
                         First Name
                       </label>
                       <input
@@ -795,8 +794,8 @@ const handleVerifyEmail = async () => {
                     </div>
 
                     <div>
-                      <label className="block text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-                        <UserIcon className="w-4 h-4 text-primary" />
+                      <label className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
+                        <User className="w-4 h-4 text-primary" />
                         Last Name
                       </label>
                       <input
@@ -813,7 +812,7 @@ const handleVerifyEmail = async () => {
                   </div>
 
                   <div className="mt-6 max-w-1xl mx-auto">
-                    <label className="block text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
+                    <label className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
                       <Phone className="w-4 h-4 text-primary" />
                       Primary Phone Number
                     </label>
@@ -837,7 +836,7 @@ const handleVerifyEmail = async () => {
                   
                   {/* Email Display - Full Width Matching Name Fields */}
                   <div className="col-span-full mt-6 pt-6 border-t border-border max-w-1xl">
-                    <label className="block text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
+                    <label className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
                       <Mail className="w-4 h-4 text-primary" />
                       Email
                     </label>

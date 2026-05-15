@@ -30,6 +30,7 @@ import SearchResults from "./pages/SearchResults";
 import NotFound from "./pages/NotFound";
 import { AdminLayout } from "./pages/admin/AdminLayout";
 import AdminLogin from "./pages/admin/AdminLogin";
+import ForcePasswordChange from "./pages/ForcePasswordChange";
 import { apiService } from "./services/api";
 import boatLogo from "./assets/KST LOGO.png";
 import "./index.css";
@@ -214,6 +215,7 @@ function App() {
                 <Route path="/faq" element={<FAQ />} />
                 <Route path="/privacy" element={<PrivacyPolicy />} />
                 <Route path="/terms" element={<TermsOfService />} />
+                <Route path="/change-password" element={<ForcePasswordChange />} />
                 <Route path="/admin/login" element={<AdminLogin />} />
                 <Route
                   path="/admin/*"

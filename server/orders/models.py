@@ -296,6 +296,9 @@ class Activity(models.Model):
         ('order', 'Order'),
         ('product', 'Product'),
         ('user', 'User'),
+        ('warehouse', 'Warehouse'),
+        ('review', 'Review'),
+        ('category', 'Category'),
         ('system', 'System'),
     ]
     
@@ -337,6 +340,27 @@ class Activity(models.Model):
         return f"{self.get_type_display()} - {self.action} - {self.created_at.strftime('%Y-%m-%d %H:%M')}"
 
 
+def log_activity(
+    activity_type: str,
+    action: str,
+    message: str,
+    user=None,
+    target_type: str = '',
+    target_id: str = '',
+    status: str = 'info',
+) -> 'Activity':
+    """Create an Activity record. Returns the created instance."""
+    return Activity.objects.create(
+        type=activity_type,
+        action=action,
+        message=message,
+        status=status,
+        user=user,
+        target_type=target_type,
+        target_id=target_id,
+    )
+
+
 class AdminNotification(models.Model):
     """Notifications surfaced in the admin panel header bell icon."""
 
@@ -350,6 +374,7 @@ class AdminNotification(models.Model):
         ('out_of_stock', 'Out of Stock Alert'),
         ('new_user', 'New User Registered'),
         ('new_review', 'New Review'),
+        ('password_reset_request', 'Password Reset Request'),
         ('system', 'System'),
     ]
 

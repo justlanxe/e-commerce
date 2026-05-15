@@ -119,7 +119,7 @@ export default function AdminSearchFilterBar({
         <div className="px-4 py-2.5 border-b bg-muted/5 space-y-2">
           {filters.map((row) => (
             <div key={row.key} className="flex items-center gap-2">
-              <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide shrink-0 w-14">
+              <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide shrink-0 w-24">
                 {row.label}
               </span>
               <div className="flex items-center gap-1.5 flex-wrap">

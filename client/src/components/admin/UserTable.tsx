@@ -1,9 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Plus,
-  Edit,
-  Trash2,
-  Eye,
   Users,
   AlertCircle,
   Shield,
@@ -11,14 +8,19 @@ import {
   CheckCircle,
   Calendar,
   ShoppingBag,
+  UserCheck,
+  Paintbrush,
+  Activity,
 } from "lucide-react";
 import type { User } from "../../types/admin";
 import Avatar from "../../components/Avatar";
 import AdminSearchFilterBar from "./AdminSearchFilterBar";
 import type { FilterRow } from "./AdminSearchFilterBar";
 import AdminPagination from "./AdminPagination";
+import AdminActionButton from "./AdminActionButton";
 
 interface UserTableProps {
+  mode: "customers" | "staffs";
   users: User[];
   isLoading?: boolean;
   errorMessage?: string | null;
@@ -26,12 +28,17 @@ interface UserTableProps {
   onDelete: (userId: string) => void;
   onView: (user: User) => void;
   onAddUser: () => void;
+  onResetPassword?: (user: User) => void;
   canManageUsers?: boolean;
   canAddUsers?: boolean;
   canViewSpendData?: boolean;
+  belowStats?: React.ReactNode;
 }
 
+const STAFF_ROLES: User["role"][] = ["admin", "super-admin", "warehouse-manager", "warehouse-staff", "graphic-designer"];
+
 export function UserTable({
+  mode,
   users,
   isLoading = false,
   errorMessage = null,
@@ -39,21 +46,50 @@ export function UserTable({
   onDelete,
   onView,
   onAddUser,
+  onResetPassword,
   canManageUsers = true,
   canAddUsers = true,
   canViewSpendData = true,
+  belowStats,
 }: UserTableProps) {
+  const isStaffMode = mode === "staffs";
+
+  // Pre-filter users by mode
+  const modeUsers = useMemo(
+    () =>
+      users.filter((u) =>
+        isStaffMode ? STAFF_ROLES.includes(u.role) : u.role === "customer",
+      ),
+    [users, isStaffMode],
+  );
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedRole, setSelectedRole] = useState("all");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(8);
+  const itemsPerPage = 10;
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const roles = ["customer", "admin", "super-admin", "manager"];
+  const userStats = useMemo(() => {
+    const active = modeUsers.filter((u) => u.status === "active").length;
+    const inactive = modeUsers.filter((u) => u.status !== "active").length;
+
+    if (isStaffMode) {
+      const totalActions = modeUsers.reduce((sum, u) => sum + (u.totalActions ?? 0), 0);
+      const ordersProcessed = modeUsers.reduce((sum, u) => sum + (u.ordersProcessed ?? 0), 0);
+      return { total: modeUsers.length, active, inactive, totalActions, ordersProcessed, totalOrders: 0, totalRevenue: 0 };
+    }
+
+    const totalOrders = modeUsers.reduce((sum, u) => sum + (u.totalOrders ?? 0), 0);
+    const totalRevenue = modeUsers.reduce((sum, u) => sum + (u.totalSpent ?? 0), 0);
+    return { total: modeUsers.length, active, inactive, totalActions: 0, ordersProcessed: 0, totalOrders, totalRevenue };
+  }, [modeUsers, isStaffMode]);
+
+  const roles = isStaffMode
+    ? ["admin", "super-admin", "warehouse-manager", "warehouse-staff", "graphic-designer"]
+    : ["customer"];
   const statuses = ["active", "inactive", "suspended"];
 
-  const filteredUsers = users.filter((user) => {
+  const filteredUsers = modeUsers.filter((user) => {
     const matchesSearch =
       user.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       user.email.toLowerCase().includes(searchTerm.toLowerCase());
@@ -75,20 +111,24 @@ export function UserTable({
   };
 
   const filterRows: FilterRow[] = [
-    {
-      key: "role",
-      label: "Role",
-      options: [
-        { value: "all", label: "All Roles" },
-        ...roles.map((r) => ({
-          value: r,
-          label: r.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" "),
-        })),
-      ],
-      value: selectedRole,
-      onChange: (v) => { setSelectedRole(v); setCurrentPage(1); },
-      resetValue: "all",
-    },
+    ...(isStaffMode
+      ? [
+          {
+            key: "role",
+            label: "Role",
+            options: [
+              { value: "all", label: "All Roles" },
+              ...roles.map((r) => ({
+                value: r,
+                label: r.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" "),
+              })),
+            ],
+            value: selectedRole,
+            onChange: (v: string) => { setSelectedRole(v); setCurrentPage(1); },
+            resetValue: "all",
+          },
+        ]
+      : []),
     {
       key: "status",
       label: "Status",
@@ -99,19 +139,6 @@ export function UserTable({
       value: selectedStatus,
       onChange: (v) => { setSelectedStatus(v); setCurrentPage(1); },
       resetValue: "all",
-    },
-    {
-      key: "perPage",
-      label: "Per Page",
-      options: [
-        { value: "5", label: "5" },
-        { value: "10", label: "10" },
-        { value: "25", label: "25" },
-        { value: "50", label: "50" },
-      ],
-      value: String(itemsPerPage),
-      onChange: (v) => { setItemsPerPage(Number(v)); setCurrentPage(1); },
-      resetValue: "8",
     },
   ];
 
@@ -159,11 +186,25 @@ export function UserTable({
             Admin
           </span>
         );
-      case "manager":
+      case "warehouse-manager":
         return (
           <span className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-full bg-orange-100 text-orange-700 dark:bg-orange-900/20 dark:text-orange-400">
             <Shield className="w-3 h-3" />
-            Manager
+            Warehouse Manager
+          </span>
+        );
+      case "warehouse-staff":
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/20 dark:text-amber-400">
+            <Shield className="w-3 h-3" />
+            Warehouse Staff
+          </span>
+        );
+      case "graphic-designer":
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-full bg-pink-100 text-pink-700 dark:bg-pink-900/20 dark:text-pink-400">
+            <Paintbrush className="w-3 h-3" />
+            Graphic Designer
           </span>
         );
       case "customer":
@@ -207,27 +248,90 @@ export function UserTable({
             </p>
           </div>
 
-          {canAddUsers ? (
-            <button
-              onClick={onAddUser}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-all duration-200 hover:scale-105 shadow-lg hover:shadow-xl font-medium"
-            >
-              <Plus className="w-4 h-4" />
-              Add User
-            </button>
-          ) : null}
         </div>
       </div>
+
+      {/* Stats Cards */}
+      <div className="p-6 border-b border-border/50">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-card p-5 rounded-lg border">
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">
+              {isStaffMode ? "Total Staff" : "Total Customers"}
+            </p>
+            <div className="flex items-center gap-2 mt-2">
+              {isStaffMode ? <Shield className="w-4 h-4 text-purple-500" /> : <Users className="w-4 h-4 text-muted-foreground" />}
+              <p className={`text-2xl font-bold ${isStaffMode ? "text-purple-600 dark:text-purple-400" : "text-foreground"}`}>{userStats.total}</p>
+            </div>
+          </div>
+          <div className="bg-card p-5 rounded-lg border">
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">Active</p>
+            <div className="flex items-center gap-2 mt-2">
+              <UserCheck className="w-4 h-4 text-emerald-500" />
+              <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{userStats.active}</p>
+            </div>
+          </div>
+          {isStaffMode ? (
+            <>
+              <div className="bg-card p-5 rounded-lg border">
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Actions</p>
+                <div className="flex items-center gap-2 mt-2">
+                  <Activity className="w-4 h-4 text-purple-500" />
+                  <p className="text-2xl font-bold text-purple-600 dark:text-purple-400">{userStats.totalActions}</p>
+                </div>
+              </div>
+              <div className="bg-card p-5 rounded-lg border">
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">Orders Processed</p>
+                <div className="flex items-center gap-2 mt-2">
+                  <ShoppingBag className="w-4 h-4 text-blue-500" />
+                  <p className="text-2xl font-bold text-blue-600 dark:text-blue-400">{userStats.ordersProcessed}</p>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="bg-card p-5 rounded-lg border">
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Orders</p>
+                <div className="flex items-center gap-2 mt-2">
+                  <ShoppingBag className="w-4 h-4 text-blue-500" />
+                  <p className="text-2xl font-bold text-blue-600 dark:text-blue-400">{userStats.totalOrders}</p>
+                </div>
+              </div>
+              <div className="bg-card p-5 rounded-lg border">
+                <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Revenue</p>
+                <div className="flex items-center gap-2 mt-2">
+                  <span className="text-sm font-bold text-emerald-500">₱</span>
+                  <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{new Intl.NumberFormat("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(userStats.totalRevenue)}</p>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Below-stats slot (e.g. password reset requests) */}
+      {belowStats}
 
       {/* Filters */}
       <AdminSearchFilterBar
         searchQuery={searchTerm}
         onSearchChange={(v) => { setSearchTerm(v); setCurrentPage(1); }}
         searchPlaceholder="Search users…"
-        title="All Users"
-        titleIcon={<Users className="w-4 h-4 text-primary" />}
-        countLabel={`${filteredUsers.length} user${filteredUsers.length !== 1 ? "s" : ""}`}
+        title={isStaffMode ? "Staff Accounts" : "Customer Accounts"}
+        titleIcon={isStaffMode ? <Shield className="w-4 h-4 text-primary" /> : <Users className="w-4 h-4 text-primary" />}
+        countLabel={`${filteredUsers.length} ${isStaffMode ? "staff" : "customer"}${filteredUsers.length !== 1 ? "s" : ""}`}
         filters={filterRows}
+        trailing={
+          canAddUsers && isStaffMode ? (
+            <button
+              type="button"
+              onClick={onAddUser}
+              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add User
+            </button>
+          ) : undefined
+        }
       />
 
       {/* Table */}
@@ -244,20 +348,33 @@ export function UserTable({
               <th className="text-left p-4 font-medium text-sm text-muted-foreground">
                 Status
               </th>
-              <th className="text-left p-4 font-medium text-sm text-muted-foreground">
-                Orders
-              </th>
-              <th className="text-left p-4 font-medium text-sm text-muted-foreground">
-                Completed
-              </th>
-              <th className="text-left p-4 font-medium text-sm text-muted-foreground">
-                Cancelled
-              </th>
-              {canViewSpendData ? (
-                <th className="text-left p-4 font-medium text-sm text-muted-foreground">
-                  Total Spend
-                </th>
-              ) : null}
+              {isStaffMode ? (
+                <>
+                  <th className="text-left p-4 font-medium text-sm text-muted-foreground">
+                    Orders Processed
+                  </th>
+                  <th className="text-left p-4 font-medium text-sm text-muted-foreground">
+                    Total Actions
+                  </th>
+                </>
+              ) : (
+                <>
+                  <th className="text-left p-4 font-medium text-sm text-muted-foreground">
+                    Orders
+                  </th>
+                  <th className="text-left p-4 font-medium text-sm text-muted-foreground">
+                    Completed
+                  </th>
+                  <th className="text-left p-4 font-medium text-sm text-muted-foreground">
+                    Cancelled
+                  </th>
+                  {canViewSpendData ? (
+                    <th className="text-left p-4 font-medium text-sm text-muted-foreground">
+                      Total Spend
+                    </th>
+                  ) : null}
+                </>
+              )}
               <th className="text-left p-4 font-medium text-sm text-muted-foreground">
                 Joined
               </th>
@@ -282,29 +399,48 @@ export function UserTable({
                 </td>
                 <td className="p-4">{getRoleBadge(user.role)}</td>
                 <td className="p-4">{getStatusBadge(user.status)}</td>
-                <td className="p-4">
-                  <div className="flex items-center gap-1">
-                    <ShoppingBag className="w-4 h-4 text-muted-foreground" />
-                    <span className="font-medium">{user.totalOrders}</span>
-                  </div>
-                </td>
-                <td className="p-4">
-                  <span className="font-medium text-emerald-600 dark:text-emerald-400">
-                    {user.completedOrders ?? 0}
-                  </span>
-                </td>
-                <td className="p-4">
-                  <span className="font-medium text-red-600 dark:text-red-400">
-                    {user.cancelledOrders ?? 0}
-                  </span>
-                </td>
-                {canViewSpendData ? (
-                  <td className="p-4">
-                    <span className="font-medium">
-                        {formatCurrency(user.totalSpent)}
+                {isStaffMode ? (
+                  <>
+                    <td className="p-4">
+                      <div className="flex items-center gap-1">
+                        <ShoppingBag className="w-4 h-4 text-muted-foreground" />
+                        <span className="font-medium">{user.ordersProcessed ?? 0}</span>
+                      </div>
+                    </td>
+                    <td className="p-4">
+                      <div className="flex items-center gap-1">
+                        <Activity className="w-4 h-4 text-muted-foreground" />
+                        <span className="font-medium text-purple-600 dark:text-purple-400">{user.totalActions ?? 0}</span>
+                      </div>
+                    </td>
+                  </>
+                ) : (
+                  <>
+                    <td className="p-4">
+                      <div className="flex items-center gap-1">
+                        <ShoppingBag className="w-4 h-4 text-muted-foreground" />
+                        <span className="font-medium">{user.totalOrders}</span>
+                      </div>
+                    </td>
+                    <td className="p-4">
+                      <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                        {user.completedOrders ?? 0}
                       </span>
-                  </td>
-                ) : null}
+                    </td>
+                    <td className="p-4">
+                      <span className="font-medium text-red-600 dark:text-red-400">
+                        {user.cancelledOrders ?? 0}
+                      </span>
+                    </td>
+                    {canViewSpendData ? (
+                      <td className="p-4">
+                        <span className="font-medium">
+                          {formatCurrency(user.totalSpent)}
+                        </span>
+                      </td>
+                    ) : null}
+                  </>
+                )}
                 <td className="p-4">
                   <div className="flex items-center gap-1 text-sm text-muted-foreground">
                     <Calendar className="w-4 h-4" />
@@ -313,24 +449,16 @@ export function UserTable({
                 </td>
                 <td className="p-4">
                   <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => onView(user)}
-                      className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                      title="View user"
-                    >
-                      <Eye className="w-4 h-4 text-blue-600 group-hover:text-blue-700" />
-                    </button>
+                    <AdminActionButton variant="view" onClick={() => onView(user)} title="View user" />
                     {canManageUsers ? (
-                      <button
-                        onClick={() => onEdit(user)}
-                        className="p-2 hover:bg-amber-50 dark:hover:bg-amber-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                        title="Edit user"
-                      >
-                        <Edit className="w-4 h-4 text-amber-600 group-hover:text-amber-700" />
-                      </button>
+                      <AdminActionButton variant="edit" onClick={() => onEdit(user)} title="Edit user" />
+                    ) : null}
+                    {canManageUsers && onResetPassword && isStaffMode ? (
+                      <AdminActionButton variant="reset-password" onClick={() => onResetPassword(user)} title="Reset password to default" />
                     ) : null}
                     {canManageUsers ? (
-                      <button
+                      <AdminActionButton
+                        variant="delete"
                         onClick={async () => {
                           if (
                             window.confirm(
@@ -349,13 +477,9 @@ export function UserTable({
                           }
                         }}
                         disabled={deletingId === user.id}
-                        className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all duration-200 hover:scale-105 group disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                        loading={deletingId === user.id}
                         title="Delete user"
-                      >
-                        <Trash2
-                          className={`w-4 h-4 text-red-500 group-hover:text-red-600 ${deletingId === user.id ? "animate-spin" : ""}`}
-                        />
-                      </button>
+                      />
                     ) : null}
                   </div>
                 </td>

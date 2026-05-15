@@ -1,8 +1,5 @@
 import React, { useState } from "react";
 import {
-  Edit,
-  Trash2,
-  Eye,
   Package,
   AlertCircle,
   AlertTriangle,
@@ -13,6 +10,7 @@ import type { Product } from "../../types/admin";
 import AdminSearchFilterBar from "./AdminSearchFilterBar";
 import type { FilterRow } from "./AdminSearchFilterBar";
 import AdminPagination from "./AdminPagination";
+import AdminActionButton from "./AdminActionButton";
 
 interface ProductTableProps {
   products: Product[];
@@ -21,6 +19,7 @@ interface ProductTableProps {
   onView: (product: Product) => void;
   onTogglePersonalized: (productId: string, isPersonalized: boolean) => void;
   canDelete?: boolean;
+  canEdit?: boolean;
 }
 
 export function ProductTable({
@@ -30,10 +29,12 @@ export function ProductTable({
   onView,
   onTogglePersonalized,
   canDelete = true,
+  canEdit = true,
 }: ProductTableProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [selectedStatus, setSelectedStatus] = useState("all");
+  const [selectedCustomizable, setSelectedCustomizable] = useState("all");
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
@@ -51,8 +52,12 @@ export function ProductTable({
       selectedCategory === "all" || product.category === selectedCategory;
     const matchesStatus =
       selectedStatus === "all" || product.status === selectedStatus;
+    const matchesCustomizable =
+      selectedCustomizable === "all" ||
+      (selectedCustomizable === "yes" && product.isPersonalized) ||
+      (selectedCustomizable === "no" && !product.isPersonalized);
 
-    return matchesSearch && matchesCategory && matchesStatus;
+    return matchesSearch && matchesCategory && matchesStatus && matchesCustomizable;
   });
 
   // Pagination
@@ -64,7 +69,7 @@ export function ProductTable({
   // Reset page when filters change
   React.useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, selectedCategory, selectedStatus]);
+  }, [searchTerm, selectedCategory, selectedStatus, selectedCustomizable]);
 
   React.useEffect(() => {
     if (!canDelete) {
@@ -162,20 +167,7 @@ export function ProductTable({
   };
 
   return (
-    <div className="bg-card/95 backdrop-blur-md rounded-2xl border border-border/50 shadow-xl overflow-hidden">
-      {/* Header */}
-      <div className="p-8 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
-        <div className="space-y-2">
-          <h3 className="text-2xl font-bold text-foreground flex items-center gap-3">
-            <Package className="w-6 h-6 text-primary" />
-            Products Management
-          </h3>
-          <p className="text-sm text-muted-foreground leading-relaxed">
-            Manage your product inventory, pricing, and availability
-          </p>
-        </div>
-      </div>
-
+    <div className="rounded-xl border border-border bg-card overflow-hidden">
       {/* Filters */}
       <AdminSearchFilterBar
         searchQuery={searchTerm}
@@ -207,6 +199,18 @@ export function ProductTable({
             onChange: setSelectedStatus,
             resetValue: "all",
           },
+          {
+            key: "customizable",
+            label: "Customizable",
+            options: [
+              { value: "all", label: "All" },
+              { value: "yes", label: "Customizable" },
+              { value: "no", label: "Standard" },
+            ],
+            value: selectedCustomizable,
+            onChange: setSelectedCustomizable,
+            resetValue: "all",
+          },
         ] satisfies FilterRow[]}
       />
 
@@ -231,7 +235,7 @@ export function ProductTable({
                 Status
               </th>
               <th className="text-center p-4 font-medium text-sm text-muted-foreground">
-                Personalized
+                Customizable
               </th>
               <th className="text-left p-4 font-medium text-sm text-muted-foreground">
                 Actions
@@ -343,33 +347,16 @@ export function ProductTable({
                 </td>
                 <td className="p-4">
                   <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => onView(product)}
-                      className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                      title="View product"
-                    >
-                      <Eye className="w-4 h-4 text-blue-600 group-hover:text-blue-700" />
-                    </button>
-                    <button
-                      onClick={() => onEdit(product)}
-                      className="p-2 hover:bg-amber-50 dark:hover:bg-amber-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                      title="Edit product"
-                    >
-                      <Edit className="w-4 h-4 text-amber-600 group-hover:text-amber-700" />
-                    </button>
+                    <AdminActionButton variant="view" onClick={() => onView(product)} title="View product" />
+                    {canEdit ? <AdminActionButton variant="edit" onClick={() => onEdit(product)} title="Edit product" /> : null}
                     {canDelete ? (
-                      <button
-                        onClick={() => {
-                          setDeleteTarget(product);
-                        }}
+                      <AdminActionButton
+                        variant="delete"
+                        onClick={() => setDeleteTarget(product)}
                         disabled={deletingId === product.id}
-                        className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all duration-200 hover:scale-105 group disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                        loading={deletingId === product.id}
                         title="Delete product"
-                      >
-                        <Trash2
-                          className={`w-4 h-4 text-red-500 group-hover:text-red-600 ${deletingId === product.id ? "animate-spin" : ""}`}
-                        />
-                      </button>
+                      />
                     ) : null}
                   </div>
                 </td>
@@ -386,7 +373,8 @@ export function ProductTable({
           <p className="text-sm text-muted-foreground">
             {searchTerm ||
             selectedCategory !== "all" ||
-            selectedStatus !== "all"
+            selectedStatus !== "all" ||
+            selectedCustomizable !== "all"
               ? "Try adjusting your filters"
               : "Add your first product to get started"}
           </p>
@@ -478,3 +466,4 @@ export function ProductTable({
     </div>
   );
 }
+

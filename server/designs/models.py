@@ -237,19 +237,6 @@ class SystemFont(models.Model):
 		help_text='Base64-encoded font file data (data:font/... URL)'
 	)
 
-	category = models.CharField(
-		max_length=32,
-		choices=[
-			('script', 'Script / Cursive'),
-			('serif', 'Serif / Classic'),
-			('sans', 'Sans-Serif / Modern'),
-			('handwritten', 'Handwritten'),
-			('display', 'Display / Decorative'),
-		],
-		default='script',
-		help_text='Font style category for filtering'
-	)
-
 	is_active = models.BooleanField(
 		default=True,
 		help_text='Inactive fonts are hidden from the editor'
@@ -271,13 +258,12 @@ class SystemFont(models.Model):
 		ordering = ['name']
 		indexes = [
 			models.Index(fields=['is_active']),
-			models.Index(fields=['category', 'is_active']),
 		]
 		verbose_name = 'System Font'
 		verbose_name_plural = 'System Fonts'
 
 	def __str__(self):
-		return f"{self.name} ({self.get_category_display()})"
+		return self.name
 
 
 class DesignElement(models.Model):

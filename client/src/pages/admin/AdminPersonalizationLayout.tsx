@@ -202,7 +202,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     return () => {
       if (historyTimerRef.current) clearTimeout(historyTimerRef.current);
     };
-  }, [draftPlacements, draftRotation, draftScale, activeId]);
+  }, [draftPlacements, draftRotation, draftScale, activeId, pushHistory]);
 
   // Ctrl+Z / Ctrl+Shift+Z keyboard shortcuts
   useEffect(() => {

@@ -1,7 +1,6 @@
 import React, { useState, useRef } from "react";
 import {
   Star,
-  Trash2,
   Check,
   X,
   MessageSquare,
@@ -9,6 +8,7 @@ import {
   Plus,
   ImagePlus,
 } from "lucide-react";
+import AdminActionButton from "../../components/admin/AdminActionButton";
 import { apiService } from "../../services/api";
 import AdminReviewDetailModal from "../../components/admin/AdminReviewDetailModal";
 import type { Product, Review } from "../../types/admin";
@@ -179,20 +179,34 @@ export default function AdminReviews({
 
         <div className="p-6 space-y-6">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            {[
-              { label: "Total Reviews", value: stats.total, icon: <MessageSquare className="h-7 w-7 text-blue-500" /> },
-              { label: "Avg Rating", value: stats.avgRating, icon: <Star className="h-7 w-7 text-yellow-500" /> },
-              { label: "Approved", value: stats.approved, icon: <Check className="h-7 w-7 text-green-500" /> },
-              { label: "Pending", value: stats.pending, icon: <X className="h-7 w-7 text-red-500" /> },
-            ].map(({ label, value, icon }) => (
-              <div key={label} className="bg-card p-5 rounded-lg border flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-muted-foreground">{label}</p>
-                  <p className="text-2xl font-bold">{value}</p>
-                </div>
-                {icon}
+            <div className="bg-card p-5 rounded-lg border">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Reviews</p>
+              <div className="flex items-center gap-2 mt-2">
+                <MessageSquare className="w-4 h-4 text-muted-foreground" />
+                <p className="text-2xl font-bold text-foreground">{stats.total}</p>
               </div>
-            ))}
+            </div>
+            <div className="bg-card p-5 rounded-lg border">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Avg Rating</p>
+              <div className="flex items-center gap-2 mt-2">
+                <Star className="w-4 h-4 text-yellow-500" />
+                <p className="text-2xl font-bold text-yellow-600 dark:text-yellow-400">{stats.avgRating}</p>
+              </div>
+            </div>
+            <div className="bg-card p-5 rounded-lg border">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Approved</p>
+              <div className="flex items-center gap-2 mt-2">
+                <Check className="w-4 h-4 text-emerald-500" />
+                <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{stats.approved}</p>
+              </div>
+            </div>
+            <div className="bg-card p-5 rounded-lg border">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Pending</p>
+              <div className="flex items-center gap-2 mt-2">
+                <X className="w-4 h-4 text-amber-500" />
+                <p className={`text-2xl font-bold ${stats.pending > 0 ? "text-amber-600 dark:text-amber-400" : "text-foreground"}`}>{stats.pending}</p>
+              </div>
+            </div>
           </div>
 
           <div className="bg-card rounded-xl border overflow-hidden">
@@ -323,37 +337,13 @@ export default function AdminReviews({
 
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-1">
-                              <button
-                                onClick={() => setViewingReview(review)}
-                                className="p-1.5 rounded-lg text-primary hover:bg-primary/10 transition-colors"
-                                title="View Details"
-                              >
-                                <Eye className="w-4 h-4" />
-                              </button>
+                              <AdminActionButton variant="view" onClick={() => setViewingReview(review)} title="View Details" />
                               {!review.isApproved ? (
-                                <button
-                                  onClick={() => onApprove(review.id)}
-                                  className="p-1.5 rounded-lg text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20 transition-colors"
-                                  title="Approve"
-                                >
-                                  <Check className="w-4 h-4" />
-                                </button>
+                                <AdminActionButton variant="approve" onClick={() => onApprove(review.id)} title="Approve" />
                               ) : (
-                                <button
-                                  onClick={() => onReject(review.id)}
-                                  className="p-1.5 rounded-lg text-yellow-600 hover:bg-yellow-50 dark:hover:bg-yellow-900/20 transition-colors"
-                                  title="Reject"
-                                >
-                                  <X className="w-4 h-4" />
-                                </button>
+                                <AdminActionButton variant="reject" onClick={() => onReject(review.id)} title="Reject" />
                               )}
-                              <button
-                                onClick={() => onDelete(review.id)}
-                                className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-                                title="Delete"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
+                              <AdminActionButton variant="delete" onClick={() => onDelete(review.id)} title="Delete" />
                             </div>
                           </td>
                         </tr>

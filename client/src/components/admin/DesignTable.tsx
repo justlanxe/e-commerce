@@ -2,14 +2,12 @@ import React, { useState } from "react";
 import {
   Search,
   Plus,
-  Edit,
-  Trash2,
-  Eye,
   Palette,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
 import type { Design } from "../../types/admin";
+import AdminActionButton from "./AdminActionButton";
 
 interface DesignTableProps {
   designs: Design[];
@@ -190,21 +188,10 @@ export function DesignTable({
                 </td>
                 <td className="p-4">
                   <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => onView(design)}
-                      className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                      title="View design"
-                    >
-                      <Eye className="w-4 h-4 text-blue-600 group-hover:text-blue-700" />
-                    </button>
-                    <button
-                      onClick={() => onEdit(design)}
-                      className="p-2 hover:bg-amber-50 dark:hover:bg-amber-900/20 rounded-lg transition-all duration-200 hover:scale-105 group"
-                      title="Edit design"
-                    >
-                      <Edit className="w-4 h-4 text-amber-600 group-hover:text-amber-700" />
-                    </button>
-                    <button
+                    <AdminActionButton variant="view" onClick={() => onView(design)} title="View design" />
+                    <AdminActionButton variant="edit" onClick={() => onEdit(design)} title="Edit design" />
+                    <AdminActionButton
+                      variant="delete"
                       onClick={async () => {
                         if (
                           window.confirm(
@@ -223,13 +210,9 @@ export function DesignTable({
                         }
                       }}
                       disabled={deletingId === design.id}
-                      className="p-2 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all duration-200 hover:scale-105 group disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                      loading={deletingId === design.id}
                       title="Delete design"
-                    >
-                      <Trash2
-                        className={`w-4 h-4 text-red-500 group-hover:text-red-600 ${deletingId === design.id ? "animate-spin" : ""}`}
-                      />
-                    </button>
+                    />
                   </div>
                 </td>
               </tr>
