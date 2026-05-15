@@ -10,6 +10,7 @@ import {
   X,
   ToggleLeft,
   ToggleRight,
+  KeyRound,
 } from "lucide-react";
 
 /**
@@ -29,7 +30,8 @@ type ActionVariant =
   | "approve"
   | "reject"
   | "deactivate"
-  | "activate";
+  | "activate"
+  | "reset-password";
 
 interface VariantConfig {
   Icon: LucideIcon;
@@ -139,6 +141,15 @@ const VARIANT_MAP: Record<ActionVariant, VariantConfig> = {
     darkHoverBg: "",
     iconColor: "text-amber-600",
     iconHoverColor: "",
+  },
+  "reset-password": {
+    Icon: KeyRound,
+    title: "Reset Password",
+    color: "orange",
+    hoverBg: "hover:bg-orange-50",
+    darkHoverBg: "dark:hover:bg-orange-900/20",
+    iconColor: "text-orange-600",
+    iconHoverColor: "group-hover:text-orange-700",
   },
 };
 

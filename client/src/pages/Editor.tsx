@@ -533,7 +533,6 @@ const ELEMENT_PRESETS: ElementPreset[] = [
   { id: "icon-fire", label: "Flame", category: "graphics", iconifyIcon: "mdi:fire" },
   { id: "icon-cutlery", label: "Cutlery", category: "graphics", iconifyIcon: "mdi:silverware-fork-knife" },
   { id: "badge-hex", label: "Hex Badge", category: "graphics", iconifyIcon: "mdi:hexagon-outline" },
-  { id: "badge-ribbon", label: "Ribbon Badge", category: "graphics", iconifyIcon: "mdi:ribbon-outline" },
   { id: "badge-seal", label: "Seal Badge", category: "graphics", iconifyIcon: "mdi:seal-variant" },
   { id: "badge-star-circle", label: "Star Circle", category: "graphics", iconifyIcon: "mdi:star-circle-outline" },
   { id: "badge-octagon", label: "Octagon Badge", category: "graphics", iconifyIcon: "mdi:octagon-outline" },
@@ -1279,6 +1278,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
       document.removeEventListener("pointermove", handleMouseMove);
       document.removeEventListener("pointerup", handleMouseUp);
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dragState, toSVGCoords, onImageTransformChange, resizeCapPx, onResizePastCap]);
 
   // Image dimensions — generic fallback; admin product image determines actual sizing
@@ -6374,6 +6374,7 @@ const Editor: React.FC = () => {
     };
 
     loadDesign();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [designId, addToast]);
 
 
@@ -6982,6 +6983,7 @@ const Editor: React.FC = () => {
 
       addToast(backendMessage || "Failed to add custom design to cart", "error");
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isValid,
     productId,
@@ -8061,9 +8063,6 @@ const Editor: React.FC = () => {
                           <div className={["rounded-lg border px-3 py-1.5 text-xs font-medium", isOverMax ? "border-orange-300 bg-orange-50 text-orange-700" : "border-zinc-200 bg-white text-zinc-800"].join(" ")}>
                             {toCm(dims.w)} cm
                           </div>
-                          {isOverMax && (
-                            <p className="text-[10px] text-orange-500">Max 4 cm · additional cost applies</p>
-                          )}
                         </div>
                       );
                     })()}
