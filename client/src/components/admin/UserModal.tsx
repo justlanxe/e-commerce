@@ -8,6 +8,8 @@ import {
   BarChart3,
   Eye,
   EyeOff,
+  Link2,
+  Check,
 } from "lucide-react";
 import type { User as UserType, UserFormData, Warehouse } from "../../types/admin";
 import { apiService } from "../../services/api";
@@ -51,6 +53,54 @@ const generateCompanyEmail = (fullName: string): string => {
   if (!first) return "";
   return last ? `${first}.${last}@${COMPANY_DOMAIN}` : `${first}@${COMPANY_DOMAIN}`;
 };
+
+/* ------------------------------------------------------------------ */
+/*  Staff login URL copy box                                           */
+/* ------------------------------------------------------------------ */
+
+function StaffLoginCopyBox() {
+  const [copied, setCopied] = useState(false);
+  const url = `${window.location.origin}/admin/login`;
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = url;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div className="flex items-center gap-2 p-3 rounded-lg bg-muted/50 border border-border">
+      <Link2 className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+      <span className="text-xs text-muted-foreground truncate flex-1" title={url}>
+        {url}
+      </span>
+      <button
+        type="button"
+        onClick={() => void handleCopy()}
+        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium border border-border bg-card hover:bg-muted transition-colors flex-shrink-0"
+        title="Copy staff login URL"
+      >
+        {copied ? (
+          <>
+            <Check className="w-3 h-3 text-emerald-500" />
+            <span className="text-emerald-600 dark:text-emerald-400">Copied</span>
+          </>
+        ) : (
+          "Copy URL"
+        )}
+      </button>
+    </div>
+  );
+}
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -485,6 +535,9 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
                   </button>
                 </div>
               </div>
+
+              {/* Staff login URL — copy to share with new staff */}
+              <StaffLoginCopyBox />
             </section>
           )}
 

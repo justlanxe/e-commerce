@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
-import { ArrowLeft, Phone, Mail, Shield, X } from "lucide-react";
+import { ArrowLeft, Phone, Mail } from "lucide-react";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
@@ -16,7 +16,7 @@ import {
   toPhilippineE164Phone,
 } from "../lib/phoneValidation";
 
-type AuthMethod = "email" | "phone" | "admin";
+type AuthMethod = "email" | "phone";
 
 interface AuthNavigationState {
   from?: {
@@ -36,11 +36,6 @@ const Login: React.FC = () => {
   const [verificationCode, setVerificationCode] = useState("");
   const [rememberMe, setRememberMe] = useState(true);
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
-  const [staffResetOpen, setStaffResetOpen] = useState(false);
-  const [staffResetEmail, setStaffResetEmail] = useState("");
-  const [staffResetReason, setStaffResetReason] = useState("");
-  const [staffResetLoading, setStaffResetLoading] = useState(false);
-  const [staffResetMessage, setStaffResetMessage] = useState("");
   const [showPhoneCompletionModal, setShowPhoneCompletionModal] = useState(false);
   const [googlePhoneNumber, setGooglePhoneNumber] = useState("");
   const [googlePhoneError, setGooglePhoneError] = useState("");
@@ -78,8 +73,8 @@ const Login: React.FC = () => {
   // Redirect if already logged in
   useEffect(() => {
     if (user && !blockAutoRedirect && !navigationState?.requirePhoneCompletion) {
-      // Admin logins always go to /admin panel; other logins return to their original page
-      if (authMethod === "admin" || user.isAdmin) {
+      // Admin users go to admin panel
+      if (user.isAdmin) {
         navigate("/admin", { replace: true });
         return;
       }
@@ -338,9 +333,7 @@ const Login: React.FC = () => {
       setBlockAutoRedirect(false);
       addToast("Phone number saved.", "success");
 
-      const defaultPath = authMethod === "admin" ? "/dashboard" : "/";
-      const from =
-        navigationState?.from?.pathname || defaultPath;
+      const from = navigationState?.from?.pathname || "/";
       navigate(from, { replace: true });
     } catch {
       addToast("Failed to save phone number.", "error");
@@ -510,40 +503,11 @@ const Login: React.FC = () => {
               <Phone className="w-4 h-4" />
               <span className="text-sm font-medium">Phone</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setAuthMethod("admin")}
-              className={`flex-1 flex items-center justify-center gap-2 h-12 rounded-xl border transition-all duration-300 ${
-                authMethod === "admin"
-                  ? "bg-primary text-primary-foreground border-primary"
-                  : "bg-card text-foreground border-border hover:border-primary"
-              }`}
-            >
-              <Shield className="w-4 h-4" />
-              <span className="text-sm font-medium">Admin</span>
-            </button>
           </div>}
 
           {/* Invisible reCAPTCHA container */}
           <div id="recaptcha-container"></div>
 
-          {/* Admin Login Alert */}
-          {!showPhoneCompletionModal && authMethod === "admin" && (
-            <div className="mb-4 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 animate-scaleIn">
-              <div className="flex items-start gap-3">
-                <Shield className="w-5 h-5 text-amber-600 dark:text-amber-500 flex-shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-sm font-medium text-amber-900 dark:text-amber-100">
-                    Admin Access
-                  </p>
-                  <p className="text-xs text-amber-700 dark:text-amber-300 mt-1">
-                    This is a secure admin login. Only authorized personnel
-                    should access this area.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
 
           {/* Email Login Form */}
           {!showPhoneCompletionModal && authMethod === "email" && (
@@ -647,231 +611,6 @@ const Login: React.FC = () => {
                 )}
               </button>
             </form>
-          )}
-
-          {/* Admin Login Form */}
-          {!showPhoneCompletionModal && authMethod === "admin" && (
-            <form
-              onSubmit={handleEmailSubmit}
-              className="flex flex-col gap-5 animate-scaleIn"
-            >
-              {/* Email Input */}
-              <div className="flex flex-col gap-2">
-                <label
-                  className="text-sm font-medium ml-2 text-foreground"
-                  htmlFor="admin-email"
-                >
-                  Admin Email
-                </label>
-                <input
-                  id="admin-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    if (errors.email)
-                      setErrors({ ...errors, email: undefined });
-                  }}
-                  className={`w-full h-12 px-4 rounded-xl border ${
-                    errors.email
-                      ? "border-red-500 focus:ring-red-500"
-                      : "border-border focus:ring-primary"
-                  } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
-                  placeholder="your.name@kstmerchandising.net"
-                  disabled={isLoading}
-                />
-                {errors.email && (
-                  <p className="text-xs text-red-500 ml-2">{errors.email}</p>
-                )}
-              </div>
-
-              {/* Password Input */}
-              <div className="flex flex-col gap-2">
-                <label
-                  className="text-sm font-medium ml-2 text-foreground"
-                  htmlFor="admin-password"
-                >
-                  Admin Password
-                </label>
-                <input
-                  id="admin-password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (errors.password)
-                      setErrors({ ...errors, password: undefined });
-                  }}
-                  className={`w-full h-12 px-4 rounded-xl border ${
-                    errors.password
-                      ? "border-red-500 focus:ring-red-500"
-                      : "border-border focus:ring-primary"
-                  } bg-card text-foreground placeholder:text-muted-foreground focus:border-primary focus:ring-1 transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700`}
-                  placeholder="Enter admin password"
-                  disabled={isLoading}
-                />
-                {errors.password && (
-                  <p className="text-xs text-red-500 ml-2">{errors.password}</p>
-                )}
-              </div>
-
-              {/* Remember Me & Forgot Password */}
-              <div className="flex items-center justify-between">
-                <label className="flex items-center gap-2 cursor-pointer text-foreground hover:text-primary transition-colors duration-300">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="rounded border-border transition-colors duration-200 cursor-pointer"
-                  />
-                  <span className="text-sm">Remember me</span>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStaffResetOpen(true);
-                    setStaffResetMessage("");
-                  }}
-                  className="text-sm text-primary hover:underline transition-all duration-300"
-                >
-                  Forgot password?
-                </button>
-              </div>
-
-              {/* Login Button */}
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all duration-300 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:brightness-100 disabled:hover:scale-100 flex items-center justify-center gap-2"
-              >
-                {isLoading ? (
-                  <>
-                    <Spinner size="sm" />
-                    Logging in...
-                  </>
-                ) : (
-                  <>
-                    <Shield className="w-4 h-4" />
-                    Admin Login
-                  </>
-                )}
-              </button>
-
-            </form>
-          )}
-
-          {/* Staff Password Reset Request Modal */}
-          {staffResetOpen && (
-            <div className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-              <div className="bg-background rounded-lg shadow-xl max-w-md w-full mx-4">
-                <div className="flex items-center justify-between p-6 border-b border-border">
-                  <h2 className="text-xl font-semibold text-foreground">
-                    Request Password Reset
-                  </h2>
-                  <button
-                    onClick={() => {
-                      setStaffResetOpen(false);
-                      setStaffResetMessage("");
-                      setStaffResetEmail("");
-                      setStaffResetReason("");
-                    }}
-                    className="text-muted-foreground hover:text-foreground"
-                  >
-                    <X size={20} />
-                  </button>
-                </div>
-
-                <div className="p-6">
-                  <p className="text-sm text-muted-foreground mb-4">
-                    Enter your staff email below. An admin will reset your
-                    password to the default and you'll be notified.
-                  </p>
-
-                  {staffResetMessage && (
-                    <div className="mb-4 p-2.5 rounded-lg bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800 text-sm text-green-700 dark:text-green-300">
-                      {staffResetMessage}
-                    </div>
-                  )}
-
-                  <div className="mb-4">
-                    <label
-                      htmlFor="staff-reset-email"
-                      className="block text-sm font-medium text-foreground mb-2"
-                    >
-                      Email Address
-                    </label>
-                    <input
-                      id="staff-reset-email"
-                      type="email"
-                      value={staffResetEmail}
-                      onChange={(e) => setStaffResetEmail(e.target.value)}
-                      className="w-full px-4 py-2 border border-border rounded-md bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-                      placeholder="your.name@kstmerchandising.net"
-                      disabled={staffResetLoading}
-                    />
-                  </div>
-
-                  <div className="mb-4">
-                    <label
-                      htmlFor="staff-reset-reason"
-                      className="block text-sm font-medium text-foreground mb-2"
-                    >
-                      Reason <span className="text-muted-foreground font-normal">(optional)</span>
-                    </label>
-                    <textarea
-                      id="staff-reset-reason"
-                      value={staffResetReason}
-                      onChange={(e) => setStaffResetReason(e.target.value)}
-                      className="w-full px-4 py-2 border border-border rounded-md bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-primary resize-none h-16"
-                      placeholder="Why do you need a reset?"
-                      disabled={staffResetLoading}
-                    />
-                  </div>
-
-                  <div className="flex gap-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStaffResetOpen(false);
-                        setStaffResetMessage("");
-                        setStaffResetEmail("");
-                        setStaffResetReason("");
-                      }}
-                      className="flex-1 py-2 px-4 border border-border rounded-md text-foreground hover:bg-card transition-colors font-medium"
-                      disabled={staffResetLoading}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      disabled={staffResetLoading || !staffResetEmail.trim()}
-                      onClick={async () => {
-                        setStaffResetLoading(true);
-                        setStaffResetMessage("");
-                        try {
-                          const res = await apiService.staffRequestPasswordReset(
-                            staffResetEmail.trim(),
-                            staffResetReason.trim() || undefined,
-                          );
-                          setStaffResetMessage(res.message);
-                          setStaffResetEmail("");
-                          setStaffResetReason("");
-                        } catch {
-                          setStaffResetMessage(
-                            "Something went wrong. Please try again.",
-                          );
-                        } finally {
-                          setStaffResetLoading(false);
-                        }
-                      }}
-                      className="flex-1 py-2 px-4 bg-primary text-primary-foreground rounded-md hover:brightness-95 transition-all font-medium disabled:opacity-50 flex items-center justify-center gap-2"
-                    >
-                      {staffResetLoading ? "Submitting..." : "Submit Request"}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
           )}
 
           {/* Phone Login Form */}
@@ -997,8 +736,8 @@ const Login: React.FC = () => {
             </form>
           )}
 
-          {/* Divider - Only show for non-admin login */}
-          {!showPhoneCompletionModal && authMethod !== "admin" && (
+          {/* Divider */}
+          {!showPhoneCompletionModal && (
             <div className="relative my-6">
               <div className="absolute inset-0 flex items-center">
                 <div className="w-full border-t border-border"></div>
@@ -1011,8 +750,8 @@ const Login: React.FC = () => {
             </div>
           )}
 
-          {/* Social Login Buttons - Only show for non-admin login */}
-          {!showPhoneCompletionModal && authMethod !== "admin" && (
+          {/* Social Login Buttons */}
+          {!showPhoneCompletionModal && (
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
@@ -1055,8 +794,8 @@ const Login: React.FC = () => {
             </div>
           )}
 
-          {/* Sign Up Link - Only show for non-admin login */}
-          {!showPhoneCompletionModal && authMethod !== "admin" && (
+          {/* Sign Up Link */}
+          {!showPhoneCompletionModal && (
             <p className="text-center text-sm text-muted-foreground mt-6">
               Don't have an account?{" "}
               <Link
