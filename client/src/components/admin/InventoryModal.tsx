@@ -2,14 +2,13 @@ import { useState } from "react";
 import {
   X,
   Package,
-  Warehouse,
+  Warehouse as WarehouseIcon,
   Tag,
   TrendingUp,
   Calendar,
   AlertCircle,
 } from "lucide-react";
-import type { InventoryItem, InventoryFormData } from "../../types/admin";
-import { mockWarehouses } from "../../data/mockAdminData";
+import type { InventoryItem, InventoryFormData, Warehouse as WarehouseType } from "../../types/admin";
 
 interface InventoryModalProps {
   isOpen: boolean;
@@ -17,6 +16,7 @@ interface InventoryModalProps {
   onSubmit: (data: InventoryFormData) => void;
   inventoryItem?: InventoryItem | null;
   mode: "add" | "edit" | "view";
+  warehouses?: WarehouseType[];
 }
 
 const categories = ["Mugs", "Bags", "Electronics", "Apparel", "Accessories"];
@@ -36,6 +36,7 @@ export function InventoryModal({
   onSubmit,
   inventoryItem,
   mode,
+  warehouses = [] as WarehouseType[],
 }: InventoryModalProps) {
   const [formData, setFormData] = useState<InventoryFormData>({
     productId: "",
@@ -347,7 +348,7 @@ export function InventoryModal({
           {/* Warehouse Information */}
           <div className="space-y-4">
             <h3 className="text-lg font-medium text-foreground flex items-center gap-2">
-              <Warehouse className="w-5 h-5 text-primary" />
+              <WarehouseIcon className="w-5 h-5 text-primary" />
               Warehouse
             </h3>
 
@@ -366,7 +367,7 @@ export function InventoryModal({
                 } ${isReadOnly ? "bg-muted" : ""}`}
               >
                 <option value="">Select warehouse</option>
-                {mockWarehouses.map((warehouse) => (
+                {warehouses.map((warehouse) => (
                   <option key={warehouse.id} value={warehouse.id}>
                     {warehouse.name} - {warehouse.location.city},{" "}
                     {warehouse.location.state}

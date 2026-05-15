@@ -29,12 +29,6 @@ import { apiService } from "../../services/api";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import type { AdminOrderResponse, ReviewResponse } from "../../services/api";
-import {
-  mockAdminOrders,
-  mockConnectedDashboardStats,
-  mockConnectedUsers,
-  mockProducts,
-} from "../../data/mockAdminData";
 import type {
   AdminRole,
   DashboardStats,
@@ -131,7 +125,6 @@ const readRecentlyDeletedProducts = (): RecentlyDeletedProductEntry[] => {
 
 export function AdminLayout() {
   usePageTitle("Admin Dashboard");
-  const useMockData = import.meta.env.VITE_USE_MOCK_DATA === "true";
   const location = useLocation();
   const navigate = useNavigate();
   const { user: authUser } = useAuth();
@@ -669,11 +662,6 @@ export function AdminLayout() {
     const fetchData = async () => {
       try {
         setLoading(true);
-        if (useMockData) {
-          setProducts(mockProducts);
-          setDashboardStats(mockConnectedDashboardStats);
-          return;
-        }
 
         const [productsData, statsData] = await Promise.all([
           apiService.admin.getAllProducts(),
@@ -690,7 +678,7 @@ export function AdminLayout() {
     };
 
     fetchData();
-  }, [useMockData]);
+  }, []);
 
   // Fetch reviews
   const fetchReviews = async () => {
@@ -709,10 +697,6 @@ export function AdminLayout() {
   const fetchOrders = async () => {
     try {
       setOrdersLoading(true);
-      if (useMockData) {
-        setOrders(mockAdminOrders);
-        return;
-      }
 
       const ordersData = await apiService.admin.orders.getAll();
       setOrders(ordersData);
@@ -727,10 +711,6 @@ export function AdminLayout() {
     try {
       setUsersLoading(true);
       setUsersError(null);
-      if (useMockData) {
-        setUsers(mockConnectedUsers);
-        return;
-      }
 
       const usersData = await apiService.admin.users.getAll();
       setUsers(usersData);
@@ -775,7 +755,6 @@ export function AdminLayout() {
     if (activeSection === "orders" || activeSection === "sales-analytics") {
       fetchOrders();
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchOrders is stable, only re-fetch on section change
   }, [activeSection]);
 
   useEffect(() => {
@@ -784,7 +763,6 @@ export function AdminLayout() {
         void fetchUsers();
       }
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchUsers is stable, only re-fetch on section/permissions change
   }, [activeSection, permissions.canAccessUsers]);
 
   useEffect(() => {
@@ -832,7 +810,6 @@ export function AdminLayout() {
     return () => {
       isCancelled = true;
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchOrders/fetchUsers are stable; only re-run when search query or data state changes
   }, [
     normalizedSearchQuery,
     users.length,
