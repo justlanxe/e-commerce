@@ -70,12 +70,12 @@ const Login: React.FC = () => {
 
   const navigationState = location.state as AuthNavigationState | undefined;
 
-  // Redirect if already logged in
+  // Redirect if already logged in — block staff accounts
   useEffect(() => {
     if (user && !blockAutoRedirect && !navigationState?.requirePhoneCompletion) {
-      // Admin users go to admin panel
       if (user.isAdmin) {
-        navigate("/admin", { replace: true });
+        void signOut();
+        addToast("Staff accounts must use the Staff Portal to sign in.", "error");
         return;
       }
       const from = navigationState?.from?.pathname || "/";
@@ -86,6 +86,8 @@ const Login: React.FC = () => {
     navigate,
     authMethod,
     blockAutoRedirect,
+    signOut,
+    addToast,
     navigationState?.from?.pathname,
     navigationState?.requirePhoneCompletion,
   ]);
@@ -98,10 +100,10 @@ const Login: React.FC = () => {
         return;
       }
 
-      // Admin / manager / superadmin users skip phone completion — go straight to admin panel
+      // Staff accounts should not use the customer login page
       if (user.isAdmin) {
-        setBlockAutoRedirect(false);
-        navigate("/admin", { replace: true });
+        void signOut();
+        addToast("Staff accounts must use the Staff Portal to sign in.", "error");
         return;
       }
 
@@ -118,8 +120,7 @@ const Login: React.FC = () => {
         }
 
         if (phone && isValidPhilippineE164Phone(phone)) {
-          const defaultPath = user.isAdmin ? "/admin" : "/";
-          const from = navigationState?.from?.pathname || defaultPath;
+          const from = navigationState?.from?.pathname || "/";
           setBlockAutoRedirect(false);
           navigate(from, { replace: true });
           return;
@@ -148,6 +149,8 @@ const Login: React.FC = () => {
     navigationState?.requirePhoneCompletion,
     navigationState?.from?.pathname,
     navigate,
+    signOut,
+    addToast,
   ]);
 
   useEffect(() => {

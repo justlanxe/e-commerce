@@ -87,21 +87,27 @@ const Signup: React.FC = () => {
     signInWithFacebook,
     sendPhoneVerification,
     verifyPhoneCode,
+    signOut,
     isPhoneVerificationSent,
     phoneVerificationLoading,
     error: authError,
     clearError,
   } = useAuth();
 
-  // Redirect if already logged in
+  // Redirect if already logged in — block staff accounts
   useEffect(() => {
     if (user) {
+      if (user.isAdmin) {
+        void signOut();
+        addToast("Staff accounts must use the Staff Portal to sign in.", "error");
+        return;
+      }
       const from =
         (location.state as SignupNavigationState | undefined)?.from
           ?.pathname || "/";
       navigate(from, { replace: true });
     }
-  }, [user, navigate, location]);
+  }, [user, navigate, location, signOut, addToast]);
 
   // Show auth errors as toasts
   useEffect(() => {
