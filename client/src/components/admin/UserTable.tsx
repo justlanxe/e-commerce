@@ -11,6 +11,8 @@ import {
   UserCheck,
   Paintbrush,
   Activity,
+  Link2,
+  Check,
 } from "lucide-react";
 import type { User } from "../../types/admin";
 import Avatar from "../../components/Avatar";
@@ -68,6 +70,27 @@ export function UserTable({
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [staffLoginCopied, setStaffLoginCopied] = useState(false);
+
+  const staffLoginUrl = `${window.location.origin}/admin/login`;
+
+  const handleCopyStaffLogin = async () => {
+    try {
+      await navigator.clipboard.writeText(staffLoginUrl);
+      setStaffLoginCopied(true);
+      setTimeout(() => setStaffLoginCopied(false), 2000);
+    } catch {
+      // Fallback for older browsers
+      const textArea = document.createElement("textarea");
+      textArea.value = staffLoginUrl;
+      document.body.appendChild(textArea);
+      textArea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textArea);
+      setStaffLoginCopied(true);
+      setTimeout(() => setStaffLoginCopied(false), 2000);
+    }
+  };
 
   const userStats = useMemo(() => {
     const active = modeUsers.filter((u) => u.status === "active").length;
@@ -248,6 +271,26 @@ export function UserTable({
             </p>
           </div>
 
+          {isStaffMode && (
+            <button
+              type="button"
+              onClick={() => void handleCopyStaffLogin()}
+              className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3.5 py-2 text-sm font-medium text-foreground hover:bg-muted hover:border-primary/50 transition-all duration-200 group"
+              title="Copy staff login URL to clipboard"
+            >
+              {staffLoginCopied ? (
+                <>
+                  <Check className="w-4 h-4 text-emerald-500" />
+                  <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Link2 className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
+                  <span>Share Staff Login</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
