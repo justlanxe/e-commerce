@@ -16,7 +16,6 @@ import type {
   StorefrontSettingsResponse,
 } from "../services/api";
 import TestimonialLoop from "../components/TestimonialLoop";
-import { mockTestimonials } from "../data/mockTestimonials";
 import { mockBrands } from "../data/mockBrands";
 import FlowingMenu from "../components/FlowingMenu";
 import { AVATAR_IMAGES } from "../config/images";
@@ -267,7 +266,7 @@ const Home: React.FC = () => {
 
   const testimonialItems = useMemo(() => {
     if (testimonialReviews.length === 0) {
-      return mockTestimonials;
+      return [];
     }
 
     const fallbackAvatars = [
@@ -1451,128 +1450,132 @@ const Home: React.FC = () => {
         </div>
 
         <div className="max-w-7xl mx-auto px-4 md:px-10 relative z-10">
-          {/* Section Header */}
-          <div className="text-center mb-12 max-w-3xl mx-auto">
-            <div className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-gradient-to-r from-primary/10 to-primary/5 border border-primary/20 mb-6 shadow-sm">
-              <div className="flex gap-0.5">
-                {[...Array(5)].map((_, i) => (
-                  <svg
-                    key={i}
-                    className="w-4 h-4 fill-yellow-400"
-                    viewBox="0 0 20 20"
-                  >
-                    <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-                  </svg>
-                ))}
+          {testimonialItems.length > 0 && (
+            <>
+              {/* Section Header */}
+              <div className="text-center mb-12 max-w-3xl mx-auto">
+                <div className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-gradient-to-r from-primary/10 to-primary/5 border border-primary/20 mb-6 shadow-sm">
+                  <div className="flex gap-0.5">
+                    {[...Array(5)].map((_, i) => (
+                      <svg
+                        key={i}
+                        className="w-4 h-4 fill-yellow-400"
+                        viewBox="0 0 20 20"
+                      >
+                        <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                      </svg>
+                    ))}
+                  </div>
+                  <span className="text-sm font-semibold text-foreground">
+                    {averageRatingLabel} out of 5
+                  </span>
+                  <span className="text-xs text-muted-foreground">•</span>
+                  <span className="text-sm text-muted-foreground">
+                    {reviewCountLabel} reviews
+                  </span>
+                </div>
+
+                <h2 className="text-3xl md:text-4xl lg:text-5xl font-bold mb-4 text-foreground tracking-tight">
+                  Loved by Thousands of{" "}
+                  <span className="text-primary">Creators</span>
+                </h2>
+                <p className="text-base md:text-lg text-muted-foreground leading-relaxed">
+                  Don't just take our word for it — hear from customers who've
+                  transformed their ideas into reality
+                </p>
               </div>
-              <span className="text-sm font-semibold text-foreground">
-                {averageRatingLabel} out of 5
-              </span>
-              <span className="text-xs text-muted-foreground">•</span>
-              <span className="text-sm text-muted-foreground">
-                {reviewCountLabel} reviews
-              </span>
-            </div>
 
-            <h2 className="text-3xl md:text-4xl lg:text-5xl font-bold mb-4 text-foreground tracking-tight">
-              Loved by Thousands of{" "}
-              <span className="text-primary">Creators</span>
-            </h2>
-            <p className="text-base md:text-lg text-muted-foreground leading-relaxed">
-              Don't just take our word for it — hear from customers who've
-              transformed their ideas into reality
-            </p>
-          </div>
+              {/* Testimonial Loop */}
+              <div
+                className="relative mb-14"
+                style={{
+                  ["--testimonialloop-fadeColor" as string]:
+                    "hsl(var(--background))",
+                }}
+              >
+                <div style={{ height: "280px" }} className="flex items-center">
+                  <TestimonialLoop
+                    testimonials={testimonialItems.map((testimonial) => ({
+                      node: (
+                        <div className="group relative bg-card backdrop-blur-sm rounded-2xl border border-border/60 hover:border-primary/40 p-6 transition-all duration-500 w-[360px] h-[260px] flex flex-col shadow-sm hover:shadow-xl hover:-translate-y-1">
+                          {/* Gradient overlay on hover */}
+                          <div className="absolute inset-0 bg-gradient-to-br from-primary/[0.02] via-transparent to-primary/[0.02] opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-2xl pointer-events-none"></div>
 
-          {/* Testimonial Loop */}
-          <div
-            className="relative mb-14"
-            style={{
-              ["--testimonialloop-fadeColor" as string]:
-                "hsl(var(--background))",
-            }}
-          >
-            <div style={{ height: "280px" }} className="flex items-center">
-              <TestimonialLoop
-                testimonials={testimonialItems.map((testimonial) => ({
-                  node: (
-                    <div className="group relative bg-card backdrop-blur-sm rounded-2xl border border-border/60 hover:border-primary/40 p-6 transition-all duration-500 w-[360px] h-[260px] flex flex-col shadow-sm hover:shadow-xl hover:-translate-y-1">
-                      {/* Gradient overlay on hover */}
-                      <div className="absolute inset-0 bg-gradient-to-br from-primary/[0.02] via-transparent to-primary/[0.02] opacity-0 group-hover:opacity-100 transition-opacity duration-500 rounded-2xl pointer-events-none"></div>
+                          {/* Subtle pattern overlay */}
+                          <div
+                            className="absolute inset-0 opacity-[0.015] rounded-2xl pointer-events-none"
+                            style={{
+                              backgroundImage:
+                                "radial-gradient(circle at 1px 1px, currentColor 1px, transparent 0)",
+                              backgroundSize: "24px 24px",
+                            }}
+                          ></div>
 
-                      {/* Subtle pattern overlay */}
-                      <div
-                        className="absolute inset-0 opacity-[0.015] rounded-2xl pointer-events-none"
-                        style={{
-                          backgroundImage:
-                            "radial-gradient(circle at 1px 1px, currentColor 1px, transparent 0)",
-                          backgroundSize: "24px 24px",
-                        }}
-                      ></div>
+                          {/* Rating stars with background */}
+                          <div className="flex items-center gap-0.5 mb-4 relative z-10">
+                            <div className="flex gap-0.5 px-2 py-1 rounded-md bg-yellow-400/10">
+                              {[...Array(testimonial.rating)].map((_, i) => (
+                                <svg
+                                  key={i}
+                                  className="w-4 h-4 fill-yellow-400 drop-shadow-sm"
+                                  viewBox="0 0 20 20"
+                                >
+                                  <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                                </svg>
+                              ))}
+                            </div>
+                          </div>
 
-                      {/* Rating stars with background */}
-                      <div className="flex items-center gap-0.5 mb-4 relative z-10">
-                        <div className="flex gap-0.5 px-2 py-1 rounded-md bg-yellow-400/10">
-                          {[...Array(testimonial.rating)].map((_, i) => (
+                          {/* Testimonial text */}
+                          <p className="text-foreground/85 mb-5 leading-relaxed relative z-10 text-[13px] flex-grow overflow-hidden font-medium">
+                            <span className="line-clamp-4">
+                              "{testimonial.text}"
+                            </span>
+                          </p>
+
+                          {/* Author info with refined styling */}
+                          <div className="flex items-center gap-3 relative z-10 mt-auto pt-4 border-t border-border/40">
+                            <div className="relative flex-shrink-0">
+                              <img
+                                src={testimonial.avatar}
+                                alt={testimonial.name}
+                                className="w-10 h-10 rounded-full object-cover ring-2 ring-background shadow-md"
+                                style={{ height: "40px", width: "40px" }}
+                              />
+                              <div className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-green-500 rounded-full border-2 border-background"></div>
+                            </div>
+                            <div className="overflow-hidden min-w-0 flex-1">
+                              <p className="font-semibold text-foreground text-[13px] truncate leading-tight mb-0.5">
+                                {testimonial.name}
+                              </p>
+                              <p className="text-[11px] text-muted-foreground truncate leading-tight">
+                                {testimonial.role}
+                              </p>
+                            </div>
                             <svg
-                              key={i}
-                              className="w-4 h-4 fill-yellow-400 drop-shadow-sm"
-                              viewBox="0 0 20 20"
+                              className="w-5 h-5 text-primary/20 flex-shrink-0"
+                              fill="currentColor"
+                              viewBox="0 0 24 24"
                             >
-                              <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                              <path d="M14.017 21v-7.391c0-5.704 3.731-9.57 8.983-10.609l.995 2.151c-2.432.917-3.995 3.638-3.995 5.849h4v10h-9.983zm-14.017 0v-7.391c0-5.704 3.748-9.57 9-10.609l.996 2.151c-2.433.917-3.996 3.638-3.996 5.849h3.983v10h-9.983z" />
                             </svg>
-                          ))}
+                          </div>
                         </div>
-                      </div>
-
-                      {/* Testimonial text */}
-                      <p className="text-foreground/85 mb-5 leading-relaxed relative z-10 text-[13px] flex-grow overflow-hidden font-medium">
-                        <span className="line-clamp-4">
-                          "{testimonial.text}"
-                        </span>
-                      </p>
-
-                      {/* Author info with refined styling */}
-                      <div className="flex items-center gap-3 relative z-10 mt-auto pt-4 border-t border-border/40">
-                        <div className="relative flex-shrink-0">
-                          <img
-                            src={testimonial.avatar}
-                            alt={testimonial.name}
-                            className="w-10 h-10 rounded-full object-cover ring-2 ring-background shadow-md"
-                            style={{ height: "40px", width: "40px" }}
-                          />
-                          <div className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 bg-green-500 rounded-full border-2 border-background"></div>
-                        </div>
-                        <div className="overflow-hidden min-w-0 flex-1">
-                          <p className="font-semibold text-foreground text-[13px] truncate leading-tight mb-0.5">
-                            {testimonial.name}
-                          </p>
-                          <p className="text-[11px] text-muted-foreground truncate leading-tight">
-                            {testimonial.role}
-                          </p>
-                        </div>
-                        <svg
-                          className="w-5 h-5 text-primary/20 flex-shrink-0"
-                          fill="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path d="M14.017 21v-7.391c0-5.704 3.731-9.57 8.983-10.609l.995 2.151c-2.432.917-3.995 3.638-3.995 5.849h4v10h-9.983zm-14.017 0v-7.391c0-5.704 3.748-9.57 9-10.609l.996 2.151c-2.433.917-3.996 3.638-3.996 5.849h3.983v10h-9.983z" />
-                        </svg>
-                      </div>
-                    </div>
-                  ),
-                  title: testimonial.name,
-                  ariaLabel: `Testimonial from ${testimonial.name}, ${testimonial.role}`,
-                }))}
-                speed={40}
-                direction="right"
-                itemHeight={260}
-                gap={24}
-                hoverSpeed={0}
-                ariaLabel="Customer testimonials"
-              />
-            </div>
-          </div>
+                      ),
+                      title: testimonial.name,
+                      ariaLabel: `Testimonial from ${testimonial.name}, ${testimonial.role}`,
+                    }))}
+                    speed={40}
+                    direction="right"
+                    itemHeight={260}
+                    gap={24}
+                    hoverSpeed={0}
+                    ariaLabel="Customer testimonials"
+                  />
+                </div>
+              </div>
+            </>
+          )}
 
           {/* Trust indicators with refined design */}
           <div ref={trustStatsRef} className="grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-5xl mx-auto">
