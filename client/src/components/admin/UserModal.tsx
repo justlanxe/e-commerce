@@ -106,7 +106,7 @@ export function UserModal({
   }, [isOpen, mode, user]);
 
   const isReadOnly = mode === "view";
-  const roles = ["customer", "admin", "manager", "super-admin"];
+  const roles = ["customer", "admin", "manager", "super-admin", "graphic-designer"];
   const statuses = ["active", "inactive", "suspended"];
 
   const isSuperAdmin = formData.role === "super-admin";

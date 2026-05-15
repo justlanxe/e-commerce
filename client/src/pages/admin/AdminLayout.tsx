@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { usePageTitle } from "../../hooks/usePageTitle";
-import { Search, Moon, Sun } from "lucide-react";
+import { Search, Moon, Sun, MessageCircleQuestion, X, Plus, UserPlus, Star, LayoutGrid, Warehouse, Type, Layers, Quote } from "lucide-react";
 import AdminNotificationsPanel from "../../components/admin/AdminNotificationsPanel";
 import { AdminSidebar } from "../../components/admin/AdminSidebar";
 import { AdminDashboard } from "./AdminDashboard";
@@ -51,12 +51,13 @@ const RECENTLY_DELETED_PRODUCTS_STORAGE_KEY =
 const RECENTLY_DELETED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 type GlobalSearchSection = "products" | "orders" | "users";
-type AdminRole = "super-admin" | "admin" | "manager";
+type AdminRole = "super-admin" | "admin" | "manager" | "graphic-designer";
 
 interface AdminPermissions {
   allowedSections: Set<string>;
   defaultSection: string;
   canDeleteProducts: boolean;
+  canEditProducts: boolean;
   canAccessRecentlyDeleted: boolean;
   canManageUsers: boolean;
   canAddUsers: boolean;
@@ -261,6 +262,7 @@ export function AdminLayout() {
         ]),
         defaultSection: "dashboard",
         canDeleteProducts: true,
+        canEditProducts: true,
         canAccessRecentlyDeleted: true,
         canManageUsers: true,
         canAddUsers: true,
@@ -268,6 +270,28 @@ export function AdminLayout() {
         canAccessActivities: true,
         canAccessSettings: true,
         canViewSpendData: true,
+      };
+    }
+
+    if (currentAdminRole === "graphic-designer") {
+      return {
+        allowedSections: new Set([
+          "products",
+          "designs",
+          "system-fonts",
+          "user-uploaded-designs",
+          "personalization-layout",
+        ]),
+        defaultSection: "products",
+        canDeleteProducts: false,
+        canEditProducts: false,
+        canAccessRecentlyDeleted: false,
+        canManageUsers: false,
+        canAddUsers: false,
+        canAccessUsers: false,
+        canAccessActivities: false,
+        canAccessSettings: false,
+        canViewSpendData: false,
       };
     }
 
@@ -284,13 +308,14 @@ export function AdminLayout() {
         ]),
         defaultSection: "dashboard",
         canDeleteProducts: false,
+        canEditProducts: true,
         canAccessRecentlyDeleted: false,
         canManageUsers: false,
         canAddUsers: false,
-        canAccessUsers: false,
+        canAccessUsers: true,
         canAccessActivities: false,
         canAccessSettings: false,
-        canViewSpendData: false,
+        canViewSpendData: true,
       };
     }
 
@@ -319,6 +344,7 @@ export function AdminLayout() {
       ]),
       defaultSection: "dashboard",
       canDeleteProducts: false,
+      canEditProducts: true,
       canAccessRecentlyDeleted: false,
       canManageUsers: false,
       canAddUsers: true,
@@ -453,7 +479,8 @@ export function AdminLayout() {
         const normalizedRole: AdminRole =
           resolvedRole === "super-admin" ||
           resolvedRole === "admin" ||
-          resolvedRole === "manager"
+          resolvedRole === "manager" ||
+          resolvedRole === "graphic-designer"
             ? resolvedRole
             : "admin";
         const assignedIds = Array.isArray(currentAdmin?.assignedWarehouseIds)
@@ -863,6 +890,20 @@ export function AdminLayout() {
   const handleThemeToggle = () => {
     setIsDarkMode(!isDarkMode);
   };
+
+  const [showQuickActions, setShowQuickActions] = useState(false);
+
+  const qaColor = "bg-muted/50 text-foreground hover:bg-muted dark:bg-muted/30 dark:hover:bg-muted/60";
+  const quickActions = useMemo(() => [
+    { label: "Add Product", icon: Plus, section: "add-product" },
+    { label: "Add User", icon: UserPlus, section: "users" },
+    { label: "Add Element", icon: Layers, section: "designs" },
+    { label: "Add Font", icon: Type, section: "system-fonts" },
+    { label: "Add Review", icon: Star, section: "reviews" },
+    { label: "Add Warehouse", icon: Warehouse, section: "warehouses-overview" },
+    { label: "Set Placement", icon: LayoutGrid, section: "personalization-layout" },
+    { label: "Set Testimonials", icon: Quote, section: "testimonials" },
+  ].filter((action) => permissions.allowedSections.has(action.section)), [permissions.allowedSections]);
 
   const showSearchDropdown =
     isSearchFocused && normalizedSearchQuery.length > 0;
@@ -1362,6 +1403,7 @@ export function AdminLayout() {
             onDeleteProduct={handleDeleteProduct}
             onTogglePersonalized={handleTogglePersonalized}
             canDeleteProducts={permissions.canDeleteProducts}
+            canEditProducts={permissions.canEditProducts}
           />
         );
       case "recently-deleted":
@@ -1501,6 +1543,7 @@ export function AdminLayout() {
           hasResolvedAdminRole && permissions.canAccessRecentlyDeleted
         }
         allowedSectionIds={Array.from(permissions.allowedSections)}
+        adminRole={currentAdminRole}
       />
 
       {/* Main Content */}
@@ -1570,8 +1613,17 @@ export function AdminLayout() {
             </div>
           </div>
 
-          {/* Right side - Theme Toggle and Notifications */}
+          {/* Right side - Quick Actions, Theme Toggle and Notifications */}
           <div className="flex items-center gap-3">
+            {/* Quick Actions */}
+            <button
+              onClick={() => setShowQuickActions(true)}
+              className="p-2 hover:bg-muted/50 rounded-lg transition-all duration-200 group"
+              title="Quick Actions"
+            >
+              <MessageCircleQuestion className="w-5 h-5 text-muted-foreground group-hover:text-foreground transition-colors" />
+            </button>
+
             {/* Theme Toggle */}
             <button
               onClick={handleThemeToggle}
@@ -1626,6 +1678,51 @@ export function AdminLayout() {
           </div>
         </div>
       )}
+
+      {/* Quick Actions Right Drawer */}
+      {showQuickActions && (
+        <div
+          className="fixed inset-0 !m-0 z-50"
+          onClick={() => setShowQuickActions(false)}
+        />
+      )}
+      <div
+        className={`fixed top-0 right-0 h-full w-72 bg-card border-l border-border shadow-2xl z-50 flex flex-col transition-transform duration-300 ease-in-out ${
+          showQuickActions ? "translate-x-0" : "translate-x-full"
+        }`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
+          <div className="flex items-center gap-2">
+            <MessageCircleQuestion className="w-5 h-5 text-muted-foreground" />
+            <h2 className="text-base font-semibold text-foreground">Quick Actions</h2>
+          </div>
+          <button
+            onClick={() => setShowQuickActions(false)}
+            className="p-1.5 hover:bg-muted rounded-lg transition-colors"
+          >
+            <X className="w-4 h-4 text-muted-foreground" />
+          </button>
+        </div>
+
+        {/* Actions list */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-2">
+          {quickActions.map((action) => {
+            const Icon = action.icon;
+            return (
+              <button
+                key={`${action.label}-${action.section}`}
+                onClick={() => { handleSectionChange(action.section); setShowQuickActions(false); }}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 font-medium text-sm ${qaColor}`}
+              >
+                <Icon className="w-5 h-5 flex-shrink-0" />
+                <span>{action.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }

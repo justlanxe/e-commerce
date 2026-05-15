@@ -34,6 +34,7 @@ logger = logging.getLogger(__name__)
 EMAIL_CHANGE_SALT = 'email-change-verification'
 EMAIL_CHANGE_MAX_AGE_SECONDS = 60 * 60
 MANAGER_GROUP_NAME = 'manager'
+GRAPHIC_DESIGNER_GROUP_NAME = 'graphic-designer'
 ANALYTICS_ALLOWED_GRANULARITIES = {'day', 'week', 'month', 'year'}
 ANALYTICS_ALLOWED_WEEK_START = {'monday', 'sunday'}
 ANALYTICS_MAX_SPAN_DAYS = {
@@ -224,10 +225,22 @@ def _aggregate_sales_period(
 
 def _assign_manager_membership(user: User, is_manager: bool) -> None:
     manager_group, _ = Group.objects.get_or_create(name=MANAGER_GROUP_NAME)
+    graphic_designer_group, _ = Group.objects.get_or_create(name=GRAPHIC_DESIGNER_GROUP_NAME)
     if is_manager:
         user.groups.add(manager_group)
+        user.groups.remove(graphic_designer_group)
     else:
         user.groups.remove(manager_group)
+
+
+def _assign_graphic_designer_membership(user: User, is_graphic_designer: bool) -> None:
+    graphic_designer_group, _ = Group.objects.get_or_create(name=GRAPHIC_DESIGNER_GROUP_NAME)
+    manager_group, _ = Group.objects.get_or_create(name=MANAGER_GROUP_NAME)
+    if is_graphic_designer:
+        user.groups.add(graphic_designer_group)
+        user.groups.remove(manager_group)
+    else:
+        user.groups.remove(graphic_designer_group)
 
 
 def _apply_assigned_warehouses(user: User, role: str, raw_ids) -> Response | None:
@@ -350,6 +363,8 @@ def _get_role_from_user(user: User) -> str:
         return 'super-admin'
     if user.is_staff and user.groups.filter(name=MANAGER_GROUP_NAME).exists():
         return 'manager'
+    if user.is_staff and user.groups.filter(name=GRAPHIC_DESIGNER_GROUP_NAME).exists():
+        return 'graphic-designer'
     if user.is_staff:
         return 'admin'
     return 'customer'
@@ -1213,14 +1228,22 @@ def admin_users(request):
         user.is_staff = True
         user.is_superuser = True
         _assign_manager_membership(user, False)
+        _assign_graphic_designer_membership(user, False)
     elif role in ['admin', 'manager']:
         user.is_staff = True
         user.is_superuser = False
         _assign_manager_membership(user, role == 'manager')
+        _assign_graphic_designer_membership(user, False)
+    elif role == 'graphic-designer':
+        user.is_staff = True
+        user.is_superuser = False
+        _assign_manager_membership(user, False)
+        _assign_graphic_designer_membership(user, True)
     else:
         user.is_staff = False
         user.is_superuser = False
         _assign_manager_membership(user, False)
+        _assign_graphic_designer_membership(user, False)
 
     user.save()
     log_activity(
@@ -1298,14 +1321,22 @@ def admin_user_detail(request, user_id):
             target.is_staff = True
             target.is_superuser = True
             _assign_manager_membership(target, False)
+            _assign_graphic_designer_membership(target, False)
         elif role in ['admin', 'manager']:
             target.is_staff = True
             target.is_superuser = False
             _assign_manager_membership(target, role == 'manager')
+            _assign_graphic_designer_membership(target, False)
+        elif role == 'graphic-designer':
+            target.is_staff = True
+            target.is_superuser = False
+            _assign_manager_membership(target, False)
+            _assign_graphic_designer_membership(target, True)
         else:
             target.is_staff = False
             target.is_superuser = False
             _assign_manager_membership(target, False)
+            _assign_graphic_designer_membership(target, False)
 
     target.save()
 

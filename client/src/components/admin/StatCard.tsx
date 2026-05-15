@@ -182,10 +182,10 @@ export function StatCard({
         </div>
 
         {change !== undefined && (
-          <div className="mt-6 flex items-center gap-2 min-w-0">
+          <div className="mt-6 flex items-center justify-between gap-2 min-w-0">
             <span
               className={cn(
-                "text-xs font-semibold px-3 py-2 rounded-full shadow-sm transition-all duration-300 transform group-hover:scale-105",
+                "shrink-0 text-xs font-semibold px-3 py-2 rounded-full shadow-sm transition-all duration-300 transform group-hover:scale-105",
                 isPositive &&
                   "bg-gradient-to-r from-green-100 to-green-50 text-green-700 dark:from-green-900/30 dark:to-green-900/10 dark:text-green-400 border border-green-200/50 dark:border-green-700/30 shadow-green-200/50",
                 isNegative &&
@@ -204,19 +204,26 @@ export function StatCard({
                 {change}%
               </span>
             </span>
-            <div className="ml-auto flex items-center pl-2 translate-x-2 min-w-0">
+            {changeLabel ? (
+              <div className="flex flex-col items-end gap-0.5">
+                <MiniTrendChart
+                  points={resolvedSparklineData}
+                  change={change}
+                  showMeta={false}
+                  className="opacity-85"
+                />
+                <span className="whitespace-nowrap text-xs text-muted-foreground font-medium group-hover:text-muted-foreground/80 transition-colors">
+                  {changeLabel}
+                </span>
+              </div>
+            ) : (
               <MiniTrendChart
                 points={resolvedSparklineData}
                 change={change}
                 showMeta={false}
-                className="shrink-0 -mr-7 opacity-85"
+                className="opacity-85"
               />
-              {changeLabel ? (
-                <span className="relative z-10 whitespace-nowrap text-xs text-muted-foreground font-medium group-hover:text-muted-foreground/80 transition-colors">
-                  {changeLabel}
-                </span>
-              ) : null}
-            </div>
+            )}
           </div>
         )}
       </div>

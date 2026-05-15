@@ -14,7 +14,7 @@ import {
   signInWithRedirect,
   signInWithPhoneNumber,
   onIdTokenChanged,
-  sendEmailVerification,
+  // sendEmailVerification, // temporarily disabled
   sendPasswordResetEmail,
   updateProfile,
   RecaptchaVerifier,
@@ -118,12 +118,13 @@ const formatUser = (user: User, isAdmin: boolean = false): AuthUser => ({
   isAdmin,
 });
 
-const isUnverifiedPasswordUser = (user: User): boolean => {
-  const hasPasswordProvider = user.providerData.some(
-    (provider) => provider.providerId === "password",
-  );
-  return hasPasswordProvider && !user.emailVerified;
-};
+// Email verification gate — temporarily disabled
+// const isUnverifiedPasswordUser = (user: User): boolean => {
+//   const hasPasswordProvider = user.providerData.some(
+//     (provider) => provider.providerId === "password",
+//   );
+//   return hasPasswordProvider && !user.emailVerified;
+// };
 
 // Track synced users OUTSIDE component to survive React StrictMode double-mounting
 const syncedUsers = new Set<string>();
@@ -189,15 +190,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     // Use onIdTokenChanged to capture token refreshes
     const unsubscribe = onIdTokenChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
-        if (isUnverifiedPasswordUser(firebaseUser)) {
-          syncedUsers.delete(firebaseUser.uid);
-          syncedAdminStatus.delete(firebaseUser.uid);
-          syncedEmailByUid.delete(firebaseUser.uid);
-          await firebaseSignOut(auth);
-          setUser(null);
-          setLoading(false);
-          return;
-        }
+        // Email verification gate — temporarily disabled
+        // if (isUnverifiedPasswordUser(firebaseUser)) {
+        //   syncedUsers.delete(firebaseUser.uid);
+        //   syncedAdminStatus.delete(firebaseUser.uid);
+        //   syncedEmailByUid.delete(firebaseUser.uid);
+        //   await firebaseSignOut(auth);
+        //   setUser(null);
+        //   setLoading(false);
+        //   return;
+        // }
 
         const isAdmin = await syncUserWithBackend(firebaseUser);
         setUser(formatUser(firebaseUser, isAdmin));
@@ -244,15 +246,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const result = await signInWithEmailAndPassword(auth, email, password);
       await result.user.reload();
 
-      if (isUnverifiedPasswordUser(result.user)) {
-        await sendEmailVerification(result.user);
-        await firebaseSignOut(auth);
-        syncedUsers.delete(result.user.uid);
-        syncedEmailByUid.delete(result.user.uid);
-        throw new Error(
-          "Please verify your email before logging in. We sent a new verification link to your inbox.",
-        );
-      }
+      // Email verification gate — temporarily disabled
+      // if (isUnverifiedPasswordUser(result.user)) {
+      //   await sendEmailVerification(result.user);
+      //   await firebaseSignOut(auth);
+      //   syncedUsers.delete(result.user.uid);
+      //   syncedEmailByUid.delete(result.user.uid);
+      //   throw new Error(
+      //     "Please verify your email before logging in. We sent a new verification link to your inbox.",
+      //   );
+      // }
     } catch (err: unknown) {
       const errorMessage = isFirebaseError(err)
         ? getFirebaseErrorMessage(err.code)
@@ -287,10 +290,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       // Persist primary phone number in backend profile during signup.
       const normalizedPhone = (phoneNumber || "").trim();
       if (normalizedPhone) {
-        await apiService.updateUserProfile({ phone_number: normalizedPhone });
+        try {
+          await apiService.updateUserProfile({ phone_number: normalizedPhone });
+        } catch {
+          // Non-fatal: backend sync may not have run yet; phone can be updated later.
+        }
       }
 
-      await sendEmailVerification(result.user);
+      // Email verification — temporarily disabled
+      // await sendEmailVerification(result.user);
       await firebaseSignOut(auth);
       syncedUsers.delete(result.user.uid);
       syncedEmailByUid.delete(result.user.uid);

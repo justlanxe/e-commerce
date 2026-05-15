@@ -1,4 +1,4 @@
-export type AdminRole = "super-admin" | "admin" | "manager";
+export type AdminRole = "super-admin" | "admin" | "manager" | "graphic-designer";
 
 export interface AdminUser {
   id: string;
@@ -14,7 +14,7 @@ export interface User {
   email: string;
   avatar?: string;
   status: "active" | "inactive" | "suspended";
-  role: "customer" | "admin" | "super-admin" | "manager";
+  role: "customer" | "admin" | "super-admin" | "manager" | "graphic-designer";
   createdAt: string;
   updatedAt: string;
   lastLogin?: string;

@@ -886,7 +886,7 @@ export function AdminDashboard({
         </div>
         <Button
           variant="ghost"
-          className="self-start"
+          className="self-start border border-foreground/80 hover:border-foreground"
           onClick={() => navigate("/")}
         >
           View Store
