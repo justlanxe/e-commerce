@@ -256,6 +256,8 @@ export function AdminLayout() {
           "warehouses-inventory",
           "warehouses-activity",
           "users",
+          "customers",
+          "staffs",
           "reviews",
           "testimonials",
           "settings",
@@ -339,6 +341,8 @@ export function AdminLayout() {
         "warehouses-inventory",
         "warehouses-activity",
         "users",
+        "customers",
+        "staffs",
         "reviews",
         "testimonials",
       ]),
@@ -404,7 +408,7 @@ export function AdminLayout() {
           .slice(0, 5)
           .map((user) => ({
             id: `user-${user.id}`,
-            section: "users" as const,
+            section: "customers" as const,
             entityLabel: "Customer" as const,
             title: user.name,
             subtitle: user.email,
@@ -525,6 +529,8 @@ export function AdminLayout() {
       "products",
       "categories",
       "users",
+      "customers",
+      "staffs",
       "orders",
       "warehouses",
       "warehouses-overview",
@@ -547,6 +553,8 @@ export function AdminLayout() {
         ? "sales-analytics"
         : requestedSection === "warehouses"
           ? "warehouses-overview"
+        : requestedSection === "users"
+          ? "customers"
         : requestedSection;
 
     const nextSection = permissions.allowedSections.has(normalizedRequestedSection)
@@ -724,7 +732,7 @@ export function AdminLayout() {
   }, [activeSection]);
 
   useEffect(() => {
-    if (activeSection === "users") {
+    if (activeSection === "customers" || activeSection === "staffs") {
       if (permissions.canAccessUsers) {
         void fetchUsers();
       }
@@ -1437,9 +1445,25 @@ export function AdminLayout() {
         );
       case "categories":
         return <AllCategoriesPage />;
-      case "users":
+      case "customers":
         return (
           <AdminUsers
+            mode="customers"
+            users={filteredUsers}
+            isLoading={usersLoading}
+            errorMessage={usersError}
+            onAddUser={handleAddUser}
+            onUpdateUser={handleUpdateUser}
+            onDeleteUser={handleDeleteUser}
+            canManageUsers={permissions.canManageUsers}
+            canAddUsers={permissions.canAddUsers}
+            canViewSpendData={permissions.canViewSpendData}
+          />
+        );
+      case "staffs":
+        return (
+          <AdminUsers
+            mode="staffs"
             users={filteredUsers}
             isLoading={usersLoading}
             errorMessage={usersError}
