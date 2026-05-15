@@ -1,7 +1,7 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { usePageTitle } from "../../hooks/usePageTitle";
-import { Search, Moon, Sun, MessageCircleQuestion, X, Plus, UserPlus, Star, LayoutGrid, Warehouse, Type, Layers, Quote } from "lucide-react";
+import { Search, Moon, Sun, MessageCircleQuestion, X, Plus, UserPlus, Star, LayoutGrid, Warehouse, Type, Layers, Quote, Download } from "lucide-react";
 import AdminNotificationsPanel from "../../components/admin/AdminNotificationsPanel";
 import { AdminSidebar } from "../../components/admin/AdminSidebar";
 import { AdminDashboard } from "./AdminDashboard";
@@ -50,7 +50,7 @@ const RECENTLY_DELETED_PRODUCTS_STORAGE_KEY =
   "admin_recently_deleted_products_v1";
 const RECENTLY_DELETED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
-type GlobalSearchSection = "products" | "orders" | "users";
+type GlobalSearchSection = "products" | "orders" | "users" | "customers";
 type AdminRole = "super-admin" | "admin" | "manager" | "graphic-designer";
 
 interface AdminPermissions {
@@ -901,17 +901,36 @@ export function AdminLayout() {
 
   const [showQuickActions, setShowQuickActions] = useState(false);
 
+  const handleExportData = useCallback(() => {
+    const headers = ["Name", "SKU", "Category", "Price", "Stock", "Status"];
+    const rows = products.map((p) =>
+      [p.name, p.sku, p.category, p.price, p.stock ?? "", p.status].map(
+        (v) => `"${String(v ?? "").replace(/"/g, '""')}"`
+      ).join(",")
+    );
+    const csv = [headers.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `products-export-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setShowQuickActions(false);
+  }, [products]);
+
   const qaColor = "bg-muted/50 text-foreground hover:bg-muted dark:bg-muted/30 dark:hover:bg-muted/60";
   const quickActions = useMemo(() => [
-    { label: "Add Product", icon: Plus, section: "add-product" },
-    { label: "Add User", icon: UserPlus, section: "users" },
-    { label: "Add Element", icon: Layers, section: "designs" },
-    { label: "Add Font", icon: Type, section: "system-fonts" },
-    { label: "Add Review", icon: Star, section: "reviews" },
-    { label: "Add Warehouse", icon: Warehouse, section: "warehouses-overview" },
-    { label: "Set Placement", icon: LayoutGrid, section: "personalization-layout" },
-    { label: "Set Testimonials", icon: Quote, section: "testimonials" },
-  ].filter((action) => permissions.allowedSections.has(action.section)), [permissions.allowedSections]);
+    { label: "Add Product", icon: Plus, section: "add-product", onClick: undefined as (() => void) | undefined },
+    { label: "Add User", icon: UserPlus, section: "users", onClick: undefined as (() => void) | undefined },
+    { label: "Add Element", icon: Layers, section: "designs", onClick: undefined as (() => void) | undefined },
+    { label: "Add Font", icon: Type, section: "system-fonts", onClick: undefined as (() => void) | undefined },
+    { label: "Add Review", icon: Star, section: "reviews", onClick: undefined as (() => void) | undefined },
+    { label: "Add Warehouse", icon: Warehouse, section: "warehouses-overview", onClick: undefined as (() => void) | undefined },
+    { label: "Set Placement", icon: LayoutGrid, section: "personalization-layout", onClick: undefined as (() => void) | undefined },
+    { label: "Set Testimonials", icon: Quote, section: "testimonials", onClick: undefined as (() => void) | undefined },
+    { label: "Export Data", icon: Download, section: "", onClick: handleExportData },
+  ].filter((action) => action.onClick != null || permissions.allowedSections.has(action.section)), [permissions.allowedSections, handleExportData]);
 
   const showSearchDropdown =
     isSearchFocused && normalizedSearchQuery.length > 0;
@@ -1737,7 +1756,14 @@ export function AdminLayout() {
             return (
               <button
                 key={`${action.label}-${action.section}`}
-                onClick={() => { handleSectionChange(action.section); setShowQuickActions(false); }}
+                onClick={() => {
+                  if (action.onClick) {
+                    action.onClick();
+                  } else {
+                    handleSectionChange(action.section);
+                    setShowQuickActions(false);
+                  }
+                }}
                 className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 font-medium text-sm ${qaColor}`}
               >
                 <Icon className="w-5 h-5 flex-shrink-0" />
