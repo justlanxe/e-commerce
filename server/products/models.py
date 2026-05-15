@@ -524,8 +524,6 @@ class Warehouse(models.Model):
     country = models.CharField(max_length=120, default='United States')
 
     manager = models.CharField(max_length=120, blank=True, default='')
-    phone = models.CharField(max_length=40, blank=True, default='')
-    email = models.EmailField(max_length=255, blank=True, default='')
 
     capacity = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
     flow_position = models.PositiveIntegerField(

@@ -71,13 +71,8 @@ interface AdminWarehouseFormData {
   name?: string;
   type?: string;
   warehouseRole?: string;
-  description?: string;
-  flowStage?: string;
-  flowPosition?: string;
   location?: string;
   manager?: string;
-  phone?: string;
-  email?: string;
   capacity?: string;
   productId?: string;
   productName?: string;
@@ -125,11 +120,6 @@ const formatTransferStatus = (status: string) => {
     .join(" ");
 };
 
-const MAX_WAREHOUSE_DESCRIPTION_LENGTH = 280;
-
-const trimWarehouseDescription = (value: string | undefined) => {
-  return (value || "").trim().slice(0, MAX_WAREHOUSE_DESCRIPTION_LENGTH);
-};
 
 const getWarehouseFlowPosition = (warehouse: Warehouse) => {
   const parsed = Number(warehouse.flowPosition);
@@ -171,6 +161,13 @@ const getDefaultWarehouseFlowStage = (role?: Warehouse["warehouseRole"] | string
   }
 
   return "Transfer Stage";
+};
+
+const getDefaultWarehouseDescription = (role?: Warehouse["warehouseRole"] | string) => {
+  if (role === "supply") {
+    return "Receives supplier stock and forwards products to fulfillment warehouses for processing and dispatch.";
+  }
+  return "Processes and dispatches customer orders, managing inventory for selling and shipping.";
 };
 
 const getWarehouseRoleLabel = (
@@ -584,6 +581,7 @@ export default function AdminWarehouses({
   const [warehouseSearch, setWarehouseSearch] = useState("");
   const [inventorySearch, setInventorySearch] = useState("");
   const [pricingHistory, setPricingHistory] = useState<ProductPricingHistoryEntry[]>([]);
+  const [staffUsers, setStaffUsers] = useState<{ id: string; name: string }[]>([]);
   const [isPricingHistoryLoading, setIsPricingHistoryLoading] = useState(false);
   const [viewingInventoryId, setViewingInventoryId] = useState<string | null>(null);
   const [transferOrders, setTransferOrders] = useState<TransferOrder[]>([]);
@@ -611,6 +609,7 @@ export default function AdminWarehouses({
   const [flowDragPointerOffset, setFlowDragPointerOffset] = useState({ x: 0, y: 0 });
   const [flowDragCardSize, setFlowDragCardSize] = useState<{ width: number; height: number } | null>(null);
   const [isFlowOrderSaving, setIsFlowOrderSaving] = useState(false);
+  const [showFlowSaveWarning, setShowFlowSaveWarning] = useState(false);
   const previousWarehouseCountRef = useRef(0);
   const flowDragOverlayRef = useRef<HTMLDivElement | null>(null);
 
@@ -683,11 +682,21 @@ export default function AdminWarehouses({
         return;
       }
 
-      const [warehouseData, inventoryData, productData] = await Promise.all([
+      const [warehouseData, inventoryData, productData, usersData] = await Promise.all([
         apiService.admin.warehouses.getAll(),
         apiService.admin.inventory.getAll(),
         apiService.admin.getAllProducts(),
+        apiService.admin.users.getAll(),
       ]);
+      const staffRoles: string[] = ["admin", "manager", "super-admin"];
+      setStaffUsers(
+        usersData
+          .filter((u) => staffRoles.includes(u.role))
+          .map((u) => ({
+            id: u.id,
+            name: u.name || u.email,
+          })),
+      );
       const orderedWarehouses = sortWarehousesForFlow(warehouseData);
       setWarehouses(orderedWarehouses);
       setInventoryItems(inventoryData);
@@ -969,18 +978,12 @@ export default function AdminWarehouses({
     setFormData({
       name: warehouse.name,
       warehouseRole: warehouse.warehouseRole || "fulfillment",
-      description: warehouse.description || "",
-      flowStage:
-        warehouse.flowStage || getDefaultWarehouseFlowStage(warehouse.warehouseRole),
-      flowPosition: String(warehouse.flowPosition ?? ""),
       location:
         warehouse.location.address ||
         [warehouse.location.city, warehouse.location.state, warehouse.location.country]
           .filter(Boolean)
           .join(", "),
       manager: warehouse.manager,
-      phone: warehouse.phone,
-      email: warehouse.email,
       capacity: String(warehouse.capacity || ""),
     });
     setActiveModal("warehouse");
@@ -1048,8 +1051,6 @@ export default function AdminWarehouses({
     setEditingInventoryId(null);
     setFormData({
       warehouseRole: "fulfillment",
-      flowStage: getDefaultWarehouseFlowStage("fulfillment"),
-      flowPosition: String(getNextFlowPosition(warehouses)),
     });
     setActiveModal("warehouse");
     navigate(location.pathname, { replace: true, state: null });
@@ -1148,33 +1149,26 @@ export default function AdminWarehouses({
 
     try {
       const location = parseLocation(formData.location);
-      const parsedFlowPosition = Number.parseInt(formData.flowPosition || "", 10);
       const fallbackFlowPosition = editingWarehouseId
         ? Number(
             warehouses.find((warehouse) => warehouse.id === editingWarehouseId)
               ?.flowPosition ?? getNextFlowPosition(warehouses),
           )
         : getNextFlowPosition(warehouses);
-      const flowPosition = Number.isFinite(parsedFlowPosition)
-        ? Math.max(0, parsedFlowPosition)
-        : Math.max(0, fallbackFlowPosition);
+      const flowPosition = Math.max(0, fallbackFlowPosition);
       const warehouseRole: "supply" | "fulfillment" =
         formData.warehouseRole === "supply" ? "supply" : "fulfillment";
       const payload = {
         name: (formData.name || "").trim(),
         warehouse_role: warehouseRole,
-        description: trimWarehouseDescription(formData.description),
-        flow_stage:
-          (formData.flowStage || "").trim() ||
-          getDefaultWarehouseFlowStage(warehouseRole),
+        description: getDefaultWarehouseDescription(warehouseRole),
+        flow_stage: getDefaultWarehouseFlowStage(warehouseRole),
         address: location.address,
         city: location.city,
         state: location.state,
         zip_code: location.zip_code,
         country: location.country,
         manager: (formData.manager || "").trim(),
-        phone: (formData.phone || "").trim(),
-        email: (formData.email || "").trim(),
         capacity: parseInt(formData.capacity || "0", 10),
         flow_position: flowPosition,
       };
@@ -1529,6 +1523,11 @@ export default function AdminWarehouses({
 
   const hasFlowOrderChanges = flowOrderChangeCount > 0;
 
+  const isDraftSupplyHubMisplaced = useMemo(() => {
+    if (!isFlowEditing || !flowDraftWarehouses.length || !supplyHubWarehouse) return false;
+    return flowDraftWarehouses[0]?.warehouseRole !== "supply";
+  }, [isFlowEditing, flowDraftWarehouses, supplyHubWarehouse]);
+
   const draggedFlowWarehousePreview = useMemo(() => {
     if (!draggedFlowWarehouseId) {
       return null;
@@ -1589,6 +1588,7 @@ export default function AdminWarehouses({
       setFlowDragPointer(null);
       setFlowDragPointerOffset({ x: 0, y: 0 });
       setFlowDragCardSize(null);
+      setShowFlowSaveWarning(false);
       return;
     }
 
@@ -1799,12 +1799,8 @@ export default function AdminWarehouses({
     setFlowDragCardSize(null);
   };
 
-  const handleFlowOrderSave = async () => {
-    if (!flowDraftWarehouses.length) {
-      setIsFlowEditing(false);
-      return;
-    }
-
+  const doFlowOrderSave = async () => {
+    setShowFlowSaveWarning(false);
     setIsFlowOrderSaving(true);
     try {
       const changedWarehouses = flowDraftWarehouses
@@ -1822,18 +1818,14 @@ export default function AdminWarehouses({
           changedWarehouses.map(({ warehouse, nextFlowPosition }) =>
             apiService.admin.warehouses.update(warehouse.id, {
               name: warehouse.name,
-              description: trimWarehouseDescription(warehouse.description),
-              flow_stage:
-                (warehouse.flowStage || "").trim() ||
-                getDefaultWarehouseFlowStage(warehouse.warehouseRole),
+              description: getDefaultWarehouseDescription(warehouse.warehouseRole),
+              flow_stage: getDefaultWarehouseFlowStage(warehouse.warehouseRole),
               address: warehouse.location.address,
               city: warehouse.location.city,
               state: warehouse.location.state,
               zip_code: warehouse.location.zipCode,
               country: warehouse.location.country,
               manager: warehouse.manager,
-              phone: warehouse.phone,
-              email: warehouse.email,
               capacity: warehouse.capacity,
               flow_position: nextFlowPosition,
             }),
@@ -1849,6 +1841,18 @@ export default function AdminWarehouses({
     } finally {
       setIsFlowOrderSaving(false);
     }
+  };
+
+  const handleFlowOrderSave = () => {
+    if (!flowDraftWarehouses.length) {
+      setIsFlowEditing(false);
+      return;
+    }
+    if (isDraftSupplyHubMisplaced) {
+      setShowFlowSaveWarning(true);
+      return;
+    }
+    doFlowOrderSave();
   };
 
   useEffect(() => {
@@ -2502,46 +2506,7 @@ export default function AdminWarehouses({
 
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-2">
-                    Flow Stage Label *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-                    placeholder="e.g., Intake Stage"
-                    value={formData.flowStage || ""}
-                    onChange={(e) =>
-                      setFormData({ ...formData, flowStage: e.target.value })
-                    }
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-2">
-                    Description *
-                  </label>
-                  <textarea
-                    required
-                    rows={4}
-                    maxLength={MAX_WAREHOUSE_DESCRIPTION_LENGTH}
-                    className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-                    placeholder="e.g., Processing and fulfillment center where products are unboxed, inspected, quality-checked, and made ready for customer orders and shipping."
-                    value={formData.description || ""}
-                    onChange={(e) =>
-                      setFormData({ ...formData, description: e.target.value })
-                    }
-                  />
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    This appears in the operating flow card.
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">
-                    {(formData.description || "").length}/{MAX_WAREHOUSE_DESCRIPTION_LENGTH}
-                  </p>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-2">
-                    Location *
+                    Warehouse Location *
                   </label>
                   <input
                     type="text"
@@ -2553,6 +2518,25 @@ export default function AdminWarehouses({
                       setFormData({ ...formData, location: e.target.value })
                     }
                   />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-2">
+                    Manager *
+                  </label>
+                  <select
+                    required
+                    className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    value={formData.manager || ""}
+                    onChange={(e) =>
+                      setFormData({ ...formData, manager: e.target.value })
+                    }
+                  >
+                    <option value="" disabled>Select a staff member</option>
+                    {staffUsers.map((s) => (
+                      <option key={s.id} value={s.name}>{s.name}</option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
@@ -2570,26 +2554,6 @@ export default function AdminWarehouses({
                       setFormData({ ...formData, capacity: e.target.value })
                     }
                   />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-2">
-                    Flow Position *
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min="0"
-                    className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
-                    placeholder="e.g., 1"
-                    value={formData.flowPosition || ""}
-                    onChange={(e) =>
-                      setFormData({ ...formData, flowPosition: e.target.value })
-                    }
-                  />
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Lower position means earlier in the source-to-destination route.
-                  </p>
                 </div>
 
                 <div className="flex gap-3 pt-4">
@@ -3249,8 +3213,6 @@ export default function AdminWarehouses({
                           setEditingInventoryId(null);
                           setFormData({
                             warehouseRole: "fulfillment",
-                            flowStage: getDefaultWarehouseFlowStage("fulfillment"),
-                            flowPosition: String(getNextFlowPosition(warehouses)),
                           });
                           setActiveModal("warehouse");
                         }}
@@ -3290,6 +3252,15 @@ export default function AdminWarehouses({
                       </p>
                     )}
                   </div>
+                </div>
+              )}
+
+              {isDraftSupplyHubMisplaced && supplyHubWarehouse && (
+                <div className="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 dark:border-amber-700/50 dark:bg-amber-900/20 px-3 py-2.5 text-sm text-amber-800 dark:text-amber-200">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                  <span>
+                    <strong className="font-semibold">{supplyHubWarehouse.name}</strong> (Supply Hub) is no longer at the start of the flow. The supply hub should always be the source — this may affect transfer requests and inventory movements.
+                  </span>
                 </div>
               )}
 
@@ -3359,7 +3330,9 @@ export default function AdminWarehouses({
                               className={`relative z-10 h-[110px] rounded-xl border-[3px] p-3 transition-all ${roleTone.frame} ${
                                 isDropTarget
                                   ? "ring-2 ring-primary/60 ring-offset-2 ring-offset-background shadow-lg"
-                                  : ""
+                                  : isDraftSupplyHubMisplaced && warehouse.warehouseRole === "supply"
+                                    ? "ring-2 ring-amber-400/70 ring-offset-2 ring-offset-background"
+                                    : ""
                               }`}
                             >
                               <div className="pointer-events-none absolute left-3 -top-8 z-20 flex flex-col items-center">
@@ -4098,6 +4071,66 @@ export default function AdminWarehouses({
           )}
         </div>
       </section>
+      )}
+
+      {/* Supply Hub Misplacement Warning Modal */}
+      {showFlowSaveWarning && supplyHubWarehouse && (
+        <div
+          className="fixed inset-0 !m-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowFlowSaveWarning(false);
+          }}
+        >
+          <div
+            className="bg-card rounded-2xl border border-border shadow-2xl w-full max-w-md overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between p-6 border-b border-border">
+              <div className="flex items-center gap-3">
+                <div>
+                  <h2 className="text-xl font-semibold text-foreground">Supply Hub Out of Position</h2>
+                  <p className="text-sm text-muted-foreground mt-0.5">{supplyHubWarehouse.name}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowFlowSaveWarning(false)}
+                title="Close modal"
+                aria-label="Close modal"
+                className="size-8 rounded-lg hover:bg-muted transition-colors flex items-center justify-center text-muted-foreground hover:text-foreground"
+                disabled={isFlowOrderSaving}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-sm text-muted-foreground">
+                The supply hub is the source warehouse that controls item movement and transfer requests. Placing it outside the first position may disrupt inventory routing.
+              </p>
+              <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-900/20 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                <strong className="font-semibold">{supplyHubWarehouse.name}</strong> is currently not at the start of the flow.
+              </div>
+              <div className="flex gap-3 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => setShowFlowSaveWarning(false)}
+                  disabled={isFlowOrderSaving}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  className="flex-1 bg-amber-600 hover:bg-amber-700 text-white"
+                  onClick={doFlowOrderSave}
+                  disabled={isFlowOrderSaving}
+                >
+                  {isFlowOrderSaving ? "Saving..." : "Save Anyway"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Add Modals */}

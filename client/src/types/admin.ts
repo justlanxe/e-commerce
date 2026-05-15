@@ -33,6 +33,13 @@ export interface User {
   assignedWarehouseIds?: string[];
   uploaded_fonts?: Array<{ name: string; source: string }>;
   uploaded_images?: Array<{ id: string; name: string; source: string }>;
+  jobTitle?: string;
+  department?: string;
+  employeeId?: string;
+  internalNotes?: string;
+  // Staff activity stats
+  ordersProcessed?: number;
+  totalActions?: number;
 }
 
 export interface RecentlyDeletedProductEntry {
@@ -188,10 +195,27 @@ export interface NotificationItem {
 }
 
 export type ProductFormData = Omit<Product, "id" | "createdAt" | "updatedAt">;
-export type UserFormData = Omit<
-  User,
-  "id" | "createdAt" | "updatedAt" | "lastLogin"
->;
+
+export interface UserFormData {
+  name: string;
+  email: string;
+  avatar?: string;
+  status: User["status"];
+  role: User["role"];
+  phoneNumber?: string;
+  jobTitle?: string;
+  department?: string;
+  employeeId?: string;
+  internalNotes?: string;
+  assignedWarehouseIds?: string[];
+  credentialMode?: "invite" | "temporary_password";
+  temporaryPassword?: string;
+  // Read-only stats passed through for edit/view modes (not sent to server on create)
+  totalOrders?: number;
+  completedOrders?: number;
+  cancelledOrders?: number;
+  totalSpent?: number;
+}
 
 export interface Warehouse {
   id: string;
@@ -209,8 +233,6 @@ export interface Warehouse {
     country: string;
   };
   manager: string;
-  phone: string;
-  email: string;
   totalProducts: number;
   totalValue: number;
   capacity: number;

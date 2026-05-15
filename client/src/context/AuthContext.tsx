@@ -43,6 +43,7 @@ interface AuthUser {
   emailVerified: boolean;
   providerId: string;
   isAdmin: boolean;
+  mustChangePassword: boolean;
 }
 
 interface SyncUserResponse {
@@ -56,6 +57,7 @@ interface SyncUserResponse {
   };
   created: boolean;
   is_admin: boolean;
+  must_change_password?: boolean;
 }
 
 interface AuthContextType {
@@ -83,6 +85,8 @@ interface AuthContextType {
   // Session management
   setAuthPersistence: (rememberMe: boolean) => Promise<void>;
   // Phone verification state
+  mustChangePassword: boolean;
+  acknowledgePwChange: () => Promise<void>;
   isPhoneVerificationSent: boolean;
   phoneVerificationLoading: boolean;
 }
@@ -107,7 +111,11 @@ const isFirebaseError = (error: unknown): error is FirebaseError => {
 };
 
 // Helper to convert Firebase User to AuthUser
-const formatUser = (user: User, isAdmin: boolean = false): AuthUser => ({
+const formatUser = (
+  user: User,
+  isAdmin: boolean = false,
+  mustChangePassword: boolean = false,
+): AuthUser => ({
   uid: user.uid,
   email: user.email,
   displayName: user.displayName,
@@ -116,6 +124,7 @@ const formatUser = (user: User, isAdmin: boolean = false): AuthUser => ({
   emailVerified: user.emailVerified,
   providerId: user.providerData[0]?.providerId || "unknown",
   isAdmin,
+  mustChangePassword,
 });
 
 // Email verification gate — temporarily disabled
@@ -129,6 +138,7 @@ const formatUser = (user: User, isAdmin: boolean = false): AuthUser => ({
 // Track synced users OUTSIDE component to survive React StrictMode double-mounting
 const syncedUsers = new Set<string>();
 const syncedAdminStatus = new Map<string, boolean>();
+const syncedMustChangePw = new Map<string, boolean>();
 const syncedEmailByUid = new Map<string, string>();
 let syncInProgress = false;
 
@@ -148,10 +158,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // Sync user profile with backend (uses module-level tracking to handle StrictMode)
   const syncUserWithBackend = useCallback(
-    async (firebaseUser: User): Promise<boolean> => {
+    async (firebaseUser: User): Promise<{ isAdmin: boolean; mustChangePw: boolean }> => {
       // Prevent duplicate syncs using module-level tracking
       if (syncInProgress) {
-        return false;
+        return { isAdmin: false, mustChangePw: false };
       }
 
       const currentEmail = (firebaseUser.email || "").toLowerCase();
@@ -160,8 +170,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         syncedUsers.has(firebaseUser.uid) &&
         syncedEmailByUid.get(firebaseUser.uid) === currentEmail
       ) {
-        // Already synced, reuse cached admin status to avoid repetitive profile calls.
-        return syncedAdminStatus.get(firebaseUser.uid) || false;
+        // Already synced, reuse cached values.
+        return {
+          isAdmin: syncedAdminStatus.get(firebaseUser.uid) || false,
+          mustChangePw: syncedMustChangePw.get(firebaseUser.uid) || false,
+        };
       }
 
       try {
@@ -172,12 +185,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         syncedUsers.add(firebaseUser.uid);
         syncedEmailByUid.set(firebaseUser.uid, currentEmail);
         const isAdmin = response.is_admin || false;
+        const mustChangePw = response.must_change_password || false;
         syncedAdminStatus.set(firebaseUser.uid, isAdmin);
-        return isAdmin;
+        syncedMustChangePw.set(firebaseUser.uid, mustChangePw);
+        return { isAdmin, mustChangePw };
       } catch (err: unknown) {
         console.error("Failed to sync user with backend:", err);
-        // Don't throw - auth still succeeded even if sync failed
-        return false;
+        return { isAdmin: false, mustChangePw: false };
       } finally {
         syncInProgress = false;
       }
@@ -201,8 +215,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         //   return;
         // }
 
-        const isAdmin = await syncUserWithBackend(firebaseUser);
-        setUser(formatUser(firebaseUser, isAdmin));
+        const { isAdmin, mustChangePw } = await syncUserWithBackend(firebaseUser);
+        setUser(formatUser(firebaseUser, isAdmin, mustChangePw));
       } else {
         setUser(null);
       }
@@ -519,6 +533,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const clearError = () => setError(null);
 
+  const acknowledgePwChange = useCallback(async () => {
+    try {
+      await apiService.acknowledgePasswordChange();
+    } catch {
+      // Ignore — best-effort
+    }
+    // Clear locally regardless
+    if (user) {
+      syncedMustChangePw.set(user.uid, false);
+      setUser((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
+    }
+  }, [user]);
+
   const value: AuthContextType = {
     user,
     loading,
@@ -533,6 +560,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     resetPassword,
     setAuthPersistence,
     clearError,
+    mustChangePassword: user?.mustChangePassword ?? false,
+    acknowledgePwChange,
     isPhoneVerificationSent,
     phoneVerificationLoading,
   };

@@ -69,8 +69,13 @@ urlpatterns = [
     path('api/admin/users/', views.admin_users, name='admin_users'),
     path('api/admin/users/<int:user_id>/', views.admin_user_detail, name='admin_user_detail'),
     path('api/admin/analytics/sales/', views.admin_sales_analytics, name='admin_sales_analytics'),
-    path('api/auth/password-reset/', views.request_password_reset, name='password_reset'),
     path('api/auth/verify-email/', views.send_verification_email, name='send_verification_email'),
+    path('api/auth/acknowledge-password-change/', views.acknowledge_password_change, name='acknowledge_password_change'),
+    path('api/auth/staff-reset-request/', views.staff_request_password_reset, name='staff_request_password_reset'),
+
+    # Admin password-reset management
+    path('api/admin/password-reset-requests/', views.admin_password_reset_requests, name='admin_password_reset_requests'),
+    path('api/admin/users/<int:user_id>/reset-password/', views.admin_reset_user_password, name='admin_reset_user_password'),
 
     # PayMongo payment endpoints
     path('api/payments/webhook/', paymongo_webhook, name='paymongo_webhook'),

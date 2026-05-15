@@ -18,7 +18,7 @@ from .emails import (
     send_login_notification_email,
     send_email_change_verification_email,
 )
-from users.models import UserProfile
+from users.models import UserProfile, PasswordResetRequest
 from orders.models import log_activity
 from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -512,6 +512,15 @@ def _serialize_admin_user(user: User) -> dict:
         except Exception:
             assigned_warehouse_ids = []
 
+    # Staff activity stats (only computed for staff users)
+    orders_processed = 0
+    total_actions = 0
+    if user.is_staff:
+        from orders.models import Activity
+        staff_activities = Activity.objects.filter(user=user)
+        total_actions = staff_activities.count()
+        orders_processed = staff_activities.filter(type='order').count()
+
     return {
         'id': str(user.id),
         'name': full_name,
@@ -531,6 +540,13 @@ def _serialize_admin_user(user: User) -> dict:
         'assignedWarehouseIds': assigned_warehouse_ids,
         'uploaded_fonts': uploaded_fonts,
         'uploaded_images': uploaded_images,
+        'jobTitle': getattr(profile, 'job_title', '') or '',
+        'department': getattr(profile, 'department', '') or '',
+        'employeeId': getattr(profile, 'employee_id', '') or '',
+        'internalNotes': getattr(profile, 'internal_notes', '') or '',
+        # Staff-specific activity stats
+        'ordersProcessed': orders_processed,
+        'totalActions': total_actions,
     }
 
 
@@ -816,6 +832,14 @@ def sync_user_profile(request):
     check_and_update_admin_status(user, email)
     
     serializer = UserSerializer(user)
+
+    # Check if user must change password
+    must_change_password = False
+    try:
+        must_change_password = user.profile.must_change_password
+    except UserProfile.DoesNotExist:
+        pass
+
     return Response({
         'user': serializer.data,
         'created': user_created,
@@ -823,6 +847,7 @@ def sync_user_profile(request):
         'phone_number': phone_number,
         'photo_url': picture,
         'is_admin': user.is_staff,
+        'must_change_password': must_change_password,
     })
 
 
@@ -1044,6 +1069,20 @@ def send_verification_email(request):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
+def acknowledge_password_change(request):
+    """Clear the must_change_password flag after user changes or skips password reset."""
+    try:
+        profile = request.user.profile
+        if profile.must_change_password:
+            profile.must_change_password = False
+            profile.save(update_fields=['must_change_password', 'updated_at'])
+        return Response({'message': 'Password change acknowledged.'})
+    except UserProfile.DoesNotExist:
+        return Response({'message': 'No action needed.'})
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
 def request_email_change_verification(request):
     """
     Send a verification link to the new email address before applying email change.
@@ -1204,8 +1243,9 @@ def admin_users(request):
     payload = request.data if isinstance(request.data, dict) else {}
     name = (payload.get('name') or '').strip()
     email = (payload.get('email') or '').strip().lower()
-    role = (payload.get('role') or 'customer').strip()
+    role = (payload.get('role') or 'admin').strip()
     status_value = (payload.get('status') or 'active').strip()
+    password = (payload.get('temporaryPassword') or '').strip() or 'OPC1985!'
 
     if not email:
         return Response({'error': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -1213,6 +1253,30 @@ def admin_users(request):
     username = email
     if User.objects.filter(username=username).exists():
         return Response({'error': 'A user with this email already exists.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    # --- Create Firebase user with default password ---
+    firebase_uid = ''
+    try:
+        from firebase_admin import auth as fb_auth
+
+        fb_user = fb_auth.create_user(
+            email=email,
+            password=password,
+            display_name=name or email,
+            email_verified=True,
+        )
+        firebase_uid = fb_user.uid
+
+    except Exception as fb_exc:
+        error_msg = str(fb_exc)
+        if 'EMAIL_EXISTS' in error_msg.upper():
+            return Response(
+                {'error': 'A Firebase account with this email already exists.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        logger.error("Firebase user creation failed for %s: %s", email, fb_exc)
+        # Continue anyway — account will work once Firebase is set up
+        firebase_uid = f'pending-admin-{uuid.uuid4().hex[:12]}'
 
     first_name, last_name = _split_full_name(name)
     user = User.objects.create_user(
@@ -1246,10 +1310,37 @@ def admin_users(request):
         _assign_graphic_designer_membership(user, False)
 
     user.save()
+
+    # Create UserProfile with Firebase UID + staff fields
+    profile, _profile_created = UserProfile.objects.get_or_create(
+        user=user,
+        defaults={'firebase_uid': firebase_uid},
+    )
+    if not _profile_created and firebase_uid and not profile.firebase_uid.startswith('pending'):
+        profile.firebase_uid = firebase_uid
+
+    # Staff accounts must change password on first login
+    profile.must_change_password = True
+
+    # Staff / organisational fields
+    job_title = (payload.get('jobTitle') or '').strip()
+    department = (payload.get('department') or '').strip()
+    employee_id = (payload.get('employeeId') or '').strip()
+    internal_notes = (payload.get('internalNotes') or '').strip()
+    if job_title:
+        profile.job_title = job_title
+    if department:
+        profile.department = department
+    if employee_id:
+        profile.employee_id = employee_id
+    if internal_notes:
+        profile.internal_notes = internal_notes
+    profile.save()
+
     log_activity(
         activity_type='user',
         action='created',
-        message=f"Admin created user: {email} (role: {role})",
+        message=f"Admin created staff user: {email} (role: {role})",
         user=request.user,
         status='info',
         target_type='User',
@@ -1364,6 +1455,18 @@ def admin_user_detail(request, user_id):
         if 'uploaded_images' in payload:
             profile.uploaded_images = _normalize_uploaded_images(payload.get('uploaded_images'))
             profile_updated = True
+        # Staff / organisational fields
+        for api_key, model_field in (
+            ('jobTitle', 'job_title'),
+            ('department', 'department'),
+            ('employeeId', 'employee_id'),
+            ('internalNotes', 'internal_notes'),
+        ):
+            if api_key in payload:
+                new_val = (str(payload[api_key]) if payload[api_key] is not None else '').strip()
+                if getattr(profile, model_field, '') != new_val:
+                    setattr(profile, model_field, new_val)
+                    profile_updated = True
         if profile_updated:
             profile.save()
 
@@ -1528,42 +1631,6 @@ def admin_sales_analytics(request):
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
-def request_password_reset(request):
-    """
-    Request password reset email for the authenticated user.
-    Sends reset email to user's email address.
-    """
-    user = request.user
-    
-    if not user.email:
-        return Response(
-            {'error': 'No email address associated with this account'},
-            status=status.HTTP_400_BAD_REQUEST
-        )
-    
-    try:
-        success = send_password_reset_email(user)
-        if success:
-            logger.info(f"Password reset email requested by user {user.username} ({user.email})")
-            return Response({
-                'message': 'Password reset email sent successfully',
-                'email': user.email
-            })
-        else:
-            return Response(
-                {'error': 'Failed to send email. Please try again later.'},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
-    except Exception as e:
-        logger.error(f"Error sending password reset email to {user.email}: {str(e)}")
-        return Response(
-            {'error': 'Internal server error. Please contact support.'},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
-        )
-
-
-@api_view(['POST'])
-@permission_classes([IsAuthenticated])
 def send_verification_email(request):
     """
     Send Firebase email verification email to the authenticated user.
@@ -1588,6 +1655,207 @@ def send_verification_email(request):
     except Exception as e:
         return Response({'error': f'Failed to generate verification link: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+
+
+# ── Staff Password-Reset Request Endpoints ──────────────────────────
+
+DEFAULT_STAFF_PASSWORD = 'OPC1985!'
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def staff_request_password_reset(request):
+    """
+    Unauthenticated endpoint for staff to request a password reset.
+    Only staff users (is_staff=True) may submit requests.
+    Prevents duplicate pending requests.
+    """
+    email = (request.data.get('email') or '').strip().lower()
+    reason = (request.data.get('reason') or '').strip()
+
+    if not email:
+        return Response({'error': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        user = User.objects.get(username=email)
+    except User.DoesNotExist:
+        # Don't reveal whether the email exists
+        return Response({'message': 'If this email belongs to a staff account, your request has been submitted.'})
+
+    if not user.is_staff:
+        return Response({'message': 'If this email belongs to a staff account, your request has been submitted.'})
+
+    # Prevent duplicate pending requests
+    if PasswordResetRequest.objects.filter(user=user, status='pending').exists():
+        return Response({'message': 'You already have a pending reset request. Please wait for admin approval.'})
+
+    PasswordResetRequest.objects.create(user=user, reason=reason)
+
+    log_activity(
+        activity_type='user',
+        action='updated',
+        message=f"Staff password-reset requested by: {email}",
+        user=user,
+        status='info',
+        target_type='User',
+        target_id=str(user.id),
+    )
+
+    return Response({'message': 'If this email belongs to a staff account, your request has been submitted.'})
+
+
+def _reset_firebase_password(email: str, new_password: str):
+    """Reset a Firebase user's password by email."""
+    from firebase_admin import auth as fb_auth
+    try:
+        fb_user = fb_auth.get_user_by_email(email)
+        fb_auth.update_user(fb_user.uid, password=new_password)
+        return True
+    except Exception as exc:
+        logger.error("Failed to reset Firebase password for %s: %s", email, exc)
+        return False
+
+
+@api_view(['GET', 'PATCH'])
+@permission_classes([IsAuthenticated, IsAdminUser])
+def admin_password_reset_requests(request):
+    """
+    GET  — list all password-reset requests (newest first).
+           Optional ?status=pending to filter.
+    PATCH — approve or deny a specific request.
+    """
+    if request.method == 'GET':
+        qs = PasswordResetRequest.objects.select_related('user', 'reviewed_by').all()
+        status_filter = request.query_params.get('status')
+        if status_filter in ('pending', 'approved', 'denied'):
+            qs = qs.filter(status=status_filter)
+
+        data = []
+        for req in qs[:100]:
+            data.append({
+                'id': req.id,
+                'userId': req.user.id,
+                'email': req.user.email or req.user.username,
+                'name': f"{req.user.first_name} {req.user.last_name}".strip() or req.user.username,
+                'reason': req.reason,
+                'status': req.status,
+                'adminNote': req.admin_note,
+                'reviewedBy': (req.reviewed_by.email or req.reviewed_by.username) if req.reviewed_by else None,
+                'reviewedAt': req.reviewed_at.isoformat() if req.reviewed_at else None,
+                'createdAt': req.created_at.isoformat(),
+            })
+        return Response(data)
+
+    # PATCH — approve or deny
+    payload = request.data if isinstance(request.data, dict) else {}
+    req_id = payload.get('id')
+    action = (payload.get('action') or '').strip().lower()  # "approve" or "deny"
+    admin_note = (payload.get('adminNote') or '').strip()
+
+    if not req_id or action not in ('approve', 'deny'):
+        return Response({'error': 'id and action (approve/deny) are required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        reset_req = PasswordResetRequest.objects.select_related('user').get(pk=req_id, status='pending')
+    except PasswordResetRequest.DoesNotExist:
+        return Response({'error': 'Pending request not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+    reset_req.reviewed_by = request.user
+    reset_req.reviewed_at = timezone.now()
+    reset_req.admin_note = admin_note
+
+    if action == 'approve':
+        email = reset_req.user.email or reset_req.user.username
+        success = _reset_firebase_password(email, DEFAULT_STAFF_PASSWORD)
+        if not success:
+            return Response({'error': 'Failed to reset Firebase password.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        # Set must_change_password flag
+        try:
+            profile = reset_req.user.profile
+            profile.must_change_password = True
+            profile.save(update_fields=['must_change_password', 'updated_at'])
+        except UserProfile.DoesNotExist:
+            pass
+
+        reset_req.status = 'approved'
+        reset_req.save()
+
+        log_activity(
+            activity_type='user',
+            action='updated',
+            message=f"Admin approved password reset for: {email}",
+            user=request.user,
+            status='info',
+            target_type='User',
+            target_id=str(reset_req.user.id),
+        )
+    else:
+        reset_req.status = 'denied'
+        reset_req.save()
+
+        log_activity(
+            activity_type='user',
+            action='updated',
+            message=f"Admin denied password reset for: {reset_req.user.email or reset_req.user.username}",
+            user=request.user,
+            status='info',
+            target_type='User',
+            target_id=str(reset_req.user.id),
+        )
+
+    return Response({
+        'id': reset_req.id,
+        'status': reset_req.status,
+        'reviewedBy': request.user.email or request.user.username,
+        'reviewedAt': reset_req.reviewed_at.isoformat(),
+    })
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, IsAdminUser])
+def admin_reset_user_password(request, user_id):
+    """Admin directly resets a staff user's password to the default OPC1985!."""
+    try:
+        target = User.objects.select_related('profile').get(pk=user_id)
+    except User.DoesNotExist:
+        return Response({'error': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+    if not target.is_staff:
+        return Response({'error': 'Password reset is only available for staff accounts.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    email = target.email or target.username
+    success = _reset_firebase_password(email, DEFAULT_STAFF_PASSWORD)
+    if not success:
+        return Response({'error': 'Failed to reset Firebase password.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # Set must_change_password flag
+    try:
+        profile = target.profile
+        profile.must_change_password = True
+        profile.save(update_fields=['must_change_password', 'updated_at'])
+    except UserProfile.DoesNotExist:
+        pass
+
+    # Cancel any pending requests for this user
+    PasswordResetRequest.objects.filter(user=target, status='pending').update(
+        status='approved',
+        reviewed_by=request.user,
+        reviewed_at=timezone.now(),
+        admin_note='Password reset directly by admin.',
+    )
+
+    log_activity(
+        activity_type='user',
+        action='updated',
+        message=f"Admin directly reset password for: {email}",
+        user=request.user,
+        status='info',
+        target_type='User',
+        target_id=str(target.id),
+    )
+
+    return Response({'message': f"Password for {email} has been reset to the default."})
 
 
 # Template Views (for backward compatibility)

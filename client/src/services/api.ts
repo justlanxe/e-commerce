@@ -669,8 +669,6 @@ function transformAdminWarehouse(raw: any): Warehouse { // eslint-disable-line @
       country: String(location?.country ?? raw?.country ?? ""),
     },
     manager: String(raw?.manager ?? ""),
-    phone: String(raw?.phone ?? ""),
-    email: String(raw?.email ?? ""),
     totalProducts: Number(raw?.total_products ?? 0),
     totalValue: parseDecimal(raw?.total_value),
     capacity: Number(raw?.capacity ?? 0),
@@ -1456,6 +1454,36 @@ export const apiService = {
     return response.data;
   },
 
+// Acknowledge password change (clears must_change_password flag)
+  acknowledgePasswordChange: async (): Promise<void> => {
+    await api.post("/auth/acknowledge-password-change/", {});
+  },
+
+// Staff password reset request (unauthenticated)
+  staffRequestPasswordReset: async (email: string, reason?: string): Promise<{ message: string }> => {
+    const response = await api.post("/auth/staff-reset-request/", { email, reason });
+    return response.data;
+  },
+
+  // Admin: list password reset requests
+  getPasswordResetRequests: async (statusFilter?: string): Promise<unknown[]> => {
+    const params = statusFilter ? { status: statusFilter } : {};
+    const response = await api.get("/admin/password-reset-requests/", { params });
+    return response.data;
+  },
+
+  // Admin: approve or deny a password reset request
+  reviewPasswordResetRequest: async (id: number, action: 'approve' | 'deny', adminNote?: string): Promise<unknown> => {
+    const response = await api.patch("/admin/password-reset-requests/", { id, action, adminNote });
+    return response.data;
+  },
+
+  // Admin: directly reset a staff user's password to default
+  adminResetUserPassword: async (userId: number): Promise<{ message: string }> => {
+    const response = await api.post(`/admin/users/${userId}/reset-password/`, {});
+    return response.data;
+  },
+
 // Get current user profile from backend
   getUserProfile: async (): Promise<unknown> => {
     const response = await api.get("/auth/profile/");
@@ -1573,11 +1601,6 @@ export const apiService = {
       ...createUploadProgressConfig(onProgress),
     });
     return response.data;
-  },
-
-  // Request password reset email
-  requestPasswordReset: async (email: string): Promise<void> => {
-    await api.post("/auth/password-reset/", { email });
   },
 
   // Send email verification
