@@ -127,6 +127,21 @@ export default function AdminOrderDetailsModal({
               <p className="text-xs text-muted-foreground">
                 Recipient: {order.shipping_recipient_name || "-"} | Country: {order.shipping_country || "-"}
               </p>
+              {order.shipping_latitude != null && order.shipping_longitude != null && (
+                <div className="space-y-1.5">
+                  <p className="text-xs text-muted-foreground">
+                    📍 {Number(order.shipping_latitude).toFixed(6)}, {Number(order.shipping_longitude).toFixed(6)}
+                  </p>
+                  <div className="rounded-xl overflow-hidden border border-border" style={{ height: 220 }}>
+                    <iframe
+                      title="Delivery pin location"
+                      src={`https://www.openstreetmap.org/export/embed.html?bbox=${Number(order.shipping_longitude) - 0.004},${Number(order.shipping_latitude) - 0.003},${Number(order.shipping_longitude) + 0.004},${Number(order.shipping_latitude) + 0.003}&layer=mapnik&marker=${Number(order.shipping_latitude)},${Number(order.shipping_longitude)}`}
+                      style={{ width: "100%", height: "100%", border: 0 }}
+                      loading="lazy"
+                    />
+                  </div>
+                </div>
+              )}
             </section>
           </div>
 

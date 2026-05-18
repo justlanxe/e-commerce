@@ -664,7 +664,12 @@ def sync_user_profile(request):
         )
     
     uid = firebase_user.get('uid')
-    email = firebase_user.get('email')
+    primary_email = firebase_user.get('email', '')
+    # If the Firebase token includes a linked Google provider, prefer that email
+    # so that manually-created accounts that later add Google receive emails there.
+    identities = firebase_user.get('firebase', {}).get('identities', {})
+    google_emails = identities.get('google.com', [])
+    email = google_emails[0] if google_emails else primary_email
     phone_number = firebase_user.get('phone_number', '')
     name = firebase_user.get('name', '')
     picture = firebase_user.get('picture', '')
@@ -1043,27 +1048,49 @@ def upload_profile_avatar(request):
 def send_verification_email(request):
     """
     Send Firebase email verification email to the authenticated user.
+    Accepts optional 'target_email' in request body to send to a specific email.
     """
+    from .firebase import get_firebase_app
+    from firebase_admin import auth
+    from .emails import send_verification_email_firebase
+
     firebase_user = getattr(request, 'firebase_user', None)
     if not firebase_user or not firebase_user.get('email'):
         return Response({'error': 'No email address found for this account'}, status=status.HTTP_400_BAD_REQUEST)
-    
-    email = firebase_user['email']
-    
+
+    target_email = request.data.get('target_email') or firebase_user['email']
+
     try:
-        from firebase_admin import auth
-        verification_link = auth.generate_email_verification_link(email)
-        
-        from .emails import send_verification_email_firebase
-        success = send_verification_email_firebase(email, verification_link)
-        
+        get_firebase_app()
+        verification_link = auth.generate_email_verification_link(target_email)
+        success = send_verification_email_firebase(target_email, verification_link)
+
         if success:
-            return Response({'message': 'Verification email sent successfully. Please check your inbox.'})
+            return Response({'message': f'Verification email sent to {target_email}.'})
         else:
             return Response({'error': 'Failed to send verification email. Please try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-            
+
     except Exception as e:
         return Response({'error': f'Failed to generate verification link: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def update_linked_provider_email(request):
+    """
+    Update the Django user's email to a linked Google provider email.
+    Called after a successful linkWithPopup on the client side.
+    """
+    new_email = str(request.data.get('email', '')).strip().lower()
+    if not new_email:
+        return Response({'error': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    user = request.user
+    user.email = new_email
+    user.username = new_email
+    user.save(update_fields=['email', 'username'])
+
+    return Response({'message': f'Email updated to {new_email}.'})
 
 
 @api_view(['POST'])
@@ -1639,31 +1666,6 @@ def admin_sales_analytics(request):
     return Response(response, status=status.HTTP_200_OK)
 
 
-@api_view(['POST'])
-@permission_classes([IsAuthenticated])
-def send_verification_email(request):
-    """
-    Send Firebase email verification email to the authenticated user.
-    """
-    firebase_user = getattr(request, 'firebase_user', None)
-    if not firebase_user or not firebase_user.get('email'):
-        return Response({'error': 'No email address found for this account'}, status=status.HTTP_400_BAD_REQUEST)
-    
-    email = firebase_user['email']
-    
-    try:
-        from firebase_admin import auth
-        verification_link = auth.generate_email_verification_link(email)
-        
-        from .emails import send_verification_email_firebase
-        success = send_verification_email_firebase(email, verification_link)
-        
-        if success:
-            return Response({'message': 'Verification email sent successfully. Please check your inbox.'})
-        else:
-            return Response({'error': 'Failed to send verification email. Please try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-    except Exception as e:
-        return Response({'error': f'Failed to generate verification link: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 

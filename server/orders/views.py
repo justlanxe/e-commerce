@@ -793,6 +793,8 @@ class OrderViewSet(viewsets.GenericViewSet):
                 shipping_region=address.region,
                 shipping_postal_code=address.postal_code,
                 shipping_country=address.country,
+                shipping_latitude=address.latitude,
+                shipping_longitude=address.longitude,
                 # Optional fields
                 customer_notes=serializer.validated_data.get('customer_notes', ''),
                 payment_method=serializer.validated_data.get('payment_method', ''),

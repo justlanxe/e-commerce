@@ -189,6 +189,7 @@ class OrderSerializer(serializers.ModelSerializer):
             'shipping_street_address', 'shipping_barangay',
             'shipping_city', 'shipping_province', 'shipping_region',
             'shipping_postal_code', 'shipping_country',
+            'shipping_latitude', 'shipping_longitude',
             'shipping_full_address',
             # Payment & notes
             'payment_method', 'customer_notes',
