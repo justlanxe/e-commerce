@@ -88,7 +88,8 @@ export default function ProfileInfo() {
   const [savedDesigns, setSavedDesigns] = useState(0);
   const [loadingStats, setLoadingStats] = useState(true);
   const profilePhotoUrl = profileData?.photo_url || profileData?.avatar_url;
-  const currentEmail = user?.email || profileData?.user?.email || "";
+  const googleProviderEmail = auth.currentUser?.providerData.find((p) => p.providerId === "google.com")?.email ?? null;
+  const currentEmail = googleProviderEmail || user?.email || profileData?.user?.email || "";
   const isEmailVerified = Boolean(user?.emailVerified || profileData?.email_verified);
   const profilePhoneNumber = toPhilippineE164Phone(profileData?.phone_number || "");
   const displayName =
@@ -455,21 +456,21 @@ const handleVerifyEmail = async () => {
       {/* Profile Header */}
       <div className="space-y-8">
         <div className="bg-card border border-border rounded-2xl p-8">
-          <div className="flex flex-col sm:flex-row gap-6">
+          <div className="flex flex-col items-center sm:flex-row sm:items-start gap-6">
             <div className="flex-shrink-0">
               <Avatar src={(user?.photoURL || profilePhotoUrl) ?? undefined} name={displayName} size="size-24" className="ring-2 shadow-lg group hover:ring-primary/50" />
             </div>
-            <div className="flex-1">
-              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-6">
-                <div className="space-y-1">
+            <div className="flex-1 flex flex-col items-center sm:items-start">
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-6 w-full">
+                <div className="space-y-1 text-center sm:text-left">
                   <h2 className="text-2xl font-bold text-foreground mb-1">
                     {displayName}
                   </h2>
-                  <p className="text-sm text-muted-foreground flex items-center gap-2">
+                  <p className="text-sm text-muted-foreground flex items-center justify-center sm:justify-start gap-2">
                     <Mail className="w-4 h-4 flex-shrink-0" />
                     {currentEmail || 'No email set'}
                   </p>
-                  <p className="text-sm text-muted-foreground flex items-center gap-2">
+                  <p className="text-sm text-muted-foreground flex items-center justify-center sm:justify-start gap-2">
                     <Phone className="w-4 h-4 flex-shrink-0" />
                     {profilePhoneNumber ? formatPhilippinePhoneDisplay(profilePhoneNumber) : "No primary phone set"}
                   </p>
@@ -497,7 +498,7 @@ const handleVerifyEmail = async () => {
                     setNewEmailError("");
                     setShowEditProfileModal(true);
                   }}
-                  className="inline-flex items-center gap-2 h-11 px-6 rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 hover:scale-105 transition-all active:scale-95"
+                  className="inline-flex items-center justify-center gap-2 h-11 w-full sm:w-auto px-6 rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 hover:scale-105 transition-all active:scale-95"
                 >
                   <Edit3 className="w-4 h-4" />
                   Edit Profile
@@ -514,16 +515,16 @@ const handleVerifyEmail = async () => {
               <div className="size-10 rounded-full bg-primary/10 flex items-center justify-center">
                 <MapPin className="w-5 h-5 text-primary" />
               </div>
-              <h3 className="text-lg font-semibold text-foreground">
+              <h3 className="text-sm sm:text-lg font-semibold text-foreground whitespace-nowrap">
                 Saved Addresses
               </h3>
             </div>
             <button
               onClick={handleAddAddress}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 hover:scale-105 transition-all active:scale-95 text-sm"
+              className="shrink-0 inline-flex items-center gap-1.5 h-9 px-3 sm:h-10 sm:px-4 sm:gap-2 rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 hover:scale-105 transition-all active:scale-95 text-xs sm:text-sm"
             >
               <Plus className="w-4 h-4" />
-              Add Address
+              Add
             </button>
           </div>
 
@@ -849,30 +850,32 @@ const handleVerifyEmail = async () => {
                           disabled
                           readOnly
                         />
-                        {isEmailVerified && (
+                        {(isEmailVerified || !!googleProviderEmail) && (
                           <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-200 text-[11px] font-semibold border border-green-200 dark:border-green-800">
                             <Check className="w-3 h-3" />
                             <span className="hidden sm:inline">Verified</span>
                           </span>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowEmailChangeForm((prev) => {
-                            const next = !prev;
-                            if (next) {
-                              setNewEmail(currentEmail);
-                            }
-                            setNewEmailError("");
-                            return next;
-                          });
-                        }}
-                        className="sm:col-span-1 h-10 text-xs bg-primary text-primary-foreground px-3 py-1 rounded-xl hover:brightness-95 transition-all whitespace-nowrap"
-                        title="Change email"
-                      >
-                        Change
-                      </button>
+                      {!googleProviderEmail && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowEmailChangeForm((prev) => {
+                              const next = !prev;
+                              if (next) {
+                                setNewEmail(currentEmail);
+                              }
+                              setNewEmailError("");
+                              return next;
+                            });
+                          }}
+                          className="sm:col-span-1 h-10 text-xs bg-primary text-primary-foreground px-3 py-1 rounded-xl hover:brightness-95 transition-all whitespace-nowrap"
+                          title="Change email"
+                        >
+                          Change
+                        </button>
+                      )}
                     </div>
 
                     {showEmailChangeForm && (
@@ -922,7 +925,7 @@ const handleVerifyEmail = async () => {
                       </div>
                     )}
 
-                    {!isEmailVerified && (
+                    {!isEmailVerified && !googleProviderEmail && (
                       <div className="mt-3">
                         <button
                           onClick={handleVerifyEmail}

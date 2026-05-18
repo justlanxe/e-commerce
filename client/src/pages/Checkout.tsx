@@ -759,7 +759,11 @@ const Checkout: React.FC = () => {
 
       if (user?.uid) {
         const unreadFlagKey = `dashboard:ordersUnread:${user.uid}`;
+        const countKey = `orders:unseenCount:${user.uid}`;
         window.localStorage.setItem(unreadFlagKey, "1");
+        const prev = parseInt(window.localStorage.getItem(countKey) || "0", 10);
+        window.localStorage.setItem(countKey, String(prev + 1));
+        window.dispatchEvent(new Event("orders-notification-updated"));
       }
 
       // Redirect to PayMongo checkout if URL is available

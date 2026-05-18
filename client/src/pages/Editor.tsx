@@ -6530,7 +6530,10 @@ const Editor: React.FC = () => {
 
       if (user?.uid) {
         const unreadFlagKey = `dashboard:designsUnread:${user.uid}`;
+        const countKey = `designs:unseenCount:${user.uid}`;
         window.localStorage.setItem(unreadFlagKey, "1");
+        const prev = parseInt(window.localStorage.getItem(countKey) || "0", 10);
+        window.localStorage.setItem(countKey, String(prev + 1));
         window.dispatchEvent(new Event(DESIGNS_NOTIFICATION_EVENT));
       }
 

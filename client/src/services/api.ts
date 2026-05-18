@@ -825,6 +825,8 @@ export interface OrderResponse {
   shipping_region: string;
   shipping_postal_code: string;
   shipping_country: string;
+  shipping_latitude: number | null;
+  shipping_longitude: number | null;
   shipping_full_address: string;
   payment_method: string;
   customer_notes: string;
@@ -1061,6 +1063,8 @@ export interface UserAddress {
   is_default: boolean;
   notes: string;
   full_address: string;
+  latitude: number | null;
+  longitude: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -1082,6 +1086,8 @@ export interface UserAddressInput {
   barangay_code: string;
   is_default?: boolean;
   notes?: string;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 const PRODUCTS_CACHE_TTL_MS = 15_000;
@@ -1604,8 +1610,12 @@ export const apiService = {
   },
 
   // Send email verification
-  verifyEmail: async (): Promise<void> => {
-    await api.post("/auth/verify-email/");
+  verifyEmail: async (targetEmail?: string): Promise<void> => {
+    await api.post("/auth/verify-email/", targetEmail ? { target_email: targetEmail } : {});
+  },
+
+  updateLinkedEmail: async (email: string): Promise<void> => {
+    await api.post("/auth/update-linked-email/", { email });
   },
 
   checkEmailAvailability: async (

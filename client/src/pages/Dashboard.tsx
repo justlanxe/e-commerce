@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { reauthenticateWithCredential, EmailAuthProvider, updatePassword, linkWithPopup, GoogleAuthProvider, unlink } from "firebase/auth";
 import { usePageTitle } from "../hooks/usePageTitle";
 import {
   LogOut,
@@ -15,6 +16,11 @@ import {
   Loader,
   AlertCircle,
   Settings,
+  KeyRound,
+  Eye,
+  EyeOff,
+  ChevronRight,
+  MoreHorizontal,
 } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import Header from "../components/Header";
@@ -85,11 +91,36 @@ export default function Dashboard() {
   const [deletingDesignId, setDeletingDesignId] = useState<number | null>(null);
   const [deletingDesignLoading, setDeletingDesignLoading] = useState(false);
   const [sendingPasswordReset, setSendingPasswordReset] = useState(false);
+  const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [oldPassword, setOldPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [updatingPassword, setUpdatingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [showOldPw, setShowOldPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [showConfirmPw, setShowConfirmPw] = useState(false);
+  const [linkedProviders, setLinkedProviders] = useState<string[]>(
+    () => auth.currentUser?.providerData.map((p) => p.providerId) ?? []
+  );
+  const [linkingGoogle, setLinkingGoogle] = useState(false);
+  const [showGoogleMenu, setShowGoogleMenu] = useState(false);
+
+  const googleEmail = linkedProviders.includes("google.com")
+    ? auth.currentUser?.providerData.find((p) => p.providerId === "google.com")?.email ?? null
+    : null;
 
   // Scroll to top on page load
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
+
+  // Sync Google email to backend whenever it changes (covers already-linked accounts on mount)
+  useEffect(() => {
+    if (googleEmail) {
+      void apiService.updateLinkedEmail(googleEmail);
+    }
+  }, [googleEmail]);
 
   const fetchDesigns = useCallback(async () => {
     if (loading) {
@@ -156,6 +187,7 @@ export default function Dashboard() {
       if (activeTab === "orders") {
         window.localStorage.setItem(seenSignatureKey, signature);
         window.localStorage.removeItem(unreadFlagKey);
+        window.localStorage.removeItem(`orders:unseenCount:${userId}`);
         setHasUnseenOrders(false);
         window.dispatchEvent(new Event(ORDERS_NOTIFICATION_EVENT));
         return;
@@ -203,6 +235,7 @@ export default function Dashboard() {
 
     if (activeTab === "designs") {
       window.localStorage.removeItem(unreadFlagKey);
+      window.localStorage.removeItem(`designs:unseenCount:${userId}`);
       setHasUnseenDesigns(false);
       window.dispatchEvent(new Event(DESIGNS_NOTIFICATION_EVENT));
       return;
@@ -292,16 +325,102 @@ export default function Dashboard() {
     }
   };
 
+  const handleUnlinkGoogle = async () => {
+    const firebaseUser = auth.currentUser;
+    if (!firebaseUser) return;
+    try {
+      await unlink(firebaseUser, "google.com");
+      setLinkedProviders(firebaseUser.providerData.map((p) => p.providerId));
+      setShowGoogleMenu(false);
+      const primaryEmail = firebaseUser.email;
+      if (primaryEmail) {
+        await apiService.updateLinkedEmail(primaryEmail).catch(() => {});
+      }
+      addToast("Google account removed.", "success");
+    } catch {
+      addToast("Failed to remove Google account. Please try again.", "error");
+    }
+  };
+
+  const handleLinkGoogle = async () => {
+    if (!auth.currentUser) return;
+    setLinkingGoogle(true);
+    try {
+      const provider = new GoogleAuthProvider();
+      const result = await linkWithPopup(auth.currentUser, provider);
+      setLinkedProviders(auth.currentUser.providerData.map((p) => p.providerId));
+      const googleEmail = result.user.providerData.find((p) => p.providerId === "google.com")?.email;
+      if (googleEmail) {
+        await apiService.updateLinkedEmail(googleEmail);
+      }
+      addToast("Google account connected successfully.", "success");
+    } catch (err: unknown) {
+      const code = (err as { code?: string }).code;
+      if (code === "auth/credential-already-in-use") {
+        addToast("This Google account is already linked to another account.", "error");
+      } else if (code === "auth/popup-closed-by-user") {
+        // user cancelled, do nothing
+      } else {
+        addToast("Failed to connect Google account. Please try again.", "error");
+      }
+    } finally {
+      setLinkingGoogle(false);
+    }
+  };
+
+  const handleUpdatePassword = async () => {
+    setPasswordError(null);
+    if (!newPassword || !confirmPassword || !oldPassword) {
+      setPasswordError("All fields are required.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("New passwords do not match.");
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPasswordError("Password must be at least 8 characters.");
+      return;
+    }
+    const firebaseUser = auth.currentUser;
+    if (!firebaseUser || !firebaseUser.email) {
+      setPasswordError("No authenticated user found.");
+      return;
+    }
+    setUpdatingPassword(true);
+    try {
+      const credential = EmailAuthProvider.credential(firebaseUser.email, oldPassword);
+      await reauthenticateWithCredential(firebaseUser, credential);
+      await updatePassword(firebaseUser, newPassword);
+      addToast("Password updated successfully.", "success");
+      setOldPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    } catch (err: unknown) {
+      const code = (err as { code?: string }).code;
+      if (code === "auth/wrong-password" || code === "auth/invalid-credential") {
+        setPasswordError("Current password is incorrect.");
+      } else {
+        setPasswordError("Failed to update password. Please try again.");
+      }
+    } finally {
+      setUpdatingPassword(false);
+    }
+  };
+
   const handleSendPasswordReset = async () => {
-    if (!user?.email) {
+    const googleEmail = auth.currentUser?.providerData.find((p) => p.providerId === "google.com")?.email;
+    const targetEmail = googleEmail ?? user?.email;
+
+    if (!targetEmail) {
       addToast("No email address is available for this account.", "error");
       return;
     }
 
     setSendingPasswordReset(true);
     try {
-      await resetPassword(user.email);
-      addToast(`Password reset link sent to ${user.email}`, "success");
+      await resetPassword(targetEmail);
+      addToast(`Password reset link sent to ${targetEmail}`, "success");
     } catch (error) {
       console.error("Password reset failed:", error);
       addToast("Failed to send password reset email. Please try again.", "error");
@@ -314,7 +433,7 @@ export default function Dashboard() {
     { id: "profile" as const, label: "Profile", icon: User },
     { id: "orders" as const, label: "Orders", icon: Package },
     { id: "designs" as const, label: "Designs", icon: Palette },
-    { id: "account" as const, label: "Account Management", icon: Settings },
+    { id: "account" as const, label: "Password", icon: Settings },
   ];
 
   return (
@@ -346,7 +465,7 @@ export default function Dashboard() {
                     {user?.email && (
                       <p className="text-sm text-muted-foreground flex items-center gap-2">
                         <Mail className="w-4 h-4" />
-                        {user.email}
+                        {googleEmail ?? user.email}
                       </p>
                     )}
                     {user?.phoneNumber && (
@@ -481,7 +600,7 @@ export default function Dashboard() {
                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
                   {designs.map((design) => (
                     <div
                       key={design.id}
@@ -560,30 +679,188 @@ export default function Dashboard() {
           {/* Account Tab */}
           {activeTab === "account" && (
             <div className="animate-fadeIn">
-              <div className="bg-card border border-border rounded-2xl p-12 text-center">
-                <Settings className="w-16 h-16 text-muted-foreground mx-auto mb-6 opacity-50" />
-                <h3 className="text-2xl font-bold text-foreground mb-4">Account Management</h3>
-                <p className="text-muted-foreground max-w-md mx-auto mb-8">
-                  Send a secure password reset link to your email address and finish changing
-                  your password from your inbox.
-                </p>
-                {user?.email && (
-                  <p className="text-sm text-muted-foreground mb-6">
-                    Reset link destination: <span className="font-medium text-foreground">{user.email}</span>
-                  </p>
-                )}
-                <div className="flex flex-col sm:flex-row gap-4 justify-center">
-                  <button
-                    onClick={handleSendPasswordReset}
-                    disabled={sendingPasswordReset || !user?.email}
-                    className="h-12 px-8 rounded-xl border-2 border-primary bg-primary/5 hover:bg-primary/10 text-primary font-semibold transition-all hover:shadow-md flex items-center gap-2"
-                  >
-                    {sendingPasswordReset ? "Sending Reset Link..." : "Change Password"}
-                  </button>
-                  <button className="h-12 px-8 rounded-xl bg-primary text-primary-foreground font-semibold hover:brightness-95 transition-all">
-                    Email Preferences
-                  </button>
+              <h2 className="text-2xl font-bold text-foreground mb-6">Sign in methods</h2>
+              <div className="bg-card border border-border rounded-2xl divide-y divide-border">
+
+                {/* Email row */}
+                <div className="flex items-center gap-4 px-6 py-5">
+                  <div className="size-10 rounded-xl bg-muted flex items-center justify-center flex-shrink-0">
+                    <svg className="w-5 h-5" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                      <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+                      <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+                      <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/>
+                      <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+                    </svg>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-semibold text-foreground">Google</p>
+                    <p className="text-sm text-muted-foreground">
+                      {linkedProviders.includes("google.com")
+                        ? (auth.currentUser?.providerData.find((p) => p.providerId === "google.com")?.email
+                            ?? "1 Google account connected")
+                        : "No Google account connected"}
+                    </p>
+                  </div>
+                  {linkedProviders.includes("google.com") ? (
+                    <div className="flex items-center gap-2">
+                      {/* 3-dot menu */}
+                      <div className="relative">
+                        <button
+                          onClick={() => setShowGoogleMenu((v) => !v)}
+                          className="size-9 rounded-lg border border-border flex items-center justify-center hover:bg-muted transition-colors"
+                        >
+                          <MoreHorizontal className="w-4 h-4" />
+                        </button>
+                        {showGoogleMenu && (
+                          <>
+                            <div className="fixed inset-0 z-10" onClick={() => setShowGoogleMenu(false)} />
+                            <div className="absolute right-0 top-10 z-20 w-56 bg-card border border-border rounded-xl shadow-lg overflow-hidden">
+                              <button
+                                onClick={() => { handleLinkGoogle(); setShowGoogleMenu(false); }}
+                                className="w-full px-4 py-2.5 text-left text-sm text-foreground hover:bg-muted transition-colors"
+                              >
+                                Change Google
+                              </button>
+                              <button
+                                onClick={handleUnlinkGoogle}
+                                className="w-full px-4 py-2.5 text-left text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={handleLinkGoogle}
+                      disabled={linkingGoogle}
+                      className="h-9 px-4 rounded-lg border border-border text-sm font-medium text-foreground hover:bg-muted transition-colors flex items-center gap-2 disabled:opacity-50"
+                    >
+                      {linkingGoogle ? (
+                        <Loader className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <svg className="w-4 h-4" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                          <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+                          <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+                          <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/>
+                          <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+                        </svg>
+                      )}
+                      {linkingGoogle ? "Connecting..." : "Add Google"}
+                    </button>
+                  )}
                 </div>
+
+                {/* Password row */}
+                <div>
+                  <div className="flex items-center gap-4 px-6 py-5">
+                    <div className="size-10 rounded-lg bg-muted flex items-center justify-center flex-shrink-0">
+                      <KeyRound className="w-5 h-5 text-muted-foreground" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-semibold text-foreground">Password</p>
+                      <p className="text-sm text-muted-foreground">Configured</p>
+                    </div>
+                    <button
+                      onClick={() => { setShowPasswordForm((v) => !v); setPasswordError(null); }}
+                      className="h-9 px-4 rounded-lg border border-border text-sm font-medium text-foreground hover:bg-muted transition-colors flex items-center gap-1"
+                    >
+                      {showPasswordForm ? "Hide" : "Manage"}
+                      <ChevronRight className={`w-4 h-4 transition-transform ${showPasswordForm ? "rotate-90" : ""}`} />
+                    </button>
+                  </div>
+
+                  {/* Expandable password form */}
+                  {showPasswordForm && (
+                    <div className="px-6 pb-6 space-y-4 border-t border-border pt-5">
+                      {/* Old password */}
+                      <div className="space-y-1.5">
+                        <label className="text-sm font-semibold text-foreground">Old password</label>
+                        <div className="relative">
+                          <input
+                            type={showOldPw ? "text" : "password"}
+                            value={oldPassword}
+                            onChange={(e) => setOldPassword(e.target.value)}
+                            className="w-full h-10 px-3 pr-10 rounded-lg border border-border bg-muted/50 text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                          />
+                          <button type="button" onClick={() => setShowOldPw((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                            {showOldPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* New password */}
+                      <div className="space-y-1.5">
+                        <label className="text-sm font-semibold text-foreground">New password</label>
+                        <div className="relative">
+                          <input
+                            type={showNewPw ? "text" : "password"}
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            className="w-full h-10 px-3 pr-10 rounded-lg border border-border bg-muted/50 text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                          />
+                          <button type="button" onClick={() => setShowNewPw((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                            {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Confirm new password */}
+                      <div className="space-y-1.5">
+                        <label className="text-sm font-semibold text-foreground">Confirm new password</label>
+                        <div className="relative">
+                          <input
+                            type={showConfirmPw ? "text" : "password"}
+                            value={confirmPassword}
+                            onChange={(e) => setConfirmPassword(e.target.value)}
+                            className="w-full h-10 px-3 pr-10 rounded-lg border border-border bg-muted/50 text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                          />
+                          <button type="button" onClick={() => setShowConfirmPw((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                            {showConfirmPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Error */}
+                      {passwordError && (
+                        <p className="text-sm text-red-500">{passwordError}</p>
+                      )}
+
+                      {/* Hint */}
+                      <p className="text-xs text-muted-foreground">
+                        Make sure it&apos;s at least 8 characters including a number and a lowercase letter.
+                      </p>
+
+                      {/* Actions */}
+                      <div className="flex items-center gap-4 pt-1">
+                        <button
+                          onClick={handleUpdatePassword}
+                          disabled={updatingPassword}
+                          className="h-9 px-5 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-all disabled:opacity-50"
+                        >
+                          {updatingPassword ? "Updating..." : "Update password"}
+                        </button>
+                        <button
+                          onClick={() => {
+                            const hasGoogle = auth.currentUser?.providerData.some((p) => p.providerId === "google.com");
+                            if (!user?.emailVerified && !hasGoogle) {
+                              addToast("Please verify your email first before resetting your password.", "error");
+                              return;
+                            }
+                            handleSendPasswordReset();
+                          }}
+                          disabled={sendingPasswordReset || !user?.email}
+                          className="text-sm text-primary hover:underline disabled:opacity-50"
+                        >
+                          {sendingPasswordReset ? "Sending..." : "I forgot my password"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
               </div>
             </div>
           )}

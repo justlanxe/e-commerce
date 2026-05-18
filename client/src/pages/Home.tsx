@@ -1822,11 +1822,11 @@ const Home: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="flex flex-wrap gap-3 pt-2">
+                <div className="flex gap-3 pt-2">
                   <button
                     onClick={() => void handleCheckoutNow(featuredTrendingProduct)}
                     disabled={isTrendingSwapping || addingProductIds.has(featuredTrendingProduct.id)}
-                    className="h-11 min-w-[150px] px-8 rounded-full border border-foreground/20 bg-background text-foreground font-semibold hover:bg-muted transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                    className="h-11 flex-1 px-4 rounded-full border border-foreground/20 bg-background text-foreground font-semibold hover:bg-muted transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                   >
                     Buy Now
                   </button>
@@ -1834,7 +1834,7 @@ const Home: React.FC = () => {
                     onClick={(event) => void handleAddToCart(event, featuredTrendingProduct)}
                     disabled={featuredProductCartStatus?.addDisabled}
                     title={featuredProductCartStatus?.buttonTitle}
-                    className="h-11 min-w-[150px] px-8 rounded-full bg-primary text-primary-foreground font-semibold hover:opacity-90 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                    className="h-11 flex-1 px-4 rounded-full bg-primary text-primary-foreground font-semibold hover:opacity-90 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                   >
                     Add to cart
                   </button>
@@ -1844,7 +1844,7 @@ const Home: React.FC = () => {
                       isTrendingSwapping ||
                       togglingWishlistProductId === featuredTrendingProduct.id
                     }
-                    className={`h-11 w-11 rounded-full border flex items-center justify-center transition-all duration-300 disabled:opacity-60 disabled:cursor-not-allowed ${
+                    className={`h-11 w-11 shrink-0 rounded-full border flex items-center justify-center transition-all duration-300 disabled:opacity-60 disabled:cursor-not-allowed ${
                       isInWishlist(parseInt(featuredTrendingProduct.id, 10))
                         ? "bg-red-50 dark:bg-red-900/20 border-red-500 text-red-500"
                         : "border-border text-foreground hover:border-red-500 hover:text-red-500"

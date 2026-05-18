@@ -846,6 +846,7 @@ class OrderSerializer(serializers.ModelSerializer):
             'shipping_street_address', 'shipping_barangay',
             'shipping_city', 'shipping_province', 'shipping_region',
             'shipping_postal_code', 'shipping_country',
+            'shipping_latitude', 'shipping_longitude',
             'shipping_full_address',
             'payment_method', 'customer_notes',
             'items',
@@ -955,7 +956,7 @@ class UserAddressSerializer(serializers.ModelSerializer):
             'street_address', 'barangay', 'city', 'province', 'region',
             'postal_code', 'country', 'region_code', 'province_code',
             'city_code', 'barangay_code', 'is_default', 'notes', 'full_address',
-            'created_at', 'updated_at'
+            'latitude', 'longitude', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
@@ -969,7 +970,7 @@ class UserAddressCreateUpdateSerializer(serializers.ModelSerializer):
             'label', 'recipient_name', 'phone', 'street_address',
             'barangay', 'city', 'province', 'region', 'postal_code',
             'country', 'region_code', 'province_code', 'city_code',
-            'barangay_code', 'is_default', 'notes'
+            'barangay_code', 'is_default', 'notes', 'latitude', 'longitude'
         ]
     
     def validate_postal_code(self, value):

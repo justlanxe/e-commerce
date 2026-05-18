@@ -132,6 +132,8 @@ class Order(models.Model):
     shipping_region = models.CharField(max_length=200)
     shipping_postal_code = models.CharField(max_length=20)
     shipping_country = models.CharField(max_length=100, default='Philippines')
+    shipping_latitude = models.DecimalField(max_digits=10, decimal_places=6, null=True, blank=True)
+    shipping_longitude = models.DecimalField(max_digits=10, decimal_places=6, null=True, blank=True)
     
     # Payment info
     payment_method = models.CharField(max_length=50, blank=True, default='')
