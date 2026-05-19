@@ -128,6 +128,7 @@ const CategoryWatermark: React.FC<{ name: string }> = ({ name }) => {
   );
 };
 
+
 const Home: React.FC = () => {
   usePageTitle("Home");
   const CUSTOMIZABLE_MIN_PRODUCTS = 6;
@@ -553,27 +554,27 @@ const Home: React.FC = () => {
 
   const getCardVisualState = (position: CategoryCarouselCard["position"]) => {
     if (position === -3) {
-      return { x: -980, scale: 0.52, opacity: 0, blur: 6, zIndex: 3 };
+      return { x: -480, scale: 0.48, opacity: 0, blur: 6, zIndex: 3 };
     }
 
     if (position === -2) {
-      return { x: -620, scale: 0.58, opacity: 0.16, blur: 3, zIndex: 6 };
+      return { x: -360, scale: 0.55, opacity: 0.18, blur: 5, zIndex: 6 };
     }
 
     if (position === -1) {
-      return { x: -390, scale: 0.74, opacity: 0.44, blur: 1.6, zIndex: 12 };
+      return { x: -270, scale: 0.7, opacity: 0.38, blur: 2.5, zIndex: 12 };
     }
 
     if (position === 1) {
-      return { x: 390, scale: 0.74, opacity: 0.44, blur: 1.6, zIndex: 12 };
+      return { x: 270, scale: 0.7, opacity: 0.38, blur: 2.5, zIndex: 12 };
     }
 
     if (position === 2) {
-      return { x: 620, scale: 0.58, opacity: 0.16, blur: 3, zIndex: 6 };
+      return { x: 360, scale: 0.55, opacity: 0.18, blur: 5, zIndex: 6 };
     }
 
     if (position === 3) {
-      return { x: 980, scale: 0.52, opacity: 0, blur: 6, zIndex: 3 };
+      return { x: 480, scale: 0.48, opacity: 0, blur: 6, zIndex: 3 };
     }
 
     return { x: 0, scale: 1, opacity: 1, blur: 0, zIndex: 24 };
@@ -959,14 +960,14 @@ const Home: React.FC = () => {
       <Header />
 
       {/* Hero Section */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-primary/5 via-background to-background">
+      <section className="relative overflow-hidden bg-gradient-to-br from-primary/5 via-background to-background min-h-[calc(100vh-72px)] flex flex-col justify-center">
         {/* Decorative background elements */}
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
           <div className="absolute top-20 right-10 w-72 h-72 bg-primary/5 rounded-full blur-3xl"></div>
           <div className="absolute bottom-20 left-10 w-96 h-96 bg-primary/3 rounded-full blur-3xl"></div>
         </div>
 
-        <div className="max-w-7xl mx-auto px-4 md:px-10 py-20 md:py-10 relative z-10">
+        <div className="max-w-7xl mx-auto px-4 md:px-10 py-12 md:py-16 relative z-10 w-full">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16 items-center"> 
             <div className="space-y-8 animate-slideInLeft">
               <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 border border-primary/20">
@@ -1120,59 +1121,14 @@ const Home: React.FC = () => {
           </div>
         </div>
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-1/4 -left-20 w-48 h-48 bg-primary/4 rounded-full blur-2xl"></div>
-          <div className="absolute bottom-1/4 -right-20 w-64 h-64 bg-primary/3 rounded-full blur-3xl"></div>
+          <div className="absolute top-1/4 -left-20 w-48 h-48 bg-primary/[0.08] rounded-full blur-2xl"></div>
+          <div className="absolute bottom-1/4 -right-20 w-64 h-64 bg-primary/[0.06] rounded-full blur-3xl"></div>
         </div>
-
-        <div className="max-w-7xl mx-auto px-4 md:px-10 relative z-10">
-          {/* Section header */}
-          {/* Brands Loop - Fixed Width */}
-            <div
-              className="relative"
-              style={{
-                ["--testimonialloop-fadeColor" as string]: "hsl(var(--background))",
-              }}
-            >
-              {/* Outer container with fixed width */}
-              <div className="mx-auto w-full max-w-[1200px] overflow-hidden flex items-center h-[120px] px-4 md:px-10">
-                <TestimonialLoop
-                  testimonials={[
-                    ...mockBrands,
-                    ...mockBrands, // duplicate for seamless loop
-                  ].map((brand) => ({
-                    node: (
-                      <a
-                        href={brand.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Visit ${brand.name}`}
-                        className="flex flex-col items-center justify-center w-36 h-24 mx-4 transition-transform duration-300 hover:scale-105"
-                      >
-                        <img
-                          src={brand.logo}
-                          alt={brand.name}
-                          className="w-24 h-16 object-contain opacity-70 mt-20 grayscale hover:grayscale-0 hover:opacity-100 transition-all duration-300"
-                          loading="lazy"
-                        />
-                      </a>
-                    ),
-                    title: brand.name,
-                    ariaLabel: `Visit ${brand.name} (${brand.url})`,
-                  }))}
-                  speed={20}
-                  direction="left"
-                  itemHeight={100}
-                  gap={50}
-                  hoverSpeed={20}
-                  ariaLabel="Trusted kitchen brands"
-                />
-              </div>
-            </div>
-          </div>
-        </section>
+      </section>
 
       {/* How it Works Section */}
-      <section className="scroll-reveal-section how-it-works-section max-w-7xl mx-auto px-4 md:px-10 py-16 md:py-24">
+      <section className="scroll-reveal-section has-bg how-it-works-section w-full relative bg-dot-grid section-fade-top section-fade-bottom py-20 md:py-28">
+        <div className="max-w-7xl mx-auto px-4 md:px-10">
         <div className="text-center mb-14">
           <span className="inline-block text-xs font-bold tracking-[0.2em] uppercase text-primary mb-3">
             How It Works
@@ -1278,12 +1234,13 @@ const Home: React.FC = () => {
             </div>
           ))}
         </div>
+        </div>
       </section>
 
       {/* Featured Categories */}
-      <section className="scroll-reveal-section relative py-16 md:py-24 bg-muted/20">
+      <section className="scroll-reveal-section has-bg relative py-20 md:py-28 bg-mesh-cool">
         <div className="max-w-7xl mx-auto px-4 md:px-10">
-          <div className="text-center mb-14">
+          <div className="text-center mb-6">
             <span className="inline-block text-xs font-bold tracking-[0.2em] uppercase text-primary mb-3">
               Collections
             </span>
@@ -1307,7 +1264,7 @@ const Home: React.FC = () => {
                   name={showcaseCategories[activeCategoryIndex]?.name || ''}
                 />
               </div>
-              <div className="relative h-[460px] sm:h-[560px] md:h-[640px]">
+              <div className="relative h-[380px] sm:h-[460px] md:h-[540px]">
                 {categoryCardsWithData.map((card) => {
                   if (!card.category) {
                     return null;
@@ -1385,8 +1342,8 @@ const Home: React.FC = () => {
                         alt={card.category.name}
                         className={`relative z-10 w-full object-contain transition-transform duration-500 ${
                           isCenter
-                            ? "h-[320px] sm:h-[400px] md:h-[500px] group-hover:scale-[1.03] drop-shadow-[0_24px_24px_rgba(15,23,42,0.26)]"
-                            : "h-52 lg:h-60 drop-shadow-[0_18px_20px_rgba(15,23,42,0.18)]"
+                            ? "h-[320px] sm:h-[400px] md:h-[500px] group-hover:scale-[1.03] drop-shadow-[0_30px_30px_rgba(15,23,42,0.35)] [filter:drop-shadow(0_8px_16px_rgba(15,23,42,0.2))_drop-shadow(0_30px_30px_rgba(15,23,42,0.25))]"
+                            : "h-52 lg:h-60 drop-shadow-[0_12px_14px_rgba(15,23,42,0.10)] grayscale-[20%]"
                         }`}
                       />
                       <h3 className={`${titleClass} text-center`}>
@@ -1429,7 +1386,7 @@ const Home: React.FC = () => {
                 </button>
               </div>
 
-              <p className="text-sm text-muted-foreground text-center mt-2">
+              <p className="text-sm text-muted-foreground text-center mt-12">
                 Showing {currentCategoryNumber} of {categoryCount} categories
               </p>
             </div>
@@ -1441,12 +1398,271 @@ const Home: React.FC = () => {
         </div>
       </section>
 
+      {/* Featured Products */}
+      <section id="featured-products" className="scroll-reveal-section has-bg w-full bg-mesh-warm py-20 md:py-28">
+        <div className="max-w-7xl mx-auto px-4 md:px-10">
+        <div className="flex items-end justify-between mb-6">
+          <div>
+            <span className="inline-block text-xs font-bold tracking-[0.2em] uppercase text-primary mb-3">
+              Featured
+            </span>
+            <h2 className="text-3xl md:text-5xl font-bold text-foreground mb-2 flex items-center gap-3">
+              {trendingSectionTitle}
+              <Flame className="w-7 h-7 text-red-500" />
+            </h2>
+            <p className="text-muted-foreground text-lg">
+              {trendingSectionSubtitle}
+            </p>
+          </div>
+          <Link
+            to="/category/all"
+            className="hidden sm:flex items-center gap-2 px-5 py-2.5 rounded-full border border-border text-sm text-foreground font-semibold hover:border-primary hover:text-primary transition-all duration-300 group"
+          >
+            View All
+            <svg
+              className="w-5 h-5 group-hover:translate-x-1 transition-transform"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M17 8l4 4m0 0l-4 4m4-4H3"
+              />
+            </svg>
+          </Link>
+        </div>
+        {loading ? (
+          <div className="mx-auto w-full max-w-[1220px] space-y-3 md:space-y-4">
+            <div className="rounded-2xl border border-border bg-card/80 p-4 md:p-6 animate-pulse">
+              <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-10">
+                <div className="h-[320px] md:h-[420px] rounded-[1.75rem] bg-muted/40"></div>
+                <div className="space-y-4">
+                  <div className="h-3 w-20 bg-muted/50 rounded"></div>
+                  <div className="h-10 w-72 bg-muted/50 rounded"></div>
+                  <div className="h-5 w-56 bg-muted/50 rounded"></div>
+                  <div className="h-7 w-36 bg-muted/50 rounded"></div>
+                  <div className="h-4 w-full bg-muted/50 rounded"></div>
+                  <div className="h-4 w-full bg-muted/50 rounded"></div>
+                  <div className="h-4 w-11/12 bg-muted/50 rounded"></div>
+                  <div className="h-11 w-40 bg-muted/50 rounded"></div>
+                </div>
+              </div>
+            </div>
+            <div className="rounded-2xl border border-border bg-card/80 p-3 sm:p-4 animate-pulse">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {[1, 2, 3, 4].map((item) => (
+                  <div key={item} className="h-24 bg-muted/40 rounded-xl"></div>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : featuredTrendingProduct ? (
+          <div className="mx-auto w-full max-w-[1220px] space-y-3 md:space-y-4">
+            <div className="relative overflow-hidden rounded-t-2xl border border-border bg-card/80 p-4 md:p-6 backdrop-blur-sm">
+              {isFeaturedMostSold && (
+                <div className="absolute right-0 top-0 bg-red-600 px-6 py-2.5 text-sm font-bold uppercase tracking-[0.08em] text-white">
+                  Most Sold Item
+                </div>
+              )}
+              <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-4 xl:gap-5 items-center min-w-0">
+              <Link
+                to={`/product/${featuredTrendingProduct.slug}`}
+                className="group relative flex items-end justify-center h-[200px] md:h-[280px] min-w-0"
+                style={{
+                  animation: isTrendingEntering
+                    ? `fadeIn ${TRENDING_SWAP_IN_MS}ms ease-out`
+                    : "fadeIn 0.45s ease-out",
+                }}
+              >
+                <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-[40%] h-4 bg-black/15 blur-[10px] rounded-full"></div>
+                {featuredTrendingProduct.image ? (
+                  <img
+                    src={featuredTrendingProduct.image}
+                    alt={featuredTrendingProduct.name}
+                    className={`h-[180px] md:h-[260px] w-full max-w-[640px] object-contain drop-shadow-[0_8px_12px_rgba(0,0,0,0.14)] transition-[opacity,transform,filter] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03] ${
+                      isTrendingSwapping
+                        ? `${trendingSwapDirection === "left" ? "-translate-x-5" : "translate-x-5"} opacity-0 blur-[1px]`
+                        : "translate-x-0 opacity-100 blur-0"
+                    }`}
+                    style={{ transitionDuration: `${TRENDING_SWAP_OUT_MS}ms` }}
+                  />
+                ) : (
+                  <div className="h-[180px] md:h-[260px] w-full max-w-[640px] flex items-center justify-center">
+                    <span className="text-7xl font-black text-primary/30">
+                      {featuredTrendingProduct.name.charAt(0)}
+                    </span>
+                  </div>
+                )}
+              </Link>
+
+              <div
+                key={featuredTrendingProduct.id}
+                className={`min-w-0 space-y-3 transition-[opacity,transform] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  isTrendingSwapping
+                    ? `${trendingSwapDirection === "left" ? "translate-x-5" : "-translate-x-5"} opacity-0`
+                    : "translate-x-0 opacity-100"
+                }`}
+                style={{
+                  animation: isTrendingEntering
+                    ? `fadeIn ${TRENDING_SWAP_IN_MS}ms ease-out`
+                    : "fadeIn 0.3s ease-out",
+                  transitionDuration: `${TRENDING_SWAP_OUT_MS}ms`,
+                }}
+              >
+                <h3 className="text-2xl md:text-3xl leading-tight font-bold text-foreground">
+                  {featuredTrendingProduct.name}
+                </h3>
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <p className="text-xl md:text-2xl font-bold text-foreground">
+                    ₱{Number(featuredTrendingProduct.price || 0).toLocaleString(undefined, {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </p>
+                  <p className="text-sm font-medium text-muted-foreground">
+                    Free shipping on orders over P1000
+                  </p>
+                </div>
+
+                <p className="text-muted-foreground leading-relaxed text-sm md:text-base max-w-xl line-clamp-2 md:line-clamp-3">
+                  {featuredTrendingProduct.description || "No description available for this product yet."}
+                </p>
+
+                <div className="flex items-center gap-3 text-sm">
+                  <span className="inline-flex items-center rounded-md bg-muted px-3 py-1.5 font-semibold text-foreground">
+                    {(featuredTrendingProduct.totalSold ?? 0).toLocaleString()} Sold
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-foreground font-medium">
+                    <svg className="w-4 h-4 fill-yellow-400" viewBox="0 0 20 20">
+                      <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                    </svg>
+                    {Math.max(0, featuredTrendingProduct.rating || 0).toFixed(1)}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-3 pt-2">
+                  <button
+                    onClick={() => void handleCheckoutNow(featuredTrendingProduct)}
+                    disabled={isTrendingSwapping || addingProductIds.has(featuredTrendingProduct.id)}
+                    className="h-11 min-w-[150px] px-8 rounded-full border border-foreground/20 bg-background text-foreground font-semibold hover:bg-muted transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    Buy Now
+                  </button>
+                  <button
+                    onClick={(event) => void handleAddToCart(event, featuredTrendingProduct)}
+                    disabled={featuredProductCartStatus?.addDisabled}
+                    title={featuredProductCartStatus?.buttonTitle}
+                    className="h-11 min-w-[150px] px-8 rounded-full bg-primary text-primary-foreground font-semibold hover:opacity-90 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    Add to cart
+                  </button>
+                  <button
+                    onClick={() => void handleToggleWishlist(featuredTrendingProduct)}
+                    disabled={
+                      isTrendingSwapping ||
+                      togglingWishlistProductId === featuredTrendingProduct.id
+                    }
+                    className={`h-11 w-11 rounded-full border flex items-center justify-center transition-all duration-300 disabled:opacity-60 disabled:cursor-not-allowed ${
+                      isInWishlist(parseInt(featuredTrendingProduct.id, 10))
+                        ? "bg-red-50 dark:bg-red-900/20 border-red-500 text-red-500"
+                        : "border-border text-foreground hover:border-red-500 hover:text-red-500"
+                    }`}
+                    aria-label={
+                      isInWishlist(parseInt(featuredTrendingProduct.id, 10))
+                        ? "Remove from wishlist"
+                        : "Add to wishlist"
+                    }
+                    title={
+                      isInWishlist(parseInt(featuredTrendingProduct.id, 10))
+                        ? "Remove from wishlist"
+                        : "Add to wishlist"
+                    }
+                  >
+                    <Heart
+                      className={`h-5 w-5 transition-all duration-300 ${
+                        isInWishlist(parseInt(featuredTrendingProduct.id, 10))
+                          ? "fill-red-500 scale-110"
+                          : ""
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {featuredProductCartStatus?.statusText && (
+                  <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                    {featuredProductCartStatus.statusText}
+                  </p>
+                )}
+              </div>
+            </div>
+            </div>
+
+            <div className="rounded-b-2xl border border-border bg-card/80 p-3 sm:p-4 backdrop-blur-sm">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {trendingThumbnails.map((product, idx) => {
+                  const isBusy = isTrendingSwapping || addingProductIds.has(product.id);
+                  const isSwapTarget =
+                    isTrendingSwapping && trendingSwapTargetId === product.id;
+
+                  return (
+                    <button
+                      key={`trending-thumb-${idx}`}
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => swapTrendingProducts(product.id)}
+                      className={`group relative h-20 sm:h-24 pb-2 flex items-end justify-center transition-[transform,opacity,filter] ease-[cubic-bezier(0.22,1,0.36,1)] disabled:opacity-70 disabled:cursor-not-allowed ${
+                        isSwapTarget
+                          ? `${trendingSwapDirection === "left" ? "translate-x-5" : "-translate-x-5"} opacity-0 blur-[1px]`
+                          : "translate-x-0 opacity-100 blur-0"
+                      }`}
+                      style={{ transitionDuration: `${TRENDING_SWAP_OUT_MS}ms` }}
+                    >
+                      {product.image ? (
+                        <img
+                          src={product.image}
+                          alt={product.name}
+                          className="relative z-20 h-full max-h-[90px] w-auto max-w-full object-contain drop-shadow-[0_8px_10px_rgba(0,0,0,0.14)] transition-transform duration-300 group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center relative z-20">
+                          <span className="text-3xl font-black text-primary/30">
+                            {product.name.charAt(0)}
+                          </span>
+                        </div>
+                      )}
+                      <div className="absolute left-1/2 -translate-x-1/2 bottom-0 w-12 sm:w-14 h-3 rounded-full bg-black/20 blur-[6px] opacity-80"></div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="text-center py-12">
+            <p className="text-muted-foreground">
+              No products available yet.
+            </p>
+            <Link
+              to="/admin/add-product"
+              className="text-primary hover:underline mt-2 inline-block"
+            >
+              Add your first product
+            </Link>
+          </div>
+        )}
+        </div>
+      </section>
+
       {/* Testimonials Section */}
-      <section className="scroll-reveal-section relative py-16 md:py-24 overflow-hidden bg-gradient-to-b from-muted/30 via-background to-background">
+      <section className="scroll-reveal-section has-bg relative py-20 md:py-28 overflow-hidden bg-dot-grid section-fade-top section-fade-bottom">
         {/* Decorative elements */}
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-1/4 left-0 w-64 h-64 bg-primary/5 rounded-full blur-3xl"></div>
-          <div className="absolute bottom-1/4 right-0 w-96 h-96 bg-primary/3 rounded-full blur-3xl"></div>
+          <div className="absolute top-1/4 left-0 w-64 h-64 bg-primary/[0.09] rounded-full blur-3xl"></div>
+          <div className="absolute bottom-1/4 right-0 w-96 h-96 bg-primary/[0.07] rounded-full blur-3xl"></div>
+          <div className="absolute top-2/3 left-1/3 w-72 h-72 bg-primary/[0.05] rounded-full blur-3xl"></div>
         </div>
 
         <div className="max-w-7xl mx-auto px-4 md:px-10 relative z-10">
@@ -1477,7 +1693,7 @@ const Home: React.FC = () => {
 
                 <h2 className="text-3xl md:text-4xl lg:text-5xl font-bold mb-4 text-foreground tracking-tight">
                   Loved by Thousands of{" "}
-                  <span className="text-primary">Creators</span>
+                  <span className="text-primary">Customers</span>
                 </h2>
                 <p className="text-base md:text-lg text-muted-foreground leading-relaxed">
                   Don't just take our word for it — hear from customers who've
@@ -1649,7 +1865,7 @@ const Home: React.FC = () => {
             ].filter((stat) => stat.show).map((stat, idx) => (
               <div
                 key={idx}
-                className="group relative overflow-hidden rounded-2xl bg-card backdrop-blur-sm border border-border/60 hover:border-primary/40 p-6 transition-all duration-500 hover:shadow-lg hover:-translate-y-1"
+                className="stagger-item group relative overflow-hidden rounded-2xl bg-card backdrop-blur-sm border border-border/60 hover:border-primary/40 p-6 transition-all duration-500 hover:shadow-lg hover:-translate-y-1"
               >
                 <div
                   className={`absolute inset-0 bg-gradient-to-br ${stat.color} opacity-0 group-hover:opacity-100 transition-opacity duration-500`}
@@ -1678,264 +1894,9 @@ const Home: React.FC = () => {
         </div>
       </section>
 
-      {/* Featured Products */}
-      <section id="featured-products" className="scroll-reveal-section w-full max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12">
-        <div className="flex items-end justify-between mb-6">
-          <div>
-            <span className="inline-block text-xs font-bold tracking-[0.2em] uppercase text-primary mb-3">
-              Featured
-            </span>
-            <h2 className="text-3xl md:text-5xl font-bold text-foreground mb-2 flex items-center gap-3">
-              {trendingSectionTitle}
-              <Flame className="w-7 h-7 text-red-500" />
-            </h2>
-            <p className="text-muted-foreground text-lg">
-              {trendingSectionSubtitle}
-            </p>
-          </div>
-          <Link
-            to="/category/all"
-            className="hidden sm:flex items-center gap-2 px-5 py-2.5 rounded-full border border-border text-sm text-foreground font-semibold hover:border-primary hover:text-primary transition-all duration-300 group"
-          >
-            View All
-            <svg
-              className="w-5 h-5 group-hover:translate-x-1 transition-transform"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M17 8l4 4m0 0l-4 4m4-4H3"
-              />
-            </svg>
-          </Link>
-        </div>
-        {loading ? (
-          <div className="mx-auto w-full max-w-[1220px] space-y-3 md:space-y-4">
-            <div className="rounded-none border border-border bg-card/80 p-4 md:p-6 animate-pulse">
-              <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-10">
-                <div className="h-[320px] md:h-[420px] rounded-[1.75rem] bg-muted/40"></div>
-                <div className="space-y-4">
-                  <div className="h-3 w-20 bg-muted/50 rounded"></div>
-                  <div className="h-10 w-72 bg-muted/50 rounded"></div>
-                  <div className="h-5 w-56 bg-muted/50 rounded"></div>
-                  <div className="h-7 w-36 bg-muted/50 rounded"></div>
-                  <div className="h-4 w-full bg-muted/50 rounded"></div>
-                  <div className="h-4 w-full bg-muted/50 rounded"></div>
-                  <div className="h-4 w-11/12 bg-muted/50 rounded"></div>
-                  <div className="h-11 w-40 bg-muted/50 rounded"></div>
-                </div>
-              </div>
-            </div>
-            <div className="rounded-none border border-border bg-card/80 p-3 sm:p-4 animate-pulse">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {[1, 2, 3, 4].map((item) => (
-                  <div key={item} className="h-24 bg-muted/40 rounded-xl"></div>
-                ))}
-              </div>
-            </div>
-          </div>
-        ) : featuredTrendingProduct ? (
-          <div className="mx-auto w-full max-w-[1220px] space-y-3 md:space-y-4">
-            <div className="relative overflow-hidden rounded-none border border-border bg-card/80 p-4 md:p-6 backdrop-blur-sm">
-              {isFeaturedMostSold && (
-                <div className="absolute right-0 top-0 bg-red-600 px-6 py-2.5 text-sm font-bold uppercase tracking-[0.08em] text-white">
-                  Most Sold Item
-                </div>
-              )}
-              <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-4 xl:gap-5 items-center min-w-0">
-              <Link
-                to={`/product/${featuredTrendingProduct.slug}`}
-                className="group relative flex items-end justify-center h-[200px] md:h-[280px] min-w-0"
-                style={{
-                  animation: isTrendingEntering
-                    ? `fadeIn ${TRENDING_SWAP_IN_MS}ms ease-out`
-                    : "fadeIn 0.45s ease-out",
-                }}
-              >
-                <div className="absolute bottom-2 left-1/2 -translate-x-1/2 w-[40%] h-4 bg-black/15 blur-[10px] rounded-full"></div>
-                {featuredTrendingProduct.image ? (
-                  <img
-                    src={featuredTrendingProduct.image}
-                    alt={featuredTrendingProduct.name}
-                    className={`h-[180px] md:h-[260px] w-full max-w-[640px] object-contain drop-shadow-[0_8px_12px_rgba(0,0,0,0.14)] transition-[opacity,transform,filter] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03] ${
-                      isTrendingSwapping
-                        ? `${trendingSwapDirection === "left" ? "-translate-x-5" : "translate-x-5"} opacity-0 blur-[1px]`
-                        : "translate-x-0 opacity-100 blur-0"
-                    }`}
-                    style={{ transitionDuration: `${TRENDING_SWAP_OUT_MS}ms` }}
-                  />
-                ) : (
-                  <div className="h-[180px] md:h-[260px] w-full max-w-[640px] flex items-center justify-center">
-                    <span className="text-7xl font-black text-primary/30">
-                      {featuredTrendingProduct.name.charAt(0)}
-                    </span>
-                  </div>
-                )}
-              </Link>
-
-              <div
-                key={featuredTrendingProduct.id}
-                className={`min-w-0 space-y-3 transition-[opacity,transform] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                  isTrendingSwapping
-                    ? `${trendingSwapDirection === "left" ? "translate-x-5" : "-translate-x-5"} opacity-0`
-                    : "translate-x-0 opacity-100"
-                }`}
-                style={{
-                  animation: isTrendingEntering
-                    ? `fadeIn ${TRENDING_SWAP_IN_MS}ms ease-out`
-                    : "fadeIn 0.3s ease-out",
-                  transitionDuration: `${TRENDING_SWAP_OUT_MS}ms`,
-                }}
-              >
-                <h3 className="text-2xl md:text-3xl leading-tight font-bold text-foreground">
-                  {featuredTrendingProduct.name}
-                </h3>
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <p className="text-xl md:text-2xl font-bold text-foreground">
-                    ₱{Number(featuredTrendingProduct.price || 0).toLocaleString(undefined, {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}
-                  </p>
-                  <p className="text-sm font-medium text-muted-foreground">
-                    Free shipping on orders over P1000
-                  </p>
-                </div>
-
-                <p className="text-muted-foreground leading-relaxed text-sm md:text-base max-w-xl line-clamp-2 md:line-clamp-3">
-                  {featuredTrendingProduct.description || "No description available for this product yet."}
-                </p>
-
-                <div className="flex items-center gap-3 text-sm">
-                  <span className="inline-flex items-center rounded-md bg-muted px-3 py-1.5 font-semibold text-foreground">
-                    {(featuredTrendingProduct.totalSold ?? 0).toLocaleString()} Sold
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-foreground font-medium">
-                    <svg className="w-4 h-4 fill-yellow-400" viewBox="0 0 20 20">
-                      <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-                    </svg>
-                    {Math.max(0, featuredTrendingProduct.rating || 0).toFixed(1)}
-                  </span>
-                </div>
-
-                <div className="flex gap-3 pt-2">
-                  <button
-                    onClick={() => void handleCheckoutNow(featuredTrendingProduct)}
-                    disabled={isTrendingSwapping || addingProductIds.has(featuredTrendingProduct.id)}
-                    className="h-11 flex-1 px-4 rounded-full border border-foreground/20 bg-background text-foreground font-semibold hover:bg-muted transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-                  >
-                    Buy Now
-                  </button>
-                  <button
-                    onClick={(event) => void handleAddToCart(event, featuredTrendingProduct)}
-                    disabled={featuredProductCartStatus?.addDisabled}
-                    title={featuredProductCartStatus?.buttonTitle}
-                    className="h-11 flex-1 px-4 rounded-full bg-primary text-primary-foreground font-semibold hover:opacity-90 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-                  >
-                    Add to cart
-                  </button>
-                  <button
-                    onClick={() => void handleToggleWishlist(featuredTrendingProduct)}
-                    disabled={
-                      isTrendingSwapping ||
-                      togglingWishlistProductId === featuredTrendingProduct.id
-                    }
-                    className={`h-11 w-11 shrink-0 rounded-full border flex items-center justify-center transition-all duration-300 disabled:opacity-60 disabled:cursor-not-allowed ${
-                      isInWishlist(parseInt(featuredTrendingProduct.id, 10))
-                        ? "bg-red-50 dark:bg-red-900/20 border-red-500 text-red-500"
-                        : "border-border text-foreground hover:border-red-500 hover:text-red-500"
-                    }`}
-                    aria-label={
-                      isInWishlist(parseInt(featuredTrendingProduct.id, 10))
-                        ? "Remove from wishlist"
-                        : "Add to wishlist"
-                    }
-                    title={
-                      isInWishlist(parseInt(featuredTrendingProduct.id, 10))
-                        ? "Remove from wishlist"
-                        : "Add to wishlist"
-                    }
-                  >
-                    <Heart
-                      className={`h-5 w-5 transition-all duration-300 ${
-                        isInWishlist(parseInt(featuredTrendingProduct.id, 10))
-                          ? "fill-red-500 scale-110"
-                          : ""
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                {featuredProductCartStatus?.statusText && (
-                  <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
-                    {featuredProductCartStatus.statusText}
-                  </p>
-                )}
-              </div>
-            </div>
-            </div>
-
-            <div className="rounded-none border border-border bg-card/80 p-3 sm:p-4 backdrop-blur-sm">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {trendingThumbnails.map((product, idx) => {
-                  const isBusy = isTrendingSwapping || addingProductIds.has(product.id);
-                  const isSwapTarget =
-                    isTrendingSwapping && trendingSwapTargetId === product.id;
-
-                  return (
-                    <button
-                      key={`trending-thumb-${idx}`}
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => swapTrendingProducts(product.id)}
-                      className={`group relative h-20 sm:h-24 pb-2 flex items-end justify-center transition-[transform,opacity,filter] ease-[cubic-bezier(0.22,1,0.36,1)] disabled:opacity-70 disabled:cursor-not-allowed ${
-                        isSwapTarget
-                          ? `${trendingSwapDirection === "left" ? "translate-x-5" : "-translate-x-5"} opacity-0 blur-[1px]`
-                          : "translate-x-0 opacity-100 blur-0"
-                      }`}
-                      style={{ transitionDuration: `${TRENDING_SWAP_OUT_MS}ms` }}
-                    >
-                      {product.image ? (
-                        <img
-                          src={product.image}
-                          alt={product.name}
-                          className="relative z-20 h-full max-h-[90px] w-auto max-w-full object-contain drop-shadow-[0_8px_10px_rgba(0,0,0,0.14)] transition-transform duration-300 group-hover:scale-105"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center relative z-20">
-                          <span className="text-3xl font-black text-primary/30">
-                            {product.name.charAt(0)}
-                          </span>
-                        </div>
-                      )}
-                      <div className="absolute left-1/2 -translate-x-1/2 bottom-0 w-12 sm:w-14 h-3 rounded-full bg-black/20 blur-[6px] opacity-80"></div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="text-center py-12">
-            <p className="text-muted-foreground">
-              No products available yet.
-            </p>
-            <Link
-              to="/admin/add-product"
-              className="text-primary hover:underline mt-2 inline-block"
-            >
-              Add your first product
-            </Link>
-          </div>
-        )}
-      </section>
-
       {/* CTA Section */}
-      <section className="scroll-reveal-section max-w-7xl mx-auto px-4 md:px-10 py-16 md:py-24">
+      <section className="scroll-reveal-section w-full py-20 md:py-28">
+        <div className="max-w-7xl mx-auto px-4 md:px-10">
         <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 px-8 py-16 md:px-16 md:py-20 text-center">
           {/* Decorative elements */}
           <div className="absolute inset-0 pointer-events-none overflow-hidden">
@@ -1966,6 +1927,54 @@ const Home: React.FC = () => {
               </Link>
             </div>
           </div>
+        </div>
+
+        {/* Also Available On — brands strip */}
+        <div className="mt-12 pt-8 border-t border-border/30">
+          <p className="text-center text-xs font-semibold tracking-[0.2em] uppercase text-muted-foreground mb-5">
+            Also Available On
+          </p>
+          <div
+            className="relative"
+            style={{
+              ["--testimonialloop-fadeColor" as string]: "hsl(var(--background))",
+            }}
+          >
+            <div className="mx-auto w-full max-w-[700px] overflow-hidden flex items-center h-[48px]">
+              <TestimonialLoop
+                testimonials={[
+                  ...mockBrands,
+                  ...mockBrands,
+                ].map((brand) => ({
+                  node: (
+                    <a
+                      href={brand.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Visit ${brand.name}`}
+                      className="flex items-center justify-center w-28 h-10 mx-5 transition-all duration-300 hover:scale-105"
+                    >
+                      <img
+                        src={brand.logo}
+                        alt={brand.name}
+                        className="w-20 h-9 object-contain opacity-50 grayscale hover:grayscale-0 hover:opacity-100 transition-all duration-300"
+                        loading="lazy"
+                      />
+                    </a>
+                  ),
+                  title: brand.name,
+                  ariaLabel: `Visit ${brand.name} (${brand.url})`,
+                }))}
+                speed={20}
+                direction="left"
+                itemHeight={48}
+                gap={36}
+                hoverSpeed={20}
+                ariaLabel="Also available on these platforms"
+              />
+            </div>
+          </div>
+        </div>
         </div>
       </section>
 

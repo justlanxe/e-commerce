@@ -633,7 +633,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                 onMouseEnter={openItemsDropdown}
                 onMouseLeave={scheduleItemsDropdownClose}
               >
-                <div className="mx-auto w-full max-w-7xl px-4 md:px-10 py-5">
+                <div className="mx-auto w-full max-w-[90rem] px-4 md:px-10 py-5">
                   <div className="rounded-lg border border-border bg-background p-6 text-foreground shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_16px_40px_-4px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_6px_-1px_rgba(255,255,255,0.08),0_16px_40px_-4px_rgba(255,255,255,0.12)]">
                     <div className="grid grid-cols-4 gap-8">
                       <div className="border-r border-border pr-6">

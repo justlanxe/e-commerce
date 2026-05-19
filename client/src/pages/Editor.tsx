@@ -57,7 +57,7 @@ import type {
 } from "../services/api";
 import ChoppingBoard3DPreview from "../components/ChoppingBoard3DPreview";
 import { renderReadyMadeBlobUrl } from "../utils/readyMadeSvg";
-import type { ReadyMadeFieldValue } from "../utils/readyMadeSvg";
+import type { ReadyMadeFieldValue, FontDataEntry } from "../utils/readyMadeSvg";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -4223,7 +4223,11 @@ const Editor: React.FC = () => {
         value: "",
       }));
 
-      const blobUrl = renderReadyMadeBlobUrl(payload, initialValues);
+      const fontEntries: FontDataEntry[] = systemFonts
+        .filter((f) => f.font_data)
+        .map((f) => ({ name: f.name, font_data: f.font_data! }));
+
+      const blobUrl = renderReadyMadeBlobUrl(payload, initialValues, undefined, fontEntries);
 
       setTabs((prev) =>
         prev.map((tab, i) => {
@@ -4279,12 +4283,12 @@ const Editor: React.FC = () => {
         }),
       );
 
-      addToast(`"${template.name}" added â€” tap fields to edit text`, "success");
+      addToast(`"${template.name}" added — tap fields to edit text`, "success");
       setShowCanvasDesignOverlay(true);
       setCanvasBottomTool("templates");
       setReadyMadeSubPage("edit");
     },
-    [activeTabIndex, addToast],
+    [activeTabIndex, addToast, systemFonts],
   );
 
   const updateReadyMadeFieldValue = useCallback(
@@ -4299,10 +4303,15 @@ const Editor: React.FC = () => {
             v.id === fieldId ? { ...v, value: newValue } : v,
           );
 
+          const fontEntries: FontDataEntry[] = systemFonts
+            .filter((f) => f.font_data)
+            .map((f) => ({ name: f.name, font_data: f.font_data! }));
+
           const newBlobUrl = renderReadyMadeBlobUrl(
             layer.readyMadePayload,
             nextValues,
             layer.designImagePreview,
+            fontEntries,
           );
 
           const newLayers = [...tab.layers];
@@ -4315,7 +4324,7 @@ const Editor: React.FC = () => {
         }),
       );
     },
-    [activeTabIndex],
+    [activeTabIndex, systemFonts],
   );
 
   // Auto-focus a ready-made field input when set via double-click

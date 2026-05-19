@@ -9,6 +9,11 @@ export interface ReadyMadeFieldValue {
   value: string;
 }
 
+export interface FontDataEntry {
+  name: string;
+  font_data: string;
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -46,6 +51,7 @@ const getFontStack = (fontFamily: string): string => {
 export function buildReadyMadeSvgMarkup(
   payload: ReadyMadeDesignPayload,
   values: ReadyMadeFieldValue[],
+  fontData?: FontDataEntry[],
 ): string {
   const { background_url, width, height, editable_fields } = payload;
 
@@ -77,8 +83,29 @@ export function buildReadyMadeSvgMarkup(
     .filter(Boolean)
     .join("\n");
 
+  // Collect font names used by fields and build @font-face declarations
+  const usedFontNames = new Set(
+    editable_fields
+      .map((f) => f.font_family)
+      .filter((n) => n && n !== "Inter"),
+  );
+
+  let fontFaceBlock = "";
+  if (fontData && usedFontNames.size > 0) {
+    const declarations = fontData
+      .filter((fd) => usedFontNames.has(fd.name) && fd.font_data)
+      .map(
+        (fd) =>
+          `@font-face { font-family: '${fd.name}'; src: url('${fd.font_data}'); }`,
+      );
+    if (declarations.length > 0) {
+      fontFaceBlock = `<defs><style>${declarations.join(" ")}</style></defs>`;
+    }
+  }
+
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
   width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+  ${fontFaceBlock}
   <image href="${escapeXml(background_url)}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet"/>
   ${textElements}
 </svg>`;
@@ -94,6 +121,7 @@ export function renderReadyMadeBlobUrl(
   payload: ReadyMadeDesignPayload,
   values: ReadyMadeFieldValue[],
   prevBlobUrl?: string | null,
+  fontData?: FontDataEntry[],
 ): string {
   if (prevBlobUrl && prevBlobUrl.startsWith("blob:")) {
     try {
@@ -103,7 +131,7 @@ export function renderReadyMadeBlobUrl(
     }
   }
 
-  const svgMarkup = buildReadyMadeSvgMarkup(payload, values);
+  const svgMarkup = buildReadyMadeSvgMarkup(payload, values, fontData);
   const blob = new Blob([svgMarkup], { type: "image/svg+xml" });
   return URL.createObjectURL(blob);
 }
