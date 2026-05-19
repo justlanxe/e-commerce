@@ -8251,7 +8251,7 @@ const Editor: React.FC = () => {
                     ) : (
                       filteredReadyMadeTemplates.length > 0 ? (
                         <div
-                          className="flex cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-1"
+                          className="flex h-full min-h-0 cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-1 items-stretch"
                           onWheel={handleHorizontalWheelScroll}
                           onMouseDown={handleHorizontalDragStart}
                           onClickCapture={handleHorizontalDragClickCapture}
@@ -8261,23 +8261,23 @@ const Editor: React.FC = () => {
                               key={`canvas-rm-${tpl.id}`}
                               type="button"
                               onClick={() => applyReadyMadeTemplate(tpl)}
-                              className="min-w-[140px] rounded-xl border border-border bg-background px-3 py-3 transition-colors hover:border-zinc-400"
+                              className="min-w-[120px] flex flex-col items-center justify-center rounded-xl border border-border bg-background px-3 py-3 transition-colors hover:border-zinc-400"
                               title={`Click to add "${tpl.name}"`}
                             >
                               {tpl.thumbnail_url || tpl.preview_url ? (
-                                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-border bg-zinc-50 dark:bg-zinc-900/50 overflow-hidden">
+                                <div className="flex flex-1 w-full items-center justify-center rounded border border-border bg-zinc-50 dark:bg-zinc-900/50 overflow-hidden">
                                   <img
                                     src={tpl.thumbnail_url || tpl.preview_url}
                                     alt={tpl.name}
-                                    className="h-full w-full object-cover"
+                                    className="h-full w-full object-contain"
                                   />
                                 </div>
                               ) : (
-                                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-dashed border-border bg-zinc-50 dark:bg-zinc-900/50">
+                                <div className="flex flex-1 w-full items-center justify-center rounded border border-dashed border-border bg-zinc-50 dark:bg-zinc-900/50">
                                   <Layers className="h-5 w-5 text-muted-foreground" />
                                 </div>
                               )}
-                              <p className="mt-2 truncate text-[11px] text-muted-foreground">{tpl.name}</p>
+                              <p className="mt-2 truncate text-[11px] text-muted-foreground w-full text-center">{tpl.name}</p>
                             </button>
                           ))}
                         </div>
@@ -8296,7 +8296,7 @@ const Editor: React.FC = () => {
                   <div className="flex h-full min-h-0 flex-col gap-3 rounded-2xl border border-border bg-background/70 p-4">
                     {filteredCanvasElementPresets.length > 0 ? (
                     <div
-                      className="flex cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-1"
+                      className="flex h-full min-h-0 cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide pb-1 items-stretch"
                       onWheel={handleHorizontalWheelScroll}
                       onMouseDown={handleHorizontalDragStart}
                       onClickCapture={handleHorizontalDragClickCapture}
@@ -8311,11 +8311,11 @@ const Editor: React.FC = () => {
                             void applyElementPreset(preset);
                           }}
                           disabled={activeLayerLocked}
-                          className="min-w-[140px] rounded-xl border border-border bg-background px-3 py-3 transition-colors hover:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-50"
+                          className="min-w-[120px] flex flex-col items-center justify-center rounded-xl border border-border bg-background px-3 py-3 transition-colors hover:border-zinc-400 disabled:cursor-not-allowed disabled:opacity-50"
                           title={`Drag ${preset.label} to canvas or click to insert`}
                         >
                           {preset.iconifyIcon ? (
-                            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded border border-border bg-zinc-50 dark:bg-zinc-900/50">
+                            <div className="flex flex-1 w-full items-center justify-center rounded border border-border bg-zinc-50 dark:bg-zinc-900/50">
                               <img
                                 src={buildIconifySvgUrl(preset.iconifyIcon, "#d4d4d8")}
                                 alt={preset.label}
@@ -8325,7 +8325,7 @@ const Editor: React.FC = () => {
                           ) : (
                             <p className="text-sm font-semibold text-foreground">{(preset as { value?: string }).value}</p>
                           )}
-                          <p className="mt-2 truncate text-[11px] text-muted-foreground">{preset.label}</p>
+                          <p className="mt-2 truncate text-[11px] text-muted-foreground w-full text-center">{preset.label}</p>
                         </button>
                       ))}
                     </div>
