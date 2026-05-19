@@ -1399,7 +1399,7 @@ const Home: React.FC = () => {
       </section>
 
       {/* Featured Products */}
-      <section id="featured-products" className="scroll-reveal-section has-bg w-full bg-mesh-warm py-20 md:py-28">
+      <section id="featured-products" className="scroll-reveal-section has-bg w-full bg-mesh-warm py-20 md:py-28 section-fade-top section-fade-bottom">
         <div className="max-w-7xl mx-auto px-4 md:px-10">
         <div className="flex items-end justify-between mb-6">
           <div>
@@ -1436,7 +1436,7 @@ const Home: React.FC = () => {
         </div>
         {loading ? (
           <div className="mx-auto w-full max-w-[1220px] space-y-3 md:space-y-4">
-            <div className="rounded-2xl border border-border bg-card/80 p-4 md:p-6 animate-pulse">
+            <div className="rounded-t-2xl border border-border/50 bg-background/60 p-4 md:p-6 backdrop-blur-md animate-pulse">
               <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-10">
                 <div className="h-[320px] md:h-[420px] rounded-[1.75rem] bg-muted/40"></div>
                 <div className="space-y-4">
@@ -1451,7 +1451,7 @@ const Home: React.FC = () => {
                 </div>
               </div>
             </div>
-            <div className="rounded-2xl border border-border bg-card/80 p-3 sm:p-4 animate-pulse">
+            <div className="rounded-b-2xl border border-border/50 border-t-0 bg-background/60 p-3 sm:p-4 backdrop-blur-md animate-pulse">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[1, 2, 3, 4].map((item) => (
                   <div key={item} className="h-24 bg-muted/40 rounded-xl"></div>
@@ -1461,7 +1461,7 @@ const Home: React.FC = () => {
           </div>
         ) : featuredTrendingProduct ? (
           <div className="mx-auto w-full max-w-[1220px] space-y-3 md:space-y-4">
-            <div className="relative overflow-hidden rounded-t-2xl border border-border bg-card/80 p-4 md:p-6 backdrop-blur-sm">
+            <div className="relative overflow-hidden rounded-t-2xl border border-border/50 bg-background/60 p-4 md:p-6 backdrop-blur-md shadow-sm">
               {isFeaturedMostSold && (
                 <div className="absolute right-0 top-0 bg-red-600 px-6 py-2.5 text-sm font-bold uppercase tracking-[0.08em] text-white">
                   Most Sold Item
@@ -1600,7 +1600,7 @@ const Home: React.FC = () => {
             </div>
             </div>
 
-            <div className="rounded-b-2xl border border-border bg-card/80 p-3 sm:p-4 backdrop-blur-sm">
+            <div className="rounded-b-2xl border border-border/50 border-t-0 bg-background/60 p-3 sm:p-4 backdrop-blur-md shadow-sm">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {trendingThumbnails.map((product, idx) => {
                   const isBusy = isTrendingSwapping || addingProductIds.has(product.id);
