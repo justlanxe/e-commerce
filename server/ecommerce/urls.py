@@ -74,6 +74,7 @@ urlpatterns = [
     path('api/auth/update-linked-email/', views.update_linked_provider_email, name='update_linked_provider_email'),
     path('api/auth/acknowledge-password-change/', views.acknowledge_password_change, name='acknowledge_password_change'),
     path('api/auth/staff-reset-request/', views.staff_request_password_reset, name='staff_request_password_reset'),
+    path('api/auth/send-password-reset/', views.send_password_reset_link, name='send_password_reset_link'),
 
     # Admin password-reset management
     path('api/admin/password-reset-requests/', views.admin_password_reset_requests, name='admin_password_reset_requests'),

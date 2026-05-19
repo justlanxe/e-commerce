@@ -15,7 +15,6 @@ import {
   signInWithPhoneNumber,
   onIdTokenChanged,
   // sendEmailVerification, // temporarily disabled
-  sendPasswordResetEmail,
   updateProfile,
   RecaptchaVerifier,
   setPersistence,
@@ -518,14 +517,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   };
 
-  // Reset Password
+  // Reset Password — uses backend to send a branded email via Firebase Admin SDK
   const resetPassword = async (email: string) => {
     try {
       setError(null);
-      await sendPasswordResetEmail(auth, email);
+      await apiService.sendPasswordResetEmail(email);
     } catch (err: unknown) {
-      const errorCode = isFirebaseError(err) ? err.code : "unknown";
-      const errorMessage = getFirebaseErrorMessage(errorCode);
+      // Prefer the error message from the backend response body
+      const axiosError = err as { response?: { data?: { error?: string } } };
+      const backendMessage = axiosError?.response?.data?.error;
+      const errorMessage =
+        backendMessage ||
+        (isFirebaseError(err) ? getFirebaseErrorMessage(err.code) : "An error occurred. Please try again.");
       setError(errorMessage);
       throw new Error(errorMessage);
     }

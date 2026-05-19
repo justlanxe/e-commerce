@@ -17,6 +17,7 @@ from .emails import (
     send_welcome_email,
     send_login_notification_email,
     send_email_change_verification_email,
+    send_password_reset_email,
 )
 from users.models import UserProfile, PasswordResetRequest
 from orders.models import log_activity, AdminNotification
@@ -1072,6 +1073,48 @@ def send_verification_email(request):
 
     except Exception as e:
         return Response({'error': f'Failed to generate verification link: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def send_password_reset_link(request):
+    """
+    Generate a Firebase password reset link and send it via a branded email.
+    Public endpoint — does not require authentication.
+    """
+    from .firebase import get_firebase_app
+    from firebase_admin import auth as firebase_auth
+
+    email = str(request.data.get('email', '')).strip().lower()
+    if not email:
+        return Response({'error': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        get_firebase_app()
+        reset_link = firebase_auth.generate_password_reset_link(email)
+    except firebase_auth.EmailNotFoundError:
+        # Don't reveal whether the email exists
+        return Response({'message': 'If that email is registered, a reset link has been sent.'})
+    except Exception as e:
+        err_str = str(e)
+        logger.error(f"Firebase reset link error for {email}: {e}")
+        if 'RESET_PASSWORD_EXCEED_LIMIT' in err_str:
+            return Response(
+                {'error': 'Too many reset attempts. Please wait a few minutes and try again.'},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+        return Response(
+            {'error': 'Could not generate reset link. Please try again later.'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+    success = send_password_reset_email(email, reset_link)
+    if success:
+        return Response({'message': 'Password reset email sent.'})
+    return Response(
+        {'error': 'Failed to send email. Please check your inbox or try again later.'},
+        status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+    )
 
 
 @api_view(['POST'])

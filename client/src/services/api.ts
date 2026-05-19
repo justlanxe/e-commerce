@@ -1471,6 +1471,12 @@ export const apiService = {
     return response.data;
   },
 
+// Send branded password reset email via backend
+  sendPasswordResetEmail: async (email: string): Promise<{ message: string }> => {
+    const response = await api.post("/auth/send-password-reset/", { email });
+    return response.data;
+  },
+
   // Admin: list password reset requests
   getPasswordResetRequests: async (statusFilter?: string): Promise<unknown[]> => {
     const params = statusFilter ? { status: statusFilter } : {};
