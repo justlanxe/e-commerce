@@ -753,10 +753,135 @@ export default function AddressModal({
                   onClick={() => {
                     setGettingLocation(true);
                     navigator.geolocation.getCurrentPosition(
-                      (pos) => {
+                      async (pos) => {
                         const loc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
                         setPinLocation(loc);
                         setFlyTo(loc);
+                        try {
+                          const res = await fetch(
+                            `https://nominatim.openstreetmap.org/reverse?lat=${loc.lat}&lon=${loc.lng}&format=json&addressdetails=1`,
+                            { headers: { "Accept-Language": "en" } },
+                          );
+                          const data = (await res.json()) as {
+                            address?: Record<string, string>;
+                          };
+                          const addr = data.address ?? {};
+                          const norm = (s: string) =>
+                            s.toLowerCase().replace(/[^a-z0-9]/g, "");
+                          // Only match when BOTH sides are non-empty
+                          const fuzzy = (a: string, b: string) => {
+                            if (!a || !b) return false;
+                            const na = norm(a), nb = norm(b);
+                            return na.includes(nb) || nb.includes(na);
+                          };
+                          // Scan all Nominatim fields for a match against an item name
+                          const anyFieldMatch = <T extends { name: string }>(
+                            items: T[],
+                          ): T | undefined =>
+                            items.find((item) =>
+                              Object.values(addr).some(
+                                (v) => typeof v === "string" && fuzzy(item.name, v),
+                              ),
+                            );
+
+                          const streetNum = addr.house_number ?? "";
+                          const streetName = addr.road ?? addr.street ?? "";
+                          const street = [streetNum, streetName]
+                            .filter(Boolean)
+                            .join(" ");
+                          const postal = addr.postcode ?? "";
+
+                          // Priority-ordered hints (PH-specific Nominatim fields)
+                          const regionHint = addr.state ?? addr.region ?? "";
+                          const provinceHint =
+                            addr.province ?? addr.county ?? addr.state_district ?? "";
+                          const cityHint =
+                            addr.city ??
+                            addr.city_district ??
+                            addr.municipality ??
+                            addr.town ??
+                            "";
+                          const barangayHint =
+                            addr.village ??
+                            addr.suburb ??
+                            addr.neighbourhood ??
+                            addr.quarter ??
+                            "";
+
+                          // --- Region ---
+                          const allRegions = await getRegions();
+                          const matchedRegion =
+                            allRegions.find((r) => fuzzy(r.name, regionHint)) ??
+                            (regionHint.toLowerCase().includes("metro manila") ||
+                            regionHint.toLowerCase().includes("national capital")
+                              ? allRegions.find((r) =>
+                                  r.name.toLowerCase().includes("capital"),
+                                )
+                              : undefined) ??
+                            anyFieldMatch(allRegions);
+
+                          let updatedData: UserAddressInput = {
+                            ...formData,
+                            street_address: street || formData.street_address,
+                            postal_code: postal || formData.postal_code,
+                            country: "Philippines",
+                          };
+
+                          if (matchedRegion) {
+                            updatedData.region = matchedRegion.name;
+                            updatedData.region_code = matchedRegion.code;
+
+                            // --- Province ---
+                            let allProvinces: import("../services/psgc").PsgcProvince[] = [];
+                            if (!isNCR(matchedRegion.code)) {
+                              setLoadingProvinces(true);
+                              allProvinces = await getProvinces(matchedRegion.code);
+                              setProvinces(allProvinces);
+                              setLoadingProvinces(false);
+                            }
+                            const matchedProvince =
+                              allProvinces.find((p) => fuzzy(p.name, provinceHint)) ??
+                              anyFieldMatch(allProvinces);
+                            updatedData.province = matchedProvince?.name ?? "";
+                            updatedData.province_code = matchedProvince?.code ?? "";
+
+                            // --- City / Municipality ---
+                            let allCities: import("../services/psgc").PsgcCityMunicipality[] = [];
+                            setLoadingCities(true);
+                            if (matchedProvince?.code) {
+                              allCities = await getCitiesMunicipalities(matchedProvince.code);
+                            } else if (isNCR(matchedRegion.code)) {
+                              allCities = await getCitiesByRegion(matchedRegion.code);
+                            }
+                            setCities(allCities);
+                            setLoadingCities(false);
+
+                            const matchedCity =
+                              allCities.find((c) => fuzzy(c.name, cityHint)) ??
+                              anyFieldMatch(allCities);
+                            updatedData.city = matchedCity?.name ?? cityHint;
+                            updatedData.city_code = matchedCity?.code ?? "";
+
+                            // --- Barangay ---
+                            if (matchedCity?.code) {
+                              const allBarangays = await getBarangays(matchedCity.code);
+                              setBarangays(allBarangays);
+                              const matchedBarangay =
+                                allBarangays.find((b) => fuzzy(b.name, barangayHint)) ??
+                                anyFieldMatch(allBarangays);
+                              updatedData.barangay = matchedBarangay?.name ?? barangayHint;
+                              updatedData.barangay_code = matchedBarangay?.code ?? "";
+                            } else {
+                              updatedData.barangay = barangayHint;
+                              updatedData.barangay_code = "";
+                            }
+                          }
+
+                          setFormData(updatedData);
+                          setPinConfirmed(false);
+                        } catch {
+                          // reverse geocoding failed — pin is still moved
+                        }
                         setGettingLocation(false);
                       },
                       () => setGettingLocation(false),

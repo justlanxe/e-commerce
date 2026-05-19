@@ -91,6 +91,7 @@ export default function Dashboard() {
   const [deletingDesignId, setDeletingDesignId] = useState<number | null>(null);
   const [deletingDesignLoading, setDeletingDesignLoading] = useState(false);
   const [sendingPasswordReset, setSendingPasswordReset] = useState(false);
+  const [resetCooldown, setResetCooldown] = useState(0);
   const [showPasswordForm, setShowPasswordForm] = useState(false);
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -423,9 +424,17 @@ export default function Dashboard() {
       addToast(`Password reset link sent to ${targetEmail}`, "success");
     } catch (error) {
       console.error("Password reset failed:", error);
-      addToast("Failed to send password reset email. Please try again.", "error");
+      const msg = error instanceof Error ? error.message : "Failed to send password reset email. Please try again.";
+      addToast(msg, "error");
     } finally {
       setSendingPasswordReset(false);
+      setResetCooldown(60);
+      const interval = setInterval(() => {
+        setResetCooldown((prev) => {
+          if (prev <= 1) { clearInterval(interval); return 0; }
+          return prev - 1;
+        });
+      }, 1000);
     }
   };
 
@@ -851,10 +860,10 @@ export default function Dashboard() {
                             }
                             handleSendPasswordReset();
                           }}
-                          disabled={sendingPasswordReset || !user?.email}
+                          disabled={sendingPasswordReset || !user?.email || resetCooldown > 0}
                           className="text-sm text-primary hover:underline disabled:opacity-50"
                         >
-                          {sendingPasswordReset ? "Sending..." : "I forgot my password"}
+                          {sendingPasswordReset ? "Sending..." : resetCooldown > 0 ? `Resend in ${resetCooldown}s` : "I forgot my password"}
                         </button>
                       </div>
                     </div>

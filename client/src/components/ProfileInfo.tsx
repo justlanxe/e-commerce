@@ -688,14 +688,14 @@ const handleVerifyEmail = async () => {
         {showEditProfileModal && (
           <div role="dialog" aria-modal="true" aria-labelledby="edit-profile-title" className="fixed inset-0 !m-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-6 sm:p-8">
             <div className="bg-card border border-border rounded-2xl max-w-sm sm:max-w-md lg:max-w-2xl xl:max-w-4xl w-full max-h-[90vh] overflow-y-auto animate-scaleIn">
-              <div className="px-4 sm:px-6 py-6 sm:py-8 border-b border-border">
+              <div className="sticky top-0 z-10 bg-card px-4 sm:px-6 py-5 border-b border-border">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <div className="size-12 rounded-full bg-primary/10 flex items-center justify-center">
                       <User className="w-6 h-6 text-primary" />
                     </div>
                     <h3 id="edit-profile-title" className="text-xl sm:text-2xl font-bold text-foreground">
-                      Edit Profile Information
+                      Edit Profile
                     </h3>
                   </div>
                   <button
@@ -775,10 +775,10 @@ const handleVerifyEmail = async () => {
 
                 {/* Form Fields - Side by Side */}
                 <div className="px-4 sm:px-8">
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-1xl mx-auto">
+                  <div className="grid grid-cols-2 gap-4 max-w-1xl mx-auto">
                     <div>
-                      <label className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-                        <User className="w-4 h-4 text-primary" />
+                      <label className="text-xs sm:text-sm font-semibold text-foreground mb-2 flex items-center gap-1.5">
+                        <User className="w-3.5 h-3.5 text-primary" />
                         First Name
                       </label>
                       <input
@@ -786,8 +786,8 @@ const handleVerifyEmail = async () => {
                         type="text"
                         value={editingProfile.firstName}
                         onChange={(e) => handleProfileInputChange("firstName", e.target.value)}
-                        className="w-full h-14 px-5 py-3 text-base border border-border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm"
-                        placeholder="Enter first name"
+                        className="w-full h-11 sm:h-14 px-3 sm:px-5 py-2 text-sm sm:text-base border border-border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm"
+                        placeholder="First name"
                       />
                       {firstNameError && (
                         <p className="text-sm text-destructive mt-2">{firstNameError}</p>
@@ -795,16 +795,16 @@ const handleVerifyEmail = async () => {
                     </div>
 
                     <div>
-                      <label className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-                        <User className="w-4 h-4 text-primary" />
+                      <label className="text-xs sm:text-sm font-semibold text-foreground mb-2 flex items-center gap-1.5">
+                        <User className="w-3.5 h-3.5 text-primary" />
                         Last Name
                       </label>
                       <input
                         type="text"
                         value={editingProfile.lastName}
                         onChange={(e) => handleProfileInputChange("lastName", e.target.value)}
-                        className="w-full h-14 px-5 py-3 text-base border border-border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm"
-                        placeholder="Enter last name"
+                        className="w-full h-11 sm:h-14 px-3 sm:px-5 py-2 text-sm sm:text-base border border-border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm"
+                        placeholder="Last name"
                       />
                       {lastNameError && (
                         <p className="text-sm text-destructive mt-2">{lastNameError}</p>
@@ -813,15 +813,15 @@ const handleVerifyEmail = async () => {
                   </div>
 
                   <div className="mt-6 max-w-1xl mx-auto">
-                    <label className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-                      <Phone className="w-4 h-4 text-primary" />
+                    <label className="text-xs sm:text-sm font-semibold text-foreground mb-2 flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5 text-primary" />
                       Primary Phone Number
                     </label>
                     <input
                       type="tel"
                       value={formatPhilippinePhoneDisplay(editingProfile.phone)}
                       onChange={(e) => handleProfileInputChange("phone", e.target.value)}
-                      className={`w-full h-14 px-5 py-3 text-base border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:border-transparent transition-all shadow-sm ${
+                      className={`w-full h-11 sm:h-14 px-3 sm:px-5 py-2 text-sm sm:text-base border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:border-transparent transition-all shadow-sm ${
                         phoneError
                           ? "border-red-500 focus:ring-red-500"
                           : "border-border focus:ring-primary"
@@ -942,19 +942,19 @@ const handleVerifyEmail = async () => {
               </div>
               
               {/* Modal Footer - Mirrored Buttons */}
-              <div className="px-6 pb-8 border-t border-border mt-10 pt-6">
-                <div className="flex gap-4 justify-center max-w-md mt-10 mx-auto">
+              <div className="sticky bottom-0 z-10 bg-card px-6 pb-6 border-t border-border pt-5">
+                <div className="flex gap-3 justify-end">
                   <button
                     onClick={() => setShowEditProfileModal(false)}
                     disabled={updatingProfile}
-                    className="flex-1 h-14 rounded-xl border border-border font-semibold text-foreground hover:bg-muted transition-all shadow-sm px-8 -my-10"
+                    className="h-10 px-5 rounded-xl border border-border text-sm font-semibold text-foreground hover:bg-muted transition-all"
                   >
                     Cancel
                   </button>
                   <button
                     onClick={handleSaveProfile}
                     disabled={updatingProfile}
-                    className="flex-1 h-14 rounded-xl bg-primary text-primary-foreground font-semibold hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 px-8 shadow-lg -my-10"
+                    className="h-10 px-5 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 shadow-sm"
                   >
                     {updatingProfile ? (
                       <>
