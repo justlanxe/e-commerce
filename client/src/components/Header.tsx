@@ -633,7 +633,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                 onMouseEnter={openItemsDropdown}
                 onMouseLeave={scheduleItemsDropdownClose}
               >
-                <div className="mx-auto w-full max-w-7xl px-4 md:px-10 py-5">
+                <div className="mx-auto w-full max-w-[90rem] px-4 md:px-10 py-5">
                   <div className="rounded-lg border border-border bg-background p-6 text-foreground shadow-[0_4px_6px_-1px_rgba(0,0,0,0.07),0_16px_40px_-4px_rgba(0,0,0,0.12)] dark:shadow-[0_4px_6px_-1px_rgba(255,255,255,0.08),0_16px_40px_-4px_rgba(255,255,255,0.12)]">
                     <div className="grid grid-cols-4 gap-8">
                       <div className="border-r border-border pr-6">
@@ -786,10 +786,39 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
             )}
           </div>
 
+          {/* Dark Mode Toggle */}
+          <button
+            onClick={toggleDarkMode}
+            className="flex items-center justify-center size-10 rounded-full bg-card hover:bg-primary/10 transition-all border border-border hover:border-primary hover:scale-105"
+            aria-label={`Switch to ${isDark ? "light" : "dark"} mode`}
+            title={`Switch to ${isDark ? "light" : "dark"} mode`}
+          >
+            {isDark ? (
+              <Sun className="size-5 text-amber-500" />
+            ) : (
+              <Moon className="size-5 text-slate-700" />
+            )}
+          </button>
+
+          {/* Cart */}
+          <button
+            className="relative flex items-center justify-center size-10 rounded-full bg-card hover:bg-accent transition-all hover:scale-105"
+            onClick={toggleCart}
+            aria-label={`Open cart (${cartItems.length} items)`}
+            title={`${cartItems.length} items in cart`}
+          >
+            <ShoppingBag className="size-5" />
+            {cartItems.length > 0 && (
+              <span className="absolute -top-1 -right-1 size-5 bg-primary text-primary-foreground rounded-full border-2 border-background text-xs font-bold flex items-center justify-center">
+                {cartItems.length > 9 ? "9+" : cartItems.length}
+              </span>
+            )}
+          </button>
+
           {/* Wishlist */}
           <Link
             to="/wishlist"
-            className="relative flex items-center justify-center size-10 rounded-full bg-muted hover:bg-muted/80 transition-all hover:scale-105"
+            className="relative flex items-center justify-center size-10 rounded-full bg-card hover:bg-accent transition-all hover:scale-105"
             aria-label={`View wishlist (${wishlistItems.length} items)`}
             title={`${wishlistItems.length} items in wishlist`}
             onClick={(event) => {
@@ -805,35 +834,6 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
             )}
           </Link>
 
-          {/* Cart */}
-          <button
-            className="relative flex items-center justify-center size-10 rounded-full bg-muted hover:bg-muted/80 transition-all hover:scale-105"
-            onClick={toggleCart}
-            aria-label={`Open cart (${cartItems.length} items)`}
-            title={`${cartItems.length} items in cart`}
-          >
-            <ShoppingBag className="size-5" />
-            {cartItems.length > 0 && (
-              <span className="absolute -top-1 -right-1 size-5 bg-primary text-primary-foreground rounded-full border-2 border-background text-xs font-bold flex items-center justify-center">
-                {cartItems.length > 9 ? "9+" : cartItems.length}
-              </span>
-            )}
-          </button>
-
-          {/* Dark Mode Toggle */}
-          <button
-            onClick={toggleDarkMode}
-            className="flex items-center justify-center size-10 rounded-full bg-muted hover:bg-muted/80 transition-all hover:scale-105"
-            aria-label={`Switch to ${isDark ? "light" : "dark"} mode`}
-            title={`Switch to ${isDark ? "light" : "dark"} mode`}
-          >
-            {isDark ? (
-              <Sun className="size-5 text-amber-500" />
-            ) : (
-              <Moon className="size-5 text-slate-700" />
-            )}
-          </button>
-
           {/* User Menu / Login Button */}
           <div className="hidden sm:block relative">
             {authLoading ? (
@@ -842,20 +842,18 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
               </div>
             ) : user ? (
               <>
-                <div className="relative">
-                  <button
-                    onClick={() => setUserMenuOpen(!userMenuOpen)}
-                    className="size-10 rounded-full overflow-hidden ring-2 ring-border hover:ring-primary/50 transition-all hover:scale-105"
-                    title={user.displayName || user.email?.split("@")[0] || "User"}
-                  >
-                    <Avatar src={user.photoURL} name={user.displayName || user.email?.split("@")[0] || "User"} size="size-10" />
-                  </button>
-                  {hasUnseenDashboardActivity && (
-                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold border-2 border-background px-0.5 leading-none pointer-events-none z-10">
-                      {unseenTotal > 9 ? "9+" : unseenTotal}
-                    </span>
-                  )}
-                </div>
+                <button
+                  onClick={() => setUserMenuOpen(!userMenuOpen)}
+                  className="h-10 px-4 flex items-center gap-2 rounded-full bg-card hover:bg-primary/10 transition-all border border-border hover:border-primary/50"
+                >
+                  <div className="size-6 rounded-full overflow-hidden ring-1 ring-border/50">
+                    <Avatar src={user.photoURL} name={user.displayName || user.email?.split("@")[0] || "User"} size="size-6" />
+                  </div>
+                  <span className="text-sm font-medium max-w-[100px] truncate ml-2">
+                    {user.displayName || user.email?.split("@")[0] || "User"}
+                  </span>
+                  <ChevronDown className="size-4" />
+                </button>
 
                 {userMenuOpen && (
                   <div className="absolute right-0 mt-2 w-52 bg-card border border-border rounded-xl shadow-xl p-1.5 z-50">
@@ -873,9 +871,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                       <User className="size-4" />
                       <span className="text-sm font-medium">Dashboard</span>
                       {hasUnseenDashboardActivity && (
-                        <span className="ml-auto min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold px-1 leading-none">
-                          {unseenTotal > 9 ? "9+" : unseenTotal}
-                        </span>
+                        <span className="ml-auto size-2 rounded-full bg-red-500" />
                       )}
                     </Link>
                     <Link

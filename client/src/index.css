@@ -63,14 +63,79 @@ body {
   overflow-x: hidden;
 }
 
-html {
-  overflow-x: hidden;
+/* Subtle noise texture overlay — adds depth to flat backgrounds */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0.045;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 256px 256px;
 }
 
-html,
-body,
-#root {
-  width: 100%;
+html.dark body::before {
+  opacity: 0.04;
+}
+
+/* Dot grid pattern for alternating sections */
+.bg-dot-grid {
+  background-image: radial-gradient(circle at 1px 1px, hsl(var(--foreground) / 0.12) 1px, transparent 0);
+  background-size: 28px 28px;
+}
+
+.dark .bg-dot-grid {
+  background-image: radial-gradient(circle at 1px 1px, hsl(var(--foreground) / 0.10) 1px, transparent 0);
+}
+
+/* Gradient mesh sections — stays within primary palette */
+.bg-mesh-warm {
+  background: linear-gradient(
+    135deg,
+    hsl(var(--background)) 0%,
+    hsl(var(--primary) / 0.07) 30%,
+    hsl(var(--background)) 55%,
+    hsl(var(--primary) / 0.05) 80%,
+    hsl(var(--background)) 100%
+  );
+}
+
+.dark .bg-mesh-warm {
+  background: linear-gradient(
+    135deg,
+    hsl(var(--background)) 0%,
+    hsl(var(--primary) / 0.04) 30%,
+    hsl(var(--background)) 55%,
+    hsl(var(--primary) / 0.03) 80%,
+    hsl(var(--background)) 100%
+  );
+}
+
+.bg-mesh-cool {
+  background: linear-gradient(
+    160deg,
+    hsl(var(--background)) 0%,
+    hsl(var(--primary) / 0.06) 35%,
+    hsl(var(--background)) 60%,
+    hsl(var(--primary) / 0.045) 85%,
+    hsl(var(--background)) 100%
+  );
+}
+
+.dark .bg-mesh-cool {
+  background: linear-gradient(
+    160deg,
+    hsl(var(--background)) 0%,
+    hsl(var(--primary) / 0.035) 35%,
+    hsl(var(--background)) 60%,
+    hsl(var(--primary) / 0.025) 85%,
+    hsl(var(--background)) 100%
+  );
+}
+
+html {
   overflow-x: hidden;
 }
 
@@ -203,8 +268,8 @@ body,
 
 .scroll-reveal-section {
   opacity: 0;
-  transform: translateY(34px);
-  transition: opacity 0.7s ease, transform 0.7s ease;
+  transform: translateY(60px);
+  transition: opacity 0.9s cubic-bezier(0.16, 1, 0.3, 1), transform 0.9s cubic-bezier(0.16, 1, 0.3, 1);
   will-change: opacity, transform;
 }
 
@@ -213,10 +278,29 @@ body,
   transform: translateY(0);
 }
 
+/* Variant: painted-background sections stay visible, only content animates */
+.scroll-reveal-section.has-bg {
+  opacity: 1;
+  transform: none;
+  will-change: auto;
+}
+
+.scroll-reveal-section.has-bg > * {
+  opacity: 0;
+  transform: translateY(48px);
+  transition: opacity 0.9s cubic-bezier(0.16, 1, 0.3, 1), transform 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.scroll-reveal-section.has-bg.is-visible > * {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 .how-it-works-section .how-step-card {
   opacity: 0;
-  transform: translateY(24px) scale(0.98);
-  transition: opacity 0.55s ease, transform 0.55s ease;
+  transform: translateY(40px) scale(0.96);
+  transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1), transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
   will-change: opacity, transform;
 }
 
@@ -224,6 +308,50 @@ body,
   opacity: 1;
   transform: translateY(0) scale(1);
 }
+
+/* Gradient fade at section edges — softens dot-grid pattern boundaries */
+.section-fade-top::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 80px;
+  background: linear-gradient(to bottom, hsl(var(--background)), transparent);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.section-fade-bottom::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 80px;
+  background: linear-gradient(to top, hsl(var(--background)), transparent);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Staggered scroll-reveal for child items */
+.scroll-reveal-section .stagger-item {
+  opacity: 0;
+  transform: translateY(36px);
+  transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1), transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.scroll-reveal-section.is-visible .stagger-item {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.scroll-reveal-section.is-visible .stagger-item:nth-child(2) { transition-delay: 120ms; }
+.scroll-reveal-section.is-visible .stagger-item:nth-child(3) { transition-delay: 240ms; }
+.scroll-reveal-section.is-visible .stagger-item:nth-child(4) { transition-delay: 360ms; }
+.scroll-reveal-section.is-visible .stagger-item:nth-child(5) { transition-delay: 480ms; }
+.scroll-reveal-section.is-visible .stagger-item:nth-child(6) { transition-delay: 600ms; }
 
 @keyframes kstLogoPulse {
   0%,
