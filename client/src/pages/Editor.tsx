@@ -79,6 +79,7 @@ interface EditorProductOption {
   placements: PositionConfig[];
   imageRotation: number;
   imageScale: number;
+  customizableImages: string[];
   inStock?: boolean;
   totalStock?: number;
 }
@@ -2826,6 +2827,7 @@ const Editor: React.FC = () => {
       })),
       imageRotation: item.imageRotation,
       imageScale: item.imageScale,
+      customizableImages: item.customizableImages || [],
       inStock: item.inStock,
       totalStock: item.totalStock,
     });
@@ -8503,6 +8505,60 @@ const Editor: React.FC = () => {
                         )}
                       </div>
                     )}
+
+                    {/* Product Images (admin-provided) */}
+                    {activeEditorProduct?.customizableImages &&
+                      activeEditorProduct.customizableImages.length > 0 && (
+                        <>
+                          <div className="flex items-center gap-2 pt-3 mt-3 border-t border-border">
+                            <span className="text-xs font-semibold text-foreground">Product Images</span>
+                            <span className="text-[10px] text-muted-foreground">
+                              {activeEditorProduct.customizableImages.length} available
+                            </span>
+                          </div>
+                          <div
+                            className={
+                              activeEditorProduct.customizableImages.length > 2
+                                ? "max-h-28 overflow-y-auto pr-1"
+                                : ""
+                            }
+                          >
+                            <div className="grid grid-cols-2 gap-2">
+                              {activeEditorProduct.customizableImages.map((url, index) => (
+                                <div
+                                  key={`product-image-${index}`}
+                                  className="relative overflow-hidden rounded-xl border bg-zinc-50/80 dark:bg-zinc-900/40"
+                                >
+                                  <button
+                                    type="button"
+                                    draggable={!activeLayerLocked}
+                                    onDragStart={(event) => {
+                                      event.dataTransfer.setData("application/json", JSON.stringify({
+                                        type: "product-image",
+                                        url,
+                                        index,
+                                      }));
+                                      event.dataTransfer.effectAllowed = "copy";
+                                    }}
+                                    onClick={() => {
+                                      void applyUploadedImage(url, undefined);
+                                    }}
+                                    disabled={activeLayerLocked}
+                                    className="w-full"
+                                    title={`Drag to canvas or click to insert`}
+                                  >
+                                    <img
+                                      src={url}
+                                      alt={`Product image ${index + 1}`}
+                                      className="h-24 w-full object-contain"
+                                    />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </>
+                      )}
                   </div>
                 )}
 

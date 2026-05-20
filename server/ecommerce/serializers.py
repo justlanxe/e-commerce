@@ -343,7 +343,7 @@ class ProductListSerializer(serializers.ModelSerializer):
                   'customization_display_name', 'customization_preview_image_url',
                   'customization_supports_3d', 'customization_3d_model_url',
                   'customization_placements', 'customization_image_rotation',
-                  'customization_image_scale',
+                  'customization_image_scale', 'customization_available_images',
                   'created_at', 'updated_at']
         read_only_fields = ['id', 'slug', 'in_stock', 'variant_attributes',
                            'available_attribute_values', 'images', 'variants', 'variant_count',
@@ -389,7 +389,8 @@ class ProductCreateSerializer(serializers.ModelSerializer):
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
                   'customization_3d_model_url', 'customization_placements',
-                  'customization_image_rotation', 'customization_image_scale', 'initial_inventory']
+                  'customization_image_rotation', 'customization_image_scale',
+                  'customization_available_images', 'initial_inventory']
         read_only_fields = ['id', 'slug']
     
     def validate_category_id(self, value):
@@ -625,6 +626,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
     category_id = serializers.IntegerField(source='category.id', read_only=True)
     category_name = serializers.CharField(source='category.name', read_only=True)
     category_slug = serializers.CharField(source='category.slug', read_only=True)
+    customization_available_images = serializers.SerializerMethodField()
 
     def get_in_stock(self, obj):
         if hasattr(obj, '_has_stock'):
@@ -688,6 +690,9 @@ class ProductDetailSerializer(serializers.ModelSerializer):
         ).aggregate(total=Sum('quantity'))['total']
         return total or 0
 
+    def get_customization_available_images(self, obj):
+        return obj.customization_available_images
+
     class Meta:
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'price', 'category_id', 'category_name',
@@ -699,7 +704,8 @@ class ProductDetailSerializer(serializers.ModelSerializer):
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
                   'customization_3d_model_url', 'customization_placements',
-                  'customization_image_rotation', 'customization_image_scale']
+                  'customization_image_rotation', 'customization_image_scale',
+                  'customization_available_images']
         read_only_fields = ['id', 'slug', 'in_stock', 'variant_attributes',
                            'available_attribute_values',
                            'total_stock', 'total_sold', 'created_at', 'updated_at',

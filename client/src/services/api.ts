@@ -276,6 +276,7 @@ export interface BackendProduct {
   }>;
   customization_image_rotation?: number;
   customization_image_scale?: number;
+  customization_available_images?: string[];
 }
 
 export interface CustomizationPlacementZone {
@@ -301,6 +302,7 @@ export interface CustomizableProductOption {
   placements: CustomizationPlacementZone[];
   imageRotation: number;
   imageScale: number;
+  customizableImages: string[];
   inStock?: boolean;
   totalStock?: number;
 }
@@ -1438,6 +1440,9 @@ export const apiService = {
             if (raw > 2) return 2;
             return raw;
           })(),
+          customizableImages: Array.isArray(item.customization_available_images)
+            ? item.customization_available_images
+            : [],
           inStock: item.in_stock,
           totalStock:
             typeof (item as BackendProductDetail).total_stock === "number"
