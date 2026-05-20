@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { X, Plus, Edit2, Save, Trash2 } from "lucide-react";
+import { X, Plus, Edit2, Save, Trash2, Image as ImageIcon } from "lucide-react";
 import type { Product, ProductFormData } from "../../types/admin";
 import { apiService } from "../../services/api";
 import api from "../../services/api";
@@ -34,6 +34,7 @@ const defaultFormData: ProductFormData = {
   customizationPreviewImageUrl: "",
   customizationSupports3d: false,
   customization3dModelUrl: "",
+  customizationAvailableImages: [],
   totalSold: 0,
 };
 
@@ -46,6 +47,8 @@ export function ProductModal({
 }: ProductModalProps) {
   const [formData, setFormData] = useState<ProductFormData>(defaultFormData);
   const [imageUrls, setImageUrls] = useState<string[]>([""]);
+  const [customizableImages, setCustomizableImages] = useState<string[]>([]);
+  const [uploadingCustomizableImages, setUploadingCustomizableImages] = useState(false);
 
   const [categories, setCategories] = useState<
     Array<{ id: number; value: string; label: string }>
@@ -169,6 +172,7 @@ export function ProductModal({
           customizationPreviewImageUrl: String(product.customizationPreviewImageUrl || ""),
           customizationSupports3d: Boolean(product.customizationSupports3d),
           customization3dModelUrl: String(product.customization3dModelUrl || ""),
+          customizationAvailableImages: Array.isArray(product.customizationAvailableImages) ? product.customizationAvailableImages : [],
           totalSold: Number(product.totalSold || 0),
         });
         // Set image URLs from existing images or use primary image
@@ -179,6 +183,8 @@ export function ProductModal({
         } else {
           setImageUrls([""]);
         }
+        // Initialize customizable images
+        setCustomizableImages(Array.isArray(product.customizationAvailableImages) ? product.customizationAvailableImages : []);
         // Initialize variant attributes
         const attrs = product.variantAttributes || [];
         setVariantAttributes(
@@ -418,6 +424,46 @@ export function ProductModal({
     } finally {
       setUploadingProductModel(false);
     }
+  };
+
+  const handleUploadCustomizableImages = async (files: FileList) => {
+    setUploadingCustomizableImages(true);
+    try {
+      const uploadResults = await Promise.allSettled(
+        Array.from(files).map((file) => apiService.uploadProductAsset(file, "image"))
+      );
+
+      const uploadedUrls: string[] = [];
+      uploadResults.forEach((result) => {
+        if (result.status === "fulfilled") {
+          const url = result.value.image_url || result.value.asset_url;
+          if (url) uploadedUrls.push(url);
+        }
+      });
+
+      if (uploadedUrls.length > 0) {
+        setCustomizableImages((prev) => [...prev, ...uploadedUrls]);
+        setFormData((prev) => ({
+          ...prev,
+          isCustomizable: true,
+          customizationAvailableImages: [...(prev.customizationAvailableImages || []), ...uploadedUrls],
+        }));
+        addToast(`${uploadedUrls.length} image(s) uploaded`, "success");
+      }
+    } catch (error) {
+      console.error("Failed to upload customizable images:", error);
+      addToast("Failed to upload images", "error");
+    } finally {
+      setUploadingCustomizableImages(false);
+    }
+  };
+
+  const handleRemoveCustomizableImage = (index: number) => {
+    setCustomizableImages((prev) => prev.filter((_, i) => i !== index));
+    setFormData((prev) => ({
+      ...prev,
+      customizationAvailableImages: (prev.customizationAvailableImages || []).filter((_, i) => i !== index),
+    }));
   };
 
   // SKU generation function
@@ -962,6 +1008,69 @@ export function ProductModal({
               <p className="text-xs text-muted-foreground">
                 Upload a model file or paste a direct URL used by the custom editor.
               </p>
+            </div>
+          </div>
+
+          {/* Customizable Pictures */}
+          <div className="rounded-xl border-2 border-border/60 bg-muted/20">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border/40">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold text-foreground">Customizable Pictures</span>
+                <span className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
+                  {customizableImages.length} image{customizableImages.length !== 1 ? "s" : ""}
+                </span>
+              </div>
+              {!isReadOnly && (
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-input bg-background px-3 py-1.5 text-xs hover:bg-muted transition-colors">
+                  {uploadingCustomizableImages ? "Uploading..." : "Upload Images"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    disabled={uploadingCustomizableImages}
+                    onChange={(e) => {
+                      if (e.target.files && e.target.files.length > 0) {
+                        void handleUploadCustomizableImages(e.target.files);
+                      }
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+            <div className="p-4 space-y-3">
+              <p className="text-xs text-muted-foreground">
+                These images will appear in the Design Your Own editor for customers to use in their designs.
+              </p>
+              {customizableImages.length > 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {customizableImages.map((url, index) => (
+                    <div key={index} className="relative group">
+                      <img
+                        src={url}
+                        alt={`Customizable ${index + 1}`}
+                        className="w-full h-24 object-cover rounded-lg border border-border"
+                      />
+                      {!isReadOnly && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveCustomizableImage(index)}
+                          className="absolute top-1.5 right-1.5 size-6 rounded-full bg-white/90 dark:bg-zinc-900/90 text-red-500 shadow-sm opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
+                          title="Remove image"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center py-8 border-2 border-dashed border-border rounded-lg">
+                  <ImageIcon className="h-8 w-8 text-muted-foreground mb-2" />
+                  <p className="text-sm text-muted-foreground">No customizable images yet</p>
+                </div>
+              )}
             </div>
           </div>
 

@@ -79,6 +79,8 @@ export interface Product {
     svgY: number;
   }>;
   customizationImageRotation?: number;
+  customizationImageScale?: number;
+  customizationAvailableImages?: string[];
   totalSold?: number;
   variantAttributes?: Array<{ name: string; values: string[] }>;
   variants?: Array<{
