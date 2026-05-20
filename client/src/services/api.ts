@@ -953,6 +953,12 @@ export interface ReadyMadeEditableField {
   letter_spacing: number;
   max_chars: number;
   required: boolean;
+  /** Width of the text container as a percentage of canvas width (auto-shrink area). */
+  text_container_width_percent?: number;
+  /** Height of the text container as a percentage of canvas height (auto-shrink area). */
+  text_container_height_percent?: number;
+  /** Whether the customer is allowed to change the font for this field. */
+  allow_font_change?: boolean;
 }
 
 export interface ReadyMadeDesignPayload {
