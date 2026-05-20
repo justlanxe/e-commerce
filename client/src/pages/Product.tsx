@@ -10,7 +10,7 @@ import { useWishlist } from "../context/WishlistContext";
 import { useToast } from "../context/ToastContext";
 import { apiService } from "../services/api";
 import type { Product as ProductType, ReviewResponse } from "../services/api";
-import { Star, MessageSquare, Heart, PenLine, X } from "lucide-react";
+import { Star, MessageSquare, Heart, PenLine, Plus, X } from "lucide-react";
 
 type DesignProductType = string;
 
@@ -1169,8 +1169,15 @@ const Product: React.FC = () => {
                         </p>
                       </div>
                     ) : savedDesigns.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-border px-4 py-4 text-sm text-muted-foreground">
-                        No saved designs yet.
+                      <div className="grid grid-cols-4 gap-3 auto-rows-max max-w-[360px]">
+                        <Link
+                          to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`}
+                          className="relative aspect-square rounded-lg border-2 border-dashed border-primary/40 overflow-hidden transition-all duration-300 group hover:border-primary hover:bg-primary/5 flex items-center justify-center"
+                          aria-label="Create new design"
+                          title="Create new design"
+                        >
+                          <Plus className="w-6 h-6 text-primary/60 group-hover:text-primary group-hover:scale-110 transition-all duration-300" />
+                        </Link>
                       </div>
                     ) : (
                       <div className="grid grid-cols-4 gap-3 auto-rows-max max-h-[280px] max-w-[360px] overflow-y-auto overflow-x-hidden pr-1">
@@ -1218,6 +1225,14 @@ const Product: React.FC = () => {
                             </button>
                           );
                         })}
+                        <Link
+                          to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`}
+                          className="relative aspect-square rounded-lg border-2 border-dashed border-primary/40 overflow-hidden transition-all duration-300 group hover:border-primary hover:bg-primary/5 flex items-center justify-center"
+                          aria-label="Create new design"
+                          title="Create new design"
+                        >
+                          <Plus className="w-6 h-6 text-primary/60 group-hover:text-primary group-hover:scale-110 transition-all duration-300" />
+                        </Link>
                       </div>
                     )}
 

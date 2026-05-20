@@ -392,6 +392,7 @@ body,
 }
 
 .scrollbar-modern {
+  scrollbar-width: thin;
 }
 
 .scrollbar-modern::-webkit-scrollbar {
