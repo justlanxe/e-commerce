@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
+import { MapContainer, TileLayer, useMap, useMapEvent } from "react-leaflet";
+import "leaflet/dist/leaflet.css";
 import { Link, useNavigate } from "react-router-dom";
 import { usePageTitle } from "../hooks/usePageTitle";
 import {
@@ -6,6 +8,9 @@ import {
   Lock,
   Loader2,
   ShieldCheck,
+  MapPin,
+  Navigation,
+  PenLine,
 } from "lucide-react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
@@ -72,7 +77,7 @@ const ADDRESS_LABEL_OPTIONS: Array<{ value: AddressLabel; label: string }> = [
   { value: "other", label: "Other" },
 ];
 const FORM_CONTROL_CLASS =
-  "w-full h-12 px-4 rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-colors disabled:opacity-60";
+  "w-full h-9 md:h-12 px-2 md:px-4 text-sm rounded-xl border border-border bg-background text-foreground focus:border-primary focus:ring-1 focus:ring-primary transition-colors disabled:opacity-60";
 const HELPER_TEXT_WRAPPER_CLASS = "mt-1 min-h-[1rem]";
 
 const getProvinceByName = (
@@ -100,7 +105,153 @@ const splitFullName = (fullName: string): { firstName: string; lastName: string 
   };
 };
 
+type LatLng = { lat: number; lng: number };
+
+interface SearchableSelectOption {
+  value: string;
+  label: string;
+}
+
+function SearchableSelect({
+  id,
+  value,
+  onChange,
+  options,
+  placeholder,
+  disabled,
+  className,
+}: {
+  id?: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: SearchableSelectOption[];
+  placeholder?: string;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const [search, setSearch] = React.useState("");
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const searchRef = React.useRef<HTMLInputElement>(null);
+
+  const filtered = search.trim()
+    ? options.filter((o) => o.label.toLowerCase().includes(search.toLowerCase()))
+    : options;
+
+  const selectedLabel = options.find((o) => o.value === value)?.label || "";
+
+  React.useEffect(() => {
+    if (open) setTimeout(() => searchRef.current?.focus(), 50);
+    else setSearch("");
+  }, [open]);
+
+  React.useEffect(() => {
+    const handleClick = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, []);
+
+  return (
+    <div ref={containerRef} className="relative" id={id}>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen((o) => !o)}
+        className={`${className} flex items-center justify-between text-left ${!value ? "text-muted-foreground" : ""}`}
+      >
+        <span className="truncate">{selectedLabel || placeholder || "Select..."}</span>
+        <svg className="w-4 h-4 ml-1 flex-shrink-0 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+
+      {open && (
+        <div className="absolute left-0 right-0 top-full mt-1 bg-popover border border-border rounded-xl shadow-lg z-[9999] overflow-hidden">
+          <div className="p-2 border-b border-border">
+            <input
+              ref={searchRef}
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search..."
+              className="w-full h-8 px-3 text-sm rounded-lg border border-border bg-background text-foreground focus:outline-none focus:border-primary"
+            />
+          </div>
+          <ul className="max-h-52 overflow-y-auto">
+            {filtered.length === 0 && (
+              <li className="px-3 py-2 text-sm text-muted-foreground">No results</li>
+            )}
+            {filtered.map((o) => (
+              <li key={o.value}>
+                <button
+                  type="button"
+                  onClick={() => { onChange(o.value); setOpen(false); }}
+                  className={`w-full text-left px-3 py-2 text-sm hover:bg-accent transition-colors ${o.value === value ? "font-semibold text-primary" : "text-foreground"}`}
+                >
+                  {o.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MapMoveHandler({ onChange }: { onChange: (loc: LatLng) => void }) {
+  const map = useMap();
+  useMapEvent("moveend", () => {
+    const c = map.getCenter();
+    onChange({ lat: c.lat, lng: c.lng });
+  });
+  return null;
+}
+
+function FlyToLocation({ flyTo }: { flyTo: LatLng | null }) {
+  const map = useMap();
+  useEffect(() => {
+    if (flyTo) map.flyTo([flyTo.lat, flyTo.lng], 17, { duration: 1.2 });
+  }, [flyTo, map]);
+  return null;
+}
+
+function AddressMiniMap({ lat, lng }: { lat: number; lng: number }) {
+  const [zoomed, setZoomed] = React.useState(false);
+  const d = zoomed ? 0.002 : 0.008;
+  const src = `https://www.openstreetmap.org/export/embed.html?bbox=${lng - d},${lat - d},${lng + d},${lat + d}&layer=mapnik&marker=${lat},${lng}`;
+  return (
+    <div className="relative mt-2 rounded-lg overflow-hidden border border-border" style={{ height: 148 }}>
+      <iframe
+        title="Pinned location"
+        width="100%"
+        height="200"
+        style={{ border: 0, display: "block", marginBottom: -52 }}
+        src={src}
+      />
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); setZoomed((z) => !z); }}
+        className="absolute bottom-2 right-2 flex items-center gap-1 px-2 py-1 rounded-lg bg-white/90 dark:bg-gray-900/90 backdrop-blur-sm border border-border shadow text-xs font-medium text-foreground hover:bg-white transition-all"
+      >
+        <MapPin className="w-3 h-3 text-primary" />
+        {zoomed ? "Zoom out" : "Go to pin"}
+      </button>
+    </div>
+  );
+}
+
 const Checkout: React.FC = () => {
+  const [customPinLocation, setCustomPinLocation] = useState<LatLng>({ lat: 14.5995, lng: 120.9842 });
+  const [customFlyTo, setCustomFlyTo] = useState<LatLng | null>(null);
+  const [gettingLocation, setGettingLocation] = useState(false);
+  const [pinConfirmed, setPinConfirmed] = useState(false);
+  const geocodeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const orderSummaryRef = useRef<HTMLDivElement>(null);
   usePageTitle("Checkout");
   const {
     cartItems,
@@ -472,6 +623,39 @@ const Checkout: React.FC = () => {
     userId,
   ]);
 
+  useEffect(() => {
+    if (addressMode === "saved") return;
+    const { barangay, city, province } = billingInfo;
+    if (!city) return;
+
+    let cancelled = false;
+    if (geocodeTimerRef.current) clearTimeout(geocodeTimerRef.current);
+
+    geocodeTimerRef.current = setTimeout(async () => {
+      // Use only dropdown-selected fields — free-text street address is excluded
+      // because users often type the full address there, creating duplicate noise.
+      const parts = [barangay, city, province, "Philippines"]
+        .map((s) => s?.trim())
+        .filter(Boolean);
+      if (parts.length < 2) return;
+      try {
+        const query = encodeURIComponent(parts.join(", "));
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?q=${query}&format=json&limit=1&countrycodes=ph`,
+          { headers: { "Accept-Language": "en" } },
+        );
+        const data = (await res.json()) as Array<{ lat: string; lon: string }>;
+        if (!cancelled && data.length > 0) {
+          const loc = { lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon) };
+          setCustomPinLocation(loc);
+          setCustomFlyTo(loc);
+        }
+      } catch { /* silent */ }
+    }, 800);
+
+    return () => { cancelled = true; };
+  }, [billingInfo.barangay, billingInfo.city, billingInfo.province, addressMode]);
+
   const checkoutItems = cartItems.filter(
     (item) =>
       selectedCartItemIds.has(item.id) &&
@@ -511,14 +695,16 @@ const Checkout: React.FC = () => {
 
     setAddressMode("saved");
     setSelectedAddressId(selectedAddress.id);
+    setCustomAddressLabel((selectedAddress.label as AddressLabel) || "other");
 
     setBillingInfo((prev) => ({
       ...prev,
-      firstName: primaryProfileFirstName || addressFirstName || prev.firstName,
-      lastName: primaryProfileLastName || addressLastName || prev.lastName,
+      firstName: addressFirstName || primaryProfileFirstName || prev.firstName,
+      lastName: addressLastName || primaryProfileLastName || prev.lastName,
+      email: userEmail || prev.email,
       phone:
-        toPhilippineE164Phone(primaryProfilePhone || "") ||
         toPhilippineE164Phone(selectedAddress.phone || "") ||
+        toPhilippineE164Phone(primaryProfilePhone || "") ||
         prev.phone,
       address: selectedAddress.street_address || prev.address,
       barangay: selectedAddress.barangay || prev.barangay,
@@ -547,6 +733,24 @@ const Checkout: React.FC = () => {
     }
 
     setAddressMode("custom");
+    setCustomAddressLabel("other");
+    setBillingInfo({
+      firstName: "",
+      lastName: "",
+      email: userEmail,
+      phone: "",
+      address: "",
+      barangay: "",
+      city: "",
+      province: "",
+      zipCode: "",
+      country: "Philippines",
+    });
+    setFieldErrors({});
+    const defaultPin = { lat: 14.5995, lng: 120.9842 };
+    setCustomPinLocation(defaultPin);
+    setCustomFlyTo(defaultPin);
+    setPinConfirmed(false);
   };
 
   const handleInputChange = (
@@ -728,6 +932,8 @@ const Checkout: React.FC = () => {
           barangay_code: selectedBarangayOption?.code || "",
           is_default: false,
           notes: "",
+          latitude: customPinLocation.lat,
+          longitude: customPinLocation.lng,
           };
 
           const newAddress = await apiService.addresses.create(addressPayload);
@@ -835,9 +1041,6 @@ const Checkout: React.FC = () => {
     Boolean(billingInfo.barangay) &&
     !barangayOptions.some((barangay) => barangay.name === billingInfo.barangay);
   const isUsingSavedAddress = addressMode === "saved";
-  const selectedSavedAddress = savedAddresses.find(
-    (address) => address.id === selectedAddressId,
-  );
 
   return (
     <div className="relative flex min-h-screen flex-col">
@@ -865,44 +1068,47 @@ const Checkout: React.FC = () => {
             </p>
 
             {/* Progress Steps */}
-            <div className="flex items-center gap-3 mt-6">
-              {["Cart", "Checkout", "Confirmation"].map((step, i) => (
-                <div key={step} className="flex items-center gap-3">
-                  <div
-                    className={`flex items-center gap-2 ${i <= 1 ? "text-primary" : "text-muted-foreground"}`}
-                  >
-                    <div
-                      className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${i <= 1 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}
-                    >
-                      {i < 1 ? (
-                        <svg
-                          className="w-3.5 h-3.5"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={3}
-                            d="M5 13l4 4L19 7"
-                          />
-                        </svg>
-                      ) : (
-                        i + 1
-                      )}
+            <div className="flex items-center w-full mt-6 px-4 md:px-8">
+              {["Cart", "Checkout", "Confirmation"].map((step, i) => {
+                const isComplete = i < 1;
+                const isActive = i === 1;
+                return (
+                  <React.Fragment key={step}>
+                    <div className={`flex items-center gap-2 flex-shrink-0 ${i <= 1 ? "text-primary" : "text-muted-foreground"}`}>
+                      <div className="relative">
+                        {/* Pulse ring on active step */}
+                        {isActive && (
+                          <span className="absolute inset-0 rounded-full bg-primary/30 animate-ping" />
+                        )}
+                        <div className={`relative w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all duration-300
+                          ${isComplete ? "bg-primary text-primary-foreground shadow-md" : ""}
+                          ${isActive ? "bg-primary text-primary-foreground shadow-[0_0_12px_3px_rgba(var(--primary-rgb,99,102,241),0.45)]" : ""}
+                          ${!isComplete && !isActive ? "bg-muted text-muted-foreground" : ""}
+                        `}>
+                          {isComplete ? (
+                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+                            </svg>
+                          ) : (
+                            i + 1
+                          )}
+                        </div>
+                      </div>
+                      <span className={`text-sm font-medium hidden sm:inline ${isActive ? "font-semibold" : ""}`}>{step}</span>
                     </div>
-                    <span className="text-sm font-medium hidden sm:inline">
-                      {step}
-                    </span>
-                  </div>
-                  {i < 2 && (
-                    <div
-                      className={`w-8 md:w-16 h-0.5 ${i < 1 ? "bg-primary" : "bg-border"}`}
-                    ></div>
-                  )}
-                </div>
-              ))}
+                    {i < 2 && (
+                      <div className="flex-1 h-0.5 mx-3 relative overflow-hidden rounded-full bg-border">
+                        {i < 1 && (
+                          <>
+                            <div className="absolute inset-0 bg-primary" />
+                            <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/40 to-transparent animate-[shimmer_1.6s_infinite]" style={{ backgroundSize: "200% 100%" }} />
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </React.Fragment>
+                );
+              })}
             </div>
           </div>
         </section>
@@ -926,67 +1132,92 @@ const Checkout: React.FC = () => {
                   ) : (
                     <div className="space-y-4">
                       {savedAddresses.length > 0 && (
-                        <div className="space-y-2">
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div>
-                            <label htmlFor="checkout-saved-address" className="block text-sm font-medium text-foreground mb-2">
-                              Saved Billing Address
-                            </label>
-                            <select
-                              id="checkout-saved-address"
-                              value={selectedAddressId ?? ""}
-                              onChange={handleSavedAddressChange}
-                              disabled={addressMode === "custom"}
-                              className={FORM_CONTROL_CLASS}
+                        <div className="space-y-3">
+                          {/* Segmented toggle */}
+                          <div className="flex rounded-xl border border-border bg-muted/40 p-1 gap-1">
+                            <button
+                              type="button"
+                              onClick={() => switchAddressMode("saved")}
+                              className={`flex-1 h-9 flex items-center justify-center gap-1.5 rounded-lg text-xs md:text-sm font-semibold transition-all ${
+                                isUsingSavedAddress
+                                  ? "bg-primary text-primary-foreground shadow-sm"
+                                  : "text-muted-foreground hover:text-foreground"
+                              }`}
                             >
-                              {savedAddresses.map((address) => (
-                                <option key={address.id} value={address.id}>
-                                  {address.label_display} - {address.city}, {address.province}
-                                  {address.is_default ? " (Default)" : ""}
-                                </option>
-                              ))}
-                            </select>
-                            {isUsingSavedAddress && selectedSavedAddress && (
-                              <div className="mt-2 rounded-lg border border-border bg-muted/50 p-3 text-xs text-muted-foreground space-y-1">
-                                <p className="font-medium text-foreground">
-                                  {selectedSavedAddress.recipient_name}
-                                </p>
-                                <p>{selectedSavedAddress.phone}</p>
-                                <p>{selectedSavedAddress.full_address}</p>
-                              </div>
-                            )}
-                            </div>
-                            <div className="flex w-full gap-2 md:pt-7">
-                              <button
-                                type="button"
-                                onClick={() => switchAddressMode("saved")}
-                                className={`flex-1 h-12 px-3 rounded-xl border text-sm font-medium transition-colors ${
-                                  isUsingSavedAddress
-                                    ? "border-primary bg-primary/10 text-primary"
-                                    : "border-border hover:border-primary hover:text-primary"
-                                }`}
-                              >
-                                Use Saved Address
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => switchAddressMode("custom")}
-                                className={`flex-1 h-12 px-3 rounded-xl border text-sm font-medium transition-colors ${
-                                  !isUsingSavedAddress
-                                    ? "border-primary bg-primary/10 text-primary"
-                                    : "border-border hover:border-primary hover:text-primary"
-                                }`}
-                              >
-                                Use Custom Address
-                              </button>
-                            </div>
+                              <MapPin className="w-3.5 h-3.5" />
+                              Saved Address
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => switchAddressMode("custom")}
+                              className={`flex-1 h-9 flex items-center justify-center gap-1.5 rounded-lg text-xs md:text-sm font-semibold transition-all ${
+                                !isUsingSavedAddress
+                                  ? "bg-primary text-primary-foreground shadow-sm"
+                                  : "text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              <PenLine className="w-3.5 h-3.5" />
+                              Custom Address
+                            </button>
                           </div>
+
+                          {/* Saved address cards */}
+                          {isUsingSavedAddress && (
+                            <div className="space-y-2">
+                              {savedAddresses.map((address) => {
+                                const isSelected = selectedAddressId === address.id;
+                                const hasPinned =
+                                  address.latitude != null &&
+                                  address.longitude != null &&
+                                  !(address.latitude === 0 && address.longitude === 0);
+                                return (
+                                  <button
+                                    key={address.id}
+                                    type="button"
+                                    onClick={() => handleSavedAddressChange({ target: { value: String(address.id) } } as React.ChangeEvent<HTMLSelectElement>)}
+                                    className={`w-full text-left rounded-xl border p-3 transition-all ${
+                                      isSelected
+                                        ? "border-primary bg-primary/5"
+                                        : "border-border hover:border-primary/50 hover:bg-muted/30"
+                                    }`}
+                                  >
+                                    <div className="flex items-start justify-between gap-2">
+                                      <div className="flex items-start gap-2 min-w-0">
+                                        <MapPin className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-muted-foreground" />
+                                        <div className="min-w-0">
+                                          <div className="flex items-center gap-1.5 flex-wrap">
+                                            <span className="text-xs font-semibold text-foreground">{address.label_display}</span>
+                                            {address.is_default && (
+                                              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary font-medium">Default</span>
+                                            )}
+                                          </div>
+                                          <p className="text-xs text-muted-foreground mt-0.5">{address.recipient_name} · {address.phone}</p>
+                                          <p className="text-xs text-muted-foreground truncate">{address.city}, {address.province}</p>
+                                        </div>
+                                      </div>
+                                      <div className={`w-4 h-4 rounded-full border-2 flex-shrink-0 mt-0.5 transition-all ${
+                                        isSelected ? "border-primary bg-primary" : "border-border"
+                                      }`}>
+                                        {isSelected && <div className="w-full h-full rounded-full scale-50 bg-white" />}
+                                      </div>
+                                    </div>
+                                    {isSelected && hasPinned && (
+                                      <AddressMiniMap
+                                        lat={Number(address.latitude)}
+                                        lng={Number(address.longitude)}
+                                      />
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       )}
 
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {!isUsingSavedAddress && <div className="grid grid-cols-2 gap-3 md:gap-4">
                       <div>
-                        <label htmlFor="checkout-address-label" className="block text-sm font-medium text-foreground mb-2">
+                        <label htmlFor="checkout-address-label" className="block text-xs md:text-sm font-medium text-foreground mb-1 md:mb-2">
                           Address Label *
                         </label>
                         <select
@@ -1011,10 +1242,10 @@ const Checkout: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="hidden md:block" aria-hidden="true"></div>
+                      <div aria-hidden="true"></div>
 
                       <div>
-                        <label htmlFor="checkout-first-name" className="block text-sm font-medium text-foreground mb-2">
+                        <label htmlFor="checkout-first-name" className="block text-xs md:text-sm font-medium text-foreground mb-1 md:mb-2">
                           First Name *
                         </label>
                         <input
@@ -1037,7 +1268,7 @@ const Checkout: React.FC = () => {
                       </div>
 
                       <div>
-                        <label htmlFor="checkout-last-name" className="block text-sm font-medium text-foreground mb-2">
+                        <label htmlFor="checkout-last-name" className="block text-xs md:text-sm font-medium text-foreground mb-1 md:mb-2">
                           Last Name *
                         </label>
                         <input
@@ -1060,7 +1291,7 @@ const Checkout: React.FC = () => {
                       </div>
 
                       <div>
-                        <label htmlFor="checkout-email" className="block text-sm font-medium text-foreground mb-2">
+                        <label htmlFor="checkout-email" className="block text-xs md:text-sm font-medium text-foreground mb-1 md:mb-2">
                           Email Address *
                         </label>
                         <input
@@ -1077,7 +1308,7 @@ const Checkout: React.FC = () => {
                       </div>
 
                       <div>
-                        <label htmlFor="checkout-phone" className="block text-sm font-medium text-foreground mb-2">
+                        <label htmlFor="checkout-phone" className="block text-xs md:text-sm font-medium text-foreground mb-1 md:mb-2">
                           Phone Number *
                         </label>
                         <input
@@ -1101,131 +1332,23 @@ const Checkout: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="md:col-span-2">
-                        <label htmlFor="checkout-address" className="block text-sm font-medium text-foreground mb-2">
-                          Street Address / House No. *
-                        </label>
-                        <input
-                          id="checkout-address"
-                          type="text"
-                          name="address"
-                          required
-                          value={billingInfo.address}
-                          onChange={handleInputChange}
-                          disabled={isUsingSavedAddress}
-                          className={FORM_CONTROL_CLASS}
-                          placeholder="e.g. Block 10 Lot 4, Purok 3"
-                        />
-                        <div className="mt-1 min-h-[2rem]">
-                          <p className="text-xs text-muted-foreground">
-                            Enter street/house details only. Barangay, city, province, and ZIP are selected below.
-                          </p>
-                          {fieldErrors.address && (
-                            <p className="text-xs text-red-500">{fieldErrors.address}</p>
-                          )}
-                        </div>
-                      </div>
-
+                      {/* Province */}
                       <div>
-                        <label htmlFor="checkout-city" className="block text-sm font-medium text-foreground mb-2">
-                          City *
-                        </label>
-                        <select
-                          id="checkout-city"
-                          name="city"
-                          required
-                          value={billingInfo.city}
-                          onChange={handleInputChange}
-                          disabled={!billingInfo.province || isUsingSavedAddress}
-                          title="Select city based on selected province"
-                          className={FORM_CONTROL_CLASS}
-                        >
-                          <option value="">
-                            {!billingInfo.province
-                              ? "Select a province first"
-                              : loadingCities
-                                ? "Loading cities..."
-                                : "Select City / Municipality"}
-                          </option>
-                          {shouldIncludeCurrentCityOption && (
-                            <option value={billingInfo.city}>{billingInfo.city}</option>
-                          )}
-                          {cityOptions.map((city) => (
-                            <option key={city.code} value={city.name}>
-                              {city.name}
-                            </option>
-                          ))}
-                        </select>
-                        <div className={HELPER_TEXT_WRAPPER_CLASS}>
-                          {fieldErrors.city && (
-                            <p className="text-xs text-red-500">{fieldErrors.city}</p>
-                          )}
-                        </div>
-                      </div>
-
-                      <div>
-                        <label htmlFor="checkout-barangay" className="block text-sm font-medium text-foreground mb-2">
-                          Barangay *
-                        </label>
-                        <select
-                          id="checkout-barangay"
-                          name="barangay"
-                          required
-                          value={billingInfo.barangay}
-                          onChange={handleInputChange}
-                          disabled={!billingInfo.city || isUsingSavedAddress}
-                          title="Select barangay based on selected city"
-                          className={FORM_CONTROL_CLASS}
-                        >
-                          <option value="">
-                            {!billingInfo.city
-                              ? "Select a city first"
-                              : loadingBarangays
-                                ? "Loading barangays..."
-                                : "Select Barangay"}
-                          </option>
-                          {shouldIncludeCurrentBarangayOption && (
-                            <option value={billingInfo.barangay}>{billingInfo.barangay}</option>
-                          )}
-                          {barangayOptions.map((barangay) => (
-                            <option key={barangay.code} value={barangay.name}>
-                              {barangay.name}
-                            </option>
-                          ))}
-                        </select>
-                        <div className={HELPER_TEXT_WRAPPER_CLASS}>
-                          {fieldErrors.barangay && (
-                            <p className="text-xs text-red-500">{fieldErrors.barangay}</p>
-                          )}
-                        </div>
-                      </div>
-
-                      <div>
-                        <label htmlFor="checkout-province" className="block text-sm font-medium text-foreground mb-2">
+                        <label htmlFor="checkout-province" className="block text-xs md:text-sm font-medium text-foreground mb-1 md:mb-2">
                           Province *
                         </label>
-                        <select
+                        <SearchableSelect
                           id="checkout-province"
-                          name="province"
-                          required
                           value={billingInfo.province}
-                          onChange={handleInputChange}
+                          onChange={(val) => handleInputChange({ target: { name: "province", value: val } } as React.ChangeEvent<HTMLSelectElement>)}
                           disabled={isUsingSavedAddress}
-                          title="Select your province"
+                          placeholder={loadingProvinces ? "Loading provinces..." : "Select Province"}
                           className={FORM_CONTROL_CLASS}
-                        >
-                          <option value="">
-                            {loadingProvinces ? "Loading provinces..." : "Select Province"}
-                          </option>
-                          {shouldIncludeCurrentProvinceOption && (
-                            <option value={billingInfo.province}>{billingInfo.province}</option>
-                          )}
-                          {provinceOptions.map((province) => (
-                            <option key={province.code} value={province.name}>
-                              {province.name}
-                            </option>
-                          ))}
-                        </select>
+                          options={[
+                            ...(shouldIncludeCurrentProvinceOption ? [{ value: billingInfo.province, label: billingInfo.province }] : []),
+                            ...provinceOptions.map((p) => ({ value: p.name, label: p.name })),
+                          ]}
+                        />
                         <div className={HELPER_TEXT_WRAPPER_CLASS}>
                           {fieldErrors.province && (
                             <p className="text-xs text-red-500">{fieldErrors.province}</p>
@@ -1233,8 +1356,57 @@ const Checkout: React.FC = () => {
                         </div>
                       </div>
 
+                      {/* City */}
                       <div>
-                        <label htmlFor="checkout-zip" className="block text-sm font-medium text-foreground mb-2">
+                        <label htmlFor="checkout-city" className="block text-xs md:text-sm font-medium text-foreground mb-1 md:mb-2">
+                          City *
+                        </label>
+                        <SearchableSelect
+                          id="checkout-city"
+                          value={billingInfo.city}
+                          onChange={(val) => handleInputChange({ target: { name: "city", value: val } } as React.ChangeEvent<HTMLSelectElement>)}
+                          disabled={!billingInfo.province || isUsingSavedAddress}
+                          placeholder={!billingInfo.province ? "Select a province first" : loadingCities ? "Loading cities..." : "Select City / Municipality"}
+                          className={FORM_CONTROL_CLASS}
+                          options={[
+                            ...(shouldIncludeCurrentCityOption ? [{ value: billingInfo.city, label: billingInfo.city }] : []),
+                            ...cityOptions.map((c) => ({ value: c.name, label: c.name })),
+                          ]}
+                        />
+                        <div className={HELPER_TEXT_WRAPPER_CLASS}>
+                          {fieldErrors.city && (
+                            <p className="text-xs text-red-500">{fieldErrors.city}</p>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Barangay */}
+                      <div>
+                        <label htmlFor="checkout-barangay" className="block text-xs md:text-sm font-medium text-foreground mb-1 md:mb-2">
+                          Barangay *
+                        </label>
+                        <SearchableSelect
+                          id="checkout-barangay"
+                          value={billingInfo.barangay}
+                          onChange={(val) => handleInputChange({ target: { name: "barangay", value: val } } as React.ChangeEvent<HTMLSelectElement>)}
+                          disabled={!billingInfo.city || isUsingSavedAddress}
+                          placeholder={!billingInfo.city ? "Select a city first" : loadingBarangays ? "Loading barangays..." : "Select Barangay"}
+                          className={FORM_CONTROL_CLASS}
+                          options={[
+                            ...(shouldIncludeCurrentBarangayOption ? [{ value: billingInfo.barangay, label: billingInfo.barangay }] : []),
+                            ...barangayOptions.map((b) => ({ value: b.name, label: b.name })),
+                          ]}
+                        />
+                        <div className={HELPER_TEXT_WRAPPER_CLASS}>
+                          {fieldErrors.barangay && (
+                            <p className="text-xs text-red-500">{fieldErrors.barangay}</p>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* ZIP Code */}
+                      <div>
+                        <label htmlFor="checkout-zip" className="block text-xs md:text-sm font-medium text-foreground mb-1 md:mb-2">
                           ZIP Code *
                         </label>
                         <input
@@ -1258,46 +1430,135 @@ const Checkout: React.FC = () => {
                         </div>
                       </div>
 
-                      <div>
-                        <label htmlFor="checkout-country" className="block text-sm font-medium text-foreground mb-2">
-                          Country
+                      {/* Street Address — full width, last */}
+                      <div className="col-span-2">
+                        <label htmlFor="checkout-address" className="block text-xs md:text-sm font-medium text-foreground mb-1 md:mb-2">
+                          Street Address / House No. *
                         </label>
                         <input
-                          id="checkout-country"
+                          id="checkout-address"
                           type="text"
-                          name="country"
-                          value={billingInfo.country}
-                          readOnly
-                          title="Country"
-                          className="w-full h-12 px-4 rounded-xl border border-border bg-muted text-muted-foreground"
+                          name="address"
+                          required
+                          value={billingInfo.address}
+                          onChange={handleInputChange}
+                          disabled={isUsingSavedAddress}
+                          className={FORM_CONTROL_CLASS}
+                          placeholder="e.g. Block 10 Lot 4, Purok 3"
                         />
-                        <div className={HELPER_TEXT_WRAPPER_CLASS} />
+                        <div className="mt-1 min-h-[1.25rem]">
+                          {fieldErrors.address && (
+                            <p className="text-xs text-red-500">{fieldErrors.address}</p>
+                          )}
+                        </div>
                       </div>
+
+                      {/* Pin Your Location */}
+                      <div className="col-span-2 space-y-2">
+                        <label className="text-xs md:text-sm font-medium text-foreground flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-red-500" />
+                          Pin Your Location
+                        </label>
+                        <p className="text-xs text-muted-foreground">Auto-pins based on your address. <span className="font-medium text-foreground">Drag the map</span> to fine-tune the exact location.</p>
+                        <div className="relative rounded-xl overflow-hidden border border-border cursor-grab active:cursor-grabbing" style={{ height: 200 }}>
+                          <MapContainer
+                            center={[customPinLocation.lat, customPinLocation.lng]}
+                            zoom={15}
+                            style={{ height: "100%", width: "100%" }}
+                            scrollWheelZoom
+                          >
+                            <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+                            <FlyToLocation flyTo={customFlyTo} />
+                            <MapMoveHandler onChange={setCustomPinLocation} />
+                          </MapContainer>
+                          {/* Drag hint badge */}
+                          <div className="absolute top-2 left-1/2 -translate-x-1/2 pointer-events-none flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-sm text-white text-[10px] font-medium shadow" style={{ zIndex: 1001 }}>
+                            <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M7 11.5V14m0-2.5v-6a1.5 1.5 0 113 0m-3 6a1.5 1.5 0 00-3 0v2a7.5 7.5 0 0015 0v-5a1.5 1.5 0 00-3 0m-6-3V11m0-5.5v-1a1.5 1.5 0 013 0v1m0 0V11m0-5.5a1.5 1.5 0 013 0V11" /></svg>
+                            Drag to adjust
+                          </div>
+                          {/* Centre crosshair pin */}
+                          <div className="absolute inset-0 pointer-events-none flex items-center justify-center" style={{ paddingBottom: 24, zIndex: 1000 }}>
+                            <div className="relative flex flex-col items-center">
+                              <div className="absolute rounded-full bg-red-400/25 animate-ping" style={{ width: 56, height: 56, top: -8 }} />
+                              <div className="relative z-10 flex items-center justify-center rounded-full bg-red-500 shadow-lg" style={{ width: 36, height: 36, border: "3px solid white" }}>
+                                <div className="rounded-full bg-white" style={{ width: 10, height: 10 }} />
+                              </div>
+                              <svg viewBox="0 0 12 16" width="12" height="16" className="relative z-10 -mt-px">
+                                <line x1="6" y1="0" x2="6" y2="10" stroke="#ef4444" strokeWidth="2.5" strokeLinecap="round"/>
+                                <polyline points="2,6 6,12 10,6" fill="none" stroke="#ef4444" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
+                              </svg>
+                            </div>
+                          </div>
+                          {/* Use my location button */}
+                          <button
+                            type="button"
+                            disabled={gettingLocation}
+                            onClick={() => {
+                              setGettingLocation(true);
+                              navigator.geolocation.getCurrentPosition(
+                                (pos) => {
+                                  const loc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+                                  setCustomPinLocation(loc);
+                                  setCustomFlyTo(loc);
+                                  setGettingLocation(false);
+                                },
+                                () => setGettingLocation(false),
+                              );
+                            }}
+                            className="absolute bottom-2 right-2 flex items-center gap-1 px-2 py-1 rounded-lg bg-white/90 dark:bg-gray-900/90 backdrop-blur-sm border border-border shadow text-xs font-medium text-foreground hover:bg-white transition-all disabled:opacity-60"
+                          >
+                            {gettingLocation ? <Loader2 className="w-3 h-3 animate-spin" /> : <Navigation className="w-3 h-3" />}
+                            {gettingLocation ? "Locating..." : "Use my location"}
+                          </button>
+                        </div>
+                        <p className="text-[10px] text-muted-foreground">📍 {customPinLocation.lat.toFixed(6)}, {customPinLocation.lng.toFixed(6)}</p>
+                        <label className={`flex items-start gap-2.5 p-3 rounded-xl border-2 cursor-pointer transition-colors ${pinConfirmed ? "border-green-500 bg-green-50 dark:bg-green-950/30" : "border-border bg-card"}`}>
+                          <input
+                            type="checkbox"
+                            checked={pinConfirmed}
+                            onChange={(e) => {
+                              setPinConfirmed(e.target.checked);
+                              if (e.target.checked) {
+                                setTimeout(() => {
+                                  if (orderSummaryRef.current) {
+                                    const y = orderSummaryRef.current.getBoundingClientRect().top + window.scrollY - 280;
+                                    window.scrollTo({ top: y, behavior: "smooth" });
+                                  }
+                                }, 100);
+                              }
+                            }}
+                            className="mt-0.5 w-4 h-4 accent-green-500 cursor-pointer"
+                          />
+                          <span className="text-xs md:text-sm font-medium text-foreground">
+                            I confirm the pin is placed at my correct address location.
+                          </span>
+                        </label>
                       </div>
+                      </div>}
                     </div>
                   )}
                 </div>
 
                 {/* Payment Method — PayMongo */}
-                <div className="bg-card border border-border rounded-2xl p-6">
-                  <h2 className="text-xl font-bold text-foreground mb-6">
+                <div className="bg-card border border-border rounded-2xl p-4">
+                  <h2 className="text-base font-bold text-foreground mb-3">
                     Payment Method
                   </h2>
 
-                  <div className="flex items-start gap-4 p-4 rounded-xl border border-primary/30 bg-primary/5">
-                    <ShieldCheck className="w-8 h-8 text-primary flex-shrink-0 mt-0.5" />
-                    <div className="space-y-2">
-                      <p className="font-semibold text-foreground">
+                  <div className="flex items-start gap-3 p-3 rounded-xl border border-primary/30 bg-primary/5">
+                    <ShieldCheck className="w-5 h-5 text-primary flex-shrink-0 mt-0.5" />
+                    <div className="space-y-1.5 min-w-0">
+                      <p className="text-sm font-semibold text-foreground">
                         Secure Online Payment via PayMongo
                       </p>
-                      <p className="text-sm text-muted-foreground">
-                        After placing your order, you will be redirected to PayMongo&apos;s secure payment page where you can pay using:
+                      <p className="text-xs text-muted-foreground">
+                        You&apos;ll be redirected to PayMongo&apos;s secure page to pay using:
                       </p>
-                      <div className="flex flex-wrap gap-2 mt-2">
+                      <div className="flex flex-wrap gap-1.5 mt-1">
                         {["GCash", "Maya", "GrabPay", "Visa / Mastercard", "BPI", "UnionBank"].map((method) => (
                           <span
                             key={method}
-                            className="inline-flex items-center px-2.5 py-1 rounded-full bg-background border border-border text-xs font-medium text-foreground"
+                            className="px-2 py-0.5 rounded-full bg-background border border-border text-xs font-medium text-foreground whitespace-nowrap"
                           >
                             {method}
                           </span>
@@ -1326,17 +1587,17 @@ const Checkout: React.FC = () => {
             </div>
 
             {/* Order Summary */}
-            <div className="lg:col-span-1">
-              <div className="bg-card border border-border rounded-2xl p-6 sticky top-8">
-                <h2 className="text-xl font-bold text-foreground mb-6">
+            <div ref={orderSummaryRef} className="lg:col-span-1">
+              <div className="bg-card border border-border rounded-2xl p-4 sticky top-8">
+                <h2 className="text-base font-bold text-foreground mb-3">
                   Order Summary
                 </h2>
 
                 {/* Cart Items */}
-                <div className="space-y-4 mb-6">
+                <div className="space-y-3 mb-4">
                   {checkoutItems.map((item) => (
-                    <div key={item.id} className="flex gap-3">
-                      <div className="w-16 h-16 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
+                    <div key={item.id} className="flex gap-2.5">
+                      <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
                         {item.image ? (
                           <img
                             src={item.image}
@@ -1416,7 +1677,7 @@ const Checkout: React.FC = () => {
                 </div>
 
                 {/* Order Totals */}
-                <div className="space-y-3 mb-6">
+                <div className="space-y-2 mb-4">
                   {hasPreorderItems && (
                     <div className="rounded-lg border border-amber-300/60 bg-amber-50/60 dark:bg-amber-900/10 p-3">
                       <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
@@ -1447,10 +1708,10 @@ const Checkout: React.FC = () => {
                       )}
                     </span>
                   </div>
-                  <div className="border-t border-border pt-3">
+                  <div className="border-t border-border pt-2">
                     <div className="flex justify-between">
-                      <span className="text-lg font-bold">Total</span>
-                      <span className="text-xl font-bold text-primary">
+                      <span className="text-sm font-bold">Total</span>
+                      <span className="text-base font-bold text-primary">
                         ₱{total.toFixed(2)}
                       </span>
                     </div>
@@ -1460,7 +1721,7 @@ const Checkout: React.FC = () => {
                 {/* Place Order Button */}
                 <button
                   type="button"
-                  disabled={isProcessing || checkoutItems.length === 0}
+                  disabled={isProcessing || checkoutItems.length === 0 || (!isUsingSavedAddress && !pinConfirmed)}
                   onClick={handleSubmit}
                   className="w-full h-12 rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 hover:scale-105 transition-all mb-3 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                 >

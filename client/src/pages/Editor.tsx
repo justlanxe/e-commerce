@@ -312,7 +312,7 @@ const getDefaultTransform = (
   position: DesignPosition,
 ): ImageTransform => {
   const pos = getPlacementAnchor(position);
-  return { x: pos.svgX, y: pos.svgY, width: 130, height: 130, rotation: 0 };
+  return { x: pos.svgX, y: pos.svgY, width: 57, height: 57, rotation: 0 };
 };
 
 // ---------------------------------------------------------------------------
@@ -1489,14 +1489,13 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
 // Pure surcharge helpers (module-level � no state/props dependency)
 // ---------------------------------------------------------------------------
 
-const MAX_SIZE_CM = 4;
-const OVERSIZE_TRIGGER_CM = 4.1;
+const MAX_SIZE_CM = 4.0;
+const OVERSIZE_TRIGGER_CM = 2.5;
 
 const getSurchargeForCm = (cmW: number): { amount: number; label: string } => {
-  const extra = cmW - MAX_SIZE_CM;
-  if (extra <= 1) return { amount: 50, label: "+1 cm over limit" };
-  if (extra <= 2) return { amount: 70, label: "+2 cm over limit" };
-  return { amount: 100, label: "+3 cm or more over limit" };
+  if (cmW < 3.5) return { amount: 50, label: "2.5–3.5 cm size" };
+  if (cmW < 4.0) return { amount: 70, label: "3.5–4.0 cm size" };
+  return { amount: 100, label: "4.0 cm size (max)" };
 };
 
 const getMultiElementSurcharge = (count: number): { amount: number; label: string } | null => {
@@ -3872,28 +3871,27 @@ const Editor: React.FC = () => {
       <div style="background:#fff;border-radius:16px;padding:28px;width:100%;max-width:460px;box-shadow:0 25px 60px rgba(0,0,0,0.3);">
         <div style="margin-bottom:16px;">
             <h3 style="margin:0;font-size:17px;font-weight:700;color:#111;">Additional cost applies</h3>
-            <p style="margin:4px 0 0;font-size:13px;color:#6b7280;">Your element exceeds the <b>4 cm</b> free size limit. An extra engraving charge will be added based on the size range below.</p>
+            <p style="margin:4px 0 0;font-size:13px;color:#6b7280;">Your element is larger than <b>2.5 cm</b>. An extra engraving charge will be added based on the size range below. Maximum size is <b>4.0 cm</b>.</p>
         </div>
-        <p style="font-size:12px;color:#9ca3af;margin:0 0 10px 0;">Charges are based on how many cm your element goes <b>over the free 4 cm limit</b>.</p>
         <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:20px;">
           <thead>
             <tr style="background:#f9fafb;">
-              <th style="text-align:left;padding:8px 12px;font-weight:600;color:#374151;border:1px solid #e5e7eb;">Extra cm over 4 cm</th>
+              <th style="text-align:left;padding:8px 12px;font-weight:600;color:#374151;border:1px solid #e5e7eb;">Size range</th>
               <th style="text-align:right;padding:8px 12px;font-weight:600;color:#374151;border:1px solid #e5e7eb;">Additional Cost</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">+1 cm &nbsp;<span style="color:#9ca3af;font-size:12px;">(4�5 cm total)</span></td>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ ?50.00</td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">2.5 – 3.5 cm</td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ &#8369;50.00</td>
             </tr>
             <tr style="background:#f9fafb;">
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">+2 cm &nbsp;<span style="color:#9ca3af;font-size:12px;">(5�6 cm total)</span></td>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ ?70.00</td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">3.5 – 4.0 cm</td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ &#8369;70.00</td>
             </tr>
             <tr>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">+3 cm or more &nbsp;<span style="color:#9ca3af;font-size:12px;">(6 cm+ total)</span></td>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#dc2626;">+ ?100.00</td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">4.0 cm <span style="color:#9ca3af;font-size:12px;">(max)</span></td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#dc2626;">+ &#8369;100.00</td>
             </tr>
           </tbody>
         </table>
@@ -4300,7 +4298,7 @@ const Editor: React.FC = () => {
             firstTab.layers.forEach((layer) => {
               if (layer.designImageTransform) {
                 const cmW = layer.designImageTransform.width * 2.54 / 96;
-                if (cmW >= 4.1) {
+                if (cmW >= OVERSIZE_TRIGGER_CM) {
                   initialOversizes[layer.id] = getSurchargeForCm(cmW);
                 }
               }
@@ -5612,7 +5610,7 @@ const Editor: React.FC = () => {
                     onImageTransformChange={handleImageTransformChange}
                     onResizeLive={handleResizeLive}
                     onResizeEnd={handleResizeEnd}
-                    resizeCapPx={oversizeAccepted ? undefined : OVERSIZE_TRIGGER_CM * 96 / 2.54}
+                    resizeCapPx={oversizeAccepted ? MAX_SIZE_CM * 96 / 2.54 : OVERSIZE_TRIGGER_CM * 96 / 2.54}
                     onResizePastCap={handleResizePastCap}
                     onCanvasPointerDown={() => { setShowCanvasDesignOverlay(false); setReadyMadeSubPage("pick"); }}
                     onPlacementZoneSelect={handleCanvasPlacementZoneSelect}

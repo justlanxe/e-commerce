@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { usePageTitle } from "../hooks/usePageTitle";
@@ -203,6 +203,7 @@ const Product: React.FC = () => {
   const { addToWishlist, removeFromWishlist, isInWishlist, wishlistItems } =
     useWishlist();
   const { addToast } = useToast();
+  const navigate = useNavigate();
 
 
   const [product, setProduct] = useState<ProductType | null>(null);
@@ -210,6 +211,7 @@ const Product: React.FC = () => {
   const [relatedProducts, setRelatedProducts] = useState<ProductType[]>([]);
   const [reviews, setReviews] = useState<ReviewResponse[]>([]);
   const [reviewsLoading, setReviewsLoading] = useState(true);
+  const [showAllReviews, setShowAllReviews] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selectedAttributes, setSelectedAttributes] = useState<
     Record<string, string>
@@ -230,6 +232,8 @@ const Product: React.FC = () => {
   const [isAddingToCart, setIsAddingToCart] = useState(false);
   const [showVariantValidationHint, setShowVariantValidationHint] =
     useState(false);
+  const [showVariantSheet, setShowVariantSheet] = useState(false);
+  const [sheetMode, setSheetMode] = useState<"cart" | "buynow">("cart");
 
   const getMinQuantity = (): number => 1;
 
@@ -798,6 +802,83 @@ const Product: React.FC = () => {
     }
   };
 
+  const handleSheetConfirm = async (modeOverride?: "cart" | "buynow") => {
+    const mode = modeOverride ?? sheetMode;
+    if (!product) return;
+    if (requiresCustomization) {
+      addToast("Please use Customize first for Your Designs.", "info");
+      return;
+    }
+    if (requiresSavedDesignSelection) {
+      addToast("Select a saved design first.", "info");
+      return;
+    }
+    if (requiresOptionSelection) {
+      setShowVariantValidationHint(true);
+      addToast("Please choose all required product options.", "info");
+      return;
+    }
+    if (!hasValidVariantSelection) {
+      setShowVariantValidationHint(true);
+      addToast("Selected option combination is unavailable.", "error");
+      return;
+    }
+    if (reachedStockLimit) {
+      addToast(`Per-order limit reached for ${product.name}`, "info");
+      return;
+    }
+    if (quantity > remainingAddableQuantity) {
+      setQuantity(maxAddableQuantityNow);
+      addToast(`Only ${remainingAddableQuantity} item(s) can still be added.`, "info");
+      return;
+    }
+    const variantParts = Object.entries(selectedAttributes).map(([k, v]) => `${k}: ${v}`);
+    const variant = variantParts.length > 0 ? variantParts.join(" - ") : undefined;
+    const variantId = hasCompleteAttributeSelection && hasValidVariantSelection ? selectedVariant?.id : undefined;
+    const isCustomDesignOrder = isYourDesignsMode && Boolean(selectedSavedDesign);
+    const selectedDesignImage = selectedSavedDesign?.thumbnail_url || selectedSavedDesign?.preview_url || product.image;
+    const selectedDesignPreview = selectedSavedDesign?.preview_url || selectedSavedDesign?.thumbnail_url || "";
+    const selectedDesignPayload = selectedSavedDesign?.design_payload && typeof selectedSavedDesign.design_payload === "object" ? selectedSavedDesign.design_payload : {};
+    const itemToAdd = {
+      id: product.id,
+      productId: parseInt(product.id),
+      variantId,
+      name: product.name,
+      price: selectedVariant?.price ?? product.price,
+      quantity,
+      variant,
+      image: isCustomDesignOrder ? selectedDesignImage : product.image,
+      isAvailable: canAddToCart,
+      isPreorder: isPreorderMode,
+      preorderMessage: product.preorderMessage,
+      availableStock: selectedVariant ? selectedVariant.stock_quantity : product.totalStock,
+      isPersonalized: isCustomDesignOrder,
+      designName: isCustomDesignOrder ? selectedSavedDesign?.name || `${product.name} Custom` : undefined,
+      designPreviewUrl: isCustomDesignOrder ? selectedDesignPreview : undefined,
+      designPayload: isCustomDesignOrder ? selectedDesignPayload : undefined,
+    };
+    try {
+      setIsAddingToCart(true);
+      await addToCart(itemToAdd);
+      setShowVariantValidationHint(false);
+      setShowVariantSheet(false);
+      if (mode === "buynow") {
+        navigate("/checkout");
+      } else {
+        addToast("Added to cart!", "success");
+      }
+    } catch (error: unknown) {
+      const backendMessage = (() => {
+        if (!error || typeof error !== "object") return null;
+        const maybeError = (error as { response?: { data?: { error?: unknown } } }).response?.data?.error;
+        return typeof maybeError === "string" ? maybeError : null;
+      })();
+      addToast(backendMessage || "Failed to add to cart", "error");
+    } finally {
+      setIsAddingToCart(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="relative flex min-h-screen flex-col">
@@ -850,7 +931,7 @@ const Product: React.FC = () => {
     <div className="relative flex min-h-screen flex-col">
       <Header />
 
-      <section className="max-w-7xl mx-auto px-4 md:px-10 py-10 md:py-14 border-b border-border/30">
+      <section className="max-w-7xl mx-auto px-4 md:px-10 py-2 md:py-6 border-b border-border/30">
         <Breadcrumb
           items={[
             { label: "Home", href: "/" },
@@ -860,12 +941,12 @@ const Product: React.FC = () => {
         />
       </section>
 
-      <section className="max-w-7xl mx-auto px-4 md:px-10 py-12 md:py-20">
+      <section className="max-w-7xl mx-auto px-4 md:px-10 pt-3 pb-8 md:py-12">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16">
           {/* Product Images */}
-          <div className="flex flex-col gap-8 animate-slideInLeft">
+          <div className="flex flex-col gap-4 md:gap-8 animate-slideInLeft">
             {/* Main Image - Fixed Aspect Ratio */}
-            <div className="relative w-full aspect-square rounded-2xl bg-gradient-to-br from-primary/10 to-primary/5 dark:from-primary/5 dark:to-transparent border border-border overflow-hidden shadow-md transition-all duration-300 hover:shadow-lg hover:border-primary/50 flex items-center justify-center">
+            <div className="relative w-full aspect-[4/3] md:aspect-square rounded-2xl bg-gradient-to-br from-primary/10 to-primary/5 dark:from-primary/5 dark:to-transparent border border-border overflow-hidden shadow-md transition-all duration-300 hover:shadow-lg hover:border-primary/50 flex items-center justify-center">
               {canCustomizeDesign && (
                 <Link
                   to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`}
@@ -906,25 +987,33 @@ const Product: React.FC = () => {
               </p>
               <div className="grid grid-cols-4 gap-3 auto-rows-max">
                 {activeGallery.length > 0
-                  ? activeGallery.slice(0, 4).map((img, i) => (
-                      <button
-                        key={i}
-                        onClick={() => setSelectedImageIndex(i)}
-                        className={`relative aspect-square rounded-lg border overflow-hidden transition-all duration-300 group ${
-                          safeSelectedImageIndex === i
-                            ? "border-primary ring-2 ring-primary ring-offset-2 shadow-md scale-105"
-                            : "border-border hover:border-primary/60 shadow-sm hover:shadow-md hover:scale-105"
-                        }`}
-                      >
-                        <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent z-0 group-hover:from-primary/20 transition-all duration-300" />
-                        <img
-                          src={img}
-                          alt={`${product.name} ${i + 1}`}
-                          className="w-full h-full object-cover relative z-1"
-                          loading="lazy"
+                  ? [
+                      ...activeGallery.slice(0, 4).map((img, i) => (
+                        <button
+                          key={i}
+                          onClick={() => setSelectedImageIndex(i)}
+                          className={`relative aspect-square rounded-lg border overflow-hidden transition-all duration-300 group ${
+                            safeSelectedImageIndex === i
+                              ? "border-primary ring-2 ring-primary ring-offset-2 shadow-md scale-105"
+                              : "border-border hover:border-primary/60 shadow-sm hover:shadow-md hover:scale-105"
+                          }`}
+                        >
+                          <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent z-0 group-hover:from-primary/20 transition-all duration-300" />
+                          <img
+                            src={img}
+                            alt={`${product.name} ${i + 1}`}
+                            className="w-full h-full object-cover relative z-1"
+                            loading="lazy"
+                          />
+                        </button>
+                      )),
+                      ...Array.from({ length: Math.max(0, 4 - Math.min(activeGallery.length, 4)) }).map((_, i) => (
+                        <div
+                          key={`placeholder-${i}`}
+                          className="aspect-square w-full rounded-lg bg-gradient-to-br from-primary/10 to-primary/5 border border-border/40 shadow-sm"
                         />
-                      </button>
-                    ))
+                      )),
+                    ]
                   : [1, 2, 3, 4].map((i) => (
                       <div
                         key={i}
@@ -936,14 +1025,19 @@ const Product: React.FC = () => {
           </div>
 
           {/* Product Info */}
-          <div className="space-y-8 animate-slideInRight">
+          <div className="space-y-4 md:space-y-8 animate-slideInRight">
             {/* Product Header */}
-            <div className="space-y-5">
-              <h1 className="text-4xl md:text-5xl font-bold text-foreground leading-tight tracking-tight">
-                {product.name}
-              </h1>
+            <div className="space-y-2 md:space-y-5">
+              <div className="flex items-baseline justify-between gap-2">
+                <h1 className="text-xl md:text-5xl font-bold text-foreground leading-tight tracking-tight">
+                  {product.name}
+                </h1>
+                <span className="flex-shrink-0 text-sm text-muted-foreground font-medium whitespace-nowrap">
+                  {(product.totalSold ?? 0).toLocaleString()} sold
+                </span>
+              </div>
               <div className="flex items-baseline gap-3">
-                <p className="text-4xl font-bold text-primary">
+                <p className="text-xl md:text-4xl font-bold text-primary">
                   {formatPrice(displayPrice)}
                 </p>
                 <p className="text-sm text-muted-foreground font-medium opacity-80">
@@ -955,471 +1049,134 @@ const Product: React.FC = () => {
               </p>
             </div>
 
-            {/* Rating and Solds Stats */}
-            <div className="grid grid-cols-2 gap-6 bg-gradient-to-br from-gray-50 to-gray-25 dark:from-gray-900/30 dark:to-gray-900/20 rounded-xl p-6 border border-border shadow-sm">
-              {/* Rating */}
-              <div className="flex flex-col gap-2.5 py-2">
-                <div className="flex items-center gap-2">
-                  {renderStars(averageRating, "sm")}
-                  <span className="text-sm font-bold text-foreground">
-                    {averageRating.toFixed(1)}
-                  </span>
-                </div>
-                <p className="text-xs text-muted-foreground font-medium">
-                  {reviews.length} {reviews.length === 1 ? "review" : "reviews"}
-                </p>
-              </div>
 
-              {/* Solds */}
-              <div className="flex flex-col gap-2.5 border-l border-border/30 pl-6 text-right py-2">
-                <p className="text-sm font-bold text-foreground">
-                  {product.totalSold || 0} sold
-                </p>
-                <p className="text-xs text-muted-foreground font-medium">
-                  Popular choice
-                </p>
-              </div>
-            </div>
 
-            {/* Product Options Container */}
+
+
+            {/* Variant Selectors — desktop only */}
             {hasVariantAttributes && (
-              <div className="space-y-6 border-t border-b border-border/50 py-8">
-                {/* Dynamic Attribute Selectors */}
+              <div className="hidden lg:block space-y-6 border-t border-b border-border/50 py-8">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {attributeDefinitions.map((attr) => {
-                  // Special rendering for Color attribute — show color swatches
-                  if (attr.name.trim().toLowerCase() === "color") {
+                  {attributeDefinitions.map((attr) => {
+                    if (attr.name.trim().toLowerCase() === "color") {
+                      return (
+                        <div key={attr.name}>
+                          <label className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">{attr.name}</label>
+                          <div className="grid grid-cols-3 gap-3">
+                            {attr.values.map((value) => {
+                              const isSelectable = isAttributeValueSelectable(attr.name, value);
+                              const colorStyle = resolveColorSwatchStyle(value);
+                              return (
+                                <button key={value} onClick={() => { if (!isSelectable) return; setSelectedAttributes((prev) => ({ ...prev, [attr.name]: prev[attr.name] === value ? "" : value })); }} disabled={!isSelectable}
+                                  className={`h-12 w-full rounded-full border-2 transition-all duration-300 ${selectedAttributes[attr.name] === value ? "ring-2 ring-offset-2 ring-primary scale-110 shadow-md" : "hover:scale-110 hover:ring-2 hover:ring-offset-2 hover:ring-primary/50"} ${!isSelectable ? "opacity-35 cursor-not-allowed grayscale" : "cursor-pointer"}`}
+                                  style={{ backgroundColor: colorStyle.backgroundColor, borderColor: colorStyle.borderColor }} aria-label={value} title={value} />
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    }
                     return (
                       <div key={attr.name}>
-                        <label className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">
-                          {attr.name}
-                        </label>
+                        <label className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">{attr.name}</label>
                         <div className="grid grid-cols-3 gap-3">
                           {attr.values.map((value) => {
                             const isSelectable = isAttributeValueSelectable(attr.name, value);
-                            const colorStyle = resolveColorSwatchStyle(value);
                             return (
-                              <button
-                                key={value}
-                                onClick={() => {
-                                  if (!isSelectable) return;
-                                  setSelectedAttributes((prev) => ({
-                                    ...prev,
-                                    [attr.name]:
-                                      prev[attr.name] === value ? "" : value,
-                                  }));
-                                }}
-                                disabled={!isSelectable}
-                                className={`h-12 w-full rounded-full border-2 transition-all duration-300 ${
-                                  selectedAttributes[attr.name] === value
-                                    ? "ring-2 ring-offset-2 ring-primary scale-110 shadow-md"
-                                    : "hover:scale-110 hover:ring-2 hover:ring-offset-2 hover:ring-primary/50"
-                                } ${
-                                  !isSelectable
-                                    ? "opacity-35 cursor-not-allowed grayscale"
-                                    : "cursor-pointer"
-                                }`}
-                                style={{
-                                  backgroundColor: colorStyle.backgroundColor,
-                                  borderColor: colorStyle.borderColor,
-                                }}
-                                aria-label={value}
-                                title={value}
-                              />
+                              <button key={value} onClick={() => { if (!isSelectable) return; setSelectedAttributes((prev) => ({ ...prev, [attr.name]: prev[attr.name] === value ? "" : value })); }} disabled={!isSelectable}
+                                className={`px-4 py-3 rounded-full border-2 font-semibold text-sm transition-all duration-300 truncate ${selectedAttributes[attr.name] === value ? "bg-primary text-primary-foreground border-primary scale-105 shadow-lg" : "border-border text-foreground hover:border-primary hover:scale-105 hover:shadow-md"} ${!isSelectable ? "opacity-45 cursor-not-allowed line-through" : ""}`}>
+                                {value}
+                              </button>
                             );
                           })}
                         </div>
                       </div>
                     );
-                  }
-
-                  // Default rendering for other attributes — button pills
-                  return (
-                    <div key={attr.name}>
-                      <label className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">
-                        {attr.name}
-                      </label>
-                      <div className="grid grid-cols-3 gap-3">
-                        {attr.values.map((value) => {
-                          const isSelectable = isAttributeValueSelectable(attr.name, value);
-
-                          return (
-                            <button
-                              key={value}
-                              onClick={() => {
-                                if (!isSelectable) return;
-                                setSelectedAttributes((prev) => ({
-                                  ...prev,
-                                  [attr.name]:
-                                    prev[attr.name] === value ? "" : value,
-                                }));
-                              }}
-                              disabled={!isSelectable}
-                              className={`px-4 py-3 rounded-full border-2 font-semibold text-sm transition-all duration-300 truncate ${
-                                selectedAttributes[attr.name] === value
-                                  ? "bg-primary text-primary-foreground border-primary scale-105 shadow-lg"
-                                  : "border-border text-foreground hover:border-primary hover:scale-105 hover:shadow-md"
-                              } ${
-                                !isSelectable ? "opacity-45 cursor-not-allowed line-through" : ""
-                              }`}
-                            >
-                              {value}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
+                  })}
                 </div>
-
                 {shouldShowVariantWarnings && requiresOptionSelection && (
-                  <p className="text-sm font-medium text-red-600 dark:text-red-400">
-                    Required: Please select all options (for example Color) before adding to cart.
-                  </p>
-                )}
-
-                {shouldShowVariantWarnings && !requiresOptionSelection && !hasValidVariantSelection && (
-                  <p className="text-sm font-medium text-amber-600 dark:text-amber-400">
-                    This option combination is not available. Try a different selection.
-                  </p>
+                  <p className="text-sm font-medium text-red-600 dark:text-red-400">Required: Please select all options before adding to cart.</p>
                 )}
               </div>
             )}
 
-            {/* Purchase Mode */}
+            {/* Purchase Option — desktop only */}
             {canCustomizeDesign && (
-              <div className="space-y-3">
-                <h3 className="font-semibold text-foreground text-sm tracking-wide uppercase opacity-90">
-                  Purchase Option
-                </h3>
-
+              <div className="hidden lg:block space-y-3">
+                <h3 className="font-semibold text-foreground text-sm tracking-wide uppercase opacity-90">Purchase Option</h3>
                 <div className="border-b border-border/60 flex items-center gap-8">
-                  <button
-                    onClick={() => setSelectedDesignType("default")}
-                    className={`pb-3 text-sm font-semibold transition-all duration-300 ${
-                      selectedDesignType === "default"
-                        ? "text-foreground border-b-2 border-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    Default
-                  </button>
-
-                  <button
-                    onClick={() => setSelectedDesignType("your-designs")}
-                    className={`pb-3 text-sm font-semibold transition-all duration-300 ${
-                      selectedDesignType === "your-designs"
-                        ? "text-foreground border-b-2 border-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    Your Designs
-                  </button>
+                  <button onClick={() => setSelectedDesignType("default")} className={`pb-3 text-sm font-semibold transition-all duration-300 ${selectedDesignType === "default" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}>Default</button>
+                  <button onClick={() => setSelectedDesignType("your-designs")} className={`pb-3 text-sm font-semibold transition-all duration-300 ${selectedDesignType === "your-designs" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}>Your Designs</button>
                 </div>
-
-                <p className="text-xs text-muted-foreground">
-                  {selectedDesignType === "your-designs"
-                    ? "Select one of your saved designs below."
-                    : `Default mode adds this item directly to cart.`}
-                </p>
-
-                {selectedDesignType === "default" && (
-                  <div className="grid grid-cols-4 gap-3 auto-rows-max max-w-[360px]">
-                    <button
-                      onClick={() => setSelectedDesignType("default")}
-                      className="relative aspect-square rounded-lg border overflow-hidden transition-all duration-300 group border-primary ring-2 ring-primary ring-inset shadow-sm"
-                      aria-label="Default Product"
-                      title="Default Product"
-                    >
-                      <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent z-0" />
-                      {product.image ? (
-                        <img
-                          src={product.image}
-                          alt={`${product.name} default`}
-                          className="w-full h-full object-cover relative z-1"
-                          loading="lazy"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-muted-foreground text-xs font-medium relative z-1">
-                          Default
-                        </div>
-                      )}
-                    </button>
-                  </div>
-                )}
-
                 {selectedDesignType === "your-designs" && (
                   <div className="space-y-3">
                     {loadingSavedDesigns ? (
-                      <div className="grid grid-cols-4 gap-3 auto-rows-max max-w-[360px]">
-                        {[1, 2, 3, 4].map((index) => (
-                          <div
-                            key={index}
-                            className="aspect-square rounded-lg border border-border animate-pulse"
-                          >
-                            <div className="w-full h-full rounded-lg bg-muted/40" />
-                          </div>
-                        ))}
-                      </div>
+                      <div className="grid grid-cols-4 gap-3 auto-rows-max max-w-[360px]">{[1,2,3,4].map((i) => <div key={i} className="aspect-square rounded-lg border border-border animate-pulse"><div className="w-full h-full rounded-lg bg-muted/40" /></div>)}</div>
                     ) : savedDesignsError ? (
-                      <div className="rounded-xl border border-amber-300/60 bg-amber-50/60 dark:bg-amber-900/20 px-4 py-3">
-                        <p className="text-sm font-medium text-amber-700 dark:text-amber-300">
-                          {savedDesignsError}
-                        </p>
-                      </div>
+                      <div className="rounded-xl border border-amber-300/60 bg-amber-50/60 dark:bg-amber-900/20 px-4 py-3"><p className="text-sm font-medium text-amber-700 dark:text-amber-300">{savedDesignsError}</p></div>
                     ) : savedDesigns.length === 0 ? (
                       <div className="grid grid-cols-4 gap-3 auto-rows-max max-w-[360px]">
-                        <Link
-                          to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`}
-                          className="relative aspect-square rounded-lg border-2 border-dashed border-primary/40 overflow-hidden transition-all duration-300 group hover:border-primary hover:bg-primary/5 flex items-center justify-center"
-                          aria-label="Create new design"
-                          title="Create new design"
-                        >
-                          <Plus className="w-6 h-6 text-primary/60 group-hover:text-primary group-hover:scale-110 transition-all duration-300" />
-                        </Link>
+                        <Link to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`} className="relative aspect-square rounded-lg border-2 border-dashed border-primary/40 overflow-hidden transition-all duration-300 group hover:border-primary hover:bg-primary/5 flex items-center justify-center"><Plus className="w-6 h-6 text-primary/60 group-hover:text-primary group-hover:scale-110 transition-all duration-300" /></Link>
                       </div>
                     ) : (
                       <div className="grid grid-cols-4 gap-3 auto-rows-max max-h-[280px] max-w-[360px] overflow-y-auto overflow-x-hidden pr-1">
-                        {savedDesigns.map((design) => {
-                          const isSelected = selectedSavedDesignId === design.id;
-
-                          return (
-                            <button
-                              key={design.id}
-                              onClick={() => {
-                                if (selectedSavedDesignId === design.id) {
-                                  // Toggle off if same design clicked again
-                                  setSelectedSavedDesignId(null);
-                                  setSelectedSavedDesign(null);
-                                  return;
-                                }
-                                setSelectedSavedDesignId(design.id);
-                                setSelectedSavedDesign({
-                                  ...design,
-                                  preview_url: design.thumbnail_url,
-                                  design_payload: {},
-                                });
-                              }}
-                              className={`relative aspect-square rounded-lg border overflow-hidden transition-all duration-300 group ${
-                                isSelected
-                                  ? "border-primary ring-2 ring-primary ring-inset shadow-sm"
-                                  : "border-border hover:border-primary/60 shadow-sm hover:shadow-md"
-                              }`}
-                              aria-label={design.name}
-                              title={design.name}
-                            >
-                              <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent z-0 group-hover:from-primary/20 transition-all duration-300" />
-                              {design.thumbnail_url ? (
-                                <img
-                                  src={design.thumbnail_url}
-                                  alt={design.name}
-                                  className="w-full h-full object-cover relative z-1"
-                                  loading="lazy"
-                                />
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center text-muted-foreground text-[11px] font-medium relative z-1">
-                                  No Preview
-                                </div>
-                              )}
-                            </button>
-                          );
-                        })}
-                        <Link
-                          to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`}
-                          className="relative aspect-square rounded-lg border-2 border-dashed border-primary/40 overflow-hidden transition-all duration-300 group hover:border-primary hover:bg-primary/5 flex items-center justify-center"
-                          aria-label="Create new design"
-                          title="Create new design"
-                        >
-                          <Plus className="w-6 h-6 text-primary/60 group-hover:text-primary group-hover:scale-110 transition-all duration-300" />
-                        </Link>
+                        {savedDesigns.map((design) => (
+                          <button key={design.id} onClick={() => { if (selectedSavedDesignId === design.id) { setSelectedSavedDesignId(null); setSelectedSavedDesign(null); return; } setSelectedSavedDesignId(design.id); setSelectedSavedDesign({ ...design, preview_url: design.thumbnail_url, design_payload: {} }); }}
+                            className={`relative aspect-square rounded-lg border overflow-hidden transition-all duration-300 ${selectedSavedDesignId === design.id ? "border-primary ring-2 ring-primary ring-inset shadow-sm" : "border-border hover:border-primary/60 shadow-sm hover:shadow-md"}`} title={design.name}>
+                            {design.thumbnail_url ? <img src={design.thumbnail_url} alt={design.name} className="w-full h-full object-cover" loading="lazy" /> : <div className="w-full h-full flex items-center justify-center text-muted-foreground text-[11px] font-medium">No Preview</div>}
+                          </button>
+                        ))}
+                        <Link to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`} className="relative aspect-square rounded-lg border-2 border-dashed border-primary/40 overflow-hidden transition-all duration-300 group hover:border-primary hover:bg-primary/5 flex items-center justify-center"><Plus className="w-5 h-5 text-primary/60 group-hover:text-primary transition-all" /></Link>
                       </div>
                     )}
-
-                    {selectedSavedDesign && (
-                      <p className="text-xs text-muted-foreground">
-                        {selectedSavedDesign.name}
-                      </p>
-                    )}
+                    {selectedSavedDesign && <p className="text-xs text-muted-foreground">{selectedSavedDesign.name}</p>}
                   </div>
                 )}
               </div>
             )}
 
-            {/* Quantity */}
-            <div className="space-y-3">
-              <label className="font-semibold text-foreground text-sm block tracking-wide uppercase opacity-90">
-                Quantity
-              </label>
+            {/* Quantity — desktop only */}
+            <div className="hidden lg:block space-y-3">
+              <label className="font-semibold text-foreground text-sm block tracking-wide uppercase opacity-90">Quantity</label>
               <div className="flex items-center gap-3">
-                <button
-                  onClick={() => setQuantity(Math.max(getMinQuantity(), quantity - 1))}
-                  disabled={quantity <= getMinQuantity()}
-                  className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md"
-                >
-                  −
-                </button>
-                <input
-                  id="product-quantity"
-                  type="number"
-                  value={quantity}
-                  onChange={(e) => {
-                    const value = parseInt(e.target.value) || getMinQuantity();
-                    const min = getMinQuantity();
-                    const max = maxAddableQuantityNow;
-                    setQuantity(Math.min(Math.max(value, min), max));
-                  }}
-                  min={getMinQuantity()}
-                  max={maxAddableQuantityNow}
-                  aria-label="Quantity"
-                  title="Quantity"
-                  className="w-16 text-center text-lg font-bold py-2 rounded-full border-2 border-border bg-transparent text-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary focus:shadow-md transition-all duration-300 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                />
-                <button
-                  onClick={() => {
-                    const maxQty = maxAddableQuantityNow;
-                    if (quantity < maxQty) {
-                      setQuantity(quantity + 1);
-                    }
-                  }}
-                  disabled={quantity >= maxAddableQuantityNow}
-                  className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md"
-                >
-                  +
-                </button>
+                <button onClick={() => setQuantity(Math.max(getMinQuantity(), quantity - 1))} disabled={quantity <= getMinQuantity()} className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md">−</button>
+                <input id="product-quantity" type="number" value={quantity} onChange={(e) => { const val = parseInt(e.target.value) || getMinQuantity(); setQuantity(Math.min(Math.max(val, getMinQuantity()), maxAddableQuantityNow)); }} min={getMinQuantity()} max={maxAddableQuantityNow}
+                  className="w-16 text-center text-lg font-bold py-2 rounded-full border-2 border-border bg-transparent text-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-all duration-300 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
+                <button onClick={() => { if (quantity < maxAddableQuantityNow) setQuantity(quantity + 1); }} disabled={quantity >= maxAddableQuantityNow} className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md">+</button>
               </div>
-              <p className="text-xs text-muted-foreground">
-                {reachedStockLimit
-                  ? `Per-order limit reached (${selectedLimit}).`
-                  : `Order range: ${getMinQuantity()}-${maxAddableQuantityNow}`}
-              </p>
+              <p className="text-xs text-muted-foreground">{reachedStockLimit ? `Per-order limit reached (${selectedLimit}).` : `Order range: ${getMinQuantity()}-${maxAddableQuantityNow}`}</p>
             </div>
 
             {/* Action Buttons */}
-            <div className="space-y-4 pt-2">
-              <div className="flex items-stretch gap-3">
+            <div className="fixed bottom-0 left-0 right-0 z-[45] bg-background/95 backdrop-blur-sm border-t border-border px-4 py-3 lg:static lg:bg-transparent lg:backdrop-blur-none lg:border-0 lg:px-0 lg:py-0 lg:z-auto space-y-2 lg:space-y-4 lg:pt-2">
+              <div className="flex items-center gap-2">
+                {/* Mobile: opens bottom sheet */}
                 <button
-                  onClick={async () => {
-                    if (requiresCustomization) {
-                      addToast("Please use Customize first for Your Designs.", "info");
-                      return;
-                    }
-
-                    if (requiresSavedDesignSelection) {
-                      addToast("Select a saved design first.", "info");
-                      return;
-                    }
-
-                    if (requiresOptionSelection) {
-                      setShowVariantValidationHint(true);
-                      addToast("Please choose all required product options.", "info");
-                      return;
-                    }
-
-                    if (!hasValidVariantSelection) {
-                      setShowVariantValidationHint(true);
-                      addToast("Selected option combination is unavailable.", "error");
-                      return;
-                    }
-
-                    if (reachedStockLimit) {
-                      addToast(`Per-order limit reached for ${product.name}`, "info");
-                      return;
-                    }
-
-                    if (quantity > remainingAddableQuantity) {
-                      setQuantity(maxAddableQuantityNow);
-                      addToast(
-                        `Only ${remainingAddableQuantity} item(s) can still be added for ${product.name}.`,
-                        "info",
-                      );
-                      return;
-                    }
-
-                    // Build variant display string from selected attributes
-                    const variantParts: string[] = Object.entries(
-                      selectedAttributes,
-                    ).map(([key, value]) => `${key}: ${value}`);
-                    const variant =
-                      variantParts.length > 0
-                        ? variantParts.join(" - ")
-                        : undefined;
-
-                    const variantId =
-                      hasCompleteAttributeSelection && hasValidVariantSelection
-                        ? selectedVariant?.id
-                        : undefined;
-                    const isCustomDesignOrder = isYourDesignsMode && Boolean(selectedSavedDesign);
-                    const selectedDesignImage =
-                      selectedSavedDesign?.thumbnail_url ||
-                      selectedSavedDesign?.preview_url ||
-                      product.image;
-                    const selectedDesignPreview =
-                      selectedSavedDesign?.preview_url ||
-                      selectedSavedDesign?.thumbnail_url ||
-                      "";
-                    const selectedDesignPayload =
-                      selectedSavedDesign?.design_payload &&
-                      typeof selectedSavedDesign.design_payload === "object"
-                        ? selectedSavedDesign.design_payload
-                        : {};
-
-                    const itemToAdd = {
-                      id: product.id,
-                      productId: parseInt(product.id),
-                      variantId,
-                      name: product.name,
-                      price: selectedVariant?.price ?? product.price,
-                      quantity,
-                      variant,
-                      image: selectedDesignImage,
-                      isAvailable: canAddToCart,
-                      isPreorder: isPreorderMode,
-                      preorderMessage: product.preorderMessage,
-                      availableStock: selectedVariant
-                        ? selectedVariant.stock_quantity
-                        : product.totalStock,
-                      isPersonalized: isCustomDesignOrder,
-                      designName: isCustomDesignOrder
-                        ? selectedSavedDesign?.name || `${product.name} Custom`
-                        : undefined,
-                      designPreviewUrl: isCustomDesignOrder
-                        ? selectedDesignPreview
-                        : undefined,
-                      designPayload: isCustomDesignOrder
-                        ? selectedDesignPayload
-                        : undefined,
-                    };
-                    try {
-                      setIsAddingToCart(true);
-                      await addToCart(itemToAdd);
-                      setShowVariantValidationHint(false);
-                      addToast("Added to cart!", "success");
-                    } catch (error: unknown) {
-                      const backendMessage = (() => {
-                        if (!error || typeof error !== "object") return null;
-
-                        const maybeResponse = (
-                          error as { response?: { data?: { error?: unknown } } }
-                        ).response;
-                        const maybeError = maybeResponse?.data?.error;
-
-                        return typeof maybeError === "string" ? maybeError : null;
-                      })();
-
-                      if (backendMessage) {
-                        addToast(backendMessage, "error");
-                      } else {
-                        addToast("Failed to add to cart", "error");
-                      }
-                    } finally {
-                      setIsAddingToCart(false);
-                    }
-                  }}
-                  disabled={!canAddToCart || isAddingToCart}
-                  className="flex-1 h-14 rounded-full bg-primary text-primary-foreground text-base font-bold shadow-md hover:shadow-lg hover:brightness-95 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
+                  onClick={() => { setSheetMode("buynow"); setShowVariantSheet(true); }}
+                  className="flex-1 min-w-0 h-12 lg:hidden rounded-full border-2 border-primary text-primary text-sm font-bold transition-all duration-300 hover:bg-primary/10 whitespace-nowrap"
                 >
-                  {addToCartButtonLabel}
+                  Buy Now
+                </button>
+                <button
+                  onClick={() => { setSheetMode("cart"); setShowVariantSheet(true); }}
+                  className="flex-1 min-w-0 h-12 lg:hidden rounded-full bg-primary text-primary-foreground text-sm font-bold shadow-md hover:shadow-lg hover:brightness-95 transition-all duration-300 whitespace-nowrap"
+                >
+                  Add to Cart
+                </button>
+                {/* Desktop: direct action */}
+                <button
+                  onClick={() => handleSheetConfirm("buynow")}
+                  disabled={isAddingToCart}
+                  className="flex-1 min-w-0 hidden lg:block h-14 rounded-full border-2 border-primary text-primary text-base font-bold transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-primary/10 whitespace-nowrap"
+                >
+                  Buy Now
+                </button>
+                <button
+                  onClick={() => handleSheetConfirm("cart")}
+                  disabled={isAddingToCart}
+                  className="flex-1 min-w-0 hidden lg:block h-14 rounded-full bg-primary text-primary-foreground text-base font-bold shadow-md hover:shadow-lg hover:brightness-95 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  {isAddingToCart ? "Adding..." : addToCartButtonLabel}
                 </button>
 
                 {/* Wishlist Button */}
@@ -1449,7 +1206,7 @@ const Product: React.FC = () => {
                       addToast("Failed to update wishlist", "error");
                     }
                   }}
-                  className={`flex-shrink-0 h-14 w-14 rounded-full border-2 flex items-center justify-center transition-all duration-300 shadow-md hover:shadow-lg ${
+                  className={`flex-shrink-0 size-12 lg:size-14 rounded-full border-2 flex items-center justify-center transition-all duration-300 shadow-md hover:shadow-lg ${
                     isInWishlist(parseInt(product.id))
                       ? "bg-red-50 dark:bg-red-900/20 border-red-500 text-red-500"
                       : "border-border text-foreground hover:border-red-500 hover:text-red-500 hover:scale-105"
@@ -1480,6 +1237,9 @@ const Product: React.FC = () => {
               )}
             </div>
 
+            {/* Spacer for sticky action bar on mobile */}
+            <div className="h-14 lg:hidden" />
+
             {/* Product Features */}
             <div className="border-t border-border/50 pt-8 grid grid-cols-2 gap-4">
               {[
@@ -1506,25 +1266,32 @@ const Product: React.FC = () => {
         </div>
 
         {/* Customer Reviews */}
-        <section className="mt-24">
-          <div className="flex items-center justify-between mb-10">
-            <div>
-              <h2 className="text-3xl md:text-4xl font-bold text-foreground animate-slideInUp">
-                Customer Reviews
-              </h2>
-              {reviews.length > 0 && (
-                <div className="flex items-center gap-4 mt-3">
-                  {renderStars(averageRating)}
-                  <span className="text-xl font-bold text-foreground">
-                    {averageRating.toFixed(1)}
-                  </span>
-                  <span className="text-muted-foreground text-sm">
-                    {reviews.length}{" "}
-                    {reviews.length === 1 ? "review" : "reviews"}
-                  </span>
-                </div>
-              )}
+        <section className="mt-20">
+          <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center gap-2">
+              <svg className="size-4 fill-yellow-400 flex-shrink-0" viewBox="0 0 20 20">
+                <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+              </svg>
+              <span className="text-sm font-bold text-foreground">{averageRating.toFixed(1)}</span>
+              <span className="text-sm font-semibold text-foreground">Product Ratings</span>
+              <span className="text-sm text-muted-foreground">({reviews.length} {reviews.length === 1 ? "review" : "reviews"})</span>
             </div>
+            {/* Desktop toggle */}
+            <button
+              onClick={() => setShowAllReviews((prev) => !prev)}
+              className="hidden lg:inline text-sm font-semibold text-primary hover:underline"
+            >
+              {showAllReviews ? "Show less" : "View all"}
+            </button>
+            {/* Mobile: navigate to full reviews page */}
+            {reviews.length > 2 && (
+              <Link
+                to={`/product/${productSlug}/reviews`}
+                className="lg:hidden text-sm font-semibold text-primary hover:underline"
+              >
+                View all
+              </Link>
+            )}
           </div>
 
           {reviewsLoading ? (
@@ -1554,8 +1321,8 @@ const Product: React.FC = () => {
               </p>
             </div>
           ) : (
-            <div className="space-y-4">
-              {reviews.map((review, i) => (
+            <div id="reviews-list" className="space-y-4">
+              {(showAllReviews ? reviews : reviews.slice(0, window.innerWidth < 1024 ? 2 : 3)).map((review, i) => (
                 <div
                   key={review.id}
                   className="rounded-2xl border border-border p-7 bg-gray-50/30 dark:bg-gray-900/20 hover:border-primary/40 hover:shadow-md transition-all duration-300"
@@ -1702,6 +1469,217 @@ const Product: React.FC = () => {
           </section>
         )}
       </section>
+
+      {/* Shopee-style Variant / Action Bottom Sheet */}
+      {showVariantSheet && product && (
+        <div className="fixed inset-0 z-[110] flex flex-col justify-end lg:hidden">
+          {/* Backdrop */}
+          <div
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+            onClick={() => setShowVariantSheet(false)}
+          />
+          {/* Sheet */}
+          <div className="relative bg-background rounded-t-2xl max-h-[85vh] flex flex-col overflow-hidden shadow-2xl animate-sheet-slide-up">
+            {/* Sheet header — product image + price + close */}
+            <div className="flex items-center gap-3 px-4 py-4 border-b border-border flex-shrink-0">
+              <div className="w-20 h-20 rounded-xl overflow-hidden bg-muted flex-shrink-0 border border-border">
+                {activeGallery.length > 0 ? (
+                  <img src={activeGallery[0]} alt={product.name} className="w-full h-full object-cover" />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center">
+                    <span className="text-2xl font-black text-primary/30">{product.name.charAt(0)}</span>
+                  </div>
+                )}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-2xl font-bold text-primary">{formatPrice(displayPrice)}</p>
+                {selectedVariant && (
+                  <p className="text-xs text-muted-foreground mt-0.5">Stock: {selectedVariant.stock_quantity}</p>
+                )}
+                {stockStatusText && (
+                  <p className="text-xs font-medium text-amber-600 dark:text-amber-400 mt-0.5">{stockStatusText}</p>
+                )}
+              </div>
+              <button
+                onClick={() => setShowVariantSheet(false)}
+                className="size-9 flex items-center justify-center rounded-full hover:bg-muted transition-colors flex-shrink-0"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+
+            {/* Scrollable body */}
+            <div className="flex-1 overflow-y-auto px-4 py-5 space-y-6">
+              {/* Variant selectors */}
+              {hasVariantAttributes && (
+                <div className="space-y-5">
+                  {attributeDefinitions.map((attr) => {
+                    const isColor = attr.name.trim().toLowerCase() === "color";
+                    return (
+                      <div key={attr.name}>
+                        <p className="font-semibold text-foreground text-sm mb-3">
+                          {attr.name}
+                          {selectedAttributes[attr.name] && (
+                            <span className="ml-2 font-normal text-muted-foreground">{selectedAttributes[attr.name]}</span>
+                          )}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {attr.values.map((value) => {
+                            const isSelectable = isAttributeValueSelectable(attr.name, value);
+                            if (isColor) {
+                              const colorStyle = resolveColorSwatchStyle(value);
+                              return (
+                                <button
+                                  key={value}
+                                  onClick={() => {
+                                    if (!isSelectable) return;
+                                    setSelectedAttributes((prev) => ({ ...prev, [attr.name]: prev[attr.name] === value ? "" : value }));
+                                  }}
+                                  disabled={!isSelectable}
+                                  className={`w-10 h-10 rounded-full border-2 transition-all duration-200 ${selectedAttributes[attr.name] === value ? "ring-2 ring-offset-2 ring-primary scale-110 shadow-md" : "hover:scale-110"} ${!isSelectable ? "opacity-35 cursor-not-allowed grayscale" : "cursor-pointer"}`}
+                                  style={{ backgroundColor: colorStyle.backgroundColor, borderColor: colorStyle.borderColor }}
+                                  title={value}
+                                />
+                              );
+                            }
+                            return (
+                              <button
+                                key={value}
+                                onClick={() => {
+                                  if (!isSelectable) return;
+                                  setSelectedAttributes((prev) => ({ ...prev, [attr.name]: prev[attr.name] === value ? "" : value }));
+                                }}
+                                disabled={!isSelectable}
+                                className={`px-5 py-2 rounded-full border-2 font-medium text-sm transition-all duration-200 ${selectedAttributes[attr.name] === value ? "bg-primary text-primary-foreground border-primary shadow-md" : "border-border text-foreground hover:border-primary"} ${!isSelectable ? "opacity-45 cursor-not-allowed line-through" : ""}`}
+                              >
+                                {value}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {shouldShowVariantWarnings && requiresOptionSelection && (
+                    <p className="text-sm font-medium text-red-500">Please select all options before proceeding.</p>
+                  )}
+                </div>
+              )}
+
+              {/* Purchase option (for customizable products) */}
+              {canCustomizeDesign && (
+                <div className="space-y-3">
+                  <p className="font-semibold text-foreground text-sm">Purchase Option</p>
+                  <div className="border-b border-border/60 flex items-center gap-8">
+                    <button
+                      onClick={() => setSelectedDesignType("default")}
+                      className={`pb-3 text-sm font-semibold transition-all ${selectedDesignType === "default" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                    >Default</button>
+                    <button
+                      onClick={() => setSelectedDesignType("your-designs")}
+                      className={`pb-3 text-sm font-semibold transition-all ${selectedDesignType === "your-designs" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                    >Your Designs</button>
+                  </div>
+                  {selectedDesignType === "your-designs" && (
+                    <div className="space-y-3">
+                      {loadingSavedDesigns ? (
+                        <div className="grid grid-cols-4 gap-3">
+                          {[1,2,3,4].map(i => <div key={i} className="aspect-square rounded-lg bg-muted animate-pulse" />)}
+                        </div>
+                      ) : savedDesignsError ? (
+                        <div className="rounded-xl border border-amber-300/60 bg-amber-50/60 dark:bg-amber-900/20 px-4 py-3">
+                          <p className="text-sm font-medium text-amber-700 dark:text-amber-300">{savedDesignsError}</p>
+                        </div>
+                      ) : savedDesigns.length === 0 ? (
+                        <div className="grid grid-cols-4 gap-3">
+                          <Link
+                            to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`}
+                            onClick={() => setShowVariantSheet(false)}
+                            className="relative aspect-square rounded-lg border-2 border-dashed border-primary/40 flex items-center justify-center hover:border-primary hover:bg-primary/5 transition-all"
+                          >
+                            <Plus className="w-6 h-6 text-primary/60" />
+                          </Link>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-4 gap-3 max-h-[200px] overflow-y-auto">
+                          {savedDesigns.map((design) => (
+                            <button
+                              key={design.id}
+                              onClick={() => {
+                                if (selectedSavedDesignId === design.id) {
+                                  setSelectedSavedDesignId(null);
+                                  setSelectedSavedDesign(null);
+                                  return;
+                                }
+                                setSelectedSavedDesignId(design.id);
+                                setSelectedSavedDesign({ ...design, preview_url: design.thumbnail_url, design_payload: {} });
+                              }}
+                              className={`relative aspect-square rounded-lg border overflow-hidden transition-all ${selectedSavedDesignId === design.id ? "border-primary ring-2 ring-primary ring-inset shadow-sm" : "border-border hover:border-primary/60"}`}
+                            >
+                              {design.thumbnail_url ? (
+                                <img src={design.thumbnail_url} alt={design.name} className="w-full h-full object-cover" />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center text-muted-foreground text-[11px]">No Preview</div>
+                              )}
+                            </button>
+                          ))}
+                          <Link
+                            to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`}
+                            onClick={() => setShowVariantSheet(false)}
+                            className="relative aspect-square rounded-lg border-2 border-dashed border-primary/40 flex items-center justify-center hover:border-primary hover:bg-primary/5 transition-all"
+                          >
+                            <Plus className="w-5 h-5 text-primary/60" />
+                          </Link>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Quantity */}
+              <div className="space-y-3">
+                <p className="font-semibold text-foreground text-sm">Quantity</p>
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => setQuantity(Math.max(getMinQuantity(), quantity - 1))}
+                    disabled={quantity <= getMinQuantity()}
+                    className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                  >−</button>
+                  <input
+                    type="number"
+                    value={quantity}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value) || getMinQuantity();
+                      setQuantity(Math.min(Math.max(val, getMinQuantity()), maxAddableQuantityNow));
+                    }}
+                    min={getMinQuantity()}
+                    max={maxAddableQuantityNow}
+                    className="w-16 text-center text-lg font-bold py-2 rounded-full border-2 border-border bg-transparent text-foreground focus:outline-none focus:ring-2 focus:ring-primary [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  />
+                  <button
+                    onClick={() => { if (quantity < maxAddableQuantityNow) setQuantity(quantity + 1); }}
+                    disabled={quantity >= maxAddableQuantityNow}
+                    className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                  >+</button>
+                </div>
+                <p className="text-xs text-muted-foreground">Order range: {getMinQuantity()}–{maxAddableQuantityNow}</p>
+              </div>
+            </div>
+
+            {/* Confirm button */}
+            <div className="px-4 py-4 pb-8 border-t border-border flex-shrink-0">
+              <button
+                onClick={() => handleSheetConfirm()}
+                disabled={isAddingToCart}
+                className="w-full h-14 rounded-full bg-primary text-primary-foreground font-bold text-base transition-all hover:brightness-95 disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {isAddingToCart ? "Processing..." : sheetMode === "buynow" ? "Buy Now" : addToCartButtonLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {selectedReviewImage && (
         <div
