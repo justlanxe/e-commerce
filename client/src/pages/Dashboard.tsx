@@ -2,8 +2,8 @@ import { useState, useEffect, useCallback } from "react";
 import { reauthenticateWithCredential, EmailAuthProvider, updatePassword, linkWithPopup, GoogleAuthProvider, unlink } from "firebase/auth";
 import { usePageTitle } from "../hooks/usePageTitle";
 import {
-  LogOut,
   Edit3,
+  LogOut,
   Download,
   Trash2,
   Plus,
@@ -53,8 +53,6 @@ const getDesignNotificationKeys = (uid: string) => ({
   unreadFlagKey: `dashboard:designsUnread:${uid}`,
 });
 
-const ORDERS_NOTIFICATION_EVENT = "orders-notification-updated";
-const DESIGNS_NOTIFICATION_EVENT = "designs-notification-updated";
 
 const buildOrderSignature = (
   orders: Array<{
@@ -182,49 +180,34 @@ export default function Dashboard() {
 
     try {
       const orders = await apiService.getOrders();
-      const signature = buildOrderSignature(orders);
-      const { seenSignatureKey, unreadFlagKey } = getOrderNotificationKeys(userId);
-
-      if (activeTab === "orders") {
-        window.localStorage.setItem(seenSignatureKey, signature);
-        window.localStorage.removeItem(unreadFlagKey);
-        window.localStorage.removeItem(`orders:unseenCount:${userId}`);
-        setHasUnseenOrders(false);
-        window.dispatchEvent(new Event(ORDERS_NOTIFICATION_EVENT));
-        return;
-      }
-
-      const forcedUnread = window.localStorage.getItem(unreadFlagKey) === "1";
-      if (forcedUnread) {
-        setHasUnseenOrders(true);
-        return;
-      }
-
+      const { seenSignatureKey } = getOrderNotificationKeys(userId);
       const storedSeenSignature = window.localStorage.getItem(seenSignatureKey);
 
       if (storedSeenSignature === null) {
-        // Initialize seen state for existing users to avoid a false unread badge.
+        const signature = buildOrderSignature(orders);
         window.localStorage.setItem(seenSignatureKey, signature);
         setHasUnseenOrders(false);
         return;
       }
 
-      setHasUnseenOrders(storedSeenSignature !== signature);
+      // Per-order comparison so partial tab-clears are respected
+      const seenSet = new Set(storedSeenSignature.split("|").filter(Boolean));
+      const hasUnseen = orders.some((order) => {
+        const entry = `${order.id}:${order.status}:${order.created_at || ""}:${order.paid_at || ""}:${order.shipped_at || ""}:${order.delivered_at || ""}`;
+        return !seenSet.has(entry);
+      });
+      setHasUnseenOrders(hasUnseen);
     } catch (error) {
       console.error("Error loading orders notification state:", error);
     }
-  }, [loading, userId, activeTab]);
+  }, [loading, userId]);
 
   useEffect(() => {
     fetchOrdersNotificationState();
+    const handler = () => fetchOrdersNotificationState();
+    window.addEventListener("orders-notification-updated", handler);
+    return () => window.removeEventListener("orders-notification-updated", handler);
   }, [fetchOrdersNotificationState]);
-
-  useEffect(() => {
-    if (activeTab === "orders") {
-      setHasUnseenOrders(false);
-      fetchOrdersNotificationState();
-    }
-  }, [activeTab, fetchOrdersNotificationState]);
 
   const fetchDesignsNotificationState = useCallback(() => {
     if (loading || !userId) {
@@ -238,7 +221,7 @@ export default function Dashboard() {
       window.localStorage.removeItem(unreadFlagKey);
       window.localStorage.removeItem(`designs:unseenCount:${userId}`);
       setHasUnseenDesigns(false);
-      window.dispatchEvent(new Event(DESIGNS_NOTIFICATION_EVENT));
+      window.dispatchEvent(new Event("designs-notification-updated"));
       return;
     }
 
@@ -294,15 +277,6 @@ export default function Dashboard() {
     refreshEmailState();
   }, [location.search, addToast, navigate]);
 
-  const handleLogout = async () => {
-    try {
-      await signOut();
-      addToast("Logged out successfully", "success");
-      navigate("/login");
-    } catch {
-      addToast("Failed to logout", "error");
-    }
-  };
 
   const handleEditDesign = (design: SavedDesign) => {
     const params = new URLSearchParams({ design: String(design.id) });
@@ -462,34 +436,45 @@ export default function Dashboard() {
             </Link>
 
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-              <div className="flex items-center gap-4">
-                <div className="size-16 md:size-20 rounded-full overflow-hidden shadow-lg ring-1 ring-border/50">
-<Avatar src={user?.photoURL ?? undefined} name={user?.displayName ?? undefined} size="size-16 md:size-20" />
-                </div>
-                <div>
-                  <h1 className="text-2xl md:text-3xl font-bold text-foreground">
-                    {user?.displayName || "Welcome"}
-                  </h1>
-                  <div className="flex flex-col gap-1 mt-1">
-                    {user?.email && (
-                      <p className="text-sm text-muted-foreground flex items-center gap-2">
-                        <Mail className="w-4 h-4" />
-                        {googleEmail ?? user.email}
-                      </p>
-                    )}
-                    {user?.phoneNumber && (
-                      <p className="text-sm text-muted-foreground flex items-center gap-2">
-                        <Phone className="w-4 h-4" />
-                        {user.phoneNumber}
-                      </p>
-                    )}
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <div className="size-16 md:size-20 rounded-full overflow-hidden shadow-lg ring-1 ring-border/50">
+                    <Avatar src={user?.photoURL ?? undefined} name={user?.displayName ?? undefined} size="size-16 md:size-20" />
+                  </div>
+                  <div>
+                    <h1 className="text-2xl md:text-3xl font-bold text-foreground">
+                      {user?.displayName || "Welcome"}
+                    </h1>
+                    <div className="flex flex-col gap-1 mt-1">
+                      {user?.email && (
+                        <p className="text-sm text-muted-foreground flex items-center gap-2">
+                          <Mail className="w-4 h-4" />
+                          {googleEmail ?? user.email}
+                        </p>
+                      )}
+                      {user?.phoneNumber && (
+                        <p className="text-sm text-muted-foreground flex items-center gap-2">
+                          <Phone className="w-4 h-4" />
+                          {user.phoneNumber}
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </div>
+                <button
+                  onClick={async () => { try { await signOut(); } catch { addToast("Failed to logout", "error"); } }}
+                  className="flex-shrink-0 md:hidden size-9 rounded-full bg-red-100 dark:bg-red-900/20 hover:bg-red-200 dark:hover:bg-red-900/40 flex items-center justify-center transition-colors"
+                  title="Logout"
+                >
+                  <LogOut className="w-4 h-4 text-red-500" />
+                </button>
               </div>
 
+              {/* Desktop logout button */}
               <button
-                onClick={handleLogout}
-                className="inline-flex items-center justify-center gap-2 h-11 px-6 rounded-full bg-red-500 hover:bg-red-600 text-white font-semibold transition-all hover:scale-105 active:scale-95"
+                onClick={async () => { try { await signOut(); } catch { addToast("Failed to logout", "error"); } }}
+                className="hidden md:inline-flex items-center gap-2 h-10 px-5 rounded-full bg-red-100 dark:bg-red-900/20 hover:bg-red-200 dark:hover:bg-red-900/40 text-red-500 font-semibold text-sm transition-all"
+                title="Logout"
               >
                 <LogOut className="w-4 h-4" />
                 Logout
@@ -499,21 +484,21 @@ export default function Dashboard() {
         </div>
 
         {/* Tabs */}
-        <div className="border-b border-border bg-card/50 backdrop-blur-sm sticky top-[72px] z-40">
+        <div className="border-b border-border bg-card/50 backdrop-blur-sm lg:sticky lg:top-[72px] z-40">
           <div className="max-w-7xl mx-auto px-4 md:px-10">
-            <div className="flex gap-1 md:gap-2 overflow-x-auto">
+            <div className="flex">
               {tabs.map((tab) => (
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`relative flex items-center gap-2 px-4 md:px-6 py-4 font-medium border-b-2 transition-all whitespace-nowrap ${
+                  className={`relative flex-1 flex items-center justify-center gap-1.5 md:gap-2 px-2 md:px-6 py-4 font-medium border-b-2 transition-all whitespace-nowrap ${
                     activeTab === tab.id
                       ? "border-primary text-primary"
                       : "border-transparent text-muted-foreground hover:text-foreground hover:border-border"
                   }`}
                 >
-                  <tab.icon className="w-4 h-4" />
-                  <span className="hidden sm:inline">{tab.label}</span>
+                  <tab.icon className="w-4 h-4 flex-shrink-0" />
+                  <span className="text-xs sm:text-sm">{tab.label}</span>
                   {tab.id === "orders" && hasUnseenOrders && (
                     <span
                       className="absolute top-3 right-2 size-2 rounded-full bg-red-500"
@@ -543,7 +528,7 @@ export default function Dashboard() {
 
           {/* Orders Tab */}
           {activeTab === "orders" && (
-            <div className="animate-fadeIn">
+            <div>
               <OrderTabs />
             </div>
           )}
@@ -557,10 +542,10 @@ export default function Dashboard() {
                 </h2>
                 <button
                   onClick={() => navigate("/design")}
-                  className="inline-flex items-center gap-2 h-11 px-6 rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 hover:scale-105 transition-all active:scale-95"
+                  className="inline-flex items-center gap-1.5 size-9 sm:h-10 sm:w-auto sm:px-5 sm:gap-2 rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 hover:scale-105 transition-all active:scale-95 justify-center text-sm"
                 >
-                  <Plus className="w-4 h-4" />
-                  New Design
+                  <Plus className="w-4 h-4 flex-shrink-0" />
+                  <span className="hidden sm:inline">New Design</span>
                 </button>
               </div>
 

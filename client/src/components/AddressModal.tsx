@@ -135,7 +135,7 @@ export default function AddressModal({
   const [, setLoadingBarangays] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitAttempted, setSubmitAttempted] = useState(false);
-  const [pinLocation, setPinLocation] = useState<LatLng>({ lat: 12.8797, lng: 121.774 });
+  const [pinLocation, setPinLocation] = useState<LatLng>({ lat: 14.5995, lng: 120.9842 });
   const [flyTo, setFlyTo] = useState<LatLng | null>(null);
   const [gettingLocation, setGettingLocation] = useState(false);
   const [pinConfirmed, setPinConfirmed] = useState(false);
@@ -187,7 +187,7 @@ export default function AddressModal({
         setFlyTo(saved);
         setPinConfirmed(true);
       } else {
-        setPinLocation({ lat: 12.8797, lng: 121.774 });
+        setPinLocation({ lat: 14.5995, lng: 120.9842 });
         setPinConfirmed(false);
       }
 
@@ -251,7 +251,7 @@ export default function AddressModal({
       setCities([]);
       setBarangays([]);
       setPinConfirmed(false);
-      setPinLocation({ lat: 12.8797, lng: 121.774 });
+      setPinLocation({ lat: 14.5995, lng: 120.9842 });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- toE164Phone is a stable pure function with no external deps
   }, [isOpen, editingAddress]);
@@ -498,9 +498,9 @@ export default function AddressModal({
           ref={formRef}
           onSubmit={handleSubmit}
           onInvalidCapture={handleInvalidCapture}
-          className="flex-1 overflow-y-auto p-6"
+          className="flex-1 overflow-y-auto p-4 md:p-6"
         >
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="grid grid-cols-2 gap-3 md:gap-5">
             {/* Label */}
             <div className="space-y-1.5">
               <label className="text-sm font-medium text-foreground">
@@ -546,7 +546,7 @@ export default function AddressModal({
             </div>
 
             {/* Phone */}
-            <div className="space-y-1.5 md:col-span-2">
+            <div className="space-y-1.5 col-span-2">
               <label className="text-sm font-medium text-foreground">
                 Phone Number <span className="text-red-500">*</span>
               </label>
@@ -706,7 +706,7 @@ export default function AddressModal({
             </div>
 
             {/* Street Address */}
-            <div className="space-y-1.5 md:col-span-2">
+            <div className="space-y-1.5 col-span-2">
               <label className="text-sm font-medium text-foreground">
                 Street Address <span className="text-red-500">*</span>
               </label>
@@ -727,7 +727,7 @@ export default function AddressModal({
             </div>
 
             {/* Map Pin Picker */}
-            <div className="space-y-2 md:col-span-2">
+            <div className="space-y-2 col-span-2">
               <label className="text-sm font-medium text-foreground flex items-center gap-1.5">
                 <MapPin className="w-4 h-4 text-red-500" />
                 Pin Your Location <span className="text-red-500">*</span>
@@ -970,7 +970,7 @@ export default function AddressModal({
             </div>
 
             {/* Notes */}
-            <div className="space-y-1.5 md:col-span-2">
+            <div className="space-y-1.5 col-span-2">
               <label className="text-sm font-medium text-foreground">
                 Delivery Notes (Optional)
               </label>
@@ -986,7 +986,7 @@ export default function AddressModal({
             </div>
 
             {/* Default checkbox */}
-            <div className="space-y-1.5 md:col-span-2">
+            <div className="space-y-1.5 col-span-2">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"

@@ -253,11 +253,11 @@ const Category: React.FC = () => {
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col">
+    <div className="relative flex min-h-screen flex-col w-full min-w-0 overflow-x-hidden">
       <Header activeNav={categoryName} />
 
       {/* Filters and Products */}
-      <main className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12 animate-fadeIn">
+      <main className="w-full min-w-0 max-w-7xl mx-auto px-4 sm:px-6 md:px-10 py-8 md:py-12 animate-fadeIn">
         <section className="px-1 py-2 animate-slideInUp">
           <p className="text-sm text-muted-foreground">
             <Link to="/" className="font-medium text-foreground transition-colors hover:text-primary">
@@ -266,8 +266,8 @@ const Category: React.FC = () => {
             <span className="mx-1">/</span>
             <span className="font-semibold text-foreground">{getCategoryTitle()}</span>
           </p>
-          <h1 className="mt-3 text-4xl font-semibold tracking-tight text-foreground">{getCategoryTitle()}</h1>
-          <p className="mt-2 text-lg text-muted-foreground">{categoryDescription}</p>
+          <h1 className="mt-3 text-2xl sm:text-3xl md:text-4xl font-semibold tracking-tight text-foreground">{getCategoryTitle()}</h1>
+          <p className="mt-2 text-sm sm:text-base md:text-lg text-muted-foreground">{categoryDescription}</p>
         </section>
         <section className="mt-6 border-t border-border pt-5">
             {/* Sort and View Options */}
@@ -313,7 +313,7 @@ const Category: React.FC = () => {
             </div>
 
             {/* Product Grid */}
-            <div className="grid grid-cols-2 gap-2 sm:gap-4 md:gap-6 lg:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 md:gap-6 lg:grid-cols-3">
               {loading ? (
                 // Loading skeletons
                 [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
@@ -469,10 +469,10 @@ const Category: React.FC = () => {
                     </Link>
                     <div className="p-3 sm:p-5">
                       <Link to={`/product/${product.slug}`}>
-                        <h3 className="font-bold text-lg mb-1.5 text-foreground group-hover:text-primary transition-colors duration-300 line-clamp-1">
+                        <h3 className="font-bold text-sm sm:text-base lg:text-lg mb-1.5 text-foreground group-hover:text-primary transition-colors duration-300 line-clamp-1">
                           {product.name}
                         </h3>
-                        <p className="text-base text-muted-foreground leading-relaxed line-clamp-2 mb-3">
+                        <p className="text-xs sm:text-sm lg:text-base text-muted-foreground leading-relaxed line-clamp-2 mb-3">
                           <svg
                             className="w-4 h-4 inline-block mr-1"
                             fill="none"
@@ -491,11 +491,11 @@ const Category: React.FC = () => {
                       </Link>
                       <div className="flex items-center justify-between gap-3">
                         <div>
-                          <p className="text-2xl font-bold text-foreground">
+                          <p className="text-sm sm:text-base md:text-xl font-bold text-foreground">
                             ₱{product.price}
                           </p>
                           <p className="text-xs text-muted-foreground">
-                            Free shipping
+                            {(product.totalSold ?? 0).toLocaleString()} sold
                           </p>
                         </div>
                         <button

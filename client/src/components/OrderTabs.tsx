@@ -1,16 +1,9 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   ChevronRight,
   Loader2,
   Package,
-  Wrench,
   Star,
-  ChevronDown,
-  Clock,
-  CheckCircle,
-  Truck,
-  XCircle,
-  RotateCcw,
   RefreshCw,
 } from "lucide-react";
 import OrderDetails from "./OrderDetails";
@@ -18,69 +11,54 @@ import ReviewModal from "./ReviewModal";
 import { apiService } from "../services/api";
 import type { OrderResponse, OrderItemResponse } from "../services/api";
 import { useToast } from "../context/ToastContext";
+import { useAuth } from "../context/AuthContext";
 import {
   CUSTOMER_TAB_LABELS,
-  getAdminStatusLabel,
-  getBackendStatusBadgeClass,
   getTabStatusFromBackend,
-  type BackendOrderStatus,
   type CustomerOrderTabStatus,
 } from "../lib/orderStatus";
 
-// Status options for admin testing menu - organized by dashboard tabs
-const statusOptions: Array<{
-  value: BackendOrderStatus;
-  icon: typeof Clock;
-  color: string;
-}> = [
-  {
-    value: "pending",
-    icon: Clock,
-    color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200",
-  },
-  {
-    value: "confirmed",
-    icon: CheckCircle,
-    color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200",
-  },
-  {
-    value: "paid",
-    icon: CheckCircle,
-    color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200",
-  },
-  {
-    value: "processing",
-    icon: Package,
-    color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200",
-  },
-  {
-    value: "shipped",
-    icon: Truck,
-    color:
-      "text-amber-600 bg-amber-100 dark:bg-amber-900/30 hover:bg-amber-200",
-  },
-  {
-    value: "delivered",
-    icon: CheckCircle,
-    color:
-      "text-green-600 bg-green-100 dark:bg-green-900/30 hover:bg-green-200",
-  },
-  {
-    value: "cancelled",
-    icon: XCircle,
-    color: "text-gray-600 bg-gray-100 dark:bg-gray-900/30 hover:bg-gray-200",
-  },
-  {
-    value: "refunded",
-    icon: RotateCcw,
-    color:
-      "text-purple-600 bg-purple-100 dark:bg-purple-900/30 hover:bg-purple-200",
-  },
-];
+
 
 export default function OrderTabs() {
+  const { user } = useAuth();
   const [activeStatus, setActiveStatus] =
-    useState<CustomerOrderTabStatus>("all");
+    useState<CustomerOrderTabStatus>("to_pay");
+  const [isStuck, setIsStuck] = useState(false);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const endSentinelRef = useRef<HTMLDivElement>(null);
+
+  const scrollToTabs = useCallback(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return;
+    const top = sentinel.getBoundingClientRect().top + window.scrollY - 73;
+    window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  }, []);
+
+  useEffect(() => {
+    const HEADER_HEIGHT = 73;
+    const checkSticky = () => {
+      const sentinel = sentinelRef.current;
+      const endSentinel = endSentinelRef.current;
+      if (!sentinel) return;
+      const topPast = sentinel.getBoundingClientRect().top < HEADER_HEIGHT;
+      const bottomVisible = endSentinel
+        ? endSentinel.getBoundingClientRect().top > HEADER_HEIGHT
+        : true;
+      setIsStuck(topPast && bottomVisible);
+    };
+    window.addEventListener("scroll", checkSticky, { passive: true });
+    checkSticky();
+    return () => window.removeEventListener("scroll", checkSticky);
+  }, []);
+  const [seenSet, setSeenSet] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    const uid = user?.uid;
+    if (!uid) return;
+    const raw = window.localStorage.getItem(`orders:seenSignature:${uid}`) || "";
+    setSeenSet(new Set(raw.split("|").filter(Boolean)));
+  }, [user?.uid]);
   const [selectedOrder, setSelectedOrder] = useState<OrderResponse | null>(
     null,
   );
@@ -91,12 +69,6 @@ export default function OrderTabs() {
   const [reviewingItem, setReviewingItem] = useState<OrderItemResponse | null>(
     null,
   );
-  const [updatingStatusOrderId, setUpdatingStatusOrderId] = useState<
-    number | null
-  >(null);
-  const [showStatusMenuOrderId, setShowStatusMenuOrderId] = useState<
-    number | null
-  >(null);
   const [processingOrderActionId, setProcessingOrderActionId] = useState<
     number | null
   >(null);
@@ -177,22 +149,6 @@ export default function OrderTabs() {
     setSelectedOrder(null);
   };
 
-  const handleStatusChange = async (orderId: number, newStatus: string) => {
-    setUpdatingStatusOrderId(orderId);
-    setShowStatusMenuOrderId(null);
-    try {
-      await apiService.updateOrderStatus(orderId, newStatus);
-      const statusLabel = getAdminStatusLabel(newStatus);
-      addToast(`Order status updated to ${statusLabel}`, "success");
-      await fetchOrders();
-    } catch (err) {
-      console.error("Failed to update order status:", err);
-      addToast("Failed to update order status", "error");
-    } finally {
-      setUpdatingStatusOrderId(null);
-    }
-  };
-
   const handleReviewSuccess = async () => {
     await fetchOrders();
     setReviewingItem(null);
@@ -256,9 +212,35 @@ export default function OrderTabs() {
       .length;
   };
 
+  const unseenByTab = useMemo(() => {
+    if (orders.length === 0) return {} as Record<string, number>;
+    const counts: Record<string, number> = {};
+    orders.forEach((order) => {
+      const entry = `${order.id}:${order.status}:${order.created_at || ""}:${order.paid_at || ""}:${order.shipped_at || ""}:${order.delivered_at || ""}`;
+      if (!seenSet.has(entry)) {
+        const tab = getTabStatusFromBackend(order.status);
+        counts[tab] = (counts[tab] || 0) + 1;
+      }
+    });
+    return counts;
+  }, [orders, seenSet]);
+
+  const markTabAsSeen = (status: CustomerOrderTabStatus) => {
+    const uid = user?.uid;
+    if (!uid) return;
+    // Always read fresh from localStorage to avoid overwriting previously seen entries
+    const raw = window.localStorage.getItem(`orders:seenSignature:${uid}`) || "";
+    const newSeenSet = new Set(raw.split("|").filter(Boolean));
+    orders.filter((o) => getTabStatusFromBackend(o.status) === status).forEach((order) => {
+      newSeenSet.add(`${order.id}:${order.status}:${order.created_at || ""}:${order.paid_at || ""}:${order.shipped_at || ""}:${order.delivered_at || ""}`);
+    });
+    setSeenSet(newSeenSet);
+    window.localStorage.setItem(`orders:seenSignature:${uid}`, Array.from(newSeenSet).join("|"));
+    window.dispatchEvent(new Event("orders-notification-updated"));
+  };
+
   const filteredOrders = getFilteredOrders();
 
-  // Loading state
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-16 gap-3 text-muted-foreground">
@@ -291,8 +273,44 @@ export default function OrderTabs() {
 
   return (
     <div className="w-full">
-      {/* Status Tabs */}
-      <div className="border-b border-border mb-6">
+      {/* Sentinel — at the TOP of the tab bar to detect when it reaches the header */}
+      <div ref={sentinelRef} className="h-px" />
+
+      {/* Fixed copy shown only when stuck on mobile */}
+      {isStuck && (
+        <div className="fixed top-[72px] left-0 right-0 z-[45] bg-background border-b border-border lg:hidden px-4 md:px-10">
+          <div className="flex overflow-x-auto scrollbar-hide">
+            {(Object.keys(CUSTOMER_TAB_LABELS) as CustomerOrderTabStatus[]).filter((s) => s !== "all").map((status) => {
+              const tabUnseen = unseenByTab[status] || 0;
+              return (
+                <button
+                  key={status}
+                  onClick={() => { setActiveStatus(status); markTabAsSeen(status); scrollToTabs(); }}
+                  className={`relative flex-shrink-0 px-6 py-3 text-sm font-medium transition-all duration-200 border-b-2 hover:text-primary ${
+                    activeStatus === status
+                      ? "border-primary text-primary bg-primary/5"
+                      : "border-transparent text-muted-foreground hover:border-gray-300"
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    {CUSTOMER_TAB_LABELS[status]}
+                    {tabUnseen > 0 && activeStatus !== status ? (
+                      <span className="px-2 py-0.5 text-xs rounded-full bg-red-500 text-white font-bold">{tabUnseen}</span>
+                    ) : getStatusCount(status) > 0 ? (
+                      <span className={`px-2 py-0.5 text-xs rounded-full ${
+                        activeStatus === status ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                      }`}>{getStatusCount(status)}</span>
+                    ) : null}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Status Tabs (in-flow, always rendered — invisible when fixed clone is active to prevent dual view) */}
+      <div className={`lg:sticky lg:top-[130px] lg:z-[45] bg-background border-b border-border mb-6 ${isStuck ? "lg:visible invisible" : ""}`}>
         <div className="flex items-center justify-between gap-3 mb-2">
           <p className="text-xs text-muted-foreground">
             {isRefreshing ? "Refreshing orders..." : "Orders auto-refresh every 15s"}
@@ -307,10 +325,12 @@ export default function OrderTabs() {
         </div>
 
         <div className="flex overflow-x-auto scrollbar-hide">
-          {(Object.keys(CUSTOMER_TAB_LABELS) as CustomerOrderTabStatus[]).map((status) => (
+          {(Object.keys(CUSTOMER_TAB_LABELS) as CustomerOrderTabStatus[]).filter((s) => s !== "all").map((status) => {
+            const tabUnseen = unseenByTab[status] || 0;
+            return (
             <button
               key={status}
-              onClick={() => setActiveStatus(status)}
+              onClick={() => { setActiveStatus(status); markTabAsSeen(status); scrollToTabs(); }}
               className={`relative flex-shrink-0 px-6 py-4 text-sm font-medium transition-all duration-200 border-b-2 hover:text-primary ${
                 activeStatus === status
                   ? "border-primary text-primary bg-primary/5"
@@ -319,7 +339,11 @@ export default function OrderTabs() {
             >
               <span className="flex items-center gap-2">
                 {CUSTOMER_TAB_LABELS[status]}
-                {getStatusCount(status) > 0 && (
+                {tabUnseen > 0 && activeStatus !== status ? (
+                  <span className="px-2 py-0.5 text-xs rounded-full bg-red-500 text-white font-bold">
+                    {tabUnseen}
+                  </span>
+                ) : getStatusCount(status) > 0 ? (
                   <span
                     className={`px-2 py-0.5 text-xs rounded-full ${
                       activeStatus === status
@@ -329,10 +353,10 @@ export default function OrderTabs() {
                   >
                     {getStatusCount(status)}
                   </span>
-                )}
+                ) : null}
               </span>
             </button>
-          ))}
+          )})}
         </div>
       </div>
 
@@ -364,7 +388,6 @@ export default function OrderTabs() {
               (sum, i) => sum + (i.is_preorder ? i.quantity : 0),
               0,
             );
-            const inStockUnits = Math.max(totalItems - preorderUnits, 0);
             const hasPreorderItems = preorderUnits > 0;
             const customDesignCount = order.items.filter(
               (i) => i.design_name || i.design_preview_url,
@@ -372,22 +395,25 @@ export default function OrderTabs() {
             const hasUnreviewedItems = order.items.some(
               (i) => !i.has_review && i.product_id !== null,
             );
-            const isUpdatingThisOrder = updatingStatusOrderId === order.id;
-            const showStatusMenuForThis = showStatusMenuOrderId === order.id;
             const isProcessingOrderAction = processingOrderActionId === order.id;
 
             return (
               <div
                 key={order.id}
-                className="bg-card border border-border rounded-2xl p-6 hover:border-primary hover:shadow-lg transition-all group"
+                className="relative bg-card border border-border rounded-2xl p-4 sm:p-6 hover:border-primary hover:shadow-lg transition-all group"
                 style={{
                   animation: `slideInUp 0.4s ease-out ${idx * 0.1}s backwards`,
                 }}
               >
-                <div className="flex flex-col lg:flex-row gap-6">
+                {/* Price - absolute top right */}
+                <span className="absolute top-3 right-3 text-sm font-bold text-foreground">
+                  ₱{parseFloat(String(order.total)).toFixed(2)}
+                </span>
+
+                <div className="flex flex-row gap-3 sm:gap-6">
                   {/* Product Image */}
                   <div className="flex-shrink-0">
-                    <div className="size-20 lg:size-24 rounded-xl overflow-hidden bg-muted">
+                    <div className="size-20 sm:size-20 lg:size-24 rounded-xl overflow-hidden bg-muted">
                       {firstItem?.product_image ? (
                         <img
                           src={firstItem.product_image}
@@ -404,9 +430,9 @@ export default function OrderTabs() {
 
                   {/* Order Details */}
                   <div className="flex-1 min-w-0">
-                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-4">
+                    <div className="flex flex-col gap-1 mb-2 pr-16 sm:pr-0">
                       <div>
-                        <h3 className="font-semibold text-foreground mb-1 truncate">
+                        <h3 className="font-bold text-foreground text-sm sm:text-base mb-1 leading-tight">
                           {firstItem?.product_name || "Order"}
                           {order.items.length > 1 && (
                             <span className="text-muted-foreground font-normal">
@@ -415,162 +441,56 @@ export default function OrderTabs() {
                             </span>
                           )}
                         </h3>
-                        <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
-                          <span>Order {order.order_number}</span>
-                          <span>•</span>
-                          <span>
-                            {new Date(order.created_at).toLocaleDateString(
-                              "en-US",
-                              {
-                                month: "short",
-                                day: "numeric",
-                                year: "numeric",
-                              },
-                            )}
-                          </span>
-                          <span>•</span>
-                          <span>
-                            {totalItems} {totalItems === 1 ? "item" : "items"}
-                          </span>
-                          {order.items.some((i) => i.is_personalized) && (
-                            <>
-                              <span>•</span>
-                              <span className="text-amber-600 dark:text-amber-400">
-                                ✦ Personalized
-                              </span>
-                            </>
-                          )}
-                          {customDesignCount > 0 && (
-                            <>
-                              <span>•</span>
-                              <span className="text-primary">
-                                {customDesignCount} custom design
-                                {customDesignCount > 1 ? "s" : ""}
-                              </span>
-                            </>
-                          )}
-                          {hasPreorderItems && (
-                            <>
-                              <span>•</span>
-                              <span className="text-amber-700 dark:text-amber-300 font-medium">
-                                {preorderUnits} pre-order
-                                {preorderUnits > 1 ? " units" : " unit"}
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-4">
-                        <span
-                          className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap ${getBackendStatusBadgeClass(
-                            order.status,
-                          )}`}
-                        >
-                          {CUSTOMER_TAB_LABELS[tabStatus]}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div>
-                        <div className="text-lg font-bold text-foreground">
-                          ₱{parseFloat(String(order.total)).toFixed(2)}
-                        </div>
-                        {hasPreorderItems && (
-                          <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
-                            {inStockUnits > 0
-                              ? `Split fulfillment: ${inStockUnits} in-stock, ${preorderUnits} pre-order`
-                              : `Pre-order only: ${preorderUnits} unit${preorderUnits > 1 ? "s" : ""}`}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="flex gap-3">
-                        {/* Dev-only Status Change Menu */}
-                        {import.meta.env.DEV && (
-                          <div className="relative">
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setShowStatusMenuOrderId(
-                                  showStatusMenuForThis ? null : order.id,
-                                );
-                              }}
-                              disabled={isUpdatingThisOrder}
-                              className="flex items-center gap-2 px-3 py-2 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-sm font-medium hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-all disabled:opacity-50 whitespace-nowrap"
-                            >
-                              {isUpdatingThisOrder ? (
-                                <>
-                                  <Loader2 className="w-4 h-4 animate-spin" />
-                                  Updating...
-                                </>
-                              ) : (
-                                <>
-                                  <Wrench className="w-4 h-4" />
-                                  <span className="hidden sm:inline">
-                                    Status
-                                  </span>
-                                  <ChevronDown className="w-4 h-4" />
-                                </>
+                        <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+                          <span>{order.order_number}</span>
+                          <div className="flex items-center gap-1.5">
+                            <span>
+                              {new Date(order.created_at).toLocaleDateString(
+                                "en-US",
+                                { month: "short", day: "numeric", year: "numeric" },
                               )}
-                            </button>
-
-                            {/* Status Dropdown Menu */}
-                            {showStatusMenuForThis && (
-                              <div className="absolute top-full left-0 mt-2 w-56 bg-card border border-border rounded-xl shadow-xl overflow-hidden z-50 animate-scaleIn">
-                                <div className="p-2 border-b border-border bg-muted/50">
-                                  <p className="text-xs font-medium text-muted-foreground px-2 py-1">
-                                    DEV: Change Status
-                                  </p>
-                                </div>
-                                <div className="max-h-80 overflow-y-auto p-1">
-                                  {statusOptions.map((statusOption) => {
-                                    const Icon = statusOption.icon;
-                                    const isCurrentStatus =
-                                      order.status === statusOption.value;
-                                    return (
-                                      <button
-                                        key={statusOption.value}
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleStatusChange(
-                                            order.id,
-                                            statusOption.value,
-                                          );
-                                        }}
-                                        disabled={isCurrentStatus}
-                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
-                                          isCurrentStatus
-                                            ? "opacity-50 cursor-not-allowed bg-muted/50"
-                                            : statusOption.color
-                                        }`}
-                                      >
-                                        {statusOption.value === "paid" ? (
-                                          <span className="w-4 h-4 flex items-center justify-center text-xs font-bold">₱</span>
-                                        ) : (
-                                          <Icon className="w-4 h-4" />
-                                        )}
-                                        <span className="flex-1 text-left">
-                                          {getAdminStatusLabel(statusOption.value)}
-                                        </span>
-                                        {isCurrentStatus && (
-                                          <CheckCircle className="w-4 h-4" />
-                                        )}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </div>
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span>•</span>
+                            <span>{totalItems} {totalItems === 1 ? "item" : "items"}</span>
+                            {order.items.some((i) => i.is_personalized) && (
+                              <>
+                                <span>•</span>
+                                <span className="text-amber-600 dark:text-amber-400">✦ Personalized</span>
+                              </>
+                            )}
+                            {customDesignCount > 0 && (
+                              <>
+                                <span>•</span>
+                                <span className="text-primary">{customDesignCount} custom design{customDesignCount > 1 ? "s" : ""}</span>
+                              </>
+                            )}
+                            {hasPreorderItems && (
+                              <>
+                                <span>•</span>
+                                <span className="text-amber-700 dark:text-amber-300 font-medium">{preorderUnits} pre-order{preorderUnits > 1 ? " units" : " unit"}</span>
+                              </>
                             )}
                           </div>
-                        )}
+                        </div>
+                      </div>
 
+                    </div>
+
+                    <div className="flex justify-end gap-2 mt-2">
+                        <button
+                          onClick={() => handleViewDetails(order)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border text-foreground text-xs sm:text-sm font-medium hover:bg-muted transition-all group-hover:border-primary"
+                        >
+                          View Details
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
                         {tabStatus === "to_pay" && (
                           <button
                             onClick={() => handlePayNow(order)}
                             disabled={isProcessingOrderAction}
-                            className="px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:brightness-95 transition-all disabled:opacity-60"
+                            className="px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs sm:text-sm font-medium hover:brightness-95 transition-all disabled:opacity-60 whitespace-nowrap"
                           >
                             {isProcessingOrderAction ? "Processing..." : "Pay Now"}
                           </button>
@@ -579,7 +499,7 @@ export default function OrderTabs() {
                           <button
                             onClick={() => handleConfirmReceived(order)}
                             disabled={isProcessingOrderAction}
-                            className="px-4 py-2 rounded-full bg-green-600 text-white text-sm font-medium hover:bg-green-700 transition-all disabled:opacity-60"
+                            className="px-3 py-1.5 rounded-full bg-green-600 text-white text-xs sm:text-sm font-medium hover:bg-green-700 transition-all disabled:opacity-60 whitespace-nowrap"
                           >
                             {isProcessingOrderAction ? "Processing..." : "Confirm Received"}
                           </button>
@@ -601,32 +521,21 @@ export default function OrderTabs() {
                                     );
                                   }
                                 }}
-                                className="flex items-center gap-2 px-4 py-2 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-sm font-medium hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-all"
+                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs sm:text-sm font-medium hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-all"
                               >
                                 <Star className="w-4 h-4" />
                                 Write Review
                               </button>
                             )}
-                            <button className="px-4 py-2 rounded-full border border-border text-foreground text-sm font-medium hover:bg-muted transition-all">
-                              Buy Again
-                            </button>
                             <button
                               onClick={() => handleRequestReturn(order)}
                               disabled={isProcessingOrderAction}
-                              className="px-4 py-2 rounded-full border border-border text-foreground text-sm font-medium hover:bg-muted transition-all disabled:opacity-60"
+                              className="px-3 py-1.5 rounded-full border border-border text-foreground text-xs sm:text-sm font-medium hover:bg-muted transition-all disabled:opacity-60"
                             >
                               {isProcessingOrderAction ? "Submitting..." : "Request Return"}
                             </button>
                           </>
                         )}
-                        <button
-                          onClick={() => handleViewDetails(order)}
-                          className="flex items-center gap-2 px-4 py-2 rounded-full border border-border text-foreground text-sm font-medium hover:bg-muted transition-all group-hover:border-primary"
-                        >
-                          View Details
-                          <ChevronRight className="w-4 h-4" />
-                        </button>
-                      </div>
                     </div>
                   </div>
                 </div>
@@ -645,6 +554,9 @@ export default function OrderTabs() {
           onOrderUpdated={fetchOrders}
         />
       )}
+
+      {/* Bottom sentinel — when this scrolls above the header the orders section is done */}
+      <div ref={endSentinelRef} className="h-px" />
 
       {/* Review Modal */}
       {reviewingItem && (

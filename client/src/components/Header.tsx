@@ -172,23 +172,9 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
         const orders = await apiService.getOrders();
         if (cancelled) return;
 
-        const countKey = `orders:unseenCount:${uid}`;
-        const { seenSignatureKey, unreadFlagKey } = getOrderNotificationKeys(uid);
+        const { seenSignatureKey } = getOrderNotificationKeys(uid);
 
-        // Prefer explicit count (set by Checkout on order placement)
-        const explicitCount = parseInt(window.localStorage.getItem(countKey) || "0", 10);
-        if (explicitCount > 0) {
-          setUnseenOrdersCount(explicitCount);
-          return;
-        }
-
-        // Backward compat: old forced-unread flag
-        if (window.localStorage.getItem(unreadFlagKey) === "1") {
-          setUnseenOrdersCount(1);
-          return;
-        }
-
-        // Signature-based detection (catches status changes)
+        // Always use signature-based detection to get the true changed count
         const signature = buildOrderSignature(orders);
         const seenSignature = window.localStorage.getItem(seenSignatureKey);
         if (seenSignature === null) {
@@ -196,7 +182,17 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
           setUnseenOrdersCount(0);
           return;
         }
-        setUnseenOrdersCount(seenSignature !== signature ? 1 : 0);
+        if (seenSignature === signature) {
+          setUnseenOrdersCount(0);
+          return;
+        }
+        // Count how many individual orders are new or changed
+        const seenSet = new Set(seenSignature.split("|"));
+        const changedCount = orders.filter((order) => {
+          const entry = `${order.id}:${order.status}:${order.created_at || ""}:${order.paid_at || ""}:${order.shipped_at || ""}:${order.delivered_at || ""}`;
+          return !seenSet.has(entry);
+        }).length;
+        setUnseenOrdersCount(changedCount);
       } catch (error) {
         if (!cancelled) {
           console.error("Error checking unread order notifications:", error);
@@ -564,18 +560,19 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
   }, [navCategories]);
 
   useEffect(() => {
+    let timerId: ReturnType<typeof setTimeout>;
     if (cartOpen) {
-      requestAnimationFrame(() => {
-        setCartState({ visible: true, active: false });
-        requestAnimationFrame(() => {
-          setCartState({ visible: true, active: true });
-        });
-      });
-      return;
+      setCartState({ visible: true, active: false });
+      timerId = setTimeout(() => {
+        setCartState({ visible: true, active: true });
+      }, 20);
+    } else {
+      setCartState((prev) => prev.visible ? { visible: true, active: false } : prev);
+      timerId = setTimeout(() => {
+        setCartState({ visible: false, active: false });
+      }, 300);
     }
-    requestAnimationFrame(() => {
-      setCartState({ visible: false, active: false });
-    });
+    return () => clearTimeout(timerId);
   }, [cartOpen]);
 
   return (
@@ -912,7 +909,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
           {/* Mobile Menu */}
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="md:hidden flex items-center justify-center size-10 rounded-full bg-card hover:bg-primary/10 transition-all"
+            className="relative md:hidden flex items-center justify-center size-10 rounded-full bg-card hover:bg-primary/10 transition-all"
             aria-label="Toggle mobile menu"
             title="Toggle menu"
           >
@@ -920,6 +917,11 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
               <X className="w-5 h-5" />
             ) : (
               <Menu className="w-5 h-5" />
+            )}
+            {!mobileMenuOpen && hasUnseenDashboardActivity && (
+              <span className="absolute -top-1 -right-1 size-5 bg-red-500 text-white rounded-full border-2 border-background text-xs font-bold flex items-center justify-center">
+                {unseenTotal > 9 ? "9+" : unseenTotal}
+              </span>
             )}
           </button>
         </div>
@@ -1036,13 +1038,13 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
       {/* Cart Sidebar */}
       {cartState.visible && (
         <div
-          className={`fixed inset-x-0 top-[72px] h-[calc(100vh-72px)] z-[60] flex justify-end transition-opacity duration-300 ease-out ${
+          className={`fixed inset-x-0 top-[72px] h-[calc(100vh-72px)] z-[60] flex justify-end transition-opacity duration-300 ease-in-out ${
             cartState.active ? "opacity-100" : "opacity-0"
           } bg-black/30`}
           onClick={closeCart}
         >
           <div
-            className={`w-full max-w-sm h-full bg-background border-l border-border shadow-2xl flex flex-col transform transition-transform duration-300 ease-out ${
+            className={`w-full max-w-sm h-full bg-background border-l border-border shadow-2xl flex flex-col transform transition-transform duration-300 ease-in-out ${
               cartState.active ? "translate-x-0" : "translate-x-full"
             }`}
             onClick={(e) => e.stopPropagation()}
