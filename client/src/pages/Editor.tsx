@@ -149,8 +149,18 @@ interface DesignTab {
 type CanvasBottomTool = "templates" | "layers" | "text" | "fonts" | "elements" | "uploads";
 type EditorStage = "selection" | "canvas" | "editor";
 
+const generateUUID = (): string => {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
+};
+
 const createNewLayer = (position: DesignPosition = "center"): DesignLayer => ({
-  id: crypto.randomUUID(),
+  id: generateUUID(),
   name: "Layer",
   isLocked: false,
   isVisible: true,
@@ -179,7 +189,7 @@ const createNewTab = (
   label = "Design",
   productType: string = "",
 ): DesignTab => ({
-  id: crypto.randomUUID(),
+  id: generateUUID(),
   label,
   productType,
   layers: [createNewLayer()],
@@ -222,13 +232,13 @@ const hydrateTabsFromPayload = (rawPayload: unknown): DesignTab[] | null => {
   }
 
   return payload.tabs.map((tab, index) => ({
-    id: crypto.randomUUID(),
+    id: generateUUID(),
     label: `Design ${index + 1}`,
     productType: tab.productType ?? "",
     activeLayerIndex: 0,
     layers:
       tab.layers?.map((layer) => ({
-        id: crypto.randomUUID(),
+        id: generateUUID(),
         text: layer.text ?? "",
         font: layer.font ?? "Inter",
         fontSize: layer.fontSize ?? 16,

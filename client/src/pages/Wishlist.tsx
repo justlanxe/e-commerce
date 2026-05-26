@@ -1,19 +1,17 @@
 import React, { useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { usePageTitle } from "../hooks/usePageTitle";
-import { Trash2, ShoppingCart, Heart } from "lucide-react";
+import { Heart, FileText, ArrowUpRight, Trash2 } from "lucide-react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { useWishlist } from "../context/WishlistContext";
-import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
-import type { WishlistItem } from "../services/api";
 import { getCategoryImage } from "../lib/categoryDisplay";
 
 const Wishlist: React.FC = () => {
   usePageTitle("Wishlist");
   const { wishlistItems, removeFromWishlist, isLoading } = useWishlist();
-  const { addToCart } = useCart();
+
   const { addToast } = useToast();
   const navigate = useNavigate();
 
@@ -31,58 +29,9 @@ const Wishlist: React.FC = () => {
     }
   };
 
-  const handleAddToCart = async (item: {
-    product_id: number;
-    product_name?: string;
-    product_price?: number;
-    product_image?: string;
-    product_in_stock?: boolean;
-    product_total_stock?: number;
-  }) => {
-    const isOutOfStock = isWishlistItemOutOfStock(item);
-
-    if (isOutOfStock) {
-      addToast("This item is out of stock", "error");
-      return;
-    }
-
-    try {
-      await addToCart({
-        id: `${item.product_id ?? item}`,
-        productId: item.product_id ?? item,
-        name: item.product_name || "Unnamed product",
-        price: Number(item.product_price) || 0,
-        quantity: 1,
-        image: item.product_image,
-        isAvailable: item.product_in_stock,
-        availableStock: item.product_total_stock,
-        isPersonalized: false,
-      });
-      addToast("Added to cart", "success");
-    } catch {
-      addToast("Failed to add to cart", "error");
-    }
-  };
-
   const handleGoToProduct = (productId?: number) => {
     if (!productId) return;
     navigate(`/product/${productId}`);
-  };
-
-  const isWishlistItemOutOfStock = (item: Partial<WishlistItem>) => {
-    const rawStockFlag = (item as { product_in_stock?: unknown }).product_in_stock;
-    const totalStock =
-      typeof item.product_total_stock === "number"
-        ? item.product_total_stock
-        : typeof item.product_total_stock === "string"
-          ? Number.parseInt(item.product_total_stock, 10)
-          : undefined;
-
-    return (
-      rawStockFlag === false ||
-      rawStockFlag === "false" ||
-      (typeof totalStock === "number" && totalStock <= 0)
-    );
   };
 
   if (isLoading) {
@@ -92,7 +41,7 @@ const Wishlist: React.FC = () => {
         <div className="flex-grow flex justify-center items-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
         </div>
-        <Footer />
+        <div className="hidden md:block"><Footer /></div>
       </div>
     );
   }
@@ -142,110 +91,116 @@ const Wishlist: React.FC = () => {
             </Link>
           </div>
         ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 md:gap-4">
             {wishlistItems.map((item) => {
-              const isOutOfStock = isWishlistItemOutOfStock(item);
-
               return (
                 <div
                   key={item.id ?? item.product_id}
-                  className="group h-full flex flex-col bg-card rounded-2xl border border-border overflow-hidden hover:shadow-xl hover:scale-[1.02] transition-all duration-300"
+                  className="group bg-card rounded-2xl border border-border overflow-hidden hover:shadow-xl transition-all duration-300 flex flex-col h-full"
                 >
-                {/* Product Image */}
-                <div
-                  className="relative h-64 bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-800 cursor-pointer overflow-hidden"
-                  onClick={() => handleGoToProduct(item.product_id)}
-                >
-                  {item.product_image ? (
-                    <img
-                      src={item.product_image}
-                      alt={item.product_name}
-                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                      loading="lazy"
-                      onError={(event) => {
-                        event.currentTarget.onerror = null;
-                        event.currentTarget.src = getCategoryImage(
-                          item.product_category || "chopping-boards",
-                        );
-                      }}
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-muted-foreground">
-                      No Image
-                    </div>
-                  )}
-
-                  {/* Remove Button */}
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleRemove(item.id);
-                    }}
-                    className="absolute top-3 right-3 bg-white/90 dark:bg-gray-900/90 backdrop-blur-sm p-2.5 rounded-full shadow-lg hover:bg-red-50 dark:hover:bg-red-900/20 hover:scale-110 transition-all duration-300"
-                    aria-label="Remove from wishlist"
-                  >
-                    <Trash2 className="h-4 w-4 text-red-500" />
-                  </button>
-                </div>
-
-                {/* Product Info */}
-                <div className="p-5 flex flex-col flex-1">
-                  <h3
-                    className="font-semibold text-foreground text-lg mb-2 cursor-pointer hover:text-primary transition-colors line-clamp-2 min-h-[2.5rem]"
+                  {/* Product Image */}
+                  <div
+                    className="relative aspect-square bg-gray-50 dark:bg-gray-900 cursor-pointer overflow-hidden"
                     onClick={() => handleGoToProduct(item.product_id)}
                   >
-                    {item.product_name || "Unnamed product"}
-                  </h3>
-                  {item && (
-                    <p className="text-sm text-muted-foreground line-clamp-2 min-h-[2.5rem] mb-3">
-                      {item.product_description}
-                    </p>
-                  )}
-                  <p className="text-2xl font-bold text-primary mt-auto mb-5">
-                    ₱{(Number(item.product_price) || 0).toFixed(2)}
-                  </p>
+                    {item.product_image ? (
+                      <img
+                        src={item.product_image}
+                        alt={item.product_name}
+                        className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                        loading="lazy"
+                        onError={(event) => {
+                          event.currentTarget.onerror = null;
+                          event.currentTarget.src = getCategoryImage(
+                            item.product_category || "chopping-boards",
+                          );
+                        }}
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-muted-foreground">
+                        No Image
+                      </div>
+                    )}
 
-                  {/* Actions */}
-                  <div className="flex gap-2">
+                    {/* Delete Button (heart) */}
                     <button
-                      onClick={() => handleAddToCart(item)}
-                      disabled={isOutOfStock}
-                      className={`flex-1 flex items-center justify-center gap-2 h-11 px-4 rounded-full text-sm font-bold transition-all duration-300 ${
-                        isOutOfStock
-                          ? "bg-muted text-muted-foreground cursor-not-allowed"
-                          : "bg-primary text-primary-foreground hover:brightness-95 hover:scale-105"
-                      }`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemove(item.id);
+                      }}
+                      className="absolute top-3 right-3 bg-white dark:bg-gray-900 p-2.5 rounded-full shadow-lg hover:scale-110 transition-all duration-300"
+                      aria-label="Remove from wishlist"
                     >
-                      <ShoppingCart className="h-4 w-4" />
-                      {isOutOfStock ? "Pre-order" : "Add to Cart"}
-                    </button>
-                    <button
-                      onClick={() => handleGoToProduct(item.product_id)}
-                      className="h-11 px-5 rounded-full border-2 border-border hover:border-primary hover:scale-105 transition-all duration-300 text-foreground font-medium"
-                    >
-                      View
+                      <Trash2 className="h-4 w-4 md:h-5 md:w-5 text-red-500" />
                     </button>
                   </div>
+
+                  {/* Product Info */}
+                  <div className="p-3 md:p-4 flex flex-col flex-1">
+                    <h3
+                      className="font-bold text-foreground text-sm md:text-base line-clamp-1 mb-1 cursor-pointer hover:text-primary transition-colors"
+                      onClick={() => handleGoToProduct(item.product_id)}
+                    >
+                      {item.product_name || "Unnamed product"}
+                    </h3>
+
+                    {item.product_description && (
+                      <div className="flex items-start gap-1 mb-3">
+                        <FileText className="h-3.5 w-3.5 mt-0.5 flex-shrink-0 text-muted-foreground" />
+                        <p className="text-xs md:text-sm text-muted-foreground line-clamp-2">
+                          {item.product_description}
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Price + View button */}
+                    <div className="flex items-center justify-between mt-auto pt-2">
+                      <p className="font-bold text-sm md:text-lg text-foreground">
+                        ₱{(Number(item.product_price) || 0).toFixed(2)}
+                      </p>
+                      <button
+                        onClick={() => handleGoToProduct(item.product_id)}
+                        className="h-10 w-10 md:h-9 md:w-auto md:px-4 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:brightness-95 hover:scale-105 transition-all duration-300 shadow-md flex-shrink-0 text-sm font-bold"
+                        aria-label="View product"
+                      >
+                        <ArrowUpRight className="h-4 w-4 md:hidden" />
+                        <span className="hidden md:inline">View</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </div>
               );
             })}
           </div>
         )}
 
-        {/* Bottom Actions */}
+        {wishlistItems.length > 0 && <div className="pb-24 md:pb-0" />}
+
+        {/* Bottom Actions — fixed on mobile, inline on desktop */}
         {wishlistItems.length > 0 && (
-          <div className="mt-12 flex justify-center">
-            <Link
-              to="/"
-              className="h-12 px-8 flex items-center justify-center rounded-full border-2 border-border hover:border-primary hover:scale-105 transition-all duration-300 text-foreground font-medium"
-            >
-              Continue Shopping
-            </Link>
-          </div>
+          <>
+            {/* Mobile sticky */}
+            <div className="md:hidden fixed bottom-6 left-0 right-0 flex justify-center z-30 pointer-events-none">
+              <Link
+                to="/category/all"
+                className="pointer-events-auto h-12 px-8 flex items-center justify-center rounded-full border-2 border-border bg-background/90 backdrop-blur-sm shadow-lg hover:border-primary transition-all duration-300 text-foreground font-medium"
+              >
+                Continue Shopping
+              </Link>
+            </div>
+            {/* Desktop inline */}
+            <div className="hidden md:flex mt-12 justify-center">
+              <Link
+                to="/category/all"
+                className="h-12 px-8 flex items-center justify-center rounded-full border-2 border-border hover:border-primary hover:scale-105 transition-all duration-300 text-foreground font-medium"
+              >
+                Continue Shopping
+              </Link>
+            </div>
+          </>
         )}
       </div>
-      <Footer />
+      <div className="hidden md:block"><Footer /></div>
     </div>
   );
 };

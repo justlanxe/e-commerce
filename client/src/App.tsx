@@ -21,6 +21,7 @@ import Checkout from "./pages/Checkout";
 import PaymentSuccess from "./pages/PaymentSuccess";
 import PaymentCancelled from "./pages/PaymentCancelled";
 import Dashboard from "./pages/Dashboard";
+import Purchases from "./pages/Purchases";
 import ContactUs from "./pages/ContactUs";
 import ShippingInfo from "./pages/ShippingInfo";
 import Returns from "./pages/Returns";
@@ -202,6 +203,14 @@ function App() {
                   element={
                     <ProtectedRoute>
                       <Dashboard />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/purchases"
+                  element={
+                    <ProtectedRoute>
+                      <Purchases />
                     </ProtectedRoute>
                   }
                 />

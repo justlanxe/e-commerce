@@ -285,8 +285,7 @@ const Product: React.FC = () => {
         const data = await apiService.getProductById(productSlug);
         setProduct(data);
 
-        const personalizedOnly = Boolean(data.isPersonalized);
-        setSelectedDesignType(personalizedOnly ? "your-designs" : "default");
+        setSelectedDesignType("default");
 
         // Start with no preselected variant options; user can choose if needed.
         setSelectedAttributes({});
@@ -904,7 +903,7 @@ const Product: React.FC = () => {
             </div>
           </div>
         </section>
-        <Footer />
+        <div className="hidden md:block"><Footer /></div>
       </div>
     );
   }
@@ -922,7 +921,7 @@ const Product: React.FC = () => {
             Browse all products
           </Link>
         </section>
-        <Footer />
+        <div className="hidden md:block"><Footer /></div>
       </div>
     );
   }
@@ -931,22 +930,21 @@ const Product: React.FC = () => {
     <div className="relative flex min-h-screen flex-col">
       <Header />
 
-      <section className="max-w-7xl mx-auto px-4 md:px-10 py-2 md:py-6 border-b border-border/30">
-        <Breadcrumb
-          items={[
-            { label: "Home", href: "/" },
-            { label: "Products", href: "/category/all" },
-            { label: product.name },
-          ]}
-        />
-      </section>
-
-      <section className="max-w-7xl mx-auto px-4 md:px-10 pt-3 pb-8 md:py-12">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16">
+      <section className="max-w-7xl mx-auto w-full px-4 md:px-10 pt-2 pb-8 md:pt-3 lg:pt-3 md:pb-4 lg:pb-4">
+        <div className="pb-2 md:pb-3 border-b border-border/30 mb-2 md:mb-3">
+          <Breadcrumb
+            items={[
+              { label: "Home", href: "/" },
+              { label: "Products", href: "/category/all" },
+              { label: product.name },
+            ]}
+          />
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-10">
           {/* Product Images */}
-          <div className="flex flex-col gap-4 md:gap-8 animate-slideInLeft">
+          <div className="flex flex-col gap-3 md:gap-4 lg:gap-3 animate-slideInLeft">
             {/* Main Image - Fixed Aspect Ratio */}
-            <div className="relative w-full aspect-[4/3] md:aspect-square rounded-2xl bg-gradient-to-br from-primary/10 to-primary/5 dark:from-primary/5 dark:to-transparent border border-border overflow-hidden shadow-md transition-all duration-300 hover:shadow-lg hover:border-primary/50 flex items-center justify-center">
+            <div className="relative w-full aspect-[4/3] lg:aspect-[4/3] md:aspect-square rounded-2xl bg-gradient-to-br from-primary/10 to-primary/5 dark:from-primary/5 dark:to-transparent border border-border overflow-hidden shadow-md transition-all duration-300 hover:shadow-lg hover:border-primary/50 flex items-center justify-center">
               {canCustomizeDesign && (
                 <Link
                   to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`}
@@ -961,14 +959,14 @@ const Product: React.FC = () => {
                 <img
                   src={selectedSavedDesign.preview_url || selectedSavedDesign.thumbnail_url}
                   alt={selectedSavedDesign.name}
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-contain"
                   loading="lazy"
                 />
               ) : activeGallery.length > 0 ? (
                 <img
                   src={activeGallery[safeSelectedImageIndex]}
                   alt={product.name}
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-contain"
                   loading="lazy"
                 />
               ) : (
@@ -1025,19 +1023,19 @@ const Product: React.FC = () => {
           </div>
 
           {/* Product Info */}
-          <div className="space-y-4 md:space-y-8 animate-slideInRight">
+          <div className="space-y-3 md:space-y-4 lg:space-y-3 animate-slideInRight">
             {/* Product Header */}
-            <div className="space-y-2 md:space-y-5">
+            <div className="space-y-1 md:space-y-2 lg:space-y-2">
               <div className="flex items-baseline justify-between gap-2">
-                <h1 className="text-xl md:text-5xl font-bold text-foreground leading-tight tracking-tight">
+                <h1 className="text-xl md:text-4xl lg:text-4xl font-bold text-foreground leading-tight tracking-tight">
                   {product.name}
                 </h1>
-                <span className="flex-shrink-0 text-sm text-muted-foreground font-medium whitespace-nowrap">
+                <span className="flex-shrink-0 text-sm text-muted-foreground font-medium whitespace-nowrap lg:hidden">
                   {(product.totalSold ?? 0).toLocaleString()} sold
                 </span>
               </div>
               <div className="flex items-baseline gap-3">
-                <p className="text-xl md:text-4xl font-bold text-primary">
+                <p className="text-xl md:text-3xl lg:text-3xl font-bold text-primary">
                   {formatPrice(displayPrice)}
                 </p>
                 <p className="text-sm text-muted-foreground font-medium opacity-80">
@@ -1047,6 +1045,21 @@ const Product: React.FC = () => {
               <p className="text-base text-muted-foreground leading-relaxed line-clamp-2 max-h-[5rem] overflow-hidden block">
                 {product.description}
               </p>
+
+              {/* Rating + Sold summary card — desktop only */}
+              <div className="hidden lg:flex items-center justify-between rounded-xl border border-border bg-muted/30 px-4 py-2">
+                <div className="flex items-center gap-3">
+                  {renderStars(averageRating)}
+                  <span className="font-bold text-foreground text-sm">{averageRating.toFixed(1)}</span>
+                  <span className="text-sm text-muted-foreground">
+                    {reviews.length} {reviews.length === 1 ? "review" : "reviews"}
+                  </span>
+                </div>
+                <div className="text-right">
+                  <p className="font-semibold text-foreground text-sm">{(product.totalSold ?? 0).toLocaleString()} sold</p>
+                  <p className="text-xs text-muted-foreground">Popular choice</p>
+                </div>
+              </div>
             </div>
 
 
@@ -1055,13 +1068,13 @@ const Product: React.FC = () => {
 
             {/* Variant Selectors — desktop only */}
             {hasVariantAttributes && (
-              <div className="hidden lg:block space-y-6 border-t border-b border-border/50 py-8">
+              <div className="hidden lg:block space-y-3 border-t border-b border-border/50 py-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   {attributeDefinitions.map((attr) => {
                     if (attr.name.trim().toLowerCase() === "color") {
                       return (
                         <div key={attr.name}>
-                          <label className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">{attr.name}</label>
+                          <label className="font-semibold text-foreground text-sm block mb-2 tracking-wide uppercase opacity-90">{attr.name}</label>
                           <div className="grid grid-cols-3 gap-3">
                             {attr.values.map((value) => {
                               const isSelectable = isAttributeValueSelectable(attr.name, value);
@@ -1102,7 +1115,7 @@ const Product: React.FC = () => {
 
             {/* Purchase Option — desktop only */}
             {canCustomizeDesign && (
-              <div className="hidden lg:block space-y-3">
+              <div className="hidden lg:block space-y-2">
                 <h3 className="font-semibold text-foreground text-sm tracking-wide uppercase opacity-90">Purchase Option</h3>
                 <div className="border-b border-border/60 flex items-center gap-8">
                   <button onClick={() => setSelectedDesignType("default")} className={`pb-3 text-sm font-semibold transition-all duration-300 ${selectedDesignType === "default" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}>Default</button>
@@ -1136,7 +1149,7 @@ const Product: React.FC = () => {
             )}
 
             {/* Quantity — desktop only */}
-            <div className="hidden lg:block space-y-3">
+            <div className="hidden lg:block space-y-2">
               <label className="font-semibold text-foreground text-sm block tracking-wide uppercase opacity-90">Quantity</label>
               <div className="flex items-center gap-3">
                 <button onClick={() => setQuantity(Math.max(getMinQuantity(), quantity - 1))} disabled={quantity <= getMinQuantity()} className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md">−</button>
@@ -1148,17 +1161,17 @@ const Product: React.FC = () => {
             </div>
 
             {/* Action Buttons */}
-            <div className="fixed bottom-0 left-0 right-0 z-[45] bg-background/95 backdrop-blur-sm border-t border-border px-4 py-3 lg:static lg:bg-transparent lg:backdrop-blur-none lg:border-0 lg:px-0 lg:py-0 lg:z-auto space-y-2 lg:space-y-4 lg:pt-2">
+            <div className="fixed bottom-0 left-0 right-0 z-[45] bg-background/95 backdrop-blur-sm border-t border-border px-4 py-3 lg:static lg:bg-transparent lg:backdrop-blur-none lg:border-0 lg:px-0 lg:py-0 lg:z-auto space-y-2 lg:space-y-2 lg:pt-1">
               <div className="flex items-center gap-2">
                 {/* Mobile: opens bottom sheet */}
                 <button
-                  onClick={() => { setSheetMode("buynow"); setShowVariantSheet(true); }}
+                  onClick={() => { setSheetMode("buynow"); setSelectedDesignType("default"); setShowVariantSheet(true); }}
                   className="flex-1 min-w-0 h-12 lg:hidden rounded-full border-2 border-primary text-primary text-sm font-bold transition-all duration-300 hover:bg-primary/10 whitespace-nowrap"
                 >
                   Buy Now
                 </button>
                 <button
-                  onClick={() => { setSheetMode("cart"); setShowVariantSheet(true); }}
+                  onClick={() => { setSheetMode("cart"); setSelectedDesignType("default"); setShowVariantSheet(true); }}
                   className="flex-1 min-w-0 h-12 lg:hidden rounded-full bg-primary text-primary-foreground text-sm font-bold shadow-md hover:shadow-lg hover:brightness-95 transition-all duration-300 whitespace-nowrap"
                 >
                   Add to Cart
@@ -1167,14 +1180,14 @@ const Product: React.FC = () => {
                 <button
                   onClick={() => handleSheetConfirm("buynow")}
                   disabled={isAddingToCart}
-                  className="flex-1 min-w-0 hidden lg:block h-14 rounded-full border-2 border-primary text-primary text-base font-bold transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-primary/10 whitespace-nowrap"
+                  className="flex-1 min-w-0 hidden lg:block h-12 rounded-full border-2 border-primary text-primary text-sm font-bold transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-primary/10 whitespace-nowrap"
                 >
                   Buy Now
                 </button>
                 <button
                   onClick={() => handleSheetConfirm("cart")}
                   disabled={isAddingToCart}
-                  className="flex-1 min-w-0 hidden lg:block h-14 rounded-full bg-primary text-primary-foreground text-base font-bold shadow-md hover:shadow-lg hover:brightness-95 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                  className="flex-1 min-w-0 hidden lg:block h-12 rounded-full bg-primary text-primary-foreground text-sm font-bold shadow-md hover:shadow-lg hover:brightness-95 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                 >
                   {isAddingToCart ? "Adding..." : addToCartButtonLabel}
                 </button>
@@ -1206,7 +1219,7 @@ const Product: React.FC = () => {
                       addToast("Failed to update wishlist", "error");
                     }
                   }}
-                  className={`flex-shrink-0 size-12 lg:size-14 rounded-full border-2 flex items-center justify-center transition-all duration-300 shadow-md hover:shadow-lg ${
+                  className={`flex-shrink-0 size-12 lg:size-12 rounded-full border-2 flex items-center justify-center transition-all duration-300 shadow-md hover:shadow-lg ${
                     isInWishlist(parseInt(product.id))
                       ? "bg-red-50 dark:bg-red-900/20 border-red-500 text-red-500"
                       : "border-border text-foreground hover:border-red-500 hover:text-red-500 hover:scale-105"
@@ -1418,7 +1431,7 @@ const Product: React.FC = () => {
 
         {/* Related Products */}
         {relatedProducts.length > 0 && (
-          <section className="mt-24">
+          <section className="mt-24 pb-28 lg:pb-0">
             <h2 className="text-3xl md:text-4xl font-bold mb-10 text-foreground animate-slideInUp">
               You May Also Like
             </h2>
@@ -1703,7 +1716,7 @@ const Product: React.FC = () => {
         </div>
       )}
 
-      <Footer />
+      <div className="hidden md:block"><Footer /></div>
     </div>
   );
 };

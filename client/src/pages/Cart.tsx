@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
 import Header from "../components/Header";
-import Footer from "../components/Footer";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { Link } from "react-router-dom";
 import {
@@ -271,7 +270,7 @@ const Cart: React.FC = () => {
           </div>
         </section>
 
-        <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12">
+        <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12 pb-32 md:pb-12">
           {cartItems.length === 0 ? (
             /* Empty Cart */
             <div className="flex flex-col items-center justify-center py-20 text-center">
@@ -722,27 +721,30 @@ const Cart: React.FC = () => {
               </div>
 
               {/* Order Summary */}
-              <div className="lg:col-span-1">
+              <div className="hidden lg:block lg:col-span-1">
                 <div
-                  className="bg-card border border-border rounded-2xl p-4 md:p-6 sticky top-24"
+                  className="bg-card border border-border rounded-2xl overflow-hidden sticky top-24"
                   style={{
                     animation: "slideInUp 0.4s ease-out 0.2s backwards",
                   }}
                 >
-                  <h2 className="text-sm font-bold text-muted-foreground uppercase tracking-widest mb-4">
-                    Order Summary
-                  </h2>
+                  {/* Header */}
+                  <div className="px-5 py-4 border-b border-border/60">
+                    <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-widest">
+                      Order Summary
+                    </h2>
+                  </div>
 
-                  <div className="space-y-2.5 mb-4">
-                    <div className="flex items-center justify-between text-sm text-foreground">
-                      <span className="text-muted-foreground">Subtotal</span>
-                      <span className="font-semibold">₱{selectedSubtotal.toFixed(2)}</span>
+                  <div className="px-5 py-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm text-muted-foreground">Subtotal</span>
+                      <span className="text-sm font-semibold text-foreground">₱{selectedSubtotal.toFixed(2)}</span>
                     </div>
-                    <div className="flex items-center justify-between text-sm text-foreground">
-                      <span className="text-muted-foreground">Shipping</span>
-                      <span className="font-semibold">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm text-muted-foreground">Shipping</span>
+                      <span className="text-sm font-semibold">
                         {selectedShipping === 0 ? (
-                          <span className="text-green-500 font-bold">FREE</span>
+                          <span className="text-emerald-500 font-bold">FREE</span>
                         ) : (
                           `₱${selectedShipping.toFixed(2)}`
                         )}
@@ -750,32 +752,32 @@ const Cart: React.FC = () => {
                     </div>
 
                     {selectedShipping > 0 && (
-                      <div className="bg-primary/10 rounded-lg px-3 py-2">
+                      <div className="bg-primary/8 border border-primary/20 rounded-lg px-3 py-2">
                         <p className="text-xs text-foreground">
-                          Add <span className="font-bold">₱{Math.max(0, 50 - selectedSubtotal).toFixed(2)}</span> more for FREE shipping!
+                          Add <span className="font-bold text-primary">₱{Math.max(0, 50 - selectedSubtotal).toFixed(2)}</span> more for FREE shipping!
                         </p>
                       </div>
                     )}
+
+                    <div className="border-t border-border/60 pt-3 flex items-center justify-between">
+                      <span className="text-base font-bold text-foreground">Total</span>
+                      <span className="text-xl font-bold text-foreground">₱{selectedTotal.toFixed(2)}</span>
+                    </div>
                   </div>
 
-                  <div className="flex items-center justify-between bg-muted/50 rounded-xl px-4 py-3 mb-4">
-                    <span className="text-sm font-bold text-foreground">Total</span>
-                    <span className="text-lg font-bold text-primary">₱{selectedTotal.toFixed(2)}</span>
-                  </div>
+                  <div className="px-5 pb-5 space-y-2.5">
+                    {hasInvalidItems && (
+                      <p className="text-xs text-red-500 dark:text-red-400 text-center font-medium">
+                        Some items are unavailable and excluded from checkout.
+                      </p>
+                    )}
 
-                  {hasInvalidItems && (
-                    <p className="text-xs text-red-600 dark:text-red-400 mb-3 text-center font-medium">
-                      Some items are unavailable and excluded from checkout.
-                    </p>
-                  )}
+                    {selectedPreorderCount > 0 && (
+                      <p className="text-xs text-amber-600 dark:text-amber-400 text-center font-medium">
+                        {selectedPreorderCount} selected item(s) are pre-orders.
+                      </p>
+                    )}
 
-                  {selectedPreorderCount > 0 && (
-                    <p className="text-xs text-amber-700 dark:text-amber-300 mb-3 text-center font-medium">
-                      {selectedPreorderCount} selected item(s) are pre-orders.
-                    </p>
-                  )}
-
-                  <div className="space-y-2">
                     <Link
                       to={selectedCount === 0 ? "#" : "/checkout"}
                       onClick={(e) => {
@@ -787,10 +789,10 @@ const Cart: React.FC = () => {
                           );
                         }
                       }}
-                      className={`w-full h-10 md:h-12 rounded-full text-sm font-bold transition-all flex items-center justify-center ${
+                      className={`w-full h-12 rounded-full text-sm font-bold transition-all flex items-center justify-center ${
                         selectedCount === 0
                           ? "bg-muted text-muted-foreground cursor-not-allowed"
-                          : "bg-primary text-primary-foreground hover:brightness-95 hover:scale-105"
+                          : "bg-primary text-primary-foreground hover:brightness-95 hover:scale-[1.02] shadow-sm"
                       }`}
                     >
                       Proceed to Checkout
@@ -798,15 +800,12 @@ const Cart: React.FC = () => {
 
                     <Link
                       to="/"
-                      className="w-full h-10 md:h-12 rounded-full border border-border text-sm text-foreground font-medium hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center"
+                      className="w-full h-11 rounded-full border border-border text-sm text-foreground font-medium hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center"
                     >
                       Continue Shopping
                     </Link>
-                  </div>
 
-                  <p className="text-xs text-muted-foreground text-center mt-4">
-                    🔒 Secure checkout
-                  </p>
+                  </div>
                 </div>
               </div>
             </div>
@@ -814,7 +813,48 @@ const Cart: React.FC = () => {
         </div>
       </main>
 
-      <Footer />
+      {/* Mobile sticky bottom checkout bar */}
+      {cartItems.length > 0 && (
+        <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-card border-t border-border px-4 py-3 shadow-2xl">
+          <div className="flex items-center justify-between mb-2.5">
+            <div>
+              <p className="text-xs text-muted-foreground">
+                {selectedCount > 0 ? `${selectedCount} item${selectedCount > 1 ? "s" : ""} selected` : "Selected Subtotal"}
+              </p>
+              <p className="text-lg font-bold text-foreground">₱{selectedSubtotal.toFixed(2)}</p>
+            </div>
+            {selectedCount === 0 && (
+              <p className="text-xs text-muted-foreground text-right max-w-[160px]">
+                Select at least one eligible item to proceed.
+              </p>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <Link
+              to="/"
+              className="h-11 px-4 rounded-full border border-border text-sm text-foreground font-medium hover:border-primary transition-all flex items-center justify-center flex-shrink-0"
+            >
+              Shop
+            </Link>
+            <Link
+              to={selectedCount === 0 ? "#" : "/checkout"}
+              onClick={(e) => {
+                if (selectedCount === 0) {
+                  e.preventDefault();
+                  addToast("Select at least one checkout-eligible item", "error");
+                }
+              }}
+              className={`flex-1 h-11 rounded-full text-sm font-bold transition-all flex items-center justify-center ${
+                selectedCount === 0
+                  ? "bg-muted text-muted-foreground cursor-not-allowed"
+                  : "bg-primary text-primary-foreground hover:brightness-95 shadow-sm"
+              }`}
+            >
+              Proceed to Checkout
+            </Link>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

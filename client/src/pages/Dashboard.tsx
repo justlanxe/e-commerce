@@ -22,7 +22,7 @@ import {
   ChevronRight,
   MoreHorizontal,
 } from "lucide-react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import OrderTabs from "../components/OrderTabs";
@@ -76,11 +76,16 @@ export default function Dashboard() {
   usePageTitle("My Account");
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const { user, signOut, resetPassword, loading } = useAuth();
   const { addToast } = useToast();
   type DashboardTab = "profile" | "orders" | "designs" | "account";
   const userId = user?.uid;
-  const [activeTab, setActiveTab] = useState<DashboardTab>("profile");
+  const validTabs: DashboardTab[] = ["profile", "orders", "designs", "account"];
+  const tabParam = searchParams.get("tab") as DashboardTab | null;
+  const [activeTab, setActiveTab] = useState<DashboardTab>(
+    tabParam && validTabs.includes(tabParam) ? tabParam : "profile"
+  );
   const [designs, setDesigns] = useState<SavedDesign[]>([]);
   const [loadingDesigns, setLoadingDesigns] = useState(false);
   const [designsError, setDesignsError] = useState<string | null>(null);
@@ -861,7 +866,7 @@ export default function Dashboard() {
         </div>
       </main>
 
-      <Footer />
+      <div className="hidden md:block"><Footer /></div>
 
       {/* Delete Confirmation Modal */}
       {deletingDesignId && (
