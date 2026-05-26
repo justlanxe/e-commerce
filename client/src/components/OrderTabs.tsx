@@ -1,17 +1,23 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   ChevronRight,
+  ChevronLeft,
   Loader2,
   Package,
   Star,
   RefreshCw,
+  Wallet,
+  PackageCheck,
+  Truck,
 } from "lucide-react";
 import OrderDetails from "./OrderDetails";
 import ReviewModal from "./ReviewModal";
 import { apiService } from "../services/api";
-import type { OrderResponse, OrderItemResponse } from "../services/api";
+import type { OrderResponse, OrderItemResponse, Product } from "../services/api";
+import { Link, useNavigate } from "react-router-dom";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
+import { useCart } from "../context/CartContext";
 import {
   CUSTOMER_TAB_LABELS,
   getTabStatusFromBackend,
@@ -20,13 +26,42 @@ import {
 
 
 
-export default function OrderTabs() {
+export default function OrderTabs({ initialStatus }: { initialStatus?: CustomerOrderTabStatus } = {}) {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [activeStatus, setActiveStatus] =
-    useState<CustomerOrderTabStatus>("to_pay");
+    useState<CustomerOrderTabStatus>(initialStatus ?? "to_pay");
+  const [suggestedProducts, setSuggestedProducts] = useState<Product[]>([]);
+
   const [isStuck, setIsStuck] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const endSentinelRef = useRef<HTMLDivElement>(null);
+
+  const tabScrollRef = useRef<HTMLDivElement>(null);
+  const stickyTabScrollRef = useRef<HTMLDivElement>(null);
+  const [showSwipeHint, setShowSwipeHint] = useState(false);
+
+  useEffect(() => {
+    const key = "orders:swipeHintShown";
+    if (!sessionStorage.getItem(key)) {
+      sessionStorage.setItem(key, "1");
+      const show = setTimeout(() => setShowSwipeHint(true), 400);
+      const hide = setTimeout(() => setShowSwipeHint(false), 3200);
+      return () => { clearTimeout(show); clearTimeout(hide); };
+    }
+  }, []);
+
+  useEffect(() => {
+    const scrollActiveIntoView = (container: HTMLDivElement | null) => {
+      if (!container) return;
+      const activeBtn = container.querySelector<HTMLElement>('[data-active="true"]');
+      if (activeBtn) {
+        activeBtn.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+      }
+    };
+    scrollActiveIntoView(tabScrollRef.current);
+    scrollActiveIntoView(stickyTabScrollRef.current);
+  }, [activeStatus]);
 
   const scrollToTabs = useCallback(() => {
     const sentinel = sentinelRef.current;
@@ -139,6 +174,52 @@ export default function OrderTabs() {
     }
   }, [orders, selectedOrder]);
 
+  useEffect(() => {
+    if (isLoading) return;
+
+    apiService.getProducts({ page_size: 100 }).then((allProducts) => {
+      if (orders.length === 0) {
+        setSuggestedProducts(allProducts.slice(0, 8));
+        return;
+      }
+
+      const productMap = new Map(allProducts.map((p) => [p.id, p]));
+      const orderedIds = new Set(
+        orders.flatMap((o) => o.items.map((i) => String(i.product_id))).filter(Boolean)
+      );
+
+      const categoryCounts: Record<string, number> = {};
+      orders.forEach((order) => {
+        order.items.forEach((item) => {
+          const p = productMap.get(String(item.product_id));
+          if (p?.category) {
+            categoryCounts[p.category] = (categoryCounts[p.category] || 0) + item.quantity;
+          }
+        });
+      });
+
+      const sortedCategories = Object.entries(categoryCounts)
+        .sort((a, b) => b[1] - a[1])
+        .map(([slug]) => slug);
+
+      const suggestions: Product[] = [];
+      for (const slug of sortedCategories) {
+        const fromCategory = allProducts.filter(
+          (p) => p.category === slug && !orderedIds.has(p.id)
+        );
+        suggestions.push(...fromCategory);
+        if (suggestions.length >= 8) break;
+      }
+
+      if (suggestions.length >= 4) {
+        setSuggestedProducts(suggestions.slice(0, 8));
+      } else {
+        const fallback = allProducts.filter((p) => !orderedIds.has(p.id));
+        setSuggestedProducts((fallback.length > 0 ? fallback : allProducts).slice(0, 8));
+      }
+    }).catch(() => {});
+  }, [orders, isLoading]);
+
   const handleViewDetails = (order: OrderResponse) => {
     setSelectedOrder(order);
     setShowOrderDetails(true);
@@ -171,20 +252,6 @@ export default function OrderTabs() {
     }
   };
 
-  const handleRequestReturn = async (order: OrderResponse) => {
-    setProcessingOrderActionId(order.id);
-    try {
-      await apiService.requestOrderReturn(order.id);
-      addToast("Return request submitted. Order moved to Return/Refund.", "success");
-      await fetchOrders();
-    } catch (err) {
-      console.error("Failed to request return:", err);
-      addToast("Unable to submit return request for this order.", "error");
-    } finally {
-      setProcessingOrderActionId(null);
-    }
-  };
-
   const handleConfirmReceived = async (order: OrderResponse) => {
     setProcessingOrderActionId(order.id);
     try {
@@ -196,6 +263,38 @@ export default function OrderTabs() {
       addToast("Unable to confirm this order as received.", "error");
     } finally {
       setProcessingOrderActionId(null);
+    }
+  };
+
+  const { addToCart } = useCart();
+
+  const handleBuyAgain = async (order: OrderResponse) => {
+    const validItems = order.items.filter((item) => item.product_id !== null);
+    if (validItems.length === 0) {
+      addToast("Products from this order are no longer available.", "error");
+      return;
+    }
+    try {
+      await Promise.all(
+        validItems.map((item) =>
+          addToCart({
+            id: "",
+            productId: item.product_id as number,
+            name: item.product_name,
+            price: item.unit_price,
+            quantity: item.quantity,
+            image: item.product_image,
+            variant: item.variant_info || undefined,
+            isPersonalized: item.is_personalized,
+            designName: item.design_name || undefined,
+            designPreviewUrl: item.design_preview_url || undefined,
+            designPayload: item.design_payload || undefined,
+          }),
+        ),
+      );
+      navigate("/checkout");
+    } catch {
+      addToast("Failed to add items to cart. Please try again.", "error");
     }
   };
 
@@ -271,20 +370,103 @@ export default function OrderTabs() {
     );
   }
 
+  const myPurchasesItems = [
+    { label: "To Pay",     status: "to_pay" as CustomerOrderTabStatus,     icon: Wallet },
+    { label: "To Ship",    status: "to_ship" as CustomerOrderTabStatus,    icon: PackageCheck },
+    { label: "To Receive", status: "to_receive" as CustomerOrderTabStatus, icon: Truck },
+    { label: "To Rate",    status: "completed" as CustomerOrderTabStatus,  icon: Star },
+  ];
+
   return (
     <div className="w-full">
+      {/* Shopee-style My Purchases widget — mobile only */}
+      <div className="md:hidden mb-6 rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+          <span className="font-bold text-base text-foreground">My Purchases</span>
+          <button
+            onClick={() => navigate("/purchases")}
+            className="flex items-center gap-1 text-sm text-muted-foreground hover:text-primary transition-colors"
+          >
+            View Purchase History
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="grid grid-cols-4 divide-x divide-border">
+          {myPurchasesItems.map(({ label, status, icon: Icon }) => {
+            const count = getStatusCount(status);
+            const unseen = unseenByTab[status] || 0;
+            return (
+              <button
+                key={status}
+                onClick={() => navigate(`/purchases?status=${status}`)}
+                className="flex flex-col items-center gap-1.5 py-4 hover:bg-primary/5 transition-colors relative"
+              >
+                <div className="relative">
+                  <Icon className="w-7 h-7 text-foreground" strokeWidth={1.5} />
+                  {unseen > 0 ? (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold px-0.5">
+                      {unseen > 9 ? "9+" : unseen}
+                    </span>
+                  ) : count > 0 ? (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-muted text-muted-foreground text-[10px] font-bold px-0.5">
+                      {count > 9 ? "9+" : count}
+                    </span>
+                  ) : null}
+                </div>
+                <span className="text-[11px] text-muted-foreground leading-tight">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* You May Also Like — mobile only (horizontal scroll) */}
+      {suggestedProducts.length > 0 && (
+        <div className="md:hidden mt-5">
+          <div className="flex items-center justify-between mb-3">
+            <span className="font-bold text-base text-foreground">You May Also Like</span>
+            <Link to="/category/all" className="flex items-center gap-1 text-sm text-muted-foreground hover:text-primary transition-colors">
+              See All <ChevronRight className="w-4 h-4" />
+            </Link>
+          </div>
+          <div className="flex gap-3 overflow-x-auto scrollbar-hide pb-2">
+            {suggestedProducts.map((product) => (
+              <Link
+                key={product.id}
+                to={`/product/${product.slug}`}
+                className="flex-shrink-0 w-32 group"
+              >
+                <div className="w-32 h-32 rounded-2xl overflow-hidden bg-muted border border-border group-hover:border-primary/50 transition-all">
+                  {product.image ? (
+                    <img src={product.image} alt={product.name} className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-2xl">📦</div>
+                  )}
+                </div>
+                <p className="mt-1.5 text-xs font-medium text-foreground leading-tight line-clamp-2">{product.name}</p>
+                <p className="text-xs text-primary font-semibold mt-0.5">₱{parseFloat(String(product.price)).toFixed(2)}</p>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Tab list + orders — desktop only; on mobile users go to /purchases */}
+      <div className="hidden md:block">
       {/* Sentinel — at the TOP of the tab bar to detect when it reaches the header */}
       <div ref={sentinelRef} className="h-px" />
 
       {/* Fixed copy shown only when stuck on mobile */}
       {isStuck && (
         <div className="fixed top-[72px] left-0 right-0 z-[45] bg-background border-b border-border lg:hidden px-4 md:px-10">
-          <div className="flex overflow-x-auto scrollbar-hide">
+          <div className="relative">
+          <div ref={stickyTabScrollRef} className="flex overflow-x-auto scrollbar-hide">
             {(Object.keys(CUSTOMER_TAB_LABELS) as CustomerOrderTabStatus[]).filter((s) => s !== "all").map((status) => {
               const tabUnseen = unseenByTab[status] || 0;
               return (
                 <button
                   key={status}
+                  data-active={activeStatus === status}
                   onClick={() => { setActiveStatus(status); markTabAsSeen(status); scrollToTabs(); }}
                   className={`relative flex-shrink-0 px-6 py-3 text-sm font-medium transition-all duration-200 border-b-2 hover:text-primary ${
                     activeStatus === status
@@ -306,6 +488,9 @@ export default function OrderTabs() {
               );
             })}
           </div>
+          {/* Scroll hint gradient */}
+          <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-20 bg-gradient-to-l from-background via-background/80 to-transparent" />
+          </div>
         </div>
       )}
 
@@ -324,12 +509,42 @@ export default function OrderTabs() {
           </button>
         </div>
 
-        <div className="flex overflow-x-auto scrollbar-hide">
+        <div className="relative">
+        {showSwipeHint && (
+          <>
+            <style>{`
+              @keyframes swipeSlide {
+                0%   { transform: translateX(12px); opacity: 0.2; }
+                50%  { transform: translateX(-12px); opacity: 1; }
+                100% { transform: translateX(12px); opacity: 0.2; }
+              }
+              @keyframes hintFadeOut {
+                0%,80% { opacity: 1; }
+                100%   { opacity: 0; }
+              }
+              .swipe-slide { animation: swipeSlide 1s ease-in-out infinite; }
+              .hint-fadeout { animation: hintFadeOut 3.2s ease-in-out forwards; }
+            `}</style>
+            <div className="hint-fadeout pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-background/75 backdrop-blur-[1px] rounded-sm lg:hidden">
+              <div className="flex flex-col items-center gap-1.5">
+                <div className="flex items-center gap-0 text-foreground">
+                  <ChevronLeft className="swipe-slide w-5 h-5" style={{ animationDelay: "0.2s" }} />
+                  <ChevronLeft className="swipe-slide w-5 h-5" style={{ animationDelay: "0.1s" }} />
+                  <ChevronLeft className="swipe-slide w-5 h-5" />
+                  <span className="text-xs font-bold tracking-widest ml-1 uppercase">Swipe</span>
+                </div>
+                <span className="text-2xl swipe-slide" style={{ animationDelay: "0.1s" }}>☜</span>
+              </div>
+            </div>
+          </>
+        )}
+        <div ref={tabScrollRef} className="flex overflow-x-auto scrollbar-hide">
           {(Object.keys(CUSTOMER_TAB_LABELS) as CustomerOrderTabStatus[]).filter((s) => s !== "all").map((status) => {
             const tabUnseen = unseenByTab[status] || 0;
             return (
             <button
               key={status}
+              data-active={activeStatus === status}
               onClick={() => { setActiveStatus(status); markTabAsSeen(status); scrollToTabs(); }}
               className={`relative flex-shrink-0 px-6 py-4 text-sm font-medium transition-all duration-200 border-b-2 hover:text-primary ${
                 activeStatus === status
@@ -357,6 +572,9 @@ export default function OrderTabs() {
               </span>
             </button>
           )})}
+        </div>
+        {/* Scroll hint gradient */}
+        <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-20 bg-gradient-to-l from-background via-background/80 to-transparent" />
         </div>
       </div>
 
@@ -478,13 +696,13 @@ export default function OrderTabs() {
 
                     </div>
 
-                    <div className="flex justify-end gap-2 mt-2">
+                    <div className="flex flex-wrap justify-end gap-2 mt-2">
                         <button
                           onClick={() => handleViewDetails(order)}
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border text-foreground text-xs sm:text-sm font-medium hover:bg-muted transition-all group-hover:border-primary"
+                          className="whitespace-nowrap flex items-center gap-1 px-3 py-1.5 rounded-full border border-border text-foreground text-xs sm:text-sm font-medium hover:bg-muted transition-all group-hover:border-primary"
                         >
-                          View Details
-                          <ChevronRight className="w-4 h-4" />
+                          Details
+                          <ChevronRight className="w-3.5 h-3.5" />
                         </button>
                         {tabStatus === "to_pay" && (
                           <button
@@ -521,18 +739,17 @@ export default function OrderTabs() {
                                     );
                                   }
                                 }}
-                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs sm:text-sm font-medium hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-all"
+                                className="whitespace-nowrap flex items-center gap-1 px-3 py-1.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs sm:text-sm font-medium hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-all"
                               >
-                                <Star className="w-4 h-4" />
-                                Write Review
+                                <Star className="w-3.5 h-3.5" />
+                                Feedback
                               </button>
                             )}
                             <button
-                              onClick={() => handleRequestReturn(order)}
-                              disabled={isProcessingOrderAction}
-                              className="px-3 py-1.5 rounded-full border border-border text-foreground text-xs sm:text-sm font-medium hover:bg-muted transition-all disabled:opacity-60"
+                              onClick={() => handleBuyAgain(order)}
+                              className="whitespace-nowrap px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs sm:text-sm font-medium hover:brightness-95 transition-all"
                             >
-                              {isProcessingOrderAction ? "Submitting..." : "Request Return"}
+                              Buy Again
                             </button>
                           </>
                         )}
@@ -567,6 +784,37 @@ export default function OrderTabs() {
           onSuccess={handleReviewSuccess}
         />
       )}
+      {/* You May Also Like — desktop grid */}
+      {suggestedProducts.length > 0 && (
+        <div className="mt-10 pt-8 border-t border-border">
+          <div className="flex items-center justify-between mb-5">
+            <span className="font-bold text-lg text-foreground">You May Also Like</span>
+            <Link to="/category/all" className="flex items-center gap-1 text-sm text-muted-foreground hover:text-primary transition-colors">
+              See All <ChevronRight className="w-4 h-4" />
+            </Link>
+          </div>
+          <div className="grid grid-cols-4 gap-4">
+            {suggestedProducts.slice(0, 8).map((product) => (
+              <Link
+                key={product.id}
+                to={`/product/${product.slug}`}
+                className="group"
+              >
+                <div className="aspect-square rounded-2xl overflow-hidden bg-muted border border-border group-hover:border-primary/50 group-hover:shadow-md transition-all">
+                  {product.image ? (
+                    <img src={product.image} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-3xl">📦</div>
+                  )}
+                </div>
+                <p className="mt-2 text-sm font-medium text-foreground leading-tight line-clamp-2">{product.name}</p>
+                <p className="text-sm text-primary font-semibold mt-0.5">₱{parseFloat(String(product.price)).toFixed(2)}</p>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+      </div>{/* end hidden md:block */}
     </div>
   );
 }

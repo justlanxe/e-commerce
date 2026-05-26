@@ -28,6 +28,7 @@ import AdminFonts from "./AdminFonts";
 import { apiService } from "../../services/api";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
+import { useToast } from "../../context/ToastContext";
 import type { AdminOrderResponse, ReviewResponse } from "../../services/api";
 import type {
   AdminRole,
@@ -1370,6 +1371,8 @@ export function AdminLayout() {
     }
   };
 
+  const { addToast } = useToast();
+
   const handleUpdateOrderStatus = async (
     orderId: number,
     status: string,
@@ -1384,8 +1387,13 @@ export function AdminLayout() {
       setOrders((prev) =>
         prev.map((order) => (order.id === orderId ? updatedOrder : order)),
       );
-    } catch (error) {
+      addToast("Order status updated successfully.", "success");
+    } catch (error: unknown) {
       console.error("Error updating order status:", error);
+      const errData = (error as { response?: { data?: { error?: string } } })?.response?.data;
+      const msg = errData?.error || "Failed to update order status. Please try again.";
+      addToast(msg, "error");
+      throw error;
     }
   };
 

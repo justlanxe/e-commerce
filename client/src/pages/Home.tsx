@@ -1347,14 +1347,7 @@ const Home: React.FC = () => {
                         }`}
                       />
                       <h3 className={`${titleClass} text-center`}>
-                        {isCenter ? (
-                          <span className="relative inline-block">
-                            {card.category.name}
-                            <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 h-1 w-3/4 rounded-full bg-gradient-to-r from-primary/60 via-primary to-primary/60"></span>
-                          </span>
-                        ) : (
-                          card.category.name
-                        )}
+                        {card.category.name}
                       </h3>
                       {isSide && (
                         <span className="text-xs text-muted-foreground/80 mt-1 tracking-wide uppercase">
@@ -1588,7 +1581,7 @@ const Home: React.FC = () => {
             </div>
             </div>
 
-            <div className="rounded-b-2xl border border-border/50 border-t-0 bg-background/60 p-3 sm:p-4 backdrop-blur-md shadow-sm">
+            <div className="hidden sm:block rounded-b-2xl border border-border/50 border-t-0 bg-background/60 p-3 sm:p-4 backdrop-blur-md shadow-sm">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {trendingThumbnails.map((product, idx) => {
                   const isBusy = isTrendingSwapping || addingProductIds.has(product.id);

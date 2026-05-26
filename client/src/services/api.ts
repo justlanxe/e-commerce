@@ -96,12 +96,27 @@ function resolveBackendAssetUrl(value?: string): string {
   const raw = (value || "").trim();
   if (!raw) return "";
 
-  if (
-    raw.startsWith("http://") ||
-    raw.startsWith("https://") ||
-    raw.startsWith("data:") ||
-    raw.startsWith("blob:")
-  ) {
+  if (raw.startsWith("data:") || raw.startsWith("blob:")) {
+    return raw;
+  }
+
+  if (raw.startsWith("http://") || raw.startsWith("https://")) {
+    try {
+      const parsed = new URL(raw);
+      const isLocal =
+        parsed.hostname === "localhost" ||
+        parsed.hostname === "127.0.0.1" ||
+        parsed.hostname === "0.0.0.0";
+      if (isLocal && BACKEND_ORIGIN) {
+        const backendParsed = new URL(BACKEND_ORIGIN);
+        parsed.hostname = backendParsed.hostname;
+        parsed.port = backendParsed.port;
+        parsed.protocol = backendParsed.protocol;
+        return optimizeCloudinaryImageUrl(parsed.toString());
+      }
+    } catch {
+      // fall through
+    }
     return optimizeCloudinaryImageUrl(raw);
   }
 
@@ -605,6 +620,19 @@ function transformOrder(order: any): OrderResponse { // eslint-disable-line @typ
     subtotal: parseDecimal(order.subtotal),
     shipping_cost: parseDecimal(order.shipping_cost),
     total: parseDecimal(order.total),
+  };
+}
+
+function transformReview(review: ReviewResponse): ReviewResponse {
+  return {
+    ...review,
+    user_avatar_url: review.user_avatar_url
+      ? resolveBackendAssetUrl(review.user_avatar_url)
+      : review.user_avatar_url,
+    image_url: resolveBackendAssetUrl(review.image_url),
+    image_urls: Array.isArray(review.image_urls)
+      ? review.image_urls.map(resolveBackendAssetUrl)
+      : review.image_urls,
   };
 }
 
@@ -2704,7 +2732,7 @@ export const apiService = {
   reviews: {
     getAll: async (): Promise<ReviewResponse[]> => {
       const response = await api.get("/reviews/");
-      return response.data;
+      return (response.data as ReviewResponse[]).map(transformReview);
     },
 
     getByProduct: async (
@@ -2713,12 +2741,12 @@ export const apiService = {
       const response = await api.get("/reviews/", {
         params: { product_id: productId },
       });
-      return response.data;
+      return (response.data as ReviewResponse[]).map(transformReview);
     },
 
     create: async (data: ReviewCreateInput): Promise<ReviewResponse> => {
       const response = await api.post("/reviews/", data);
-      return response.data;
+      return transformReview(response.data as ReviewResponse);
     },
 
     uploadImage: async (file: File): Promise<{ image_url: string }> => {
@@ -2733,7 +2761,7 @@ export const apiService = {
       data: ReviewUpdateInput,
     ): Promise<ReviewResponse> => {
       const response = await api.put(`/reviews/${id}/`, data);
-      return response.data;
+      return transformReview(response.data as ReviewResponse);
     },
 
     delete: async (id: number): Promise<void> => {
@@ -2742,7 +2770,7 @@ export const apiService = {
 
     getMyReviews: async (): Promise<ReviewResponse[]> => {
       const response = await api.get("/reviews/my-reviews/");
-      return response.data;
+      return (response.data as ReviewResponse[]).map(transformReview);
     },
 
     getReviewableItems: async (): Promise<OrderItemResponse[]> => {
@@ -2757,7 +2785,7 @@ export const apiService = {
 
     getTestimonials: async (): Promise<ReviewResponse[]> => {
       const response = await api.get("/reviews/testimonials/");
-      return response.data;
+      return (response.data as ReviewResponse[]).map(transformReview);
     },
   },
 

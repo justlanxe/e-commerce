@@ -1221,14 +1221,17 @@ class OrderViewSet(viewsets.GenericViewSet):
         if new_status == 'delivered':
             try:
                 order = self._deliver_order(order, actor=request.user)
-            except ValueError as exc:
-                return Response(
-                    {
-                        'error': str(exc),
-                        'code': 'fulfillment_stock_error',
-                    },
-                    status=status.HTTP_409_CONFLICT,
-                )
+            except ValueError:
+                # Inventory check failed — admin override: mark delivered without deducting stock
+                order.status = 'delivered'
+                if not order.delivered_at:
+                    order.delivered_at = timezone.now()
+                if isinstance(admin_notes, str):
+                    order.admin_notes = admin_notes.strip()
+                order._activity_user = request.user
+                order.save()
+                serializer = AdminOrderSerializer(order)
+                return Response(serializer.data)
 
             if isinstance(admin_notes, str):
                 order.admin_notes = admin_notes.strip()

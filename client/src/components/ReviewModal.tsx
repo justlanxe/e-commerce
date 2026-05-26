@@ -46,6 +46,7 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { addToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const nativeCameraInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -72,8 +73,14 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
     preferredFacingMode: "user" | "environment" = cameraFacingMode,
   ) => {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      addToast("Camera is not supported on this browser. Using file upload instead.", "error");
-      fileInputRef.current?.click();
+      // HTTP context (local IP) — fall back to native camera capture input
+      if (nativeCameraInputRef.current) {
+        nativeCameraInputRef.current.setAttribute(
+          "capture",
+          preferredFacingMode === "user" ? "user" : "environment",
+        );
+        nativeCameraInputRef.current.click();
+      }
       return;
     }
 
@@ -137,6 +144,10 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
       return;
     }
 
+    if (cameraFacingMode === "user") {
+      context.translate(width, 0);
+      context.scale(-1, 1);
+    }
     context.drawImage(video, 0, 0, width, height);
 
     canvas.toBlob(
@@ -497,6 +508,15 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
               disabled={isSubmitting}
               className="hidden"
             />
+            {/* Native camera fallback for HTTP/insecure contexts */}
+            <input
+              ref={nativeCameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handleImageSelect}
+              className="hidden"
+            />
             <div className="rounded-lg border border-dashed border-border p-4">
               <div className="flex flex-wrap gap-2">
                 <button
@@ -622,7 +642,19 @@ const ReviewModal: React.FC<ReviewModalProps> = ({
                   playsInline
                   muted
                   className="w-full h-full object-cover"
+                  style={{ transform: cameraFacingMode === "user" ? "scaleX(-1)" : "none" }}
                 />
+                {/* Flip camera overlay button */}
+                <button
+                  type="button"
+                  onClick={switchCamera}
+                  disabled={isStartingCamera}
+                  style={{ zIndex: 10 }}
+                  className="absolute top-3 right-3 size-10 rounded-full bg-black/50 backdrop-blur-sm flex items-center justify-center text-white hover:bg-black/70 transition-all disabled:opacity-50 active:scale-95"
+                  aria-label="Flip camera"
+                >
+                  <RefreshCw className={`w-5 h-5 ${isStartingCamera ? "animate-spin" : ""}`} />
+                </button>
               </div>
 
               <canvas ref={canvasRef} className="hidden" />

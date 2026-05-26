@@ -90,6 +90,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
   const [itemsDropdownOpen, setItemsDropdownOpen] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileMenuState, setMobileMenuState] = useState({ visible: false, active: false });
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
@@ -109,6 +110,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
   const desktopSearchRef = useRef<HTMLDivElement>(null);
   const mobileSearchRef = useRef<HTMLDivElement>(null);
   const itemsDropdownCloseTimeoutRef = useRef<number | null>(null);
+  const savedScrollY = useRef(0);
 
   useEffect(() => {
     if (mobileSearchOpen) {
@@ -332,10 +334,36 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
   };
 
   const toggleCart = () => {
-    setCartOpen((prev) => !prev);
+    setCartOpen((prev) => {
+      if (!prev) setMobileMenuOpen(false);
+      return !prev;
+    });
   };
 
   const closeCart = () => setCartOpen(false);
+
+  useEffect(() => {
+    const isLocked = cartOpen || mobileMenuOpen;
+    if (isLocked) {
+      savedScrollY.current = window.scrollY;
+      document.body.style.overflow = "hidden";
+      document.body.style.position = "fixed";
+      document.body.style.top = `-${savedScrollY.current}px`;
+      document.body.style.width = "100%";
+    } else {
+      document.body.style.overflow = "";
+      document.body.style.position = "";
+      document.body.style.top = "";
+      document.body.style.width = "";
+      window.scrollTo(0, savedScrollY.current);
+    }
+    return () => {
+      document.body.style.overflow = "";
+      document.body.style.position = "";
+      document.body.style.top = "";
+      document.body.style.width = "";
+    };
+  }, [cartOpen, mobileMenuOpen]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -570,10 +598,26 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
       setCartState((prev) => prev.visible ? { visible: true, active: false } : prev);
       timerId = setTimeout(() => {
         setCartState({ visible: false, active: false });
-      }, 300);
+      }, 200);
     }
     return () => clearTimeout(timerId);
   }, [cartOpen]);
+
+  useEffect(() => {
+    let timerId: ReturnType<typeof setTimeout>;
+    if (mobileMenuOpen) {
+      setMobileMenuState({ visible: true, active: false });
+      timerId = setTimeout(() => {
+        setMobileMenuState({ visible: true, active: true });
+      }, 20);
+    } else {
+      setMobileMenuState((prev) => prev.visible ? { visible: true, active: false } : prev);
+      timerId = setTimeout(() => {
+        setMobileMenuState({ visible: false, active: false });
+      }, 200);
+    }
+    return () => clearTimeout(timerId);
+  }, [mobileMenuOpen]);
 
   return (
     <>
@@ -859,9 +903,9 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                       className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-muted transition-colors"
                       onClick={(event) => {
                         event.preventDefault();
-                        runNavigationAction("/dashboard", () => {
+                        runNavigationAction("/dashboard?tab=orders", () => {
                           setUserMenuOpen(false);
-                          navigate("/dashboard");
+                          navigate("/dashboard?tab=orders");
                         });
                       }}
                     >
@@ -871,6 +915,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                         <span className="ml-auto size-2 rounded-full bg-red-500" />
                       )}
                     </Link>
+                    {user.isAdmin && (
                     <Link
                       to="/admin"
                       className="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-muted transition-colors"
@@ -885,6 +930,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                       <Shield className="size-4" />
                       <span className="text-sm font-medium">Admin Panel</span>
                     </Link>
+                    )}
                     <div className="my-1.5 border-t border-border" />
                     <button
                       onClick={handleLogout}
@@ -908,7 +954,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
 
           {/* Mobile Menu */}
           <button
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            onClick={() => { setMobileMenuOpen(!mobileMenuOpen); if (!mobileMenuOpen) setCartOpen(false); }}
             className="relative md:hidden flex items-center justify-center size-10 rounded-full bg-card hover:bg-primary/10 transition-all"
             aria-label="Toggle mobile menu"
             title="Toggle menu"
@@ -928,8 +974,19 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
       </div>
 
       {/* Mobile Menu */}
-      {mobileMenuOpen && (
-        <div className="md:hidden border-t border-border bg-background/95 backdrop-blur-md max-h-[calc(100vh-72px)] overflow-y-auto">
+      {mobileMenuState.visible && (
+        <div
+          className={`md:hidden fixed inset-x-0 top-[72px] h-[calc(100dvh-72px)] z-[60] flex justify-end transition-opacity duration-200 ease-in-out ${
+            mobileMenuState.active ? "opacity-100" : "opacity-0"
+          } bg-black/30`}
+          onClick={() => setMobileMenuOpen(false)}
+        >
+        <div
+          className={`w-full max-w-sm h-full bg-background border-l border-border shadow-2xl flex flex-col overflow-y-auto overscroll-contain transform transition-transform duration-200 ease-in-out ${
+            mobileMenuState.active ? "translate-x-0" : "translate-x-full"
+          }`}
+          onClick={(e) => e.stopPropagation()}
+        >
           <div className="px-4 py-4 space-y-4">
 
             {/* Mobile Actions */}
@@ -947,9 +1004,9 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                     className="relative flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-card border border-border text-sm font-medium hover:bg-primary/10 transition-colors"
                     onClick={(event) => {
                       event.preventDefault();
-                      runNavigationAction("/dashboard", () => {
+                      runNavigationAction("/dashboard?tab=orders", () => {
                         setMobileMenuOpen(false);
-                        navigate("/dashboard");
+                        navigate("/dashboard?tab=orders");
                       });
                     }}
                   >
@@ -961,6 +1018,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                       </span>
                     )}
                   </Link>
+                  {user.isAdmin && (
                   <Link
                     to="/admin"
                     className="flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-card border border-border text-sm font-medium hover:bg-primary/10 transition-colors"
@@ -975,6 +1033,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                     <Shield className="size-4" />
                     Admin
                   </Link>
+                  )}
                   <button
                     onClick={handleLogout}
                     className="flex-1 h-9 px-4 flex items-center justify-center gap-2 rounded-full bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-sm font-medium hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors"
@@ -1033,18 +1092,19 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
             </div>
           </div>
         </div>
+        </div>
       )}
 
       {/* Cart Sidebar */}
       {cartState.visible && (
         <div
-          className={`fixed inset-x-0 top-[72px] h-[calc(100vh-72px)] z-[60] flex justify-end transition-opacity duration-300 ease-in-out ${
+          className={`fixed inset-x-0 top-[72px] h-[calc(100dvh-72px)] z-[60] flex justify-end transition-opacity duration-200 ease-in-out ${
             cartState.active ? "opacity-100" : "opacity-0"
           } bg-black/30`}
           onClick={closeCart}
         >
           <div
-            className={`w-full max-w-sm h-full bg-background border-l border-border shadow-2xl flex flex-col transform transition-transform duration-300 ease-in-out ${
+            className={`w-full max-w-sm h-full bg-background border-l border-border shadow-2xl flex flex-col transform transition-transform duration-200 ease-in-out ${
               cartState.active ? "translate-x-0" : "translate-x-full"
             }`}
             onClick={(e) => e.stopPropagation()}

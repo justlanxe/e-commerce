@@ -257,10 +257,10 @@ const Category: React.FC = () => {
       <Header activeNav={categoryName} />
 
       {/* Filters and Products */}
-      <main className="w-full min-w-0 max-w-7xl mx-auto px-4 sm:px-6 md:px-10 py-8 md:py-12 animate-fadeIn">
-        <section className="px-1 py-2 animate-slideInUp">
+      <main className="w-full min-w-0 max-w-7xl mx-auto px-4 sm:px-6 md:px-10 pt-2 pb-8 md:pt-3 md:pb-12 animate-fadeIn">
+        <section className="px-1 animate-slideInUp">
           <p className="text-sm text-muted-foreground">
-            <Link to="/" className="font-medium text-foreground transition-colors hover:text-primary">
+            <Link to="/" className="font-medium text-muted-foreground transition-colors hover:text-primary">
               Home
             </Link>
             <span className="mx-1">/</span>
@@ -601,7 +601,7 @@ const Category: React.FC = () => {
         </section>
       </main>
 
-      <Footer />
+      <div className="hidden md:block"><Footer /></div>
     </div>
   );
 };

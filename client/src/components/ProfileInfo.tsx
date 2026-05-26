@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import {
   MapPin,
-  Calendar,
   User,
   Phone,
   Edit3,
@@ -263,11 +262,13 @@ export default function ProfileInfo() {
         phone_number: toPhilippineE164Phone(editingProfile.phone),
       });
       
-      // Update Firebase displayName
+      // Update Firebase displayName and force auth context refresh
       const firebaseUser = auth.currentUser;
       if (firebaseUser) {
         const newDisplayName = `${editingProfile.firstName} ${editingProfile.lastName}`.trim();
         await updateProfile(firebaseUser, { displayName: newDisplayName });
+        await firebaseUser.reload();
+        await firebaseUser.getIdToken(true);
       }
 
       const profile = (await apiService.getUserProfile()) as ProfileResponse;
@@ -503,33 +504,30 @@ const handleVerifyEmail = async () => {
           </div>
         </div>
 
-        {/* Member Since & Account Status */}
-        <div className="grid grid-cols-2 gap-3">
-          <div className="bg-card border border-border rounded-2xl p-4 flex items-center gap-3">
-            <div className="size-9 rounded-full bg-muted flex items-center justify-center flex-shrink-0">
-              <Calendar className="w-4 h-4 text-foreground" />
+        {/* Account Statistics */}
+        <div className="grid grid-cols-3 gap-3 sm:gap-4">
+          {loadingStats ? (
+            <div className="col-span-full flex items-center justify-center py-12">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
             </div>
-            <div className="min-w-0">
-              <p className="text-xs text-muted-foreground">Member Since</p>
-              <p className="text-sm font-bold text-foreground truncate">
-                {profileData?.user?.date_joined
-                  ? new Date(profileData.user.date_joined).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
-                  : "—"}
-              </p>
-            </div>
-          </div>
-          <div className="bg-card border border-border rounded-2xl p-4 flex items-center gap-3">
-            <div className="size-9 rounded-full bg-muted flex items-center justify-center flex-shrink-0">
-              <User className="w-4 h-4 text-foreground" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs text-muted-foreground">Account Status</p>
-              <p className="text-sm font-bold text-green-500 flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-green-500 inline-block" />
-                Active
-              </p>
-            </div>
-          </div>
+          ) : (
+            <>
+              <div className="bg-card border border-border rounded-2xl p-3 sm:p-6 text-center">
+                <div className="text-lg sm:text-2xl font-bold text-primary mb-0.5">{orders.length}</div>
+                <div className="text-[11px] sm:text-sm text-muted-foreground">Total Orders</div>
+              </div>
+              <div className="bg-card border border-border rounded-2xl p-3 sm:p-6 text-center">
+                <div className="text-lg sm:text-2xl font-bold text-primary mb-0.5 truncate">
+                  ₱{orders.reduce((sum: number, order: OrderResponse) => sum + (order.total || 0), 0).toLocaleString()}
+                </div>
+                <div className="text-[11px] sm:text-sm text-muted-foreground">Total Spent</div>
+              </div>
+              <div className="bg-card border border-border rounded-2xl p-3 sm:p-6 text-center">
+                <div className="text-lg sm:text-2xl font-bold text-primary mb-0.5">{savedDesigns}</div>
+                <div className="text-[11px] sm:text-sm text-muted-foreground">Saved Designs</div>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Address Information */}
@@ -633,30 +631,33 @@ const handleVerifyEmail = async () => {
           )}
         </div>
 
-        {/* Account Statistics */}
-        <div className="grid grid-cols-3 gap-3 sm:gap-4">
-          {loadingStats ? (
-            <div className="col-span-full flex items-center justify-center py-12">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+        {/* Member Since & Account Status */}
+        <div className="grid grid-cols-2 gap-3">
+          <div className="bg-card border border-border rounded-2xl p-4 flex items-center gap-3">
+            <div className="size-9 rounded-full bg-muted flex items-center justify-center flex-shrink-0">
+              <User className="w-4 h-4 text-foreground" />
             </div>
-          ) : (
-            <>
-              <div className="bg-card border border-border rounded-2xl p-3 sm:p-6 text-center">
-                <div className="text-lg sm:text-2xl font-bold text-primary mb-0.5">{orders.length}</div>
-                <div className="text-[11px] sm:text-sm text-muted-foreground">Total Orders</div>
-              </div>
-              <div className="bg-card border border-border rounded-2xl p-3 sm:p-6 text-center">
-                <div className="text-lg sm:text-2xl font-bold text-primary mb-0.5 truncate">
-                  ₱{orders.reduce((sum: number, order: OrderResponse) => sum + (order.total || 0), 0).toLocaleString()}
-                </div>
-                <div className="text-[11px] sm:text-sm text-muted-foreground">Total Spent</div>
-              </div>
-              <div className="bg-card border border-border rounded-2xl p-3 sm:p-6 text-center">
-                <div className="text-lg sm:text-2xl font-bold text-primary mb-0.5">{savedDesigns}</div>
-                <div className="text-[11px] sm:text-sm text-muted-foreground">Saved Designs</div>
-              </div>
-            </>
-          )}
+            <div className="min-w-0">
+              <p className="text-xs text-muted-foreground">Member Since</p>
+              <p className="text-sm font-bold text-foreground truncate">
+                {profileData?.user?.date_joined
+                  ? new Date(profileData.user.date_joined).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
+                  : "—"}
+              </p>
+            </div>
+          </div>
+          <div className="bg-card border border-border rounded-2xl p-4 flex items-center gap-3">
+            <div className="size-9 rounded-full bg-muted flex items-center justify-center flex-shrink-0">
+              <User className="w-4 h-4 text-foreground" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs text-muted-foreground">Account Status</p>
+              <p className="text-sm font-bold text-green-500 flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-green-500 inline-block" />
+                Active
+              </p>
+            </div>
+          </div>
         </div>
 
         {/* Edit Profile Modal */}
