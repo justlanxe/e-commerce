@@ -169,20 +169,35 @@ export default function AdminOrderDetailsModal({
                     {order.items.map((item) => (
                       <tr key={item.id} className="border-b border-border/60 last:border-b-0">
                         <td className="py-3 pr-3">
-                          <div className="font-medium text-foreground">{item.product_name}</div>
-                          {item.is_personalized && (
-                            <div className="text-xs text-amber-600 dark:text-amber-400">Personalized</div>
-                          )}
-                          {item.is_preorder && (
-                            <div className="text-xs text-amber-700 dark:text-amber-300 mt-1">
-                              Pre-order {item.preorder_queue_position ? `• Queue #${item.preorder_queue_position}` : ""}
+                          <div className="flex items-center gap-3">
+                            {item.product_image ? (
+                              <img
+                                src={item.product_image}
+                                alt={item.product_name}
+                                className="w-12 h-12 rounded-lg object-cover border border-border flex-shrink-0 bg-muted"
+                              />
+                            ) : (
+                              <div className="w-12 h-12 rounded-lg border border-border flex-shrink-0 bg-muted flex items-center justify-center">
+                                <Package className="w-5 h-5 text-muted-foreground" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="font-medium text-foreground">{item.product_name}</div>
+                              {item.is_personalized && (
+                                <div className="text-xs text-amber-600 dark:text-amber-400">Personalized</div>
+                              )}
+                              {item.is_preorder && (
+                                <div className="text-xs text-amber-700 dark:text-amber-300 mt-1">
+                                  Pre-order {item.preorder_queue_position ? `• Queue #${item.preorder_queue_position}` : ""}
+                                </div>
+                              )}
+                              {item.is_preorder && item.preorder_message && (
+                                <div className="text-xs text-muted-foreground mt-1">
+                                  {item.preorder_message}
+                                </div>
+                              )}
                             </div>
-                          )}
-                          {item.is_preorder && item.preorder_message && (
-                            <div className="text-xs text-muted-foreground mt-1">
-                              {item.preorder_message}
-                            </div>
-                          )}
+                          </div>
                         </td>
                         <td className="py-3 pr-3 text-muted-foreground">{item.variant_info || "Default"}</td>
                         <td className="py-3 pr-3 text-foreground">{item.quantity}</td>

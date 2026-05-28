@@ -1059,7 +1059,7 @@ const Checkout: React.FC = () => {
         `Order ${order.order_number} placed successfully!`,
         "success",
       );
-      navigate("/dashboard?tab=orders");
+      navigate(order.has_preorder_items ? "/dashboard?tab=preorders" : "/dashboard?tab=orders");
     } catch (err: unknown) {
       console.error("[Checkout] Order error:", err);
       const error = err as {
@@ -1676,7 +1676,7 @@ const Checkout: React.FC = () => {
 
             {/* Order Summary */}
             <div ref={orderSummaryRef} className="lg:col-span-1">
-              <div className="bg-card border border-border rounded-2xl overflow-hidden sticky top-8 shadow-sm">
+              <div className="bg-card border border-border rounded-2xl overflow-hidden sticky top-20 shadow-sm">
                 {/* Header */}
                 <div className="px-5 py-4 border-b border-border flex items-center justify-between">
                   <h2 className="text-base font-bold text-foreground tracking-tight">Order Summary</h2>

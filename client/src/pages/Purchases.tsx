@@ -319,11 +319,33 @@ export default function Purchases() {
                     ₱{parseFloat(String(order.total)).toFixed(2)}
                   </span>
                   <div className="flex gap-3">
-                    <div className="flex-shrink-0 size-20 rounded-xl overflow-hidden bg-muted">
-                      {firstItem?.product_image ? (
-                        <img src={firstItem.product_image} alt={firstItem.product_name} className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center"><span className="text-2xl">📦</span></div>
+                    <div className="flex-shrink-0 flex sm:items-center sm:gap-1.5">
+                      {/* Main image */}
+                      <div className="size-20 rounded-xl overflow-hidden bg-muted flex-shrink-0">
+                        {firstItem?.product_image ? (
+                          <img src={firstItem.product_image} alt={firstItem.product_name} className="w-full h-full object-cover" />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center"><span className="text-2xl">📦</span></div>
+                        )}
+                      </div>
+                      {/* Additional thumbnails: desktop only (column to the right) */}
+                      {order.items.length > 1 && (
+                        <div className="hidden sm:flex sm:flex-col gap-1">
+                          {order.items.slice(1, 3).map((item) => (
+                            <div key={item.id} className="size-9 rounded-lg overflow-hidden bg-muted flex-shrink-0 border border-border">
+                              {item.product_image ? (
+                                <img src={item.product_image} alt={item.product_name} className="w-full h-full object-cover" />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center text-sm">📦</div>
+                              )}
+                            </div>
+                          ))}
+                          {order.items.length > 3 && (
+                            <div className="size-9 rounded-lg bg-muted border border-border flex items-center justify-center text-[10px] font-semibold text-muted-foreground flex-shrink-0">
+                              +{order.items.length - 3}
+                            </div>
+                          )}
+                        </div>
                       )}
                     </div>
                     <div className="flex-1 min-w-0 pr-16">
@@ -338,7 +360,25 @@ export default function Purchases() {
                       </div>
                     </div>
                   </div>
-                  <div className="flex flex-wrap justify-end gap-2 mt-3">
+                  <div className="flex items-center justify-between gap-2 mt-3">
+                    {/* Mobile-only thumbnails row */}
+                    <div className="flex sm:hidden flex-row gap-1 flex-shrink-0">
+                      {order.items.length > 1 && order.items.slice(1, 3).map((item) => (
+                        <div key={item.id} className="size-9 rounded-lg overflow-hidden bg-muted flex-shrink-0 border border-border">
+                          {item.product_image ? (
+                            <img src={item.product_image} alt={item.product_name} className="w-full h-full object-cover" />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-sm">📦</div>
+                          )}
+                        </div>
+                      ))}
+                      {order.items.length > 3 && (
+                        <div className="size-9 rounded-lg bg-muted border border-border flex items-center justify-center text-[10px] font-semibold text-muted-foreground flex-shrink-0">
+                          +{order.items.length - 3}
+                        </div>
+                      )}
+                    </div>
+                  <div className="flex flex-wrap justify-end gap-2">
                     <button
                       onClick={() => { setSelectedOrder(order); setShowOrderDetails(true); }}
                       className="whitespace-nowrap flex items-center gap-1 px-3 py-1.5 rounded-full border border-border text-foreground text-xs font-medium hover:bg-muted transition-all"
@@ -377,6 +417,7 @@ export default function Purchases() {
                         Buy Again
                       </button>
                     )}
+                  </div>
                   </div>
                 </div>
               );

@@ -185,6 +185,22 @@ export function AdminSidebar({
     [warehouseSections],
   );
 
+  const ordersSections = useMemo(
+    () => [
+      ...(isSectionAllowed("orders")
+        ? ([{ id: "orders", label: "Orders" }] as const)
+        : []),
+      ...(isSectionAllowed("preorders")
+        ? ([{ id: "preorders", label: "Pre-orders" }] as const)
+        : []),
+    ],
+    [isSectionAllowed],
+  );
+  const ordersSectionIds = useMemo(
+    () => ordersSections.map((section) => section.id),
+    [ordersSections],
+  );
+
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isProductsOpen, setIsProductsOpen] = useState(() =>
@@ -198,6 +214,9 @@ export function AdminSidebar({
   );
   const [isUsersOpen, setIsUsersOpen] = useState(() =>
     usersSectionIds.some((id) => id === activeSection),
+  );
+  const [isOrdersOpen, setIsOrdersOpen] = useState(() =>
+    ordersSectionIds.some((id) => id === activeSection),
   );
 
   const filteredMenuGroups = useMemo(
@@ -227,6 +246,9 @@ export function AdminSidebar({
   }
   if (usersSectionIds.some((id) => id === activeSection) && !isUsersOpen) {
     setIsUsersOpen(true);
+  }
+  if (ordersSectionIds.some((id) => id === activeSection) && !isOrdersOpen) {
+    setIsOrdersOpen(true);
   }
 
   const handleToggleCollapse = () => {
@@ -336,6 +358,97 @@ export function AdminSidebar({
                     {group.items.map((item) => {
                       const Icon = item.icon;
                       const isActive = activeSection === item.id;
+
+                      if (item.id === "orders") {
+                        const isOrdersSectionActive = ordersSections.some(
+                          (section) => section.id === activeSection,
+                        );
+
+                        if (ordersSections.length <= 1) {
+                          return (
+                            <li key={item.id}>
+                              <button
+                                onClick={() => {
+                                  onSectionChange("orders");
+                                  setIsMobileOpen(false);
+                                }}
+                                className={cn(
+                                  "w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all duration-200 ease-out",
+                                  isOrdersSectionActive
+                                    ? "bg-primary text-primary-foreground shadow-md"
+                                    : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                                  isCollapsed && "justify-center px-2",
+                                )}
+                                title={isCollapsed ? item.label : undefined}
+                              >
+                                <Icon className={cn("flex-shrink-0", isCollapsed ? "w-5 h-5" : "w-4 h-4")} />
+                                {!isCollapsed && (
+                                  <span className="font-medium text-sm truncate flex-1 text-left">{item.label}</span>
+                                )}
+                              </button>
+                            </li>
+                          );
+                        }
+
+                        return (
+                          <li key={item.id}>
+                            <button
+                              onClick={() => {
+                                if (isCollapsed) {
+                                  onSectionChange("orders");
+                                  setIsMobileOpen(false);
+                                  return;
+                                }
+                                setIsOrdersOpen((prev) => !prev);
+                              }}
+                              className={cn(
+                                "w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all duration-200 ease-out",
+                                isOrdersSectionActive
+                                  ? "bg-primary text-primary-foreground shadow-md"
+                                  : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                                isCollapsed && "justify-center px-2",
+                              )}
+                              title={isCollapsed ? item.label : undefined}
+                            >
+                              <Icon className={cn("flex-shrink-0", isCollapsed ? "w-5 h-5" : "w-4 h-4")} />
+                              {!isCollapsed && (
+                                <>
+                                  <span className="font-medium text-sm truncate flex-1 text-left">{item.label}</span>
+                                  <ChevronDown
+                                    className={cn(
+                                      "w-4 h-4 transition-transform duration-200",
+                                      isOrdersOpen && "rotate-180",
+                                    )}
+                                  />
+                                </>
+                              )}
+                            </button>
+
+                            {!isCollapsed && isOrdersOpen && (
+                              <ul className="mt-1 space-y-1 pl-10 pr-2 pb-1">
+                                {ordersSections.map((section) => (
+                                  <li key={section.id}>
+                                    <button
+                                      onClick={() => {
+                                        onSectionChange(section.id);
+                                        setIsMobileOpen(false);
+                                      }}
+                                      className={cn(
+                                        "w-full text-left px-3 py-1.5 rounded-md text-sm transition-all duration-200",
+                                        activeSection === section.id
+                                          ? "bg-primary/15 text-primary font-semibold"
+                                          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                                      )}
+                                    >
+                                      {section.label}
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </li>
+                        );
+                      }
 
                       if (item.id === "products") {
                         const isProductsSectionActive = productSections.some(

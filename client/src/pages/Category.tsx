@@ -18,6 +18,7 @@ import {
 } from "../components/ui/pagination";
 import { useWishlist } from "../context/WishlistContext";
 import { Heart } from "lucide-react";
+import QuickAddSheet from "../components/QuickAddSheet";
 
 const Category: React.FC = () => {
   const { categoryName } = useParams<{ categoryName: string }>();
@@ -33,6 +34,7 @@ const Category: React.FC = () => {
   const [categories, setCategories] = useState<CategoryType[]>([]);
   const [loading, setLoading] = useState(true);
   const [addingProductIds, setAddingProductIds] = useState<Set<string>>(new Set());
+  const [quickAddProduct, setQuickAddProduct] = useState<Product | null>(null);
   const [totalCount, setTotalCount] = useState(0);
   const itemsPerPage = 6;
   const selectedCategory = categories.find((cat) => cat.slug === categoryName);
@@ -177,7 +179,7 @@ const Category: React.FC = () => {
         );
         if (wishlistItem) {
           await removeFromWishlist(wishlistItem.id);
-          addToast("Removed from wishlist", "success");
+          addToast("Removed from wishlist", "success", 3000, "The item has been removed from your wishlist.");
         }
       } else {
         // Add to wishlist
@@ -188,17 +190,23 @@ const Category: React.FC = () => {
           product_category: product.category,
           product_description: product.description,
         });
-        addToast("Added to wishlist!", "success");
+        addToast("Added to wishlist!", "success", 3000, "You can find it in your wishlist anytime.");
       }
     } catch (error) {
       console.error("Error toggling wishlist:", error);
-      addToast("Failed to update wishlist", "error");
+      addToast("Failed to update wishlist", "error", 3000, "Please try again or refresh the page.");
     } finally {
       setTogglingProductId(null);
     }
   };
 
-  const handleAddToCart = async (e: React.MouseEvent, product: Product) => {
+  const handleAddToCart = (e: React.MouseEvent, product: Product) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setQuickAddProduct(product);
+  };
+
+  const _handleAddToCartDirect = async (e: React.MouseEvent, product: Product) => {
     e.preventDefault();
     e.stopPropagation();
 
@@ -239,10 +247,10 @@ const Category: React.FC = () => {
 
       setAddingProductIds((prev) => new Set(prev).add(product.id));
       await addToCart(itemToAdd);
-      addToast("Added to cart!", "success");
+      addToast("Added to cart!", "success", 3000, "Your item is ready for checkout.");
     } catch (error) {
       console.error("Error adding to cart:", error);
-      addToast("Failed to add to cart", "error");
+      addToast("Failed to add to cart", "error", 3000, "Please try again or refresh the page.");
     } finally {
       setAddingProductIds((prev) => {
         const next = new Set(prev);
@@ -602,6 +610,7 @@ const Category: React.FC = () => {
       </main>
 
       <div className="hidden md:block"><Footer /></div>
+      <QuickAddSheet product={quickAddProduct} onClose={() => setQuickAddProduct(null)} />
     </div>
   );
 };

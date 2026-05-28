@@ -16,6 +16,7 @@ import {
   Minus,
   CheckSquare,
   Square,
+  Clock,
 } from "lucide-react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useCart } from "../context/CartContext";
@@ -98,6 +99,14 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
   const [unseenDesignsCount, setUnseenDesignsCount] = useState(0);
   const [updatingCartItems, setUpdatingCartItems] = useState<Set<string>>(new Set());
   const [drawerQuantityDrafts, setDrawerQuantityDrafts] = useState<Record<string, string>>({});
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("recentSearches") || "[]");
+    } catch {
+      return [];
+    }
+  });
+  const [showAllRecent, setShowAllRecent] = useState(false);
   const [isDark, setIsDark] = useState(() => {
     if (typeof window !== "undefined") {
       const stored = localStorage.getItem("theme");
@@ -365,11 +374,45 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
     };
   }, [cartOpen, mobileMenuOpen]);
 
+  const saveRecentSearch = (query: string) => {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    setRecentSearches((prev) => {
+      const updated = [trimmed, ...prev.filter((s) => s.toLowerCase() !== trimmed.toLowerCase())].slice(0, 10);
+      localStorage.setItem("recentSearches", JSON.stringify(updated));
+      return updated;
+    });
+  };
+
+  const removeRecentSearch = (query: string) => {
+    setRecentSearches((prev) => {
+      const updated = prev.filter((s) => s !== query);
+      localStorage.setItem("recentSearches", JSON.stringify(updated));
+      return updated;
+    });
+  };
+
+  const clearAllRecentSearches = () => {
+    setRecentSearches([]);
+    localStorage.removeItem("recentSearches");
+  };
+
+  const handleRecentSearchSelect = (query: string, beforeNavigate?: () => void) => {
+    const targetPath = `/search?q=${encodeURIComponent(query)}`;
+    runNavigationAction(targetPath, () => {
+      beforeNavigate?.();
+      setSearchQuery(query);
+      setSearchDropdownOpen(false);
+      navigate(targetPath);
+    });
+  };
+
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const query = searchQuery.trim();
     if (!query) return;
 
+    saveRecentSearch(query);
     const targetPath = `/search?q=${encodeURIComponent(query)}`;
     runNavigationAction(targetPath, () => {
       setSearchDropdownOpen(false);
@@ -393,7 +436,8 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
 
   const handleSearchInputChange = (value: string) => {
     setSearchQuery(value);
-    setSearchDropdownOpen(value.trim().length > 0);
+    setShowAllRecent(false);
+    setSearchDropdownOpen(value.trim().length > 0 || recentSearches.length > 0);
   };
 
   const handleSuggestionSelect = (
@@ -404,6 +448,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
       ? `/product/${product.slug}`
       : `/search?q=${encodeURIComponent(product.name)}`;
 
+    saveRecentSearch(product.name);
     runNavigationAction(targetPath, () => {
       beforeNavigate?.();
       setSearchQuery(product.name);
@@ -416,7 +461,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
     try {
       await signOut();
       setUserMenuOpen(false);
-      addToast("Logged out successfully", "success");
+      addToast("Logged out successfully", "success", 3000, "You have been signed out of your account.");
       navigate("/");
     } catch {
       addToast("Failed to logout", "error");
@@ -434,7 +479,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
     try {
       await updateQuantity(id, nextQuantity);
     } catch {
-      addToast("Failed to update quantity", "error");
+      addToast("Failed to update quantity", "error", 3000, "Please try again.");
     } finally {
       setUpdatingCartItems((prev) => {
         const next = new Set(prev);
@@ -779,48 +824,92 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                 value={searchQuery}
                 onChange={(e) => handleSearchInputChange(e.target.value)}
                 onFocus={() => {
-                  if (searchQuery.trim()) setSearchDropdownOpen(true);
+                  if (searchQuery.trim() || recentSearches.length > 0) setSearchDropdownOpen(true);
                 }}
                 className="w-full bg-transparent border-none focus:ring-0 focus:outline-none text-sm text-foreground placeholder:text-muted-foreground ml-2"
                 placeholder="Search products..."
               />
             </form>
 
-            {searchDropdownOpen && normalizedSearchQuery && (
+            {searchDropdownOpen && (normalizedSearchQuery || recentSearches.length > 0) && (
               <div className="absolute top-full left-0 right-0 mt-2 bg-card border border-border rounded-2xl shadow-xl overflow-hidden z-50">
-                {searchSuggestions.length > 0 ? (
-                  <div className="py-2">
-                    {searchSuggestions.map((product) => (
-                      <button
-                        key={product.id}
-                        type="button"
-                        onClick={() => handleSuggestionSelect(product)}
-                        className="w-full px-4 py-3 text-left hover:bg-muted transition-colors flex items-center gap-3"
-                      >
-                        <div className="size-10 rounded-lg overflow-hidden bg-muted flex items-center justify-center shrink-0">
-                          {product.image ? (
-                            <img
-                              src={product.image}
-                              alt={product.name}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <span className="text-sm font-bold text-primary">
-                              {product.name.charAt(0).toUpperCase()}
-                            </span>
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-foreground truncate">
-                            {product.name}
-                          </p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
+                {normalizedSearchQuery ? (
+                  searchSuggestions.length > 0 ? (
+                    <div className="py-2">
+                      {searchSuggestions.map((product) => (
+                        <button
+                          key={product.id}
+                          type="button"
+                          onClick={() => handleSuggestionSelect(product)}
+                          className="w-full px-4 py-3 text-left hover:bg-muted transition-colors flex items-center gap-3"
+                        >
+                          <div className="size-10 rounded-lg overflow-hidden bg-muted flex items-center justify-center shrink-0">
+                            {product.image ? (
+                              <img
+                                src={product.image}
+                                alt={product.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <span className="text-sm font-bold text-primary">
+                                {product.name.charAt(0).toUpperCase()}
+                              </span>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-foreground truncate">
+                              {product.name}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="px-4 py-3 text-sm text-muted-foreground">
+                      No products found for "{searchQuery.trim()}".
+                    </div>
+                  )
                 ) : (
-                  <div className="px-4 py-3 text-sm text-muted-foreground">
-                    No products found for "{searchQuery.trim()}".
+                  <div className="py-2">
+                    <div className="flex items-center justify-between px-4 py-2">
+                      <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Recent Searches</span>
+                      <button
+                        type="button"
+                        onClick={clearAllRecentSearches}
+                        className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+                      >
+                        Clear all
+                      </button>
+                    </div>
+                    {(showAllRecent ? recentSearches : recentSearches.slice(0, 3)).map((term) => (
+                      <div key={term} className="flex items-center gap-2 hover:bg-muted transition-colors group px-4 py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => handleRecentSearchSelect(term)}
+                          className="flex items-center gap-3 flex-1 min-w-0 text-left"
+                        >
+                          <Clock className="size-4 text-muted-foreground shrink-0" />
+                          <span className="text-sm text-foreground truncate">{term}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeRecentSearch(term)}
+                          className="opacity-0 group-hover:opacity-100 p-0.5 rounded-full hover:bg-muted-foreground/20 transition-all shrink-0"
+                          aria-label={`Remove "${term}" from recent searches`}
+                        >
+                          <X className="size-3 text-muted-foreground" />
+                        </button>
+                      </div>
+                    ))}
+                    {!showAllRecent && recentSearches.length > 3 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllRecent(true)}
+                        className="w-full px-4 py-2.5 text-sm text-primary hover:bg-muted transition-colors font-medium text-center"
+                      >
+                        See all ({recentSearches.length})
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -1318,7 +1407,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                       <button
                         onClick={() => {
                           removeFromCart(item.id);
-                          addToast("Item removed from cart", "info");
+                          addToast("Item removed from cart", "info", 3000, "The item has been removed from your cart.");
                         }}
                         className="text-muted-foreground hover:text-red-500 transition-colors p-1 flex-shrink-0"
                         aria-label="Remove item"
@@ -1425,32 +1514,76 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
 
         {/* Results */}
         <div className="flex-1 overflow-y-auto">
-          {searchSuggestions.length > 0 ? (
+          {searchQuery.trim() ? (
+            searchSuggestions.length > 0 ? (
+              <div className="py-2">
+                {searchSuggestions.map((product) => (
+                  <button
+                    key={product.id}
+                    type="button"
+                    onClick={() => {
+                      handleSuggestionSelect(product);
+                      setMobileSearchOpen(false);
+                    }}
+                    className="w-full px-4 py-3 text-left hover:bg-muted transition-colors flex items-center gap-3"
+                  >
+                    <div className="size-11 rounded-xl overflow-hidden bg-muted flex items-center justify-center shrink-0">
+                      {product.image ? (
+                        <img src={product.image} alt={product.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <span className="text-sm font-bold text-primary">{product.name.charAt(0).toUpperCase()}</span>
+                      )}
+                    </div>
+                    <p className="text-sm font-medium text-foreground truncate">{product.name}</p>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="px-4 py-6 text-sm text-muted-foreground text-center">
+                No products found for &quot;{searchQuery.trim()}&quot;.
+              </div>
+            )
+          ) : recentSearches.length > 0 ? (
             <div className="py-2">
-              {searchSuggestions.map((product) => (
+              <div className="flex items-center justify-between px-4 py-2">
+                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Recent Searches</span>
                 <button
-                  key={product.id}
                   type="button"
-                  onClick={() => {
-                    handleSuggestionSelect(product);
-                    setMobileSearchOpen(false);
-                  }}
-                  className="w-full px-4 py-3 text-left hover:bg-muted transition-colors flex items-center gap-3"
+                  onClick={clearAllRecentSearches}
+                  className="text-xs text-muted-foreground hover:text-foreground transition-colors"
                 >
-                  <div className="size-11 rounded-xl overflow-hidden bg-muted flex items-center justify-center shrink-0">
-                    {product.image ? (
-                      <img src={product.image} alt={product.name} className="w-full h-full object-cover" />
-                    ) : (
-                      <span className="text-sm font-bold text-primary">{product.name.charAt(0).toUpperCase()}</span>
-                    )}
-                  </div>
-                  <p className="text-sm font-medium text-foreground truncate">{product.name}</p>
+                  Clear all
                 </button>
+              </div>
+              {(showAllRecent ? recentSearches : recentSearches.slice(0, 3)).map((term) => (
+                <div key={term} className="flex items-center gap-2 hover:bg-muted transition-colors group px-4 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleRecentSearchSelect(term, () => setMobileSearchOpen(false))}
+                    className="flex items-center gap-3 flex-1 min-w-0 text-left"
+                  >
+                    <Clock className="size-4 text-muted-foreground shrink-0" />
+                    <span className="text-sm text-foreground truncate">{term}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeRecentSearch(term)}
+                    className="opacity-0 group-hover:opacity-100 p-0.5 rounded-full hover:bg-muted-foreground/20 transition-all shrink-0"
+                    aria-label={`Remove "${term}" from recent searches`}
+                  >
+                    <X className="size-3 text-muted-foreground" />
+                  </button>
+                </div>
               ))}
-            </div>
-          ) : searchQuery.trim() ? (
-            <div className="px-4 py-6 text-sm text-muted-foreground text-center">
-              No products found for &quot;{searchQuery.trim()}&quot;.
+              {!showAllRecent && recentSearches.length > 3 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllRecent(true)}
+                  className="w-full px-4 py-2.5 text-sm text-primary hover:bg-muted transition-colors font-medium text-center"
+                >
+                  See all ({recentSearches.length})
+                </button>
+              )}
             </div>
           ) : (
             <div className="px-4 py-6 text-sm text-muted-foreground text-center">

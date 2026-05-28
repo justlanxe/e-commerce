@@ -7,6 +7,7 @@ import {
   TrendingUp,
   Pencil,
   Eye,
+  Package,
 } from "lucide-react";
 import type { AdminOrderResponse } from "../../services/api";
 import AdminOrderDetailsModal from "../../components/admin/AdminOrderDetailsModal";
@@ -23,6 +24,7 @@ import {
 interface AdminOrdersProps {
   orders: AdminOrderResponse[];
   isLoading?: boolean;
+  isPreorder?: boolean;
   onRefresh: () => Promise<void>;
   onUpdateStatus: (
     orderId: number,
@@ -50,6 +52,7 @@ const STATUS_FILTER_OPTIONS = [
 export default function AdminOrders({
   orders,
   isLoading = false,
+  isPreorder = false,
   onRefresh,
   onUpdateStatus,
 }: AdminOrdersProps) {
@@ -201,23 +204,23 @@ export default function AdminOrders({
         <div className="p-8 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
           <h2 className="text-2xl font-bold text-foreground flex items-center gap-3">
             <PackageCheck className="w-6 h-6 text-primary" />
-            Orders Management
+            {isPreorder ? "Pre-orders Management" : "Orders Management"}
           </h2>
           <p className="text-sm text-muted-foreground mt-1">
-            Track customer orders and update fulfillment status.
+            {isPreorder ? "Track and manage pre-order requests." : "Track customer orders and update fulfillment status."}
           </p>
         </div>
 
         <div className="p-6 space-y-6">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-card border rounded-xl p-4 h-full flex flex-col">
-              <p className="text-xs text-muted-foreground uppercase tracking-wide">Total Orders</p>
+              <p className="text-xs text-muted-foreground uppercase tracking-wide">{isPreorder ? "Total Pre-orders" : "Total Orders"}</p>
               <div className="mt-1 flex items-center gap-2">
                 <ShoppingBag className="w-4 h-4 text-primary" />
                 <p className="text-2xl font-bold">{stats.totalOrders}</p>
               </div>
               <div className="mt-auto flex items-end justify-between gap-3">
-                <p className="text-xs text-muted-foreground mt-1">All recorded orders</p>
+                <p className="text-xs text-muted-foreground mt-1">{isPreorder ? "All pre-order records" : "All recorded orders"}</p>
                 <MiniTrendChart
                   points={trendData.totalOrdersSeries}
                   change={trendData.totalOrdersChange}
@@ -283,7 +286,7 @@ export default function AdminOrders({
               onSearchChange={setSearchQuery}
               searchPlaceholder="Search order #, customer, city…"
               filters={filterRows}
-              title="All Orders"
+              title={isPreorder ? "All Pre-orders" : "All Orders"}
               titleIcon={<ShoppingBag className="w-4 h-4 text-primary" />}
               countLabel={`${filteredOrders.length} order${filteredOrders.length !== 1 ? "s" : ""}`}
               trailing={
@@ -340,13 +343,41 @@ export default function AdminOrders({
                             {order.user_email || "No email"}
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-center text-foreground">
-                          <span>{order.items.length}</span>
-                          {order.has_preorder_items && (
-                            <span className="ml-1.5 inline-flex rounded-full bg-amber-100 dark:bg-amber-900/30 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
-                              {order.preorder_items_count || 0} PO
-                            </span>
-                          )}
+                        <td className="px-4 py-3">
+                          <div className="flex flex-col items-center gap-1">
+                            <div className="flex items-center">
+                              {order.items.slice(0, 3).map((item, i) => (
+                                <div
+                                  key={item.id}
+                                  className="w-8 h-8 rounded-lg border-2 border-card overflow-hidden bg-muted flex-shrink-0 flex items-center justify-center"
+                                  style={{ marginLeft: i > 0 ? "-6px" : 0, zIndex: order.items.length - i }}
+                                  title={item.product_name}
+                                >
+                                  {item.product_image ? (
+                                    <img src={item.product_image} alt={item.product_name} className="w-full h-full object-cover" />
+                                  ) : (
+                                    <Package className="w-3.5 h-3.5 text-muted-foreground" />
+                                  )}
+                                </div>
+                              ))}
+                              {order.items.length > 3 && (
+                                <div
+                                  className="w-8 h-8 rounded-lg border-2 border-card bg-muted flex items-center justify-center text-[10px] font-semibold text-muted-foreground flex-shrink-0"
+                                  style={{ marginLeft: "-6px" }}
+                                >
+                                  +{order.items.length - 3}
+                                </div>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <span className="text-xs text-muted-foreground">{order.items.length} item{order.items.length !== 1 ? "s" : ""}</span>
+                              {order.has_preorder_items && (
+                                <span className="inline-flex rounded-full bg-amber-100 dark:bg-amber-900/30 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                                  {order.preorder_items_count || 0} PO
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </td>
                         <td className="px-4 py-3 text-right font-medium text-foreground">
                           {formatCurrency(order.total)}

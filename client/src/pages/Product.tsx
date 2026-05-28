@@ -864,7 +864,7 @@ const Product: React.FC = () => {
       if (mode === "buynow") {
         navigate("/checkout");
       } else {
-        addToast("Added to cart!", "success");
+        addToast("Added to cart!", "success", 3000, "Your item is ready for checkout.");
       }
     } catch (error: unknown) {
       const backendMessage = (() => {
@@ -872,7 +872,7 @@ const Product: React.FC = () => {
         const maybeError = (error as { response?: { data?: { error?: unknown } } }).response?.data?.error;
         return typeof maybeError === "string" ? maybeError : null;
       })();
-      addToast(backendMessage || "Failed to add to cart", "error");
+      addToast(backendMessage || "Failed to add to cart", "error", 3000, "Please try again or refresh the page.");
     } finally {
       setIsAddingToCart(false);
     }
@@ -1166,7 +1166,8 @@ const Product: React.FC = () => {
                 {/* Mobile: opens bottom sheet */}
                 <button
                   onClick={() => { setSheetMode("buynow"); setSelectedDesignType("default"); setShowVariantSheet(true); }}
-                  className="flex-1 min-w-0 h-12 lg:hidden rounded-full border-2 border-primary text-primary text-sm font-bold transition-all duration-300 hover:bg-primary/10 whitespace-nowrap"
+                  disabled={isPreorderMode || !selectedVariantInStock}
+                  className={`flex-1 min-w-0 h-12 lg:hidden rounded-full border-2 text-sm font-bold transition-all duration-300 whitespace-nowrap${(isPreorderMode || !selectedVariantInStock) ? " bg-muted border-muted text-muted-foreground cursor-not-allowed pointer-events-none" : " border-primary text-primary hover:bg-primary/10"}`}
                 >
                   Buy Now
                 </button>
@@ -1174,13 +1175,13 @@ const Product: React.FC = () => {
                   onClick={() => { setSheetMode("cart"); setSelectedDesignType("default"); setShowVariantSheet(true); }}
                   className="flex-1 min-w-0 h-12 lg:hidden rounded-full bg-primary text-primary-foreground text-sm font-bold shadow-md hover:shadow-lg hover:brightness-95 transition-all duration-300 whitespace-nowrap"
                 >
-                  Add to Cart
+                  {addToCartButtonLabel}
                 </button>
                 {/* Desktop: direct action */}
                 <button
                   onClick={() => handleSheetConfirm("buynow")}
-                  disabled={isAddingToCart}
-                  className="flex-1 min-w-0 hidden lg:block h-12 rounded-full border-2 border-primary text-primary text-sm font-bold transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-primary/10 whitespace-nowrap"
+                  disabled={isAddingToCart || isPreorderMode || !selectedVariantInStock}
+                  className={`flex-1 min-w-0 hidden lg:block h-12 rounded-full border-2 text-sm font-bold transition-all duration-300 whitespace-nowrap${(isPreorderMode || !selectedVariantInStock) ? " bg-muted border-muted text-muted-foreground cursor-not-allowed pointer-events-none" : " border-primary text-primary hover:bg-primary/10 disabled:opacity-50 disabled:cursor-not-allowed"}`}
                 >
                   Buy Now
                 </button>
@@ -1203,7 +1204,7 @@ const Product: React.FC = () => {
                         );
                         if (wishlistItem) {
                           await removeFromWishlist(wishlistItem.id);
-                          addToast("Removed from wishlist", "success");
+                          addToast("Removed from wishlist", "success", 3000, "The item has been removed from your wishlist.");
                         }
                       } else {
                         await addToWishlist(productIdNum, {
@@ -1213,10 +1214,10 @@ const Product: React.FC = () => {
                           product_category: product.category,
                           product_description: product.description,
                         });
-                        addToast("Added to wishlist!", "success");
+                        addToast("Added to wishlist!", "success", 3000, "You can find it in your wishlist anytime.");
                       }
                     } catch {
-                      addToast("Failed to update wishlist", "error");
+                      addToast("Failed to update wishlist", "error", 3000, "Please try again or refresh the page.");
                     }
                   }}
                   className={`flex-shrink-0 size-12 lg:size-12 rounded-full border-2 flex items-center justify-center transition-all duration-300 shadow-md hover:shadow-lg ${

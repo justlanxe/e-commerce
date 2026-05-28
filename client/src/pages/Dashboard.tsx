@@ -489,7 +489,7 @@ export default function Dashboard() {
         </div>
 
         {/* Tabs */}
-        <div className="border-b border-border bg-card/50 backdrop-blur-sm lg:sticky lg:top-[72px] z-40">
+        <div className="border-b border-border bg-card/50 backdrop-blur-sm">
           <div className="max-w-7xl mx-auto px-4 md:px-10">
             <div className="flex">
               {tabs.map((tab) => (
@@ -505,10 +505,7 @@ export default function Dashboard() {
                   <tab.icon className="w-4 h-4 flex-shrink-0" />
                   <span className="text-xs sm:text-sm">{tab.label}</span>
                   {tab.id === "orders" && hasUnseenOrders && (
-                    <span
-                      className="absolute top-3 right-2 size-2 rounded-full bg-red-500"
-                      aria-label="New orders"
-                    />
+                    <span className="absolute top-3 right-2 size-2 rounded-full bg-red-500" aria-label="New orders" />
                   )}
                   {tab.id === "designs" && hasUnseenDesigns && (
                     <span

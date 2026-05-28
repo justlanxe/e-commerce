@@ -26,7 +26,7 @@ import {
 
 
 
-export default function OrderTabs({ initialStatus }: { initialStatus?: CustomerOrderTabStatus } = {}) {
+export default function OrderTabs({ initialStatus, preorderOnly = false }: { initialStatus?: CustomerOrderTabStatus; preorderOnly?: boolean } = {}) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [activeStatus, setActiveStatus] =
@@ -298,16 +298,18 @@ export default function OrderTabs({ initialStatus }: { initialStatus?: CustomerO
     }
   };
 
+  const baseOrders = preorderOnly ? orders.filter((o) => o.has_preorder_items) : orders;
+
   const getFilteredOrders = () => {
-    if (activeStatus === "all") return orders;
-    return orders.filter(
+    if (activeStatus === "all") return baseOrders;
+    return baseOrders.filter(
       (order) => getTabStatusFromBackend(order.status) === activeStatus,
     );
   };
 
   const getStatusCount = (status: CustomerOrderTabStatus) => {
-    if (status === "all") return orders.length;
-    return orders.filter((o) => getTabStatusFromBackend(o.status) === status)
+    if (status === "all") return baseOrders.length;
+    return baseOrders.filter((o) => getTabStatusFromBackend(o.status) === status)
       .length;
   };
 
@@ -495,7 +497,7 @@ export default function OrderTabs({ initialStatus }: { initialStatus?: CustomerO
       )}
 
       {/* Status Tabs (in-flow, always rendered — invisible when fixed clone is active to prevent dual view) */}
-      <div className={`lg:sticky lg:top-[130px] lg:z-[45] bg-background border-b border-border mb-6 ${isStuck ? "lg:visible invisible" : ""}`}>
+      <div className={`bg-background border-b border-border mb-6 ${isStuck ? "lg:visible invisible" : ""}`}>
         <div className="flex items-center justify-between gap-3 mb-2">
           <p className="text-xs text-muted-foreground">
             {isRefreshing ? "Refreshing orders..." : "Orders auto-refresh every 15s"}
@@ -630,8 +632,9 @@ export default function OrderTabs({ initialStatus }: { initialStatus?: CustomerO
 
                 <div className="flex flex-row gap-3 sm:gap-6">
                   {/* Product Image */}
-                  <div className="flex-shrink-0">
-                    <div className="size-20 sm:size-20 lg:size-24 rounded-xl overflow-hidden bg-muted">
+                  <div className="flex-shrink-0 flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5">
+                    {/* Main large image */}
+                    <div className="size-20 sm:size-20 lg:size-24 rounded-xl overflow-hidden bg-muted flex-shrink-0">
                       {firstItem?.product_image ? (
                         <img
                           src={firstItem.product_image}
@@ -644,6 +647,25 @@ export default function OrderTabs({ initialStatus }: { initialStatus?: CustomerO
                         </div>
                       )}
                     </div>
+                    {/* Additional item thumbnails: desktop column only */}
+                    {order.items.length > 1 && (
+                      <div className="hidden sm:flex sm:flex-col gap-1">
+                        {order.items.slice(1, 3).map((item) => (
+                          <div key={item.id} className="size-9 rounded-lg overflow-hidden bg-muted flex-shrink-0 border border-border">
+                            {item.product_image ? (
+                              <img src={item.product_image} alt={item.product_name} className="w-full h-full object-cover" />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-sm">📦</div>
+                            )}
+                          </div>
+                        ))}
+                        {order.items.length > 3 && (
+                          <div className="size-9 rounded-lg bg-muted border border-border flex items-center justify-center text-[10px] font-semibold text-muted-foreground flex-shrink-0">
+                            +{order.items.length - 3}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Order Details */}
@@ -696,7 +718,25 @@ export default function OrderTabs({ initialStatus }: { initialStatus?: CustomerO
 
                     </div>
 
-                    <div className="flex flex-wrap justify-end gap-2 mt-2">
+                    <div className="flex items-center justify-between gap-2 mt-2">
+                      {/* Mobile-only thumbnails row */}
+                      <div className="flex sm:hidden flex-row gap-1 flex-shrink-0">
+                        {order.items.length > 1 && order.items.slice(1, 3).map((item) => (
+                          <div key={item.id} className="size-9 rounded-lg overflow-hidden bg-muted flex-shrink-0 border border-border">
+                            {item.product_image ? (
+                              <img src={item.product_image} alt={item.product_name} className="w-full h-full object-cover" />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-sm">📦</div>
+                            )}
+                          </div>
+                        ))}
+                        {order.items.length > 3 && (
+                          <div className="size-9 rounded-lg bg-muted border border-border flex items-center justify-center text-[10px] font-semibold text-muted-foreground flex-shrink-0">
+                            +{order.items.length - 3}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap justify-end gap-2">
                         <button
                           onClick={() => handleViewDetails(order)}
                           className="whitespace-nowrap flex items-center gap-1 px-3 py-1.5 rounded-full border border-border text-foreground text-xs sm:text-sm font-medium hover:bg-muted transition-all group-hover:border-primary"
@@ -753,6 +793,7 @@ export default function OrderTabs({ initialStatus }: { initialStatus?: CustomerO
                             </button>
                           </>
                         )}
+                      </div>
                     </div>
                   </div>
                 </div>

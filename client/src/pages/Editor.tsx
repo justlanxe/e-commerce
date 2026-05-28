@@ -4929,7 +4929,7 @@ const Editor: React.FC = () => {
         },
       });
 
-      addToast("Custom design added to cart", "success");
+      addToast("Custom design added to cart", "success", 3000, "Your personalized item is ready for checkout.");
       navigate("/checkout");
     } catch (error: unknown) {
       console.error("Failed to save custom design to cart:", error);
@@ -4945,7 +4945,7 @@ const Editor: React.FC = () => {
         return typeof maybeError === "string" ? maybeError : null;
       })();
 
-      addToast(backendMessage || "Failed to add custom design to cart", "error");
+      addToast(backendMessage || "Failed to add custom design to cart", "error", 3000, "Please try again or contact support.");
     }
   }, [
     isValid,
@@ -5172,11 +5172,8 @@ const Editor: React.FC = () => {
                   >
                     <div className="group bg-card rounded-2xl overflow-hidden border border-border hover:border-primary/50 hover:shadow-xl hover:-translate-y-1 transform transition-all duration-300">
                       <div className="relative aspect-square bg-gradient-to-br from-primary/5 via-primary/10 to-transparent dark:from-primary/10 dark:via-primary/5 dark:to-transparent overflow-hidden flex items-center justify-center">
-                        <span className="absolute left-3 top-3 z-30 inline-flex items-center gap-2 rounded-full border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground shadow-[0_8px_20px_rgba(15,23,42,0.08)] transition-all duration-200 group-hover:border-zinc-900 group-hover:bg-white group-hover:text-zinc-900">
-                          <PenLine className="size-4 shrink-0" aria-hidden="true" />
-                          <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-200 group-hover:max-w-[120px] group-hover:opacity-100">
-                            Customize
-                          </span>
+                        <span className="absolute left-3 top-3 z-30 inline-flex items-center justify-center rounded-full border border-border bg-background p-2 shadow-[0_8px_20px_rgba(15,23,42,0.08)]">
+                          <PenLine className="size-4 shrink-0 text-foreground" aria-hidden="true" />
                         </span>
                         {item.previewImageUrl ? (
                           <img
@@ -5198,16 +5195,22 @@ const Editor: React.FC = () => {
                           {item.description || "Personalized product ready for custom engraving."}
                         </p>
 
-                        <div className="mt-3 min-h-[52px] sm:mt-4 sm:min-h-[58px]">
-                          <p className="text-lg font-bold text-foreground sm:text-2xl">
-                            ₱{Number(item.price || 0).toLocaleString(undefined, {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}
-                          </p>
-                          <p className="line-clamp-1 text-xs text-muted-foreground">
-                            Personalization available
-                          </p>
+                        <div className="mt-3 flex items-end justify-between gap-2 sm:mt-4">
+                          <div>
+                            <p className="text-lg font-bold text-foreground sm:text-2xl">
+                              ₱{Number(item.price || 0).toLocaleString(undefined, {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                            </p>
+                            <p className="line-clamp-1 text-xs text-muted-foreground">
+                              Personalization available
+                            </p>
+                          </div>
+                          <div className="hidden sm:flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-foreground px-5 py-3 text-sm font-semibold text-background shadow-md transition-all group-hover:bg-primary group-hover:text-primary-foreground">
+                            <PenLine className="size-4 shrink-0" aria-hidden="true" />
+                            Customize
+                          </div>
                         </div>
                       </div>
                     </div>
