@@ -518,6 +518,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           normalizedItem.productId,
           normalizedItem.quantity,
           normalizedItem.variantId,
+          normalizedItem.isPreorder,
           normalizedItem.isPersonalized,
           normalizedItem.designName,
           normalizedItem.designPreviewUrl,

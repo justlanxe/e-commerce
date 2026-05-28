@@ -69,12 +69,12 @@ const Cart: React.FC = () => {
     setUpdatingItems((prev) => new Set(prev).add(id));
     try {
       await removeFromCart(id);
-      addToast("Item removed from cart", "info");
+      addToast("Item removed from cart", "info", 3000, "The item has been removed from your cart.");
     } catch (error: unknown) {
       // Only show error if user is authenticated (to avoid guest user errors)
       const axiosError = error as { response?: { status?: number } };
       if (user && axiosError.response?.status !== 401) {
-        addToast("Failed to remove item", "error");
+        addToast("Failed to remove item", "error", 3000, "Please try again.");
       }
     } finally {
       setUpdatingItems((prev) => {
@@ -93,7 +93,7 @@ const Cart: React.FC = () => {
       // Only show error if user is authenticated (to avoid guest user errors)
       const axiosError = error as { response?: { status?: number } };
       if (user && axiosError.response?.status !== 401) {
-        addToast("Failed to update quantity", "error");
+        addToast("Failed to update quantity", "error", 3000, "Please try again.");
       }
     } finally {
       setUpdatingItems((prev) => {

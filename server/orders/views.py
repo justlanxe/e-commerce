@@ -83,9 +83,13 @@ class CartViewSet(viewsets.GenericViewSet):
 
         return normalized_name, normalized_preview, payload_signature
 
-    def _validate_stock(self, product, variant, quantity):
+    def _validate_stock(self, product, variant, quantity, is_preorder=False):
         """Return (is_valid, payload_or_none)."""
         if variant:
+            # Allow pre-order through even if variant is marked unavailable
+            if is_preorder and product.allow_preorder:
+                return True, None
+
             if not variant.is_available:
                 return False, {
                     'error': f'{product.name} is out of stock',
@@ -107,6 +111,9 @@ class CartViewSet(viewsets.GenericViewSet):
             return True, None
 
         # Fallback for products without selected variant.
+        if is_preorder and product.allow_preorder:
+            return True, None
+
         if not product.in_stock and not product.allow_preorder:
             return False, {
                 'error': f'{product.name} is out of stock',
@@ -134,14 +141,16 @@ class CartViewSet(viewsets.GenericViewSet):
         """Add an item to the cart"""
         cart = self.get_cart(request.user)
         serializer = CartItemCreateSerializer(data=request.data)
-        
+
         if not serializer.is_valid():
+            logger.error(f"Cart add_item validation error: {serializer.errors}")
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         
         product = serializer.validated_data['product']
         variant = serializer.validated_data.get('variant')
         quantity = serializer.validated_data['quantity']
         is_personalized = serializer.validated_data.get('is_personalized', False)
+        is_preorder = serializer.validated_data.get('is_preorder', False)
         design_name = serializer.validated_data.get('design_name', '')
         design_preview_url = serializer.validated_data.get('design_preview_url', '')
         design_payload = serializer.validated_data.get('design_payload', {})
@@ -167,8 +176,9 @@ class CartViewSet(viewsets.GenericViewSet):
         existing_selection_quantity = sum(item.quantity for item in selection_items)
         requested_total_quantity = existing_selection_quantity + quantity
 
-        stock_ok, stock_error = self._validate_stock(product, variant, requested_total_quantity)
+        stock_ok, stock_error = self._validate_stock(product, variant, requested_total_quantity, is_preorder=is_preorder)
         if not stock_ok:
+            logger.error(f"Stock validation failed: {stock_error}, is_preorder={is_preorder}, allow_preorder={product.allow_preorder}")
             return Response(stock_error, status=status.HTTP_400_BAD_REQUEST)
         
         existing_item = None
@@ -209,6 +219,7 @@ class CartViewSet(viewsets.GenericViewSet):
                 variant=variant,
                 quantity=quantity,
                 is_personalized=is_personalized,
+                is_preorder=is_preorder,
                 design_name=design_name,
                 design_preview_url=design_preview_url,
                 design_payload=design_payload
@@ -369,6 +380,7 @@ class CartViewSet(viewsets.GenericViewSet):
                         variant=variant,
                         quantity=quantity,
                         is_personalized=is_personalized,
+                        is_preorder=item.get('is_preorder', False),
                         design_name=design_name,
                         design_preview_url=design_preview_url,
                         design_payload=design_payload,
@@ -820,47 +832,12 @@ class OrderViewSet(viewsets.GenericViewSet):
                     parts = [f"{k}: {v}" for k, v in attrs.items() if v]
                     variant_info = ', '.join(parts)
 
-                immediate_quantity = cart_item.quantity
-                preorder_quantity = 0
-                preorder_message = ''
-
-                if resolved_variant:
-                    remaining_immediate = variant_remaining_immediate.get(
-                        resolved_variant.id,
-                        0,
+                # If cart item is explicitly marked as pre-order, create entire item as pre-order
+                if cart_item.is_preorder:
+                    preorder_message = (
+                        cart_item.product.preorder_message
+                        or 'This item will ship once it is back in stock.'
                     )
-                    immediate_quantity = min(cart_item.quantity, remaining_immediate)
-                    preorder_quantity = max(cart_item.quantity - immediate_quantity, 0)
-                    variant_remaining_immediate[resolved_variant.id] = max(
-                        remaining_immediate - immediate_quantity,
-                        0,
-                    )
-                    if preorder_quantity > 0:
-                        preorder_message = (
-                            cart_item.product.preorder_message
-                            or 'This item will ship once it is back in stock.'
-                        )
-                
-                if immediate_quantity > 0:
-                    OrderItem.objects.create(
-                        order=order,
-                        product=cart_item.product,
-                        variant=resolved_variant,
-                        product_name=cart_item.product.name,
-                        product_image=cart_item.product.image_url or '',
-                        variant_info=variant_info,
-                        sku=resolved_variant.sku if resolved_variant else '',
-                        quantity=immediate_quantity,
-                        unit_price=cart_item.unit_price,
-                        is_personalized=cart_item.is_personalized,
-                        design_name=cart_item.design_name,
-                        design_preview_url=cart_item.design_preview_url,
-                        design_payload=cart_item.design_payload,
-                        is_preorder=False,
-                        preorder_message='',
-                    )
-
-                if preorder_quantity > 0:
                     preorder_item = OrderItem.objects.create(
                         order=order,
                         product=cart_item.product,
@@ -869,7 +846,7 @@ class OrderViewSet(viewsets.GenericViewSet):
                         product_image=cart_item.product.image_url or '',
                         variant_info=variant_info,
                         sku=resolved_variant.sku if resolved_variant else '',
-                        quantity=preorder_quantity,
+                        quantity=cart_item.quantity,
                         unit_price=cart_item.unit_price,
                         is_personalized=cart_item.is_personalized,
                         design_name=cart_item.design_name,
@@ -879,6 +856,67 @@ class OrderViewSet(viewsets.GenericViewSet):
                         preorder_message=preorder_message,
                     )
                     preorder_order_items.append(preorder_item)
+                else:
+                    # Normal stock-based fulfillment logic
+                    immediate_quantity = cart_item.quantity
+                    preorder_quantity = 0
+                    preorder_message = ''
+
+                    if resolved_variant:
+                        remaining_immediate = variant_remaining_immediate.get(
+                            resolved_variant.id,
+                            0,
+                        )
+                        immediate_quantity = min(cart_item.quantity, remaining_immediate)
+                        preorder_quantity = max(cart_item.quantity - immediate_quantity, 0)
+                        variant_remaining_immediate[resolved_variant.id] = max(
+                            remaining_immediate - immediate_quantity,
+                            0,
+                        )
+                        if preorder_quantity > 0:
+                            preorder_message = (
+                                cart_item.product.preorder_message
+                                or 'This item will ship once it is back in stock.'
+                            )
+
+                    if immediate_quantity > 0:
+                        OrderItem.objects.create(
+                            order=order,
+                            product=cart_item.product,
+                            variant=resolved_variant,
+                            product_name=cart_item.product.name,
+                            product_image=cart_item.product.image_url or '',
+                            variant_info=variant_info,
+                            sku=resolved_variant.sku if resolved_variant else '',
+                            quantity=immediate_quantity,
+                            unit_price=cart_item.unit_price,
+                            is_personalized=cart_item.is_personalized,
+                            design_name=cart_item.design_name,
+                            design_preview_url=cart_item.design_preview_url,
+                            design_payload=cart_item.design_payload,
+                            is_preorder=False,
+                            preorder_message='',
+                        )
+
+                    if preorder_quantity > 0:
+                        preorder_item = OrderItem.objects.create(
+                            order=order,
+                            product=cart_item.product,
+                            variant=resolved_variant,
+                            product_name=cart_item.product.name,
+                            product_image=cart_item.product.image_url or '',
+                            variant_info=variant_info,
+                            sku=resolved_variant.sku if resolved_variant else '',
+                            quantity=preorder_quantity,
+                            unit_price=cart_item.unit_price,
+                            is_personalized=cart_item.is_personalized,
+                            design_name=cart_item.design_name,
+                            design_preview_url=cart_item.design_preview_url,
+                            design_payload=cart_item.design_payload,
+                            is_preorder=True,
+                            preorder_message=preorder_message,
+                        )
+                        preorder_order_items.append(preorder_item)
 
             # Assign FCFS queue positions for preorder lines.
             for preorder_item in preorder_order_items:

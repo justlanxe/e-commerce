@@ -45,6 +45,10 @@ class CartItem(models.Model):
         default=False,
         help_text="Whether the customer chose the personalized option for this item"
     )
+    is_preorder = models.BooleanField(
+        default=False,
+        help_text="Whether this item is a pre-order"
+    )
     design_name = models.CharField(
         max_length=255,
         blank=True,

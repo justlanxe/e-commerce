@@ -75,6 +75,7 @@ class CartItemCreateSerializer(serializers.Serializer):
     variant_id = serializers.IntegerField(required=False, allow_null=True)
     quantity = serializers.IntegerField(min_value=1, default=1)
     is_personalized = serializers.BooleanField(required=False, default=False)
+    is_preorder = serializers.BooleanField(required=False, default=False)
     design_name = serializers.CharField(max_length=255, required=False, allow_blank=True, default='')
     design_preview_url = serializers.CharField(required=False, allow_blank=True, default='')
     design_payload = serializers.JSONField(required=False, default=dict)
@@ -89,9 +90,9 @@ class CartItemCreateSerializer(serializers.Serializer):
     def validate_variant_id(self, value):
         if value:
             try:
-                ProductVariant.objects.get(id=value, is_available=True)
+                ProductVariant.objects.get(id=value)
             except ProductVariant.DoesNotExist:
-                raise serializers.ValidationError("Variant not found or unavailable.")
+                raise serializers.ValidationError("Variant not found.")
         return value
     
     def validate(self, data):
@@ -106,7 +107,7 @@ class CartItemCreateSerializer(serializers.Serializer):
         
         if variant_id:
             try:
-                variant = ProductVariant.objects.get(id=variant_id, is_available=True)
+                variant = ProductVariant.objects.get(id=variant_id)
                 if variant.product_id != product_id:
                     raise serializers.ValidationError({"variant_id": "Variant does not belong to this product."})
                 data['variant'] = variant

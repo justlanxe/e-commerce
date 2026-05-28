@@ -26,6 +26,7 @@ import {
   STOREFRONT_COLLECTIONS,
 } from "../lib/categoryDisplay";
 import ScrollToTopButton from "./ScrollToTopButton";
+import QuickAddSheet from "../components/QuickAddSheet";
 
 const CATEGORY_SLIDE_DURATION_MS = 420;
 const TRENDING_SWAP_OUT_MS = 240;
@@ -800,10 +801,10 @@ const Home: React.FC = () => {
         availableStock: product.totalStock,
         isPersonalized: false,
       });
-      addToast("Added to cart!", "success");
+      addToast("Added to cart!", "success", 3000, "Your item is ready for checkout.");
       return true;
     } catch {
-      addToast("Failed to add to cart", "error");
+      addToast("Failed to add to cart", "error", 3000, "Please try again or refresh the page.");
       return false;
       } finally {
         setAddingProductIds((prev) => {
@@ -814,10 +815,12 @@ const Home: React.FC = () => {
     }
   };
 
-  const handleAddToCart = async (e: React.MouseEvent, product: Product) => {
+  const [quickAddProduct, setQuickAddProduct] = useState<Product | null>(null);
+
+  const handleAddToCart = (e: React.MouseEvent, product: Product) => {
     e.preventDefault();
     e.stopPropagation();
-    await addProductToCart(product);
+    setQuickAddProduct(product);
   };
 
   const handleCheckoutNow = async (product: Product) => {
@@ -852,7 +855,7 @@ const Home: React.FC = () => {
 
         if (wishlistItem) {
           await removeFromWishlist(wishlistItem.id);
-          addToast("Removed from wishlist", "success");
+          addToast("Removed from wishlist", "success", 3000, "The item has been removed from your wishlist.");
         }
       } else {
         await addToWishlist(productIdNum, {
@@ -862,10 +865,10 @@ const Home: React.FC = () => {
           product_category: product.category,
           product_description: product.description,
         });
-        addToast("Added to wishlist!", "success");
+        addToast("Added to wishlist!", "success", 3000, "You can find it in your wishlist anytime.");
       }
     } catch {
-      addToast("Failed to update wishlist", "error");
+      addToast("Failed to update wishlist", "error", 3000, "Please try again or refresh the page.");
     } finally {
       setTogglingWishlistProductId(null);
     }
@@ -1961,6 +1964,7 @@ const Home: React.FC = () => {
 
       <Footer />
       <ScrollToTopButton />
+      <QuickAddSheet product={quickAddProduct} onClose={() => setQuickAddProduct(null)} />
     </div>
   );
 };

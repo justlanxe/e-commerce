@@ -23,9 +23,9 @@ const Wishlist: React.FC = () => {
   const handleRemove = async (itemId: number) => {
     try {
       await removeFromWishlist(itemId);
-      addToast("Removed from wishlist", "success");
+      addToast("Removed from wishlist", "success", 3000, "The item has been removed from your wishlist.");
     } catch {
-      addToast("Failed to remove item", "error");
+      addToast("Failed to remove item", "error", 3000, "Please try again.");
     }
   };
 

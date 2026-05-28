@@ -235,6 +235,7 @@ export function AdminLayout() {
           "dashboard",
           "sales-analytics",
           "orders",
+          "preorders",
           "activities",
           "products",
           "add-product",
@@ -277,6 +278,7 @@ export function AdminLayout() {
           "dashboard",
           "sales-analytics",
           "orders",
+          "preorders",
           "activities",
           "products",
           "add-product",
@@ -313,6 +315,7 @@ export function AdminLayout() {
         allowedSections: new Set([
           "dashboard",
           "orders",
+          "preorders",
           "sales-analytics",
           "products",
           "warehouses",
@@ -340,6 +343,7 @@ export function AdminLayout() {
         allowedSections: new Set([
           "dashboard",
           "orders",
+          "preorders",
           "products",
           "warehouses",
           "warehouses-overview",
@@ -573,6 +577,7 @@ export function AdminLayout() {
       "customers",
       "staffs",
       "orders",
+      "preorders",
       "warehouses",
       "warehouses-overview",
       "warehouses-operating-flow",
@@ -753,7 +758,7 @@ export function AdminLayout() {
   }, [activeSection]);
 
   useEffect(() => {
-    if (activeSection === "orders" || activeSection === "sales-analytics") {
+    if (activeSection === "orders" || activeSection === "preorders" || activeSection === "sales-analytics") {
       fetchOrders();
     }
   }, [activeSection]);
@@ -1531,6 +1536,16 @@ export function AdminLayout() {
           <AdminOrders
             orders={filteredOrders}
             isLoading={ordersLoading}
+            onRefresh={fetchOrders}
+            onUpdateStatus={handleUpdateOrderStatus}
+          />
+        );
+      case "preorders":
+        return (
+          <AdminOrders
+            orders={filteredOrders.filter((o) => o.has_preorder_items)}
+            isLoading={ordersLoading}
+            isPreorder
             onRefresh={fetchOrders}
             onUpdateStatus={handleUpdateOrderStatus}
           />
