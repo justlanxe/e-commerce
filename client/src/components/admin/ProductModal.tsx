@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { X, Plus, Edit2, Save, Trash2, Image as ImageIcon } from "lucide-react";
 import type { Product, ProductFormData } from "../../types/admin";
 import { apiService } from "../../services/api";
@@ -48,6 +48,14 @@ export function ProductModal({
   const [formData, setFormData] = useState<ProductFormData>(defaultFormData);
   const [imageUrls, setImageUrls] = useState<string[]>([""]);
   const [customizableImages, setCustomizableImages] = useState<string[]>([]);
+  const [changesConfirm, setChangesConfirm] = useState<{
+    data: ProductFormData;
+    stock?: { old: number; new: number };
+    price?: { old: number; new: number };
+  } | null>(null);
+  const originalStockRef = useRef<number>(0);
+  const originalPriceRef = useRef<number>(0);
+  const [priceDisplay, setPriceDisplay] = useState<string>("");
   const [uploadingCustomizableImages, setUploadingCustomizableImages] = useState(false);
 
   const [categories, setCategories] = useState<
@@ -156,6 +164,9 @@ export function ProductModal({
   useEffect(() => {
     if (isOpen) {
       if (product && (mode === "edit" || mode === "view")) {
+        originalStockRef.current = Number(product.stock || 0);
+        originalPriceRef.current = Number(product.price || 0);
+        setPriceDisplay(Number(product.price || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
         setFormData({
           name: String(product.name || ""),
           description: String(product.description || ""),
@@ -367,6 +378,22 @@ export function ProductModal({
         category: selectedCategory?.id.toString() || formData.category, // Prefer ID for backend update
         variantAttributes: validAttributes,
       };
+
+      const newStock = Number(updatedFormData.stock ?? 0);
+      const oldStock = originalStockRef.current;
+      const newPrice = Number(updatedFormData.price ?? 0);
+      const oldPrice = originalPriceRef.current;
+      const stockChanged = newStock !== oldStock;
+      const priceChanged = newPrice !== oldPrice;
+      if (mode === "edit" && (stockChanged || priceChanged)) {
+        setChangesConfirm({
+          data: updatedFormData,
+          ...(stockChanged ? { stock: { old: oldStock, new: newStock } } : {}),
+          ...(priceChanged ? { price: { old: oldPrice, new: newPrice } } : {}),
+        });
+        return;
+      }
+
       try {
         await onSave(updatedFormData);
       } catch {
@@ -714,16 +741,25 @@ export function ProductModal({
                 Price *
               </label>
               <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                value={formData.price}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    price: parseFloat(e.target.value),
-                  }))
-                }
+                type="text"
+                inputMode="decimal"
+                value={priceDisplay}
+                onChange={(e) => {
+                  const raw = e.target.value.replace(/,/g, "");
+                  setPriceDisplay(e.target.value);
+                  const parsed = parseFloat(raw);
+                  if (!isNaN(parsed)) {
+                    setFormData((prev) => ({ ...prev, price: parsed }));
+                  }
+                }}
+                onBlur={() => {
+                  const raw = priceDisplay.replace(/,/g, "");
+                  const parsed = parseFloat(raw);
+                  if (!isNaN(parsed)) {
+                    setPriceDisplay(parsed.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+                    setFormData((prev) => ({ ...prev, price: parsed }));
+                  }
+                }}
                 className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                 required
                 readOnly={isReadOnly}
@@ -783,6 +819,7 @@ export function ProductModal({
               <input
                 type="number"
                 min="0"
+                onWheel={(e) => e.currentTarget.blur()}
                 value={formData.stock}
                 onChange={(e) =>
                   setFormData((prev) => ({
@@ -842,6 +879,7 @@ export function ProductModal({
               <input
                 type="number"
                 min="0"
+                onWheel={(e) => e.currentTarget.blur()}
                 value={formData.totalSold ?? 0}
                 onChange={(e) =>
                   setFormData((prev) => ({
@@ -1310,6 +1348,7 @@ export function ProductModal({
                                   <input
                                     type="number"
                                     min="0"
+                                    onWheel={(e) => e.currentTarget.blur()}
                                     value={editVariantData.stock_quantity ?? 0}
                                     onChange={(e) =>
                                       setEditVariantData((prev) => ({
@@ -1328,6 +1367,7 @@ export function ProductModal({
                                   <input
                                     type="number"
                                     step="0.01"
+                                    onWheel={(e) => e.currentTarget.blur()}
                                     value={editVariantData.price_adjustment ?? 0}
                                     onChange={(e) =>
                                       setEditVariantData((prev) => ({
@@ -1522,6 +1562,7 @@ export function ProductModal({
                               <input
                                 type="number"
                                 min="0"
+                                onWheel={(e) => e.currentTarget.blur()}
                                 value={newVariantData.stock_quantity ?? 10}
                                 onChange={(e) =>
                                   setNewVariantData((prev) => ({
@@ -1540,6 +1581,7 @@ export function ProductModal({
                               <input
                                 type="number"
                                 step="0.01"
+                                onWheel={(e) => e.currentTarget.blur()}
                                 value={newVariantData.price_adjustment ?? 0}
                                 onChange={(e) =>
                                   setNewVariantData((prev) => ({
@@ -1726,6 +1768,75 @@ export function ProductModal({
           </div>
         </form>
       </div>
+
+      {/* Changes Confirmation Modal */}
+      {changesConfirm && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-sm mx-4 p-6 space-y-5">
+            <h3 className="text-base font-semibold text-foreground">Confirm Changes</h3>
+            <p className="text-sm text-muted-foreground">
+              Are you sure you want to save the following changes for{" "}
+              <span className="font-medium text-foreground">{formData.name}</span>?
+            </p>
+            <div className="space-y-3">
+              {changesConfirm.stock && (
+                <div className="flex items-center justify-center gap-4 bg-muted/50 rounded-xl px-5 py-3">
+                  <div className="text-center">
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Stock</p>
+                    <p className="text-xl font-bold text-foreground">{changesConfirm.stock.old}</p>
+                  </div>
+                  <div className="text-muted-foreground text-lg font-light">→</div>
+                  <div className="text-center">
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">New Stock</p>
+                    <p className={`text-xl font-bold ${changesConfirm.stock.new > changesConfirm.stock.old ? "text-green-600" : "text-red-500"}`}>
+                      {changesConfirm.stock.new}
+                    </p>
+                  </div>
+                </div>
+              )}
+              {changesConfirm.price && (
+                <div className="flex items-center justify-center gap-4 bg-muted/50 rounded-xl px-5 py-3">
+                  <div className="text-center">
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Price</p>
+                    <p className="text-xl font-bold text-foreground">₱{changesConfirm.price.old.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                  </div>
+                  <div className="text-muted-foreground text-lg font-light">→</div>
+                  <div className="text-center">
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">New Price</p>
+                    <p className={`text-xl font-bold ${changesConfirm.price.new > changesConfirm.price.old ? "text-green-600" : "text-red-500"}`}>
+                      ₱{changesConfirm.price.new.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setChangesConfirm(null)}
+                className="flex-1 px-4 py-2 border border-input rounded-lg text-sm font-medium text-foreground hover:bg-muted transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const data = changesConfirm.data;
+                  setChangesConfirm(null);
+                  try {
+                    await onSave(data);
+                  } catch {
+                    addToast("Failed to save product changes", "error");
+                  }
+                }}
+                className="flex-1 px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"
+              >
+                Confirm
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

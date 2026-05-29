@@ -93,7 +93,6 @@ export const ORDER_STATUS_META: Record<BackendOrderStatus, OrderStatusMeta> = {
 };
 
 export const BACKEND_ORDER_STATUS_OPTIONS: BackendOrderStatus[] = [
-  "pending",
   "confirmed",
   "paid",
   "processing",

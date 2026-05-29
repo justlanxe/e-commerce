@@ -33,6 +33,7 @@ interface SidebarProps {
   canAccessRecentlyDeleted?: boolean;
   adminRole?: AdminRole;
   allowedSectionIds?: string[];
+  sectionBadges?: Record<string, number>;
 }
 
 const menuGroups = [
@@ -89,6 +90,7 @@ export function AdminSidebar({
   canAccessRecentlyDeleted = false,
   adminRole,
   allowedSectionIds,
+  sectionBadges = {},
 }: SidebarProps) {
   const allowedSectionSet = useMemo(
     () => (allowedSectionIds ? new Set(allowedSectionIds) : null),
@@ -390,7 +392,9 @@ export function AdminSidebar({
                           );
                         }
 
-                        return (
+                        {
+                          const totalOrdersBadge = (sectionBadges['orders'] || 0) + (sectionBadges['preorders'] || 0);
+                          return (
                           <li key={item.id}>
                             <button
                               onClick={() => {
@@ -410,10 +414,20 @@ export function AdminSidebar({
                               )}
                               title={isCollapsed ? item.label : undefined}
                             >
-                              <Icon className={cn("flex-shrink-0", isCollapsed ? "w-5 h-5" : "w-4 h-4")} />
+                              <div className="relative flex-shrink-0">
+                                <Icon className={cn(isCollapsed ? "w-5 h-5" : "w-4 h-4")} />
+                                {totalOrdersBadge > 0 && (
+                                  <span className="absolute -top-1.5 -right-1.5 w-2 h-2 bg-red-500 rounded-full" />
+                                )}
+                              </div>
                               {!isCollapsed && (
                                 <>
                                   <span className="font-medium text-sm truncate flex-1 text-left">{item.label}</span>
+                                  {totalOrdersBadge > 0 && (
+                                    <span className="ml-1 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold leading-none">
+                                      {totalOrdersBadge > 99 ? '99+' : totalOrdersBadge}
+                                    </span>
+                                  )}
                                   <ChevronDown
                                     className={cn(
                                       "w-4 h-4 transition-transform duration-200",
@@ -426,7 +440,9 @@ export function AdminSidebar({
 
                             {!isCollapsed && isOrdersOpen && (
                               <ul className="mt-1 space-y-1 pl-10 pr-2 pb-1">
-                                {ordersSections.map((section) => (
+                                {ordersSections.map((section) => {
+                                  const badge = sectionBadges[section.id] || 0;
+                                  return (
                                   <li key={section.id}>
                                     <button
                                       onClick={() => {
@@ -434,20 +450,27 @@ export function AdminSidebar({
                                         setIsMobileOpen(false);
                                       }}
                                       className={cn(
-                                        "w-full text-left px-3 py-1.5 rounded-md text-sm transition-all duration-200",
+                                        "w-full text-left px-3 py-1.5 rounded-md text-sm transition-all duration-200 flex items-center justify-between",
                                         activeSection === section.id
                                           ? "bg-primary/15 text-primary font-semibold"
                                           : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
                                       )}
                                     >
-                                      {section.label}
+                                      <span>{section.label}</span>
+                                      {badge > 0 && (
+                                        <span className="min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold leading-none">
+                                          {badge > 99 ? '99+' : badge}
+                                        </span>
+                                      )}
                                     </button>
                                   </li>
-                                ))}
+                                  );
+                                })}
                               </ul>
                             )}
                           </li>
-                        );
+                          );
+                        }
                       }
 
                       if (item.id === "products") {

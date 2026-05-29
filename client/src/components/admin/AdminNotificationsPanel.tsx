@@ -14,6 +14,7 @@ import {
   Info,
   X,
   KeyRound,
+  Clock,
 } from "lucide-react";
 import { apiService } from "../../services/api";
 import type { AdminNotificationItem } from "../../services/api";
@@ -24,6 +25,7 @@ interface AdminNotificationsPanelProps {
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   order_new: ShoppingCart,
+  preorder_new: Clock,
   order_status: Info,
   order_paid: CreditCard,
   order_cancelled: XCircle,

@@ -374,6 +374,7 @@ class ProductVariant(models.Model):
     
     # Inventory
     stock_quantity = models.IntegerField(default=0, validators=[MinValueValidator(0)])
+    reserved_stock = models.IntegerField(default=0, validators=[MinValueValidator(0)])
     is_available = models.BooleanField(default=True)
     
     # Timestamps

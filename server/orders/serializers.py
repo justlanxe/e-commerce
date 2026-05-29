@@ -52,11 +52,15 @@ class CartItemSerializer(serializers.ModelSerializer):
     def get_is_available(self, obj):
         if not obj.product.is_active:
             return False
+        if obj.is_preorder:
+            return True
         if obj.variant and not obj.variant.is_available:
             return False
         return self.get_available_stock(obj) > 0 or obj.product.allow_preorder
 
     def get_is_preorder(self, obj):
+        if obj.is_preorder:
+            return True
         if not obj.product.allow_preorder:
             return False
         if obj.variant and not obj.variant.is_available:
@@ -159,6 +163,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
                   'sku', 'unit_price', 'quantity', 'line_total', 'is_personalized',
                   'design_name', 'design_preview_url', 'design_payload',
                   'is_preorder', 'preorder_message', 'preorder_queue_position',
+                  'fulfilled_quantity',
                   'cogs_unit_snapshot', 'cogs_total_snapshot', 'cogs_locked_at',
                   'has_review']
         read_only_fields = ['id']

@@ -87,7 +87,7 @@ class CartViewSet(viewsets.GenericViewSet):
         """Return (is_valid, payload_or_none)."""
         if variant:
             # Allow pre-order through even if variant is marked unavailable
-            if is_preorder and product.allow_preorder:
+            if is_preorder:
                 return True, None
 
             if not variant.is_available:
@@ -111,7 +111,7 @@ class CartViewSet(viewsets.GenericViewSet):
             return True, None
 
         # Fallback for products without selected variant.
-        if is_preorder and product.allow_preorder:
+        if is_preorder:
             return True, None
 
         if not product.in_stock and not product.allow_preorder:
@@ -210,6 +210,8 @@ class CartViewSet(viewsets.GenericViewSet):
         if existing_item:
             new_quantity = existing_item.quantity + quantity
             existing_item.quantity = new_quantity
+            if is_preorder:
+                existing_item.is_preorder = True
             existing_item.save()
             item_serializer = CartItemSerializer(existing_item)
         else:
@@ -402,14 +404,16 @@ class OrderViewSet(viewsets.GenericViewSet):
         return order.status not in {'cancelled', 'refunded'}
 
     def _calculate_fcfs_queue_position(self, order_item):
-        if not order_item.is_preorder or not order_item.variant_id:
+        if not order_item.is_preorder:
             return None
 
-        units_ahead = (
-            OrderItem.objects.filter(
-                variant_id=order_item.variant_id,
-                is_preorder=True,
-            )
+        if order_item.variant_id:
+            qs = OrderItem.objects.filter(variant_id=order_item.variant_id, is_preorder=True)
+        else:
+            qs = OrderItem.objects.filter(product_id=order_item.product_id, variant__isnull=True, is_preorder=True)
+
+        orders_ahead = (
+            qs
             .exclude(order__status__in=['cancelled', 'refunded'])
             .filter(
                 Q(order__created_at__lt=order_item.order.created_at)
@@ -418,11 +422,11 @@ class OrderViewSet(viewsets.GenericViewSet):
                     order_id__lt=order_item.order_id,
                 )
             )
-            .aggregate(total=Sum('quantity'))
-            .get('total')
-            or 0
+            .values('order_id')
+            .distinct()
+            .count()
         )
-        return int(units_ahead) + 1
+        return orders_ahead + 1
 
     def _build_preorder_confirmation(self, preorder_items):
         if not preorder_items:
@@ -692,6 +696,10 @@ class OrderViewSet(viewsets.GenericViewSet):
 
             invalid_variant_ids = set()
             variant_fulfillment_plan = {}
+            preorder_variant_ids = {
+                item.variant_id for item in cart_items
+                if item.is_preorder and item.variant_id
+            }
             for variant_id, requested_quantity in variant_demands.items():
                 variant = locked_variants.get(variant_id)
                 if not variant:
@@ -724,7 +732,7 @@ class OrderViewSet(viewsets.GenericViewSet):
                     continue
 
                 if is_out_of_stock:
-                    if variant.product.allow_preorder:
+                    if variant.product.allow_preorder or variant_id in preorder_variant_ids:
                         variant_fulfillment_plan[variant_id] = {
                             'immediate_quantity': 0,
                             'preorder_quantity': requested_quantity,
@@ -745,7 +753,7 @@ class OrderViewSet(viewsets.GenericViewSet):
                     invalid_variant_ids.add(variant_id)
                     continue
 
-                if requested_quantity > variant.stock_quantity and not variant.product.allow_preorder:
+                if requested_quantity > variant.stock_quantity and not variant.product.allow_preorder and variant_id not in preorder_variant_ids:
                     invalid_items.append(
                         {
                             'variant_id': variant_id,
@@ -790,6 +798,7 @@ class OrderViewSet(viewsets.GenericViewSet):
             # Create the order with PSGC address snapshot
             order = Order.objects.create(
                 user=request.user,
+                status='confirmed',
                 subtotal=subtotal,
                 shipping_cost=shipping_cost,
                 total=total,
@@ -924,6 +933,25 @@ class OrderViewSet(viewsets.GenericViewSet):
                     preorder_item,
                 )
                 preorder_item.save(update_fields=['preorder_queue_position'])
+
+            # Fire admin notifications for pre-order items.
+            if preorder_order_items:
+                from .models import AdminNotification
+                user_display = order.user.get_full_name().strip() or order.user.username if order.user else 'Guest'
+                for preorder_item in preorder_order_items:
+                    queue_pos = preorder_item.preorder_queue_position or '—'
+                    AdminNotification.objects.create(
+                        notification_type='preorder_new',
+                        severity='info',
+                        title='Pre-Order Placed',
+                        message=(
+                            f"{user_display} pre-ordered {preorder_item.product_name}"
+                            + (f" × {preorder_item.quantity}" if preorder_item.quantity > 1 else "")
+                            + f" — Queue #{queue_pos} (Order #{order.order_number})"
+                        ),
+                        target_type='Order',
+                        target_id=str(order.id),
+                    )
 
             # Deduct inventory after order item creation while locks are held.
             for variant_id, requested_quantity in variant_demands.items():

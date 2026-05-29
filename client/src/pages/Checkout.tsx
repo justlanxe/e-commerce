@@ -235,7 +235,7 @@ const redPinIcon = L.divIcon({
 function AddressMiniMap({ lat, lng }: { lat: number; lng: number }) {
   const mapRef = React.useRef<L.Map | null>(null);
   return (
-    <div className="relative mt-2 rounded-lg overflow-hidden border border-border" style={{ height: 148, isolation: "isolate" }}>
+    <div className="relative z-0 mt-2 rounded-lg overflow-hidden border border-border" style={{ height: 148, isolation: "isolate" }}>
       <MapContainer
         ref={mapRef}
         center={[lat, lng]}
@@ -1546,7 +1546,7 @@ const Checkout: React.FC = () => {
                           Pin Your Location
                         </label>
                         <p className="text-xs text-muted-foreground">Auto-pins based on your address. <span className="font-medium text-foreground">Drag the map</span> to fine-tune the exact location.</p>
-                        <div className="relative rounded-xl overflow-hidden border border-border cursor-grab active:cursor-grabbing" style={{ height: 200 }}>
+                        <div className="relative z-0 rounded-xl overflow-hidden border border-border cursor-grab active:cursor-grabbing" style={{ height: 200 }}>
                           <MapContainer
                             center={[customPinLocation.lat, customPinLocation.lng]}
                             zoom={15}
@@ -1817,7 +1817,7 @@ const Checkout: React.FC = () => {
       </main>
 
       {/* Mobile sticky order summary + CTA */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-background border-t border-border shadow-xl">
+      <div className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-background border-t border-border shadow-xl">
         {/* Expandable order summary panel */}
         {summaryExpanded && (
           <div className="px-4 pt-4 pb-2 max-h-[55vh] overflow-y-auto">
@@ -1895,7 +1895,7 @@ const Checkout: React.FC = () => {
 
       {/* Billing address confirmation modal */}
       {showPayConfirm && (
-        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center">
+        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center">
           <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setShowPayConfirm(false)} />
           <div className="relative w-full sm:max-w-md bg-card border border-border rounded-t-3xl sm:rounded-2xl shadow-2xl p-6 mx-0 sm:mx-4 z-10">
             <div className="flex items-start gap-3 mb-5">

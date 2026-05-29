@@ -113,7 +113,7 @@ class Order(models.Model):
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='orders')
     
     # Order status
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='confirmed')
     
     # Pricing
     subtotal = models.DecimalField(max_digits=10, decimal_places=2)
@@ -256,6 +256,10 @@ class OrderItem(models.Model):
         blank=True,
         help_text="FCFS queue position for preorder allocation (1 = next in line)"
     )
+    fulfilled_quantity = models.PositiveIntegerField(
+        default=0,
+        help_text="Quantity of this item that has already been fulfilled from restocks"
+    )
     
     # Pricing snapshot
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
@@ -372,6 +376,7 @@ class AdminNotification(models.Model):
 
     NOTIFICATION_TYPES = [
         ('order_new', 'New Order'),
+        ('preorder_new', 'Pre-Order Placed'),
         ('order_status', 'Order Status Changed'),
         ('order_paid', 'Order Paid'),
         ('order_cancelled', 'Order Cancelled'),

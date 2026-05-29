@@ -831,6 +831,7 @@ export interface OrderItemResponse {
   is_preorder?: boolean;
   preorder_message?: string;
   preorder_queue_position?: number | null;
+  fulfilled_quantity?: number;
   cogs_unit_snapshot?: number | null;
   cogs_total_snapshot?: number | null;
   cogs_locked_at?: string | null;
