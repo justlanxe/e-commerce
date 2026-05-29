@@ -241,6 +241,12 @@ const Product: React.FC = () => {
   const getMaxQuantity = (): number => {
     if (!product) return 1;
 
+    const currentStock = selectedVariant ? selectedVariant.stock_quantity : (product.totalStock ?? 0);
+    // Allow large range for pre-orders (when out of stock)
+    if (currentStock <= 0) {
+      return 999;
+    }
+
     if (selectedVariant) {
       return Math.max(1, selectedVariant.stock_quantity);
     }
@@ -589,10 +595,9 @@ const Product: React.FC = () => {
     ? selectedVariant.is_available && selectedVariant.stock_quantity > 0
     : product?.inStock ?? false;
   const selectedVariantSupportsPreorder = selectedVariant
-    ? selectedVariant.is_available && selectedVariant.stock_quantity <= 0
+    ? selectedVariant.stock_quantity <= 0
     : !product?.inStock;
   const isPreorderMode =
-    Boolean(product?.allowPreorder) &&
     hasValidVariantSelection &&
     !requiresOptionSelection &&
     selectedVariantSupportsPreorder;
