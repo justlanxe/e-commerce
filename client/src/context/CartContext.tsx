@@ -338,8 +338,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           }
 
           const isPreorder =
-            Boolean(product.allowPreorder) &&
-            (typeof availableStock === "number" ? availableStock <= 0 : !isAvailable);
+            Boolean(item.isPreorder) ||
+            (Boolean(product.allowPreorder) &&
+              (typeof availableStock === "number" ? availableStock <= 0 : !isAvailable));
 
           return normalizeCartItem({
             ...item,
@@ -518,6 +519,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           normalizedItem.productId,
           normalizedItem.quantity,
           normalizedItem.variantId,
+          normalizedItem.isPreorder,
           normalizedItem.isPersonalized,
           normalizedItem.designName,
           normalizedItem.designPreviewUrl,

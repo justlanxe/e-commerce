@@ -26,6 +26,7 @@ import {
   STOREFRONT_COLLECTIONS,
 } from "../lib/categoryDisplay";
 import ScrollToTopButton from "./ScrollToTopButton";
+import QuickAddSheet from "../components/QuickAddSheet";
 
 const CATEGORY_SLIDE_DURATION_MS = 420;
 const TRENDING_SWAP_OUT_MS = 240;
@@ -800,10 +801,10 @@ const Home: React.FC = () => {
         availableStock: product.totalStock,
         isPersonalized: false,
       });
-      addToast("Added to cart!", "success");
+      addToast("Added to cart!", "success", 3000, "Your item is ready for checkout.");
       return true;
     } catch {
-      addToast("Failed to add to cart", "error");
+      addToast("Failed to add to cart", "error", 3000, "Please try again or refresh the page.");
       return false;
       } finally {
         setAddingProductIds((prev) => {
@@ -814,10 +815,12 @@ const Home: React.FC = () => {
     }
   };
 
-  const handleAddToCart = async (e: React.MouseEvent, product: Product) => {
+  const [quickAddProduct, setQuickAddProduct] = useState<Product | null>(null);
+
+  const handleAddToCart = (e: React.MouseEvent, product: Product) => {
     e.preventDefault();
     e.stopPropagation();
-    await addProductToCart(product);
+    setQuickAddProduct(product);
   };
 
   const handleCheckoutNow = async (product: Product) => {
@@ -852,7 +855,7 @@ const Home: React.FC = () => {
 
         if (wishlistItem) {
           await removeFromWishlist(wishlistItem.id);
-          addToast("Removed from wishlist", "success");
+          addToast("Removed from wishlist", "success", 3000, "The item has been removed from your wishlist.");
         }
       } else {
         await addToWishlist(productIdNum, {
@@ -862,10 +865,10 @@ const Home: React.FC = () => {
           product_category: product.category,
           product_description: product.description,
         });
-        addToast("Added to wishlist!", "success");
+        addToast("Added to wishlist!", "success", 3000, "You can find it in your wishlist anytime.");
       }
     } catch {
-      addToast("Failed to update wishlist", "error");
+      addToast("Failed to update wishlist", "error", 3000, "Please try again or refresh the page.");
     } finally {
       setTogglingWishlistProductId(null);
     }
@@ -1008,10 +1011,10 @@ const Home: React.FC = () => {
                 today.
               </p>
 
-              <div className="flex flex-wrap gap-2 pt-4">
+              <div className="flex gap-2 pt-4">
                 <Link
                   to="/design"
-                  className="group h-14 px-8 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-base font-bold hover:shadow-lg hover:shadow-primary/50 hover:scale-105 transition-all duration-300 relative overflow-hidden"
+                  className="group flex-1 min-w-0 h-14 px-3 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-sm sm:text-base font-bold hover:shadow-lg hover:shadow-primary/50 hover:scale-105 transition-all duration-300 relative overflow-hidden whitespace-nowrap"
                 >
                   <span className="relative z-10 flex items-center gap-2">
                     Start Designing
@@ -1032,16 +1035,16 @@ const Home: React.FC = () => {
                 </Link>
                 <Link
                   to="/category/all"
-                  className="h-14 px-8 flex items-center justify-center rounded-full bg-background border-2 border-border text-foreground hover:border-primary hover:bg-primary/5 hover:scale-105 transition-all duration-300 font-semibold"
+                  className="flex-1 min-w-0 h-14 px-3 flex items-center justify-center rounded-full bg-background border-2 border-border text-foreground text-sm sm:text-base hover:border-primary hover:bg-primary/5 hover:scale-105 transition-all duration-300 font-semibold whitespace-nowrap"
                 >
                   Browse Products
                 </Link>
               </div>
 
               {/* Quick stats */}
-              <div className="flex flex-wrap items-center gap-8 pt-4 border-t border-border/50">
+              <div className="flex items-center gap-4 sm:gap-8 pt-4 border-t border-border/50">
                 <div className="flex items-center gap-3">
-                  <div className="flex -space-x-2.5">
+                  <div className="flex -space-x-2 sm:-space-x-2.5">
                     {[
                       AVATAR_IMAGES.avatar1,
                       AVATAR_IMAGES.avatar2,
@@ -1052,11 +1055,11 @@ const Home: React.FC = () => {
                         key={i}
                         src={src}
                         alt=""
-                        className="w-8 h-8 rounded-full object-cover border-2 border-background ring-1 ring-border/30"
+                        className="w-7 h-7 sm:w-8 sm:h-8 rounded-full object-cover border-2 border-background ring-1 ring-border/30"
                       />
                     ))}
                     {heroCustomerLabel != null && (
-                      <div className="w-8 h-8 rounded-full bg-primary/10 border-2 border-background flex items-center justify-center">
+                      <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-primary/10 border-2 border-background flex items-center justify-center">
                         <span className="text-[10px] font-bold text-primary">
                           +{heroCustomerLabel.replace(/\+$/, "")}
                         </span>
@@ -1078,7 +1081,7 @@ const Home: React.FC = () => {
                     {[1, 2, 3, 4, 5].map((i) => (
                       <svg
                         key={i}
-                        className="w-4 h-4 fill-yellow-400"
+                        className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-yellow-400"
                         viewBox="0 0 20 20"
                       >
                         <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
@@ -1347,14 +1350,7 @@ const Home: React.FC = () => {
                         }`}
                       />
                       <h3 className={`${titleClass} text-center`}>
-                        {isCenter ? (
-                          <span className="relative inline-block">
-                            {card.category.name}
-                            <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 h-1 w-3/4 rounded-full bg-gradient-to-r from-primary/60 via-primary to-primary/60"></span>
-                          </span>
-                        ) : (
-                          card.category.name
-                        )}
+                        {card.category.name}
                       </h3>
                       {isSide && (
                         <span className="text-xs text-muted-foreground/80 mt-1 tracking-wide uppercase">
@@ -1463,11 +1459,20 @@ const Home: React.FC = () => {
           <div className="mx-auto w-full max-w-[1220px] space-y-3 md:space-y-4">
             <div className="relative overflow-hidden rounded-t-2xl border border-border/50 bg-background/60 p-4 md:p-6 backdrop-blur-md shadow-sm">
               {isFeaturedMostSold && (
-                <div className="absolute right-0 top-0 bg-red-600 px-6 py-2.5 text-sm font-bold uppercase tracking-[0.08em] text-white">
+                <div className="absolute left-0 top-0 bg-red-600 px-6 py-2.5 text-sm font-bold uppercase tracking-[0.08em] text-white">
                   Most Sold Item
                 </div>
               )}
               <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-4 xl:gap-5 items-center min-w-0">
+              <div className="relative">
+              <button
+                onClick={(e) => { e.preventDefault(); void handleToggleWishlist(featuredTrendingProduct); }}
+                disabled={isTrendingSwapping || togglingWishlistProductId === featuredTrendingProduct.id}
+                className={`xl:hidden absolute top-2 right-2 z-10 h-9 w-9 rounded-full border-2 bg-background/80 backdrop-blur-sm flex items-center justify-center transition-all duration-300 shadow disabled:opacity-60 disabled:cursor-not-allowed ${isInWishlist(parseInt(featuredTrendingProduct.id, 10)) ? "border-red-500 text-red-500" : "border-border text-foreground hover:border-red-500 hover:text-red-500"}`}
+                aria-label={isInWishlist(parseInt(featuredTrendingProduct.id, 10)) ? "Remove from wishlist" : "Add to wishlist"}
+              >
+                <Heart className={`h-4 w-4 transition-all duration-300 ${isInWishlist(parseInt(featuredTrendingProduct.id, 10)) ? "fill-red-500 scale-110" : ""}`} />
+              </button>
               <Link
                 to={`/product/${featuredTrendingProduct.slug}`}
                 className="group relative flex items-end justify-center h-[200px] md:h-[280px] min-w-0"
@@ -1497,6 +1502,7 @@ const Home: React.FC = () => {
                   </div>
                 )}
               </Link>
+              </div>
 
               <div
                 key={featuredTrendingProduct.id}
@@ -1543,11 +1549,11 @@ const Home: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="flex flex-wrap gap-3 pt-2">
+                <div className="flex items-center gap-2 pt-2">
                   <button
                     onClick={() => void handleCheckoutNow(featuredTrendingProduct)}
                     disabled={isTrendingSwapping || addingProductIds.has(featuredTrendingProduct.id)}
-                    className="h-11 min-w-[150px] px-8 rounded-full border border-foreground/20 bg-background text-foreground font-semibold hover:bg-muted transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                    className="flex-1 min-w-0 h-10 px-3 rounded-full border border-foreground/20 bg-background text-foreground text-sm font-semibold hover:bg-muted transition-colors disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap"
                   >
                     Buy Now
                   </button>
@@ -1555,39 +1561,17 @@ const Home: React.FC = () => {
                     onClick={(event) => void handleAddToCart(event, featuredTrendingProduct)}
                     disabled={featuredProductCartStatus?.addDisabled}
                     title={featuredProductCartStatus?.buttonTitle}
-                    className="h-11 min-w-[150px] px-8 rounded-full bg-primary text-primary-foreground font-semibold hover:opacity-90 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                    className="flex-1 min-w-0 h-10 px-3 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap"
                   >
                     Add to cart
                   </button>
                   <button
                     onClick={() => void handleToggleWishlist(featuredTrendingProduct)}
-                    disabled={
-                      isTrendingSwapping ||
-                      togglingWishlistProductId === featuredTrendingProduct.id
-                    }
-                    className={`h-11 w-11 rounded-full border flex items-center justify-center transition-all duration-300 disabled:opacity-60 disabled:cursor-not-allowed ${
-                      isInWishlist(parseInt(featuredTrendingProduct.id, 10))
-                        ? "bg-red-50 dark:bg-red-900/20 border-red-500 text-red-500"
-                        : "border-border text-foreground hover:border-red-500 hover:text-red-500"
-                    }`}
-                    aria-label={
-                      isInWishlist(parseInt(featuredTrendingProduct.id, 10))
-                        ? "Remove from wishlist"
-                        : "Add to wishlist"
-                    }
-                    title={
-                      isInWishlist(parseInt(featuredTrendingProduct.id, 10))
-                        ? "Remove from wishlist"
-                        : "Add to wishlist"
-                    }
+                    disabled={isTrendingSwapping || togglingWishlistProductId === featuredTrendingProduct.id}
+                    className={`hidden xl:flex flex-shrink-0 h-10 w-10 rounded-full border-2 items-center justify-center transition-all duration-300 shadow disabled:opacity-60 disabled:cursor-not-allowed ${isInWishlist(parseInt(featuredTrendingProduct.id, 10)) ? "border-red-500 text-red-500 bg-red-50 dark:bg-red-900/20" : "border-border text-foreground hover:border-red-500 hover:text-red-500"}`}
+                    aria-label={isInWishlist(parseInt(featuredTrendingProduct.id, 10)) ? "Remove from wishlist" : "Add to wishlist"}
                   >
-                    <Heart
-                      className={`h-5 w-5 transition-all duration-300 ${
-                        isInWishlist(parseInt(featuredTrendingProduct.id, 10))
-                          ? "fill-red-500 scale-110"
-                          : ""
-                      }`}
-                    />
+                    <Heart className={`h-4 w-4 transition-all duration-300 ${isInWishlist(parseInt(featuredTrendingProduct.id, 10)) ? "fill-red-500 scale-110" : ""}`} />
                   </button>
                 </div>
 
@@ -1600,7 +1584,7 @@ const Home: React.FC = () => {
             </div>
             </div>
 
-            <div className="rounded-b-2xl border border-border/50 border-t-0 bg-background/60 p-3 sm:p-4 backdrop-blur-md shadow-sm">
+            <div className="hidden sm:block rounded-b-2xl border border-border/50 border-t-0 bg-background/60 p-3 sm:p-4 backdrop-blur-md shadow-sm">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {trendingThumbnails.map((product, idx) => {
                   const isBusy = isTrendingSwapping || addingProductIds.has(product.id);
@@ -1980,6 +1964,7 @@ const Home: React.FC = () => {
 
       <Footer />
       <ScrollToTopButton />
+      <QuickAddSheet product={quickAddProduct} onClose={() => setQuickAddProduct(null)} />
     </div>
   );
 };

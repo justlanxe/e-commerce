@@ -52,11 +52,15 @@ class CartItemSerializer(serializers.ModelSerializer):
     def get_is_available(self, obj):
         if not obj.product.is_active:
             return False
+        if obj.is_preorder:
+            return True
         if obj.variant and not obj.variant.is_available:
             return False
         return self.get_available_stock(obj) > 0 or obj.product.allow_preorder
 
     def get_is_preorder(self, obj):
+        if obj.is_preorder:
+            return True
         if not obj.product.allow_preorder:
             return False
         if obj.variant and not obj.variant.is_available:
@@ -75,6 +79,7 @@ class CartItemCreateSerializer(serializers.Serializer):
     variant_id = serializers.IntegerField(required=False, allow_null=True)
     quantity = serializers.IntegerField(min_value=1, default=1)
     is_personalized = serializers.BooleanField(required=False, default=False)
+    is_preorder = serializers.BooleanField(required=False, default=False)
     design_name = serializers.CharField(max_length=255, required=False, allow_blank=True, default='')
     design_preview_url = serializers.CharField(required=False, allow_blank=True, default='')
     design_payload = serializers.JSONField(required=False, default=dict)
@@ -89,9 +94,9 @@ class CartItemCreateSerializer(serializers.Serializer):
     def validate_variant_id(self, value):
         if value:
             try:
-                ProductVariant.objects.get(id=value, is_available=True)
+                ProductVariant.objects.get(id=value)
             except ProductVariant.DoesNotExist:
-                raise serializers.ValidationError("Variant not found or unavailable.")
+                raise serializers.ValidationError("Variant not found.")
         return value
     
     def validate(self, data):
@@ -106,7 +111,7 @@ class CartItemCreateSerializer(serializers.Serializer):
         
         if variant_id:
             try:
-                variant = ProductVariant.objects.get(id=variant_id, is_available=True)
+                variant = ProductVariant.objects.get(id=variant_id)
                 if variant.product_id != product_id:
                     raise serializers.ValidationError({"variant_id": "Variant does not belong to this product."})
                 data['variant'] = variant
@@ -158,6 +163,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
                   'sku', 'unit_price', 'quantity', 'line_total', 'is_personalized',
                   'design_name', 'design_preview_url', 'design_payload',
                   'is_preorder', 'preorder_message', 'preorder_queue_position',
+                  'fulfilled_quantity',
                   'cogs_unit_snapshot', 'cogs_total_snapshot', 'cogs_locked_at',
                   'has_review']
         read_only_fields = ['id']

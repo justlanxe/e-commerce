@@ -7,6 +7,7 @@ import {
   TrendingUp,
   Pencil,
   Eye,
+  Package,
 } from "lucide-react";
 import type { AdminOrderResponse } from "../../services/api";
 import AdminOrderDetailsModal from "../../components/admin/AdminOrderDetailsModal";
@@ -23,6 +24,7 @@ import {
 interface AdminOrdersProps {
   orders: AdminOrderResponse[];
   isLoading?: boolean;
+  isPreorder?: boolean;
   onRefresh: () => Promise<void>;
   onUpdateStatus: (
     orderId: number,
@@ -50,6 +52,7 @@ const STATUS_FILTER_OPTIONS = [
 export default function AdminOrders({
   orders,
   isLoading = false,
+  isPreorder = false,
   onRefresh,
   onUpdateStatus,
 }: AdminOrdersProps) {
@@ -60,6 +63,7 @@ export default function AdminOrders({
 
   const [searchQuery, setSearchQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("all");
+  const [filterProduct, setFilterProduct] = useState<string>("all");
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<AdminOrderResponse | null>(
     null,
@@ -67,8 +71,31 @@ export default function AdminOrders({
   const [statusChangeOrder, setStatusChangeOrder] =
     useState<AdminOrderResponse | null>(null);
 
+  const ordersWithQueue = useMemo(() => {
+    if (!isPreorder) return orders;
+    return [...orders].sort((a, b) => {
+      const aPos = Math.min(...a.items.filter(i => i.is_preorder && i.preorder_queue_position != null).map(i => i.preorder_queue_position as number), Infinity);
+      const bPos = Math.min(...b.items.filter(i => i.is_preorder && i.preorder_queue_position != null).map(i => i.preorder_queue_position as number), Infinity);
+      return aPos - bPos;
+    });
+  }, [orders, isPreorder]);
+
+  const productFilterOptions = useMemo(() => {
+    if (!isPreorder) return [];
+    const names = new Set<string>();
+    for (const order of orders) {
+      for (const item of order.items) {
+        if (item.is_preorder) names.add(item.product_name);
+      }
+    }
+    return [
+      { value: "all", label: "All Products" },
+      ...[...names].sort().map((n) => ({ value: n, label: n })),
+    ];
+  }, [orders, isPreorder]);
+
   const filteredOrders = useMemo(() => {
-    return orders.filter((order) => {
+    return ordersWithQueue.filter((order) => {
       const query = searchQuery.toLowerCase().trim();
       const matchesSearch =
         query.length === 0 ||
@@ -81,9 +108,14 @@ export default function AdminOrders({
       const matchesStatus =
         filterStatus === "all" || order.status === filterStatus;
 
-      return matchesSearch && matchesStatus;
+      const matchesProduct =
+        !isPreorder ||
+        filterProduct === "all" ||
+        order.items.some((i) => i.is_preorder && i.product_name === filterProduct);
+
+      return matchesSearch && matchesStatus && matchesProduct;
     });
-  }, [orders, searchQuery, filterStatus]);
+  }, [ordersWithQueue, searchQuery, filterStatus, filterProduct, isPreorder]);
 
   const stats = useMemo(() => {
     const totalRevenue = orders.reduce((sum, order) => sum + order.total, 0);
@@ -193,6 +225,18 @@ export default function AdminOrders({
       onChange: (v) => setFilterStatus(v),
       resetValue: "all",
     },
+    ...(isPreorder
+      ? [
+          {
+            key: "product",
+            label: "Product",
+            options: productFilterOptions,
+            value: filterProduct,
+            onChange: (v: string) => setFilterProduct(v),
+            resetValue: "all",
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -201,23 +245,23 @@ export default function AdminOrders({
         <div className="p-8 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
           <h2 className="text-2xl font-bold text-foreground flex items-center gap-3">
             <PackageCheck className="w-6 h-6 text-primary" />
-            Orders Management
+            {isPreorder ? "Pre-orders Management" : "Orders Management"}
           </h2>
           <p className="text-sm text-muted-foreground mt-1">
-            Track customer orders and update fulfillment status.
+            {isPreorder ? "Track and manage pre-order requests." : "Track customer orders and update fulfillment status."}
           </p>
         </div>
 
         <div className="p-6 space-y-6">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-card border rounded-xl p-4 h-full flex flex-col">
-              <p className="text-xs text-muted-foreground uppercase tracking-wide">Total Orders</p>
+              <p className="text-xs text-muted-foreground uppercase tracking-wide">{isPreorder ? "Total Pre-orders" : "Total Orders"}</p>
               <div className="mt-1 flex items-center gap-2">
                 <ShoppingBag className="w-4 h-4 text-primary" />
                 <p className="text-2xl font-bold">{stats.totalOrders}</p>
               </div>
               <div className="mt-auto flex items-end justify-between gap-3">
-                <p className="text-xs text-muted-foreground mt-1">All recorded orders</p>
+                <p className="text-xs text-muted-foreground mt-1">{isPreorder ? "All pre-order records" : "All recorded orders"}</p>
                 <MiniTrendChart
                   points={trendData.totalOrdersSeries}
                   change={trendData.totalOrdersChange}
@@ -283,7 +327,7 @@ export default function AdminOrders({
               onSearchChange={setSearchQuery}
               searchPlaceholder="Search order #, customer, city…"
               filters={filterRows}
-              title="All Orders"
+              title={isPreorder ? "All Pre-orders" : "All Orders"}
               titleIcon={<ShoppingBag className="w-4 h-4 text-primary" />}
               countLabel={`${filteredOrders.length} order${filteredOrders.length !== 1 ? "s" : ""}`}
               trailing={
@@ -313,6 +357,7 @@ export default function AdminOrders({
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b bg-muted/20 text-[11px] uppercase tracking-wide text-muted-foreground">
+                      {isPreorder && <th className="px-3 py-3 text-center font-medium">Queue</th>}
                       <th className="px-4 py-3 text-left font-medium">Order</th>
                       <th className="px-4 py-3 text-left font-medium">Customer</th>
                       <th className="px-4 py-3 text-center font-medium">Items</th>
@@ -324,8 +369,21 @@ export default function AdminOrders({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {filteredOrders.map((order) => (
+                    {filteredOrders.map((order, rowIdx) => (
                       <tr key={order.id} className="hover:bg-muted/30 transition-colors group">
+                        {isPreorder && (() => {
+                          const positions = order.items
+                            .filter(i => i.preorder_queue_position != null)
+                            .map(i => i.preorder_queue_position as number);
+                          const queueNum = positions.length > 0 ? Math.min(...positions) : rowIdx + 1;
+                          return (
+                            <td className="px-3 py-3 text-center">
+                              <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-primary/10 text-primary font-bold text-xs border border-primary/20">
+                                #{queueNum}
+                              </span>
+                            </td>
+                          );
+                        })()}
                         <td className="px-4 py-3">
                           <div className="font-medium text-foreground">{order.order_number}</div>
                           <div className="text-xs text-muted-foreground">
@@ -340,13 +398,48 @@ export default function AdminOrders({
                             {order.user_email || "No email"}
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-center text-foreground">
-                          <span>{order.items.length}</span>
-                          {order.has_preorder_items && (
-                            <span className="ml-1.5 inline-flex rounded-full bg-amber-100 dark:bg-amber-900/30 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
-                              {order.preorder_items_count || 0} PO
-                            </span>
-                          )}
+                        <td className="px-4 py-3">
+                          <div className="flex flex-col items-center gap-1">
+                            <div className="flex items-center">
+                              {order.items.slice(0, 3).map((item, i) => (
+                                <div
+                                  key={item.id}
+                                  className="relative w-8 h-8 rounded-lg border-2 border-card overflow-visible bg-muted flex-shrink-0 flex items-center justify-center"
+                                  style={{ marginLeft: i > 0 ? "-6px" : 0, zIndex: order.items.length - i }}
+                                  title={item.product_name}
+                                >
+                                  <div className="w-full h-full rounded-lg overflow-hidden flex items-center justify-center">
+                                    {item.product_image ? (
+                                      <img src={item.product_image} alt={item.product_name} className="w-full h-full object-cover" />
+                                    ) : (
+                                      <Package className="w-3.5 h-3.5 text-muted-foreground" />
+                                    )}
+                                  </div>
+                                  {isPreorder && item.quantity > 1 && (
+                                    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[14px] flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[9px] font-bold leading-none px-0.5 border border-card z-10">
+                                      {order.status === 'paid' ? item.quantity : (item.fulfilled_quantity || 0)}/{item.quantity}
+                                    </span>
+                                  )}
+                                </div>
+                              ))}
+                              {order.items.length > 3 && (
+                                <div
+                                  className="w-8 h-8 rounded-lg border-2 border-card bg-muted flex items-center justify-center text-[10px] font-semibold text-muted-foreground flex-shrink-0"
+                                  style={{ marginLeft: "-6px" }}
+                                >
+                                  +{order.items.length - 3}
+                                </div>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <span className="text-xs text-muted-foreground">{order.items.length} item{order.items.length !== 1 ? "s" : ""}</span>
+                              {!isPreorder && order.has_preorder_items && (
+                                <span className="inline-flex items-center rounded-full bg-amber-100 dark:bg-amber-900/30 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300 whitespace-nowrap">
+                                  {order.preorder_items_count || 0} PO
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </td>
                         <td className="px-4 py-3 text-right font-medium text-foreground">
                           {formatCurrency(order.total)}

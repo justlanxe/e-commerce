@@ -2,6 +2,31 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ── Sileo toast overrides ─────────────────────────────────────── */
+[data-sileo-viewport] {
+  z-index: 9999 !important;
+}
+[data-sileo-description] {
+  text-align: center !important;
+}
+[data-sileo-viewport][data-theme="dark"] [data-sileo-toast][data-state="success"] {
+  --sileo-tone: #16a34a !important;
+}
+[data-sileo-viewport][data-theme="dark"] [data-sileo-toast][data-state="error"] {
+  --sileo-tone: #dc2626 !important;
+}
+[data-sileo-viewport][data-theme="dark"] [data-sileo-toast][data-state="warning"] {
+  --sileo-tone: #d97706 !important;
+}
+[data-sileo-viewport][data-theme="dark"] [data-sileo-toast][data-state="info"] {
+  --sileo-tone: #2563eb !important;
+}
+[data-sileo-toast][data-ready="true"] {
+  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.18))
+          drop-shadow(0 2px 6px rgba(0, 0, 0, 0.10)) !important;
+}
+/* ─────────────────────────────────────────────────────────────── */
+
 :root {
   --background: 0 0% 100%;
   --foreground: 222.2 84% 4.9%;
@@ -60,7 +85,7 @@
 body {
   background-color: hsl(var(--background));
   color: hsl(var(--foreground));
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* Subtle noise texture overlay — adds depth to flat backgrounds */
@@ -181,14 +206,14 @@ html.dark body::before {
 }
 
 html {
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 html,
 body,
 #root {
   width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* Ensure default text in light mode inherits theme color instead of browser defaults */
@@ -269,6 +294,40 @@ body,
   to {
     opacity: 1;
     transform: scale(1);
+  }
+}
+
+@keyframes sheetSlideUp {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.animate-sheet-slide-up {
+  animation: sheetSlideUp 0.32s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+@keyframes modalZoomIn {
+  from {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-quick-add-modal {
+  animation: sheetSlideUp 0.32s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+@media (min-width: 1024px) {
+  .animate-quick-add-modal {
+    animation: modalZoomIn 0.22s cubic-bezier(0.34, 1.2, 0.64, 1) both;
   }
 }
 

@@ -38,6 +38,15 @@ import { useToast } from "../context/ToastContext";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
 import { apiService } from "../services/api";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+} from "../components/ui/pagination";
 import type {
   CustomizableProductOption,
   DesignElementResponse,
@@ -92,8 +101,18 @@ interface UploadedFontItem {
 type CanvasBottomTool = "templates" | "text" | "elements" | "uploads";
 type EditorStage = "selection" | "canvas" | "editor";
 
+const generateUUID = (): string => {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
+};
+
 const createNewLayer = (position: DesignPosition = "center", rotationOffset: number = 0): DesignLayer => ({
-  id: crypto.randomUUID(),
+  id: generateUUID(),
   name: "Layer",
   isLocked: false,
   isVisible: true,
@@ -124,7 +143,7 @@ const createNewTab = (
   label = "Design",
   productType: string = "",
 ): DesignTab => ({
-  id: crypto.randomUUID(),
+  id: generateUUID(),
   label,
   productType,
   layers: [createNewLayer()],
@@ -169,13 +188,13 @@ const hydrateTabsFromPayload = (rawPayload: unknown): DesignTab[] | null => {
   }
 
   return payload.tabs.map((tab, index) => ({
-    id: crypto.randomUUID(),
+    id: generateUUID(),
     label: `Design ${index + 1}`,
     productType: tab.productType ?? "",
     activeLayerIndex: 0,
     layers:
       tab.layers?.map((layer) => ({
-        id: crypto.randomUUID(),
+        id: generateUUID(),
         text: layer.text ?? "",
         font: layer.font ?? "Inter",
         fontSize: layer.fontSize ?? 16,
@@ -1645,14 +1664,13 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
 // Pure surcharge helpers (module-level � no state/props dependency)
 // ---------------------------------------------------------------------------
 
-const MAX_SIZE_CM = 4;
-const OVERSIZE_TRIGGER_CM = 4.1;
+const MAX_SIZE_CM = 4.0;
+const OVERSIZE_TRIGGER_CM = 2.5;
 
 const getSurchargeForCm = (cmW: number): { amount: number; label: string } => {
-  const extra = cmW - MAX_SIZE_CM;
-  if (extra <= 1) return { amount: 50, label: "+1 cm over limit" };
-  if (extra <= 2) return { amount: 70, label: "+2 cm over limit" };
-  return { amount: 100, label: "+3 cm or more over limit" };
+  if (cmW < 3.5) return { amount: 50, label: "2.5–3.5 cm size" };
+  if (cmW < 4.0) return { amount: 70, label: "3.5–4.0 cm size" };
+  return { amount: 100, label: "4.0 cm size (max)" };
 };
 
 const getMultiElementSurcharge = (count: number): { amount: number; label: string } | null => {
@@ -1694,6 +1712,8 @@ const Editor: React.FC = () => {
     createNewTab("Design 1", initialProductType),
   ]);
   const [editorProducts, setEditorProducts] = useState<EditorProductOption[]>([]);
+  const [editorProductsCurrentPage, setEditorProductsCurrentPage] = useState(1);
+  const [editorProductsTotalCount, setEditorProductsTotalCount] = useState(0);
   const [selectedEditorProductId, setSelectedEditorProductId] = useState<number | null>(
     Number.isFinite(initialProductId) ? initialProductId : null,
   );
@@ -2318,18 +2338,16 @@ const Editor: React.FC = () => {
 
     const loadCustomizableProducts = async () => {
       try {
-        const list = await apiService.getCustomizableProducts();
+        const response = await apiService.getCustomizableProducts({
+          page: editorProductsCurrentPage,
+          page_size: 8,
+        });
+        
         if (!mounted) return;
 
-        if (list.length === 0) {
-          setEditorProducts([]);
-          setSelectedEditorProductId(null);
-          setSelectedProductCategory("");
-          return;
-        }
-
-        const mapped = list.map(mapCustomizableProduct);
+        const mapped = response.results.map(mapCustomizableProduct);
         setEditorProducts(mapped);
+        setEditorProductsTotalCount(response.count);
 
         if (selectedEditorProductId !== null) {
           const selected = mapped.find((p) => p.productId === selectedEditorProductId);
@@ -2347,13 +2365,17 @@ const Editor: React.FC = () => {
           (p) => (p.categorySlug ?? "").toLowerCase().trim() === categoryKey,
         );
         const preferred = byCategory ?? mapped[0];
-        setSelectedEditorProductId(preferred.productId);
-        setSelectedProductCategory(preferred.categorySlug);
-        if (!tabsHydratedRef.current && !designId && preferred.productType !== activeTab.productType) {
-          switchActiveTabProductType(preferred.productType);
+        if (preferred) {
+          setSelectedEditorProductId(preferred.productId);
+          setSelectedProductCategory(preferred.categorySlug);
+          if (!tabsHydratedRef.current && !designId && preferred.productType !== activeTab.productType) {
+            switchActiveTabProductType(preferred.productType);
+          }
         }
       } catch (error) {
         console.warn("Unable to load customizable products, using defaults", error);
+        setEditorProducts([]);
+        setEditorProductsTotalCount(0);
       }
     };
 
@@ -2367,6 +2389,7 @@ const Editor: React.FC = () => {
     productCategory,
     selectedEditorProductId,
     switchActiveTabProductType,
+    editorProductsCurrentPage,
   ]);
 
   // Convenience: derived active layer
@@ -2470,6 +2493,38 @@ const Editor: React.FC = () => {
     const hasText = currentLayers.some((l) => !l.hasOwnDesign && l.text?.trim());
     if (!hasElement || !hasText) setElementTextComboSurcharge(null);
   }, [activeTabIndex, tabs]);
+
+  const handleEditorProductsPageChange = (page: number) => {
+    setEditorProductsCurrentPage(page);
+  };
+
+  const editorProductsTotalPages = Math.ceil(editorProductsTotalCount / 8);
+
+  const getEditorProductsPageNumbers = () => {
+    const pages: (number | "ellipsis")[] = [];
+    const maxVisible = 5;
+    
+    if (editorProductsTotalPages <= maxVisible) {
+      for (let i = 1; i <= editorProductsTotalPages; i++) {
+        pages.push(i);
+      }
+    } else {
+      pages.push(1);
+      if (editorProductsCurrentPage > 3) {
+        pages.push("ellipsis");
+      }
+      const start = Math.max(2, editorProductsCurrentPage - 1);
+      const end = Math.min(editorProductsTotalPages - 1, editorProductsCurrentPage + 1);
+      for (let i = start; i <= end; i++) {
+        pages.push(i);
+      }
+      if (editorProductsCurrentPage < editorProductsTotalPages - 2) {
+        pages.push("ellipsis");
+      }
+      pages.push(editorProductsTotalPages);
+    }
+    return pages;
+  };
 
   const handleEditorProductSelect = useCallback(
     (product: EditorProductOption) => {
@@ -4294,28 +4349,27 @@ const Editor: React.FC = () => {
       <div style="background:#fff;border-radius:16px;padding:28px;width:100%;max-width:460px;box-shadow:0 25px 60px rgba(0,0,0,0.3);">
         <div style="margin-bottom:16px;">
             <h3 style="margin:0;font-size:17px;font-weight:700;color:#111;">Additional cost applies</h3>
-            <p style="margin:4px 0 0;font-size:13px;color:#6b7280;">Your element exceeds the <b>4 cm</b> free size limit. An extra engraving charge will be added based on the size range below.</p>
+            <p style="margin:4px 0 0;font-size:13px;color:#6b7280;">Your element is larger than <b>2.5 cm</b>. An extra engraving charge will be added based on the size range below. Maximum size is <b>4.0 cm</b>.</p>
         </div>
-        <p style="font-size:12px;color:#9ca3af;margin:0 0 10px 0;">Charges are based on how many cm your element goes <b>over the free 4 cm limit</b>.</p>
         <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:20px;">
           <thead>
             <tr style="background:#f9fafb;">
-              <th style="text-align:left;padding:8px 12px;font-weight:600;color:#374151;border:1px solid #e5e7eb;">Extra cm over 4 cm</th>
+              <th style="text-align:left;padding:8px 12px;font-weight:600;color:#374151;border:1px solid #e5e7eb;">Size range</th>
               <th style="text-align:right;padding:8px 12px;font-weight:600;color:#374151;border:1px solid #e5e7eb;">Additional Cost</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">+1 cm &nbsp;<span style="color:#9ca3af;font-size:12px;">(4�5 cm total)</span></td>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ ?50.00</td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">2.5 – 3.5 cm</td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ &#8369;50.00</td>
             </tr>
             <tr style="background:#f9fafb;">
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">+2 cm &nbsp;<span style="color:#9ca3af;font-size:12px;">(5�6 cm total)</span></td>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ ?70.00</td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">3.5 – 4.0 cm</td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ &#8369;70.00</td>
             </tr>
             <tr>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">+3 cm or more &nbsp;<span style="color:#9ca3af;font-size:12px;">(6 cm+ total)</span></td>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#dc2626;">+ ?100.00</td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">4.0 cm <span style="color:#9ca3af;font-size:12px;">(max)</span></td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#dc2626;">+ &#8369;100.00</td>
             </tr>
           </tbody>
         </table>
@@ -4723,7 +4777,7 @@ const Editor: React.FC = () => {
             firstTab.layers.forEach((layer) => {
               if (layer.designImageTransform) {
                 const cmW = layer.designImageTransform.width * 2.54 / 96;
-                if (cmW >= 4.1) {
+                if (cmW >= OVERSIZE_TRIGGER_CM) {
                   initialOversizes[layer.id] = getSurchargeForCm(cmW);
                 }
               }
@@ -5189,7 +5243,7 @@ const Editor: React.FC = () => {
         }
 
         const preferredCategoryKey = (preferredCategory ?? "").toLowerCase().trim();
-        const matchingProducts = candidateProducts.filter((p) => {
+        const matchingProducts = candidateProducts.results.filter((p) => {
           const productCategoryKey = (p.categorySlug ?? "").toLowerCase().trim();
           return (
             productCategoryKey === preferredCategoryKey ||
@@ -5346,7 +5400,7 @@ const Editor: React.FC = () => {
         },
       });
 
-      addToast("Custom design added to cart", "success");
+      addToast("Custom design added to cart", "success", 3000, "Your personalized item is ready for checkout.");
       navigate("/checkout");
     } catch (error: unknown) {
       console.error("Failed to save custom design to cart:", error);
@@ -5362,7 +5416,7 @@ const Editor: React.FC = () => {
         return typeof maybeError === "string" ? maybeError : null;
       })();
 
-      addToast(backendMessage || "Failed to add custom design to cart", "error");
+      addToast(backendMessage || "Failed to add custom design to cart", "error", 3000, "Please try again or contact support.");
     }
   }, [
     isValid,
@@ -5566,7 +5620,7 @@ const Editor: React.FC = () => {
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-2 sm:gap-4 md:gap-6 md:grid-cols-2 xl:grid-cols-3">
+              <div className="grid grid-cols-2 gap-2 sm:gap-4 md:gap-6 md:grid-cols-2 lg:grid-cols-4">
                 {editorProducts.map((item, idx) => (
                   <button
                     key={item.id}
@@ -5581,11 +5635,8 @@ const Editor: React.FC = () => {
                   >
                     <div className="group bg-card rounded-2xl overflow-hidden border border-border hover:border-primary/50 hover:shadow-xl hover:-translate-y-1 transform transition-all duration-300">
                       <div className="relative aspect-square bg-gradient-to-br from-primary/5 via-primary/10 to-transparent dark:from-primary/10 dark:via-primary/5 dark:to-transparent overflow-hidden flex items-center justify-center">
-                        <span className="absolute left-3 top-3 z-30 inline-flex items-center gap-2 rounded-full border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground shadow-[0_8px_20px_rgba(15,23,42,0.08)] transition-all duration-200 group-hover:border-zinc-900 group-hover:bg-white group-hover:text-zinc-900">
-                          <PenLine className="size-4 shrink-0" aria-hidden="true" />
-                          <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-200 group-hover:max-w-[120px] group-hover:opacity-100">
-                            Customize
-                          </span>
+                        <span className="absolute left-3 top-3 z-30 inline-flex items-center justify-center rounded-full border border-border bg-background p-2 shadow-[0_8px_20px_rgba(15,23,42,0.08)]">
+                          <PenLine className="size-4 shrink-0 text-foreground" aria-hidden="true" />
                         </span>
                         {item.previewImageUrl ? (
                           <img
@@ -5607,22 +5658,66 @@ const Editor: React.FC = () => {
                           {item.description || "Personalized product ready for custom engraving."}
                         </p>
 
-                        <div className="mt-3 min-h-[52px] sm:mt-4 sm:min-h-[58px]">
-                          <p className="text-lg font-bold text-foreground sm:text-2xl">
-                            ₱{Number(item.price || 0).toLocaleString(undefined, {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}
-                          </p>
-                          <p className="line-clamp-1 text-xs text-muted-foreground">
-                            Personalization available
-                          </p>
+                        <div className="mt-3 flex items-end justify-between gap-2 sm:mt-4">
+                          <div>
+                            <p className="text-lg font-bold text-foreground sm:text-xl">
+                              ₱{Number(item.price || 0).toLocaleString(undefined, {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                            </p>
+                            <p className="line-clamp-1 text-xs text-muted-foreground">
+                              Personalization available
+                            </p>
+                          </div>
+                          <div className="hidden sm:flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-foreground px-4 py-2.5 text-sm font-semibold text-background shadow-md transition-all group-hover:bg-primary group-hover:text-primary-foreground">
+                            <PenLine className="size-3.5 shrink-0" aria-hidden="true" />
+                            Customize
+                          </div>
                         </div>
                       </div>
                     </div>
                   </button>
                 ))}
               </div>
+            )}
+
+            {/* Pagination */}
+            {editorProductsTotalPages > 1 && (
+              <Pagination className="mt-8 mb-4">
+                <PaginationContent>
+                  <PaginationItem>
+                    <PaginationPrevious
+                      onClick={() => handleEditorProductsPageChange(editorProductsCurrentPage - 1)}
+                      disabled={editorProductsCurrentPage === 1}
+                      className={editorProductsCurrentPage === 1 ? "opacity-50" : ""}
+                    />
+                  </PaginationItem>
+                  {getEditorProductsPageNumbers().map((page, idx) =>
+                    page === "ellipsis" ? (
+                      <PaginationItem key={`ellipsis-${idx}`}>
+                        <PaginationEllipsis />
+                      </PaginationItem>
+                    ) : (
+                      <PaginationItem key={page}>
+                        <PaginationLink
+                          onClick={() => handleEditorProductsPageChange(page as number)}
+                          isActive={editorProductsCurrentPage === page}
+                        >
+                          {page}
+                        </PaginationLink>
+                      </PaginationItem>
+                    ),
+                  )}
+                  <PaginationItem>
+                    <PaginationNext
+                      onClick={() => handleEditorProductsPageChange(editorProductsCurrentPage + 1)}
+                      disabled={editorProductsCurrentPage === editorProductsTotalPages}
+                      className={editorProductsCurrentPage === editorProductsTotalPages ? "opacity-50" : ""}
+                    />
+                  </PaginationItem>
+                </PaginationContent>
+              </Pagination>
             )}
           </section>
         </main>
@@ -5729,7 +5824,7 @@ const Editor: React.FC = () => {
                 </p>
                 {/* Desktop full price + surcharge lines */}
                 <p
-                  className={["hidden sm:block mt-1 text-2xl font-light text-foreground", _totalSurcharge > 0 ? "cursor-pointer" : ""].join(" ")}
+                  className={["hidden sm:block mt-1 text-xl font-light text-foreground", _totalSurcharge > 0 ? "cursor-pointer" : ""].join(" ")}
                   onClick={() => { if (_totalSurcharge > 0) setIsSurchargeDetailOpen(true); }}
                 >₱{_fmtTotal}</p>
                 <div className="hidden sm:block">
@@ -6054,7 +6149,7 @@ const Editor: React.FC = () => {
                     onImageTransformChange={handleImageTransformChange}
                     onResizeLive={handleResizeLive}
                     onResizeEnd={handleResizeEnd}
-                    resizeCapPx={oversizeAccepted ? undefined : OVERSIZE_TRIGGER_CM * 96 / 2.54}
+                    resizeCapPx={oversizeAccepted ? MAX_SIZE_CM * 96 / 2.54 : OVERSIZE_TRIGGER_CM * 96 / 2.54}
                     onResizePastCap={handleResizePastCap}
                     onCanvasPointerDown={() => { setShowCanvasDesignOverlay(false); setReadyMadeSubPage("pick"); }}
                     onPlacementZoneSelect={handleCanvasPlacementZoneSelect}

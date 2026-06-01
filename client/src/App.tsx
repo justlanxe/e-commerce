@@ -11,6 +11,7 @@ import SessionManager from "./components/SessionManager";
 import Home from "./pages/Home";
 import Category from "./pages/Category";
 import Product from "./pages/Product";
+import ProductReviews from "./pages/ProductReviews";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import Editor from "./pages/Editor";
@@ -20,6 +21,7 @@ import Checkout from "./pages/Checkout";
 import PaymentSuccess from "./pages/PaymentSuccess";
 import PaymentCancelled from "./pages/PaymentCancelled";
 import Dashboard from "./pages/Dashboard";
+import Purchases from "./pages/Purchases";
 import ContactUs from "./pages/ContactUs";
 import ShippingInfo from "./pages/ShippingInfo";
 import Returns from "./pages/Returns";
@@ -193,6 +195,7 @@ function App() {
                 <Route path="/search" element={<SearchResults />} />
                 <Route path="/category/:categoryName" element={<Category />} />
                 <Route path="/product/:productSlug" element={<Product />} />
+                <Route path="/product/:productSlug/reviews" element={<ProductReviews />} />
                 <Route path="/login" element={<Login />} />
                 <Route path="/signup" element={<Signup />} />
                 <Route
@@ -200,6 +203,14 @@ function App() {
                   element={
                     <ProtectedRoute>
                       <Dashboard />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/purchases"
+                  element={
+                    <ProtectedRoute>
+                      <Purchases />
                     </ProtectedRoute>
                   }
                 />

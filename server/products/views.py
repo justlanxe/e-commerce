@@ -647,8 +647,21 @@ class ProductViewSet(viewsets.ModelViewSet):
             value = str(supports_3d).lower() in ['1', 'true', 'yes']
             queryset = queryset.filter(customization_supports_3d=value)
 
-        serializer = ProductListSerializer(queryset.order_by('name'), many=True)
-        return Response(serializer.data)
+        # Pagination
+        from django.core.paginator import Paginator
+        page = int(request.query_params.get('page', 1))
+        page_size = int(request.query_params.get('page_size', 8))
+        
+        paginator = Paginator(queryset.order_by('name'), page_size)
+        page_obj = paginator.get_page(page)
+        
+        serializer = ProductListSerializer(page_obj.object_list, many=True)
+        return Response({
+            'results': serializer.data,
+            'count': paginator.count,
+            'next': page_obj.has_next() and page + 1 or None,
+            'previous': page_obj.has_previous() and page - 1 or None,
+        })
 
     @action(detail=False, methods=['post'], url_path='upload-asset')
     def upload_asset(self, request):
@@ -809,6 +822,86 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
         if product_id:
             queryset = queryset.filter(product_id=product_id)
         return queryset
+
+    def perform_update(self, serializer):
+        old_reserved = serializer.instance.reserved_stock
+        instance = serializer.save()
+        # total available = admin-set stock + previously reserved units (already "held" in stock)
+        total_available = instance.stock_quantity + old_reserved
+        self._fulfill_preorders_fcfs(instance, total_available)
+        instance.refresh_from_db()
+
+    def _fulfill_preorders_fcfs(self, variant, total_available):
+        """Fulfill pending pre-orders FCFS. Reserve leftover stock for the next order in queue."""
+        from orders.models import OrderItem, Order
+        from django.db.models import Q
+        import logging
+        logger = logging.getLogger(__name__)
+
+        pending_preorders = list(
+            OrderItem.objects.select_related('order')
+            .filter(
+                Q(variant=variant) | Q(variant__isnull=True, product=variant.product),
+                is_preorder=True,
+            )
+            .exclude(order__status__in=['cancelled', 'refunded', 'delivered', 'paid', 'processing', 'shipped'])
+            .order_by('preorder_queue_position', 'order__created_at')
+        )
+
+        if not pending_preorders:
+            # No pending pre-orders — release any reservation, make all stock available
+            ProductVariant.objects.filter(id=variant.id).update(
+                stock_quantity=total_available,
+                reserved_stock=0,
+            )
+            logger.info(f"FCFS: No pending pre-orders. Restored {total_available} unit(s) to variant {variant.id}.")
+            return
+
+        available = total_available
+        orders_to_fulfill = set()
+        new_reserved = 0
+
+        for item in pending_preorders:
+            if available <= 0:
+                break
+            if item.quantity <= available:
+                available -= item.quantity
+                orders_to_fulfill.add(item.order_id)
+                # Fully fulfilled - mark all quantity as fulfilled
+                OrderItem.objects.filter(id=item.id).update(fulfilled_quantity=item.quantity)
+                logger.info(
+                    f"FCFS: OrderItem {item.id} (order {item.order.order_number}) "
+                    f"queue #{item.preorder_queue_position} — fulfilled ({item.quantity} units)"
+                )
+            else:
+                # Can't fully fulfill next order — reserve remaining stock for it
+                new_reserved = available
+                available = 0
+                # Partial fulfillment - mark reserved amount as fulfilled
+                OrderItem.objects.filter(id=item.id).update(fulfilled_quantity=new_reserved)
+                logger.info(
+                    f"FCFS: OrderItem {item.id} (order {item.order.order_number}) "
+                    f"queue #{item.preorder_queue_position} — reserving {new_reserved}/{item.quantity} units"
+                )
+                break
+
+        if orders_to_fulfill:
+            Order.objects.filter(id__in=orders_to_fulfill).update(status='paid')
+            logger.info(f"FCFS: Fulfilled {len(orders_to_fulfill)} order(s).")
+
+        # stock_quantity = what's left for normal sale (available after fulfillments and reservation)
+        # reserved_stock = units locked for the next queued order
+        update_kwargs = {
+            'stock_quantity': available,
+            'reserved_stock': new_reserved,
+        }
+        if available <= 0:
+            update_kwargs['is_available'] = False
+            
+        ProductVariant.objects.filter(id=variant.id).update(**update_kwargs)
+        logger.info(
+            f"FCFS: variant {variant.id} → stock_quantity={available}, reserved_stock={new_reserved}"
+        )
 
     @action(detail=False, methods=['post'], url_path='upload-image')
     def upload_image(self, request):

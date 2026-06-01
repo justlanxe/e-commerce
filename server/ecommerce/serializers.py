@@ -100,8 +100,8 @@ class ProductVariantSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProductVariant
         fields = ['id', 'product', 'sku', 'attributes', 'image_url', 'price',
-                  'image_urls', 'price_adjustment', 'stock_quantity', 'is_available', 'is_personalized']
-        read_only_fields = ['id', 'sku', 'is_personalized']
+                  'image_urls', 'price_adjustment', 'stock_quantity', 'reserved_stock', 'is_available', 'is_personalized']
+        read_only_fields = ['id', 'sku', 'is_personalized', 'reserved_stock']
 
     def get_price(self, obj):
         return obj.price

@@ -4,13 +4,14 @@ import { MapContainer, TileLayer, useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 
 type LatLng = { lat: number; lng: number };
+type FlyTo = LatLng & { zoom?: number };
 
-function FlyToLocation({ flyTo }: { flyTo: LatLng | null }) {
+function FlyToLocation({ flyTo }: { flyTo: FlyTo | null }) {
   const map = useMap();
   useEffect(() => {
     if (!flyTo) return;
     try {
-      map.flyTo([flyTo.lat, flyTo.lng], 17, { duration: 1 });
+      map.flyTo([flyTo.lat, flyTo.lng], flyTo.zoom ?? 17, { duration: 1 });
     } catch {
       // map may be unmounting
     }
@@ -138,8 +139,8 @@ export default function AddressModal({
   const [, setLoadingBarangays] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitAttempted, setSubmitAttempted] = useState(false);
-  const [pinLocation, setPinLocation] = useState<LatLng>({ lat: 12.8797, lng: 121.774 });
-  const [flyTo, setFlyTo] = useState<LatLng | null>(null);
+  const [pinLocation, setPinLocation] = useState<LatLng>({ lat: 14.5995, lng: 120.9842 });
+  const [flyTo, setFlyTo] = useState<FlyTo | null>(null);
   const [gettingLocation, setGettingLocation] = useState(false);
   const [pinConfirmed, setPinConfirmed] = useState(false);
 
@@ -190,7 +191,7 @@ export default function AddressModal({
         setFlyTo(saved);
         setPinConfirmed(true);
       } else {
-        setPinLocation({ lat: 12.8797, lng: 121.774 });
+        setPinLocation({ lat: 14.5995, lng: 120.9842 });
         setPinConfirmed(false);
       }
 
@@ -254,15 +255,15 @@ export default function AddressModal({
       setCities([]);
       setBarangays([]);
       setPinConfirmed(false);
-      setPinLocation({ lat: 12.8797, lng: 121.774 });
+      setPinLocation({ lat: 14.5995, lng: 120.9842 });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- toE164Phone is a stable pure function with no external deps
   }, [isOpen, editingAddress]);
 
-  // Auto-geocode: fly map to typed address whenever city/barangay/street change
+  // Auto-geocode: fly map whenever region/province/city/barangay/street change
   useEffect(() => {
     const { city, barangay, street_address, province, region } = formData;
-    if (!city) return;
+    if (!region) return;
 
     let cancelled = false;
 
@@ -271,7 +272,18 @@ export default function AddressModal({
         .map((s) => s?.trim())
         .filter(Boolean);
 
-      if (parts.length < 2) return;
+      if (parts.length < 1) return;
+
+      // Use zoom proportional to how specific the address is
+      const zoom = street_address?.trim()
+        ? 17
+        : barangay?.trim()
+        ? 16
+        : city?.trim()
+        ? 14
+        : province?.trim()
+        ? 11
+        : 10;
 
       try {
         const query = encodeURIComponent(parts.join(", "));
@@ -281,8 +293,8 @@ export default function AddressModal({
         );
         const data = (await res.json()) as Array<{ lat: string; lon: string }>;
         if (!cancelled && data.length > 0) {
-          const loc = { lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon) };
-          setPinLocation(loc);
+          const loc = { lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon), zoom };
+          setPinLocation({ lat: loc.lat, lng: loc.lng });
           setFlyTo(loc);
         }
       } catch {
@@ -295,7 +307,7 @@ export default function AddressModal({
       clearTimeout(timer);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData.city, formData.barangay, formData.street_address]);
+  }, [formData.region, formData.province, formData.city, formData.barangay, formData.street_address]);
 
   // Handle region change
   const handleRegionChange = (regionCode: string) => {
@@ -501,9 +513,9 @@ export default function AddressModal({
           ref={formRef}
           onSubmit={handleSubmit}
           onInvalidCapture={handleInvalidCapture}
-          className="flex-1 overflow-y-auto p-6"
+          className="flex-1 overflow-y-auto p-4 md:p-6"
         >
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="grid grid-cols-2 gap-3 md:gap-5">
             {/* Label */}
             <div className="space-y-1.5">
               <label className="text-sm font-medium text-foreground">
@@ -549,7 +561,7 @@ export default function AddressModal({
             </div>
 
             {/* Phone */}
-            <div className="space-y-1.5 md:col-span-2">
+            <div className="space-y-1.5 col-span-2">
               <label className="text-sm font-medium text-foreground">
                 Phone Number <span className="text-red-500">*</span>
               </label>
@@ -709,7 +721,7 @@ export default function AddressModal({
             </div>
 
             {/* Street Address */}
-            <div className="space-y-1.5 md:col-span-2">
+            <div className="space-y-1.5 col-span-2">
               <label className="text-sm font-medium text-foreground">
                 Street Address <span className="text-red-500">*</span>
               </label>
@@ -730,7 +742,7 @@ export default function AddressModal({
             </div>
 
             {/* Map Pin Picker */}
-            <div className="space-y-2 md:col-span-2">
+            <div className="space-y-2 col-span-2">
               <label className="text-sm font-medium text-foreground flex items-center gap-1.5">
                 <MapPin className="w-4 h-4 text-red-500" />
                 Pin Your Location <span className="text-red-500">*</span>
@@ -973,7 +985,7 @@ export default function AddressModal({
             </div>
 
             {/* Notes */}
-            <div className="space-y-1.5 md:col-span-2">
+            <div className="space-y-1.5 col-span-2">
               <label className="text-sm font-medium text-foreground">
                 Delivery Notes (Optional)
               </label>
@@ -989,7 +1001,7 @@ export default function AddressModal({
             </div>
 
             {/* Default checkbox */}
-            <div className="space-y-1.5 md:col-span-2">
+            <div className="space-y-1.5 col-span-2">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"

@@ -21,8 +21,7 @@ const ScrollToTopButton: React.FC = () => {
   return (
     <button
         onClick={scrollToTop}
-        className="fixed bottom-[140px] md:bottom-8 right-8 w-12 h-12 bg-primary text-primary-foreground rounded-full shadow-lg flex items-center justify-center 
-                    hover:bg-primary/90 hover:scale-110 hover:rotate-12 hover:shadow-xl transition-transform transition-colors duration-300 z-40"
+        className="fixed bottom-6 right-6 md:bottom-8 md:right-8 w-12 h-12 bg-primary text-primary-foreground rounded-full shadow-lg flex items-center justify-center hover:bg-primary/90 hover:scale-110 hover:rotate-12 hover:shadow-xl transition-transform transition-colors duration-300 z-40"
         aria-label="Scroll to top"
         style={{ 
           pointerEvents: 'auto',

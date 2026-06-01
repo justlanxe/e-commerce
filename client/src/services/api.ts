@@ -96,12 +96,27 @@ function resolveBackendAssetUrl(value?: string): string {
   const raw = (value || "").trim();
   if (!raw) return "";
 
-  if (
-    raw.startsWith("http://") ||
-    raw.startsWith("https://") ||
-    raw.startsWith("data:") ||
-    raw.startsWith("blob:")
-  ) {
+  if (raw.startsWith("data:") || raw.startsWith("blob:")) {
+    return raw;
+  }
+
+  if (raw.startsWith("http://") || raw.startsWith("https://")) {
+    try {
+      const parsed = new URL(raw);
+      const isLocal =
+        parsed.hostname === "localhost" ||
+        parsed.hostname === "127.0.0.1" ||
+        parsed.hostname === "0.0.0.0";
+      if (isLocal && BACKEND_ORIGIN) {
+        const backendParsed = new URL(BACKEND_ORIGIN);
+        parsed.hostname = backendParsed.hostname;
+        parsed.port = backendParsed.port;
+        parsed.protocol = backendParsed.protocol;
+        return optimizeCloudinaryImageUrl(parsed.toString());
+      }
+    } catch {
+      // fall through
+    }
     return optimizeCloudinaryImageUrl(raw);
   }
 
@@ -615,6 +630,19 @@ function transformOrder(order: any): OrderResponse { // eslint-disable-line @typ
   };
 }
 
+function transformReview(review: ReviewResponse): ReviewResponse {
+  return {
+    ...review,
+    user_avatar_url: review.user_avatar_url
+      ? resolveBackendAssetUrl(review.user_avatar_url)
+      : review.user_avatar_url,
+    image_url: resolveBackendAssetUrl(review.image_url),
+    image_urls: Array.isArray(review.image_urls)
+      ? review.image_urls.map(resolveBackendAssetUrl)
+      : review.image_urls,
+  };
+}
+
 function transformRecentActivity(activity: any): RecentActivity { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   const normalizedType =
     activity?.type === "order" ||
@@ -810,6 +838,7 @@ export interface OrderItemResponse {
   is_preorder?: boolean;
   preorder_message?: string;
   preorder_queue_position?: number | null;
+  fulfilled_quantity?: number;
   cogs_unit_snapshot?: number | null;
   cogs_total_snapshot?: number | null;
   cogs_locked_at?: string | null;
@@ -1390,7 +1419,9 @@ export const apiService = {
     category?: string;
     product_type?: string;
     supports_3d?: boolean;
-  }): Promise<CustomizableProductOption[]> => {
+    page?: number;
+    page_size?: number;
+  }): Promise<{ results: CustomizableProductOption[]; count: number; next?: number; previous?: number }> => {
     const response = await api.get("/products/customizable/", { params });
     const data = response.data;
     const list: BackendProduct[] = Array.isArray(data)
@@ -1399,7 +1430,7 @@ export const apiService = {
         ? data.results
         : [];
 
-    return list
+    const mapped = list
       .filter((item) => Boolean(item.customization_product_type))
       .map((item) => {
         const mapped = {
@@ -1464,6 +1495,22 @@ export const apiService = {
         };
         return mapped;
       });
+
+    // Return paginated response
+    if (data && typeof data === 'object' && 'results' in data && 'count' in data) {
+      return {
+        results: mapped,
+        count: data.count || 0,
+        next: data.next,
+        previous: data.previous,
+      };
+    }
+
+    // Fallback for non-paginated response
+    return {
+      results: mapped,
+      count: mapped.length,
+    };
   },
 
   // Auth - Sync user profile with backend
@@ -1666,6 +1713,7 @@ export const apiService = {
     productId: number,
     quantity: number = 1,
     variantId?: number,
+    isPreorder?: boolean,
     isPersonalized?: boolean,
     designName?: string,
     designPreviewUrl?: string,
@@ -1675,6 +1723,7 @@ export const apiService = {
       product_id: productId,
       quantity,
       variant_id: variantId,
+      is_preorder: isPreorder ?? false,
       is_personalized: isPersonalized ?? false,
       design_name: designName ?? "",
       design_preview_url: designPreviewUrl ?? "",
@@ -2711,7 +2760,7 @@ export const apiService = {
   reviews: {
     getAll: async (): Promise<ReviewResponse[]> => {
       const response = await api.get("/reviews/");
-      return response.data;
+      return (response.data as ReviewResponse[]).map(transformReview);
     },
 
     getByProduct: async (
@@ -2720,12 +2769,12 @@ export const apiService = {
       const response = await api.get("/reviews/", {
         params: { product_id: productId },
       });
-      return response.data;
+      return (response.data as ReviewResponse[]).map(transformReview);
     },
 
     create: async (data: ReviewCreateInput): Promise<ReviewResponse> => {
       const response = await api.post("/reviews/", data);
-      return response.data;
+      return transformReview(response.data as ReviewResponse);
     },
 
     uploadImage: async (file: File): Promise<{ image_url: string }> => {
@@ -2740,7 +2789,7 @@ export const apiService = {
       data: ReviewUpdateInput,
     ): Promise<ReviewResponse> => {
       const response = await api.put(`/reviews/${id}/`, data);
-      return response.data;
+      return transformReview(response.data as ReviewResponse);
     },
 
     delete: async (id: number): Promise<void> => {
@@ -2749,7 +2798,7 @@ export const apiService = {
 
     getMyReviews: async (): Promise<ReviewResponse[]> => {
       const response = await api.get("/reviews/my-reviews/");
-      return response.data;
+      return (response.data as ReviewResponse[]).map(transformReview);
     },
 
     getReviewableItems: async (): Promise<OrderItemResponse[]> => {
@@ -2764,7 +2813,7 @@ export const apiService = {
 
     getTestimonials: async (): Promise<ReviewResponse[]> => {
       const response = await api.get("/reviews/testimonials/");
-      return response.data;
+      return (response.data as ReviewResponse[]).map(transformReview);
     },
   },
 

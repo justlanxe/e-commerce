@@ -29,7 +29,7 @@ DEBUG = True
 
 ALLOWED_HOSTS = config(
     'ALLOWED_HOSTS',
-    default='localhost,127.0.0.1',
+    default='localhost,127.0.0.1,192.168.3.103,192.168.3.160,192.168.3.88,192.168.3.124',
     cast=Csv(),
 )
 
@@ -140,6 +140,14 @@ CORS_ALLOWED_ORIGINS = [
     'http://127.0.0.1:5173',
     'http://localhost:5174',
     'http://127.0.0.1:5174',
+    'http://192.168.3.103:5173',
+    'http://192.168.3.103:5174',
+    'http://192.168.3.160:5173',
+    'http://192.168.3.160:5174',
+    'http://192.168.3.88:5173',
+    'http://192.168.3.88:5174',
+    'http://192.168.3.124:5173',
+    'http://192.168.3.124:5174',
 ]
 
 CORS_ALLOW_CREDENTIALS = True

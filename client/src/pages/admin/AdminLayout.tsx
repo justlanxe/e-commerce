@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { usePageTitle } from "../../hooks/usePageTitle";
-import { Search, Moon, Sun, MessageCircleQuestion, X, Plus, UserPlus, Star, LayoutGrid, Warehouse, Type, Layers, Quote, Download } from "lucide-react";
+import { Search, Moon, Sun, MessageCircleQuestion, X, Plus, UserPlus, Star, LayoutGrid, Warehouse, Type, Layers, Quote, Download, PackagePlus } from "lucide-react";
 import AdminNotificationsPanel from "../../components/admin/AdminNotificationsPanel";
 import { AdminSidebar } from "../../components/admin/AdminSidebar";
 import { AdminDashboard } from "./AdminDashboard";
@@ -28,6 +28,7 @@ import AdminFonts from "./AdminFonts";
 import { apiService } from "../../services/api";
 import api from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
+import { useToast } from "../../context/ToastContext";
 import type { AdminOrderResponse, ReviewResponse } from "../../services/api";
 import type {
   AdminRole,
@@ -145,6 +146,12 @@ export function AdminLayout() {
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [orders, setOrders] = useState<AdminOrderResponse[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
+  const [seenOrderIds, setSeenOrderIds] = useState<Set<number>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem('admin_seen_order_ids') || '[]')); } catch { return new Set(); }
+  });
+  const [seenPreorderIds, setSeenPreorderIds] = useState<Set<number>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem('admin_seen_preorder_ids') || '[]')); } catch { return new Set(); }
+  });
   const [dashboardStats, setDashboardStats] = useState<DashboardStats>({
     totalProducts: 0,
     totalSales: 0,
@@ -234,6 +241,7 @@ export function AdminLayout() {
           "dashboard",
           "sales-analytics",
           "orders",
+          "preorders",
           "activities",
           "products",
           "add-product",
@@ -276,6 +284,7 @@ export function AdminLayout() {
           "dashboard",
           "sales-analytics",
           "orders",
+          "preorders",
           "activities",
           "products",
           "add-product",
@@ -312,6 +321,7 @@ export function AdminLayout() {
         allowedSections: new Set([
           "dashboard",
           "orders",
+          "preorders",
           "sales-analytics",
           "products",
           "warehouses",
@@ -339,6 +349,7 @@ export function AdminLayout() {
         allowedSections: new Set([
           "dashboard",
           "orders",
+          "preorders",
           "products",
           "warehouses",
           "warehouses-overview",
@@ -572,6 +583,7 @@ export function AdminLayout() {
       "customers",
       "staffs",
       "orders",
+      "preorders",
       "warehouses",
       "warehouses-overview",
       "warehouses-operating-flow",
@@ -623,6 +635,20 @@ export function AdminLayout() {
   const [pendingSectionChange, setPendingSectionChange] = useState<string | null>(null);
 
   // Navigate when activeSection changes
+  const markOrdersSeen = useCallback((sectionId: string) => {
+    if (sectionId === 'orders') {
+      const ids = orders.filter(o => !o.has_preorder_items).map(o => o.id);
+      const next = new Set([...seenOrderIds, ...ids]);
+      setSeenOrderIds(next);
+      localStorage.setItem('admin_seen_order_ids', JSON.stringify([...next]));
+    } else if (sectionId === 'preorders') {
+      const ids = orders.filter(o => o.has_preorder_items).map(o => o.id);
+      const next = new Set([...seenPreorderIds, ...ids]);
+      setSeenPreorderIds(next);
+      localStorage.setItem('admin_seen_preorder_ids', JSON.stringify([...next]));
+    }
+  }, [orders, seenOrderIds, seenPreorderIds]);
+
   const handleSectionChange = (section: string) => {
     const nextSection = permissions.allowedSections.has(section)
       ? section
@@ -636,6 +662,7 @@ export function AdminLayout() {
     }
 
     setActiveSection(nextSection);
+    markOrdersSeen(nextSection);
     if (nextSection === "dashboard") {
       navigate("/admin");
     } else {
@@ -752,7 +779,7 @@ export function AdminLayout() {
   }, [activeSection]);
 
   useEffect(() => {
-    if (activeSection === "orders" || activeSection === "sales-analytics") {
+    if (activeSection === "orders" || activeSection === "preorders" || activeSection === "sales-analytics") {
       fetchOrders();
     }
   }, [activeSection]);
@@ -946,6 +973,7 @@ export function AdminLayout() {
   const qaColor = "bg-muted/50 text-foreground hover:bg-muted dark:bg-muted/30 dark:hover:bg-muted/60";
   const quickActions = useMemo(() => [
     { label: "Add Product", icon: Plus, section: "add-product", onClick: undefined as (() => void) | undefined },
+    { label: "Add Stock", icon: PackagePlus, section: "products", onClick: undefined as (() => void) | undefined },
     { label: "Add User", icon: UserPlus, section: "staffs", onClick: undefined as (() => void) | undefined },
     { label: "Add Element", icon: Layers, section: "designs", onClick: undefined as (() => void) | undefined },
     { label: "Add Font", icon: Type, section: "system-fonts", onClick: undefined as (() => void) | undefined },
@@ -1068,10 +1096,21 @@ export function AdminLayout() {
               : [];
 
           if (variants.length === 1) {
-            await api.patch(`/variants/${variants[0].id}/`, {
+            const patchRes = await api.patch(`/variants/${variants[0].id}/`, {
               stock_quantity: desiredStock,
               is_available: desiredStock > 0,
             });
+            const actualStock = patchRes.data?.stock_quantity ?? desiredStock;
+            const reserved = patchRes.data?.reserved_stock ?? 0;
+            if (actualStock < desiredStock) {
+              const fulfilled = desiredStock - actualStock - reserved;
+              addToast(
+                `Product updated. ${fulfilled} pre-order(s) auto-fulfilled from new stock.${reserved > 0 ? ` ${reserved} unit(s) reserved for the next queued order.` : ""}`,
+                "success",
+              );
+            } else {
+              addToast("Product updated successfully.", "success");
+            }
           } else if (variants.length === 0 && desiredStock > 0) {
             await api.post("/variants/", {
               product: Number(productId),
@@ -1080,11 +1119,17 @@ export function AdminLayout() {
               price_adjustment: 0,
               is_available: desiredStock > 0,
             });
+            addToast("Product updated successfully.", "success");
+          } else {
+            addToast("Product updated successfully.", "success");
           }
         } catch (stockSyncError) {
           // Keep product update successful even if stock sync fails.
           console.warn("Stock sync failed after product update:", stockSyncError);
+          addToast("Product updated, but stock sync failed.", "error");
         }
+      } else {
+        addToast("Product updated successfully.", "success");
       }
 
       // Refetch to keep total stock and category display in sync with backend.
@@ -1092,6 +1137,7 @@ export function AdminLayout() {
       setProducts(refreshedProducts);
     } catch (error) {
       console.error("Error updating product:", error);
+      addToast("Failed to update product. Please try again.", "error");
       throw error;
     }
   };
@@ -1371,6 +1417,8 @@ export function AdminLayout() {
     }
   };
 
+  const { addToast } = useToast();
+
   const handleUpdateOrderStatus = async (
     orderId: number,
     status: string,
@@ -1385,8 +1433,13 @@ export function AdminLayout() {
       setOrders((prev) =>
         prev.map((order) => (order.id === orderId ? updatedOrder : order)),
       );
-    } catch (error) {
+      addToast("Order status updated successfully.", "success");
+    } catch (error: unknown) {
       console.error("Error updating order status:", error);
+      const errData = (error as { response?: { data?: { error?: string } } })?.response?.data;
+      const msg = errData?.error || "Failed to update order status. Please try again.";
+      addToast(msg, "error");
+      throw error;
     }
   };
 
@@ -1528,6 +1581,16 @@ export function AdminLayout() {
             onUpdateStatus={handleUpdateOrderStatus}
           />
         );
+      case "preorders":
+        return (
+          <AdminOrders
+            orders={filteredOrders.filter((o) => o.has_preorder_items)}
+            isLoading={ordersLoading}
+            isPreorder
+            onRefresh={fetchOrders}
+            onUpdateStatus={handleUpdateOrderStatus}
+          />
+        );
       case "warehouses":
       case "warehouses-overview":
         return (
@@ -1612,6 +1675,10 @@ export function AdminLayout() {
         }
         allowedSectionIds={Array.from(permissions.allowedSections)}
         adminRole={currentAdminRole}
+        sectionBadges={{
+          orders: orders.filter(o => !o.has_preorder_items && !seenOrderIds.has(o.id)).length,
+          preorders: orders.filter(o => o.has_preorder_items && !seenPreorderIds.has(o.id)).length,
+        }}
       />
 
       {/* Main Content */}

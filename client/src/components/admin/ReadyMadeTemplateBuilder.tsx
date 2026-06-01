@@ -32,8 +32,18 @@ const DEFAULT_CANVAS_H = 800;
 // Helpers
 // ---------------------------------------------------------------------------
 
+const generateUUID = (): string => {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
+};
+
 const createField = (index: number): ReadyMadeEditableField => ({
-  id: crypto.randomUUID(),
+  id: generateUUID(),
   label: `Field ${index + 1}`,
   placeholder: `Text ${index + 1}`,
   font_family: "Inter",
