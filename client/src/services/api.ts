@@ -1412,7 +1412,9 @@ export const apiService = {
     category?: string;
     product_type?: string;
     supports_3d?: boolean;
-  }): Promise<CustomizableProductOption[]> => {
+    page?: number;
+    page_size?: number;
+  }): Promise<{ results: CustomizableProductOption[]; count: number; next?: number; previous?: number }> => {
     const response = await api.get("/products/customizable/", { params });
     const data = response.data;
     const list: BackendProduct[] = Array.isArray(data)
@@ -1421,7 +1423,7 @@ export const apiService = {
         ? data.results
         : [];
 
-    return list
+    const mapped = list
       .filter((item) => Boolean(item.customization_product_type))
       .map((item) => {
         const mapped = {
@@ -1486,6 +1488,22 @@ export const apiService = {
         };
         return mapped;
       });
+
+    // Return paginated response
+    if (data && typeof data === 'object' && 'results' in data && 'count' in data) {
+      return {
+        results: mapped,
+        count: data.count || 0,
+        next: data.next,
+        previous: data.previous,
+      };
+    }
+
+    // Fallback for non-paginated response
+    return {
+      results: mapped,
+      count: mapped.length,
+    };
   },
 
   // Auth - Sync user profile with backend

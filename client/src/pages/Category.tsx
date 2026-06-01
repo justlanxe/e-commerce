@@ -36,7 +36,7 @@ const Category: React.FC = () => {
   const [addingProductIds, setAddingProductIds] = useState<Set<string>>(new Set());
   const [quickAddProduct, setQuickAddProduct] = useState<Product | null>(null);
   const [totalCount, setTotalCount] = useState(0);
-  const itemsPerPage = 6;
+  const itemsPerPage = 8;
   const selectedCategory = categories.find((cat) => cat.slug === categoryName);
   const getSortFromSearch = () => {
     const requestedSort = searchParams.get("sort");
@@ -321,7 +321,7 @@ const Category: React.FC = () => {
             </div>
 
             {/* Product Grid */}
-            <div className="grid grid-cols-2 gap-3 sm:gap-4 md:gap-6 lg:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 md:gap-6 lg:grid-cols-4">
               {loading ? (
                 // Loading skeletons
                 [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
