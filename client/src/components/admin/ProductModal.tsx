@@ -47,6 +47,7 @@ export function ProductModal({
 }: ProductModalProps) {
   const [formData, setFormData] = useState<ProductFormData>(defaultFormData);
   const [imageUrls, setImageUrls] = useState<string[]>([""]);
+  const [uploadingProductImages, setUploadingProductImages] = useState(false);
   const [customizableImages, setCustomizableImages] = useState<string[]>([]);
   const [changesConfirm, setChangesConfirm] = useState<{
     data: ProductFormData;
@@ -430,6 +431,42 @@ export function ProductModal({
       setImageUrls(imageUrls.filter((_, i) => i !== index));
     } else {
       setImageUrls([""]);
+    }
+  };
+
+  const handleUploadProductImages = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+
+    setUploadingProductImages(true);
+    try {
+      const uploadResults = await Promise.allSettled(
+        Array.from(files).map((file) => apiService.uploadProductImage(file))
+      );
+
+      const uploadedUrls = uploadResults
+        .filter((result): result is PromiseFulfilledResult<{ image_url: string }> => result.status === "fulfilled")
+        .map((result) => String(result.value.image_url || "").trim())
+        .filter(Boolean);
+
+      const failedCount = uploadResults.filter((result) => result.status === "rejected").length;
+
+      if (uploadedUrls.length > 0) {
+        setImageUrls((prev) => {
+          const existingUrls = prev.map((url) => url.trim()).filter(Boolean);
+          const mergedUrls = Array.from(new Set([...existingUrls, ...uploadedUrls]));
+          return mergedUrls.length > 0 ? mergedUrls : [""];
+        });
+        addToast(`${uploadedUrls.length} product image(s) uploaded`, "success");
+      }
+
+      if (failedCount > 0) {
+        addToast(`${failedCount} product image(s) failed to upload`, "error");
+      }
+    } catch (error) {
+      console.error("Failed to upload product images:", error);
+      addToast("Failed to upload product images", "error");
+    } finally {
+      setUploadingProductImages(false);
     }
   };
 
@@ -903,19 +940,40 @@ export function ProductModal({
                   Product Images
                 </label>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Primary image is used for the product thumbnail. Add as many as needed.
+                  Upload image files or paste URLs. The first image is used for the product thumbnail.
                 </p>
               </div>
               {!isReadOnly && (
-                <button
-                  type="button"
-                  onClick={addImageUrl}
-                  className="px-3 py-2 border border-input rounded-lg text-xs hover:bg-muted transition-colors"
-                >
-                  + Add image
-                </button>
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex cursor-pointer items-center rounded-lg border border-input px-3 py-2 text-xs hover:bg-muted transition-colors">
+                    {uploadingProductImages ? "Uploading..." : "Upload files"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="hidden"
+                      disabled={uploadingProductImages}
+                      onChange={(event) => {
+                        void handleUploadProductImages(event.target.files);
+                        event.currentTarget.value = "";
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={addImageUrl}
+                    className="px-3 py-2 border border-input rounded-lg text-xs hover:bg-muted transition-colors"
+                  >
+                    + Add URL
+                  </button>
+                </div>
               )}
             </div>
+            {uploadingProductImages && (
+              <p className="text-xs text-muted-foreground">
+                Uploading product image files...
+              </p>
+            )}
             <div className="space-y-2">
               {imageUrls.map((url, index) => (
                 <div
@@ -1079,7 +1137,7 @@ export function ProductModal({
             </div>
             <div className="p-4 space-y-3">
               <p className="text-xs text-muted-foreground">
-                These images will appear in the Design Your Own editor for customers to use in their designs.
+                These images will be displayed on the Design Your Own editor canvas as product items (e.g. utensils alongside a chopping board).
               </p>
               {customizableImages.length > 0 ? (
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">

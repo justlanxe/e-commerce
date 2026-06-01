@@ -1077,6 +1077,7 @@ export function AdminLayout() {
         customization_3d_model_url: productData.customizationSupports3d
           ? (productData.customization3dModelUrl || "")
           : "",
+        customization_available_images: productData.customizationAvailableImages || [],
         total_sold: Number(productData.totalSold || 0),
       });
 

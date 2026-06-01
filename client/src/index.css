@@ -115,6 +115,51 @@ html.dark body::before {
   background-image: radial-gradient(circle at 1px 1px, hsl(var(--foreground) / 0.10) 1px, transparent 0);
 }
 
+/* Fine grid for the editor canvas workspace */
+.bg-canvas-dots {
+  background-image:
+    linear-gradient(hsl(var(--foreground) / 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, hsl(var(--foreground) / 0.04) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: center center;
+}
+
+.dark .bg-canvas-dots {
+  background-image:
+    linear-gradient(hsl(var(--foreground) / 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, hsl(var(--foreground) / 0.05) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: center center;
+}
+
+/* Hand tool open/close grip animation */
+@keyframes hand-open-close {
+  0%, 100% {
+    transform: scale(1) translateY(0);
+  }
+  35% {
+    transform: scaleX(0.82) scaleY(0.78) translateY(1.5px) rotate(-4deg);
+  }
+  50% {
+    transform: scaleX(0.72) scaleY(0.68) translateY(2px) rotate(-6deg);
+  }
+  65% {
+    transform: scaleX(0.82) scaleY(0.78) translateY(1.5px) rotate(-4deg);
+  }
+}
+
+.animate-hand-grip {
+  animation: hand-open-close 0.9s ease-in-out infinite;
+  transform-origin: bottom center;
+  display: inline-block;
+}
+
+.hand-grip-closed {
+  transform: scaleX(0.72) scaleY(0.68) translateY(2px) rotate(-6deg);
+  transform-origin: bottom center;
+  display: inline-block;
+}
+
 /* Gradient mesh sections — stays within primary palette */
 .bg-mesh-warm {
   background: linear-gradient(
@@ -487,6 +532,19 @@ body,
   background: #71717a;
 }
 
+.scroll-fade-x {
+  -webkit-mask-image: linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent);
+  mask-image: linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent);
+}
+
+.snap-x-mandatory {
+  scroll-snap-type: x mandatory;
+}
+
+.snap-start {
+  scroll-snap-align: start;
+}
+
 .font-preview-headlines {
   font-family: "Montserrat", "Space Grotesk", sans-serif;
   letter-spacing: 0.02em;
@@ -636,4 +694,35 @@ body,
     font-weight: 600;
     color: #111827;
   }
+}
+
+/* Custom cursors for canvas text handles */
+.cursor-rotate {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='M4 4Q5 12 16 16' stroke='%23222' stroke-width='1.8' stroke-linecap='round' fill='none'/%3E%3Cpath d='M4 4L7.5 5.5M4 4L5.5 7.5' stroke='%23222' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M16 16L12.5 14.5M16 16L14.5 12.5' stroke='%23222' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") 10 10, nwse-resize;
+}
+
+.cursor-rotate-active {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='M4 4Q5 12 16 16' stroke='%23222' stroke-width='1.8' stroke-linecap='round' fill='none'/%3E%3Cpath d='M4 4L7.5 5.5M4 4L5.5 7.5' stroke='%23222' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M16 16L12.5 14.5M16 16L14.5 12.5' stroke='%23222' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") 10 10, nwse-resize !important;
+}
+
+.cursor-move-active {
+  cursor: move !important;
+}
+
+@keyframes underline-expand {
+  from { width: 0; }
+  to   { width: 4.5rem; }
+}
+
+.animate-underline-expand {
+  animation: underline-expand 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes underline-expand-sm {
+  from { width: 0; }
+  to   { width: 1.75rem; }
+}
+
+.animate-underline-expand-sm {
+  animation: underline-expand-sm 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
