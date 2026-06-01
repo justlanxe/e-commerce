@@ -730,7 +730,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
           <div ref={desktopSearchRef} className="hidden lg:block relative w-64">
             <form
               onSubmit={handleSearch}
-              className="flex w-full items-center bg-card rounded-full h-10 px-3 border border-border focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 transition-all"
+              className="flex w-full items-center bg-white dark:bg-zinc-900 rounded-full h-10 px-3 border border-zinc-300 dark:border-zinc-700 focus-within:border-zinc-900 dark:focus-within:border-zinc-300 focus-within:ring-2 focus-within:ring-zinc-900/10 dark:focus-within:ring-zinc-300/10 shadow-[0_1px_3px_rgba(0,0,0,0.04)] transition-all"
             >
               <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
               <input
@@ -1338,7 +1338,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
               handleSearch(e);
               setMobileSearchOpen(false);
             }}
-            className="flex-1 flex items-center bg-muted rounded-full h-10 px-4 gap-2"
+            className="flex-1 flex items-center bg-white dark:bg-zinc-900 rounded-full h-10 px-4 gap-2 border border-zinc-300 dark:border-zinc-700 focus-within:border-zinc-900 dark:focus-within:border-zinc-300 focus-within:ring-2 focus-within:ring-zinc-900/10 dark:focus-within:ring-zinc-300/10 shadow-[0_1px_3px_rgba(0,0,0,0.04)] transition-all"
           >
             <Search className="size-4 text-muted-foreground shrink-0" />
             <input

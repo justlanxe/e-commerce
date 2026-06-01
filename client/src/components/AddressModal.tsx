@@ -22,7 +22,10 @@ function FlyToLocation({ flyTo }: { flyTo: LatLng | null }) {
 function MapMoveHandler({ onChange }: { onChange: (pos: LatLng) => void }) {
   const map = useMap();
   const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange; // keep ref up-to-date without re-adding the listener
+  
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]); // keep ref up-to-date without re-adding the listener
 
   useEffect(() => {
     const handleMoveEnd = () => {
@@ -820,7 +823,7 @@ export default function AddressModal({
                               : undefined) ??
                             anyFieldMatch(allRegions);
 
-                          let updatedData: UserAddressInput = {
+                          const updatedData: UserAddressInput = {
                             ...formData,
                             street_address: street || formData.street_address,
                             postal_code: postal || formData.postal_code,

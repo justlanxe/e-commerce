@@ -363,6 +363,7 @@ export interface Product {
   customizationProductType?: string;
   customizationDisplayName?: string;
   customizationSupports3d?: boolean;
+  customizationAvailableImages?: string[];
   totalStock?: number;
   totalSold?: number;
 }
@@ -422,6 +423,9 @@ export function transformProduct(
     customizationProductType: backendProduct.customization_product_type,
     customizationDisplayName: backendProduct.customization_display_name,
     customizationSupports3d: backendProduct.customization_supports_3d,
+    customizationAvailableImages: Array.isArray(backendProduct.customization_available_images)
+      ? backendProduct.customization_available_images.map((url) => resolveBackendAssetUrl(url))
+      : [],
     totalStock:
       "total_stock" in backendProduct ? backendProduct.total_stock : undefined,
     totalSold:
@@ -497,6 +501,9 @@ function transformAdminProduct(
       typeof backendProduct.customization_3d_model_url === "string"
         ? backendProduct.customization_3d_model_url
         : "",
+    customizationAvailableImages: Array.isArray(backendProduct.customization_available_images)
+      ? backendProduct.customization_available_images.map((url: string) => resolveBackendAssetUrl(url))
+      : [],
     customizationPlacements: Array.isArray(backendProduct.customization_placements)
       ? (backendProduct.customization_placements as Array<{
           id?: unknown;
@@ -1447,7 +1454,7 @@ export const apiService = {
             return raw;
           })(),
           customizableImages: Array.isArray(item.customization_available_images)
-            ? item.customization_available_images
+            ? item.customization_available_images.map((url) => resolveBackendAssetUrl(url))
             : [],
           inStock: item.in_stock,
           totalStock:
