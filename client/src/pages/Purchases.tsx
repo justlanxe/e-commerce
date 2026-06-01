@@ -315,9 +315,23 @@ export default function Purchases() {
                   className="relative bg-card border border-border rounded-2xl p-4 hover:border-primary hover:shadow-md transition-all"
                   style={{ animation: `slideInUp 0.4s ease-out ${idx * 0.07}s backwards` }}
                 >
-                  <span className="absolute top-3 right-3 text-sm font-bold text-foreground">
-                    ₱{parseFloat(String(order.total)).toFixed(2)}
-                  </span>
+                  {/* Status indicator at top right */}
+                  <div className="absolute top-4 right-4">
+                    <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
+                      tabStatus === 'to_pay' ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400' :
+                      tabStatus === 'to_receive' ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400' :
+                      tabStatus === 'completed' ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400' :
+                      order.status === 'paid' ? 'bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400' :
+                      'bg-gray-100 dark:bg-gray-900/30 text-gray-700 dark:text-gray-400'
+                    }`}>
+                      {tabStatus === 'to_pay' ? 'To Pay' :
+                       tabStatus === 'to_receive' ? 'To Receive' :
+                       tabStatus === 'completed' ? 'Completed' :
+                       order.status === 'paid' ? 'Paid' :
+                       order.status.charAt(0).toUpperCase() + order.status.slice(1)}
+                    </span>
+                  </div>
+
                   <div className="flex gap-3">
                     <div className="flex-shrink-0 flex sm:items-center sm:gap-1.5">
                       {/* Main image */}
@@ -348,7 +362,7 @@ export default function Purchases() {
                         </div>
                       )}
                     </div>
-                    <div className="flex-1 min-w-0 pr-16">
+                    <div className="flex-1 min-w-0 pr-16 pb-10 sm:pb-0 sm:pr-0">
                       <h3 className="font-bold text-foreground text-sm mb-0.5 leading-tight">
                         {firstItem?.product_name || "Order"}
                         {order.items.length > 1 && <span className="text-muted-foreground font-normal"> +{order.items.length - 1} more</span>}
@@ -357,6 +371,11 @@ export default function Purchases() {
                         <span>{order.order_number}</span>
                         <span>{new Date(order.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>
                         <span>• {totalItems} {totalItems === 1 ? "item" : "items"}</span>
+                      </div>
+
+                      {/* Price - inline on desktop, absolute on mobile */}
+                      <div className="text-sm sm:text-base font-bold text-foreground mt-2 mb-2 sm:mb-0 absolute bottom-12 right-4 sm:static">
+                        ₱{parseFloat(String(order.total)).toFixed(2)}
                       </div>
                     </div>
                   </div>
@@ -378,7 +397,10 @@ export default function Purchases() {
                         </div>
                       )}
                     </div>
-                  <div className="flex flex-wrap justify-end gap-2">
+                  </div>
+
+                  {/* Desktop-only absolute positioned buttons in bottom right */}
+                  <div className="hidden sm:flex absolute bottom-4 right-4 gap-2">
                     <button
                       onClick={() => { setSelectedOrder(order); setShowOrderDetails(true); }}
                       className="whitespace-nowrap flex items-center gap-1 px-3 py-1.5 rounded-full border border-border text-foreground text-xs font-medium hover:bg-muted transition-all"
@@ -418,6 +440,47 @@ export default function Purchases() {
                       </button>
                     )}
                   </div>
+
+                  {/* Mobile-only absolute positioned buttons in bottom right */}
+                  <div className="flex sm:hidden absolute bottom-4 right-4 gap-2">
+                    <button
+                      onClick={() => { setSelectedOrder(order); setShowOrderDetails(true); }}
+                      className="whitespace-nowrap flex items-center gap-1 px-3 py-1.5 rounded-full border border-border text-foreground text-xs font-medium hover:bg-muted transition-all"
+                    >
+                      Details <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                    {tabStatus === "to_pay" && (
+                      <button onClick={() => handlePayNow(order)} disabled={isProcessing}
+                        className="whitespace-nowrap px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:brightness-95 transition-all disabled:opacity-60">
+                        {isProcessing ? "Processing..." : "Pay Now"}
+                      </button>
+                    )}
+                    {tabStatus === "to_receive" && (
+                      <button onClick={() => handleConfirmReceived(order)} disabled={isProcessing}
+                        className="whitespace-nowrap px-3 py-1.5 rounded-full bg-green-600 text-white text-xs font-medium hover:bg-green-700 transition-all disabled:opacity-60">
+                        {isProcessing ? "Processing..." : "Confirm Received"}
+                      </button>
+                    )}
+                    {tabStatus === "completed" && hasUnreviewedItems && (
+                      <button
+                        onClick={() => {
+                          const item = order.items.find((i) => !i.has_review && i.product_id !== null);
+                          if (item) setReviewingItem(item);
+                          else addToast("This product is no longer available and cannot be reviewed.", "error");
+                        }}
+                        className="whitespace-nowrap flex items-center gap-1 px-3 py-1.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs font-medium hover:bg-amber-200 transition-all"
+                      >
+                        <Star className="w-3 h-3" /> Feedback
+                      </button>
+                    )}
+                    {tabStatus === "completed" && (
+                      <button
+                        onClick={() => handleBuyAgain(order)}
+                        className="whitespace-nowrap px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:brightness-95 transition-all"
+                      >
+                        Buy Again
+                      </button>
+                    )}
                   </div>
                 </div>
               );

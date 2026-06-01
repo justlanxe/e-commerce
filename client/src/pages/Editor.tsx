@@ -39,6 +39,15 @@ import { useToast } from "../context/ToastContext";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
 import { apiService } from "../services/api";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationEllipsis,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+} from "../components/ui/pagination";
 import type {
   CustomizableProductOption,
   DesignElementResponse,
@@ -1547,6 +1556,8 @@ const Editor: React.FC = () => {
     createNewTab("Design 1", initialProductType),
   ]);
   const [editorProducts, setEditorProducts] = useState<EditorProductOption[]>([]);
+  const [editorProductsCurrentPage, setEditorProductsCurrentPage] = useState(1);
+  const [editorProductsTotalCount, setEditorProductsTotalCount] = useState(0);
   const [selectedEditorProductId, setSelectedEditorProductId] = useState<number | null>(
     Number.isFinite(initialProductId) ? initialProductId : null,
   );
@@ -1912,18 +1923,16 @@ const Editor: React.FC = () => {
 
     const loadCustomizableProducts = async () => {
       try {
-        const list = await apiService.getCustomizableProducts();
+        const response = await apiService.getCustomizableProducts({
+          page: editorProductsCurrentPage,
+          page_size: 8,
+        });
+        
         if (!mounted) return;
 
-        if (list.length === 0) {
-          setEditorProducts([]);
-          setSelectedEditorProductId(null);
-          setSelectedProductCategory("");
-          return;
-        }
-
-        const mapped = list.map(mapCustomizableProduct);
+        const mapped = response.results.map(mapCustomizableProduct);
         setEditorProducts(mapped);
+        setEditorProductsTotalCount(response.count);
 
         if (selectedEditorProductId !== null) {
           const selected = mapped.find((p) => p.productId === selectedEditorProductId);
@@ -1941,13 +1950,17 @@ const Editor: React.FC = () => {
           (p) => (p.categorySlug ?? "").toLowerCase().trim() === categoryKey,
         );
         const preferred = byCategory ?? mapped[0];
-        setSelectedEditorProductId(preferred.productId);
-        setSelectedProductCategory(preferred.categorySlug);
-        if (preferred.productType !== activeTab.productType) {
-          switchActiveTabProductType(preferred.productType);
+        if (preferred) {
+          setSelectedEditorProductId(preferred.productId);
+          setSelectedProductCategory(preferred.categorySlug);
+          if (preferred.productType !== activeTab.productType) {
+            switchActiveTabProductType(preferred.productType);
+          }
         }
       } catch (error) {
         console.warn("Unable to load customizable products, using defaults", error);
+        setEditorProducts([]);
+        setEditorProductsTotalCount(0);
       }
     };
 
@@ -1960,6 +1973,7 @@ const Editor: React.FC = () => {
     productCategory,
     selectedEditorProductId,
     switchActiveTabProductType,
+    editorProductsCurrentPage,
   ]);
 
   // Convenience: derived active layer
@@ -2065,6 +2079,38 @@ const Editor: React.FC = () => {
     const hasText = currentLayers.some((l) => !l.hasOwnDesign && l.text?.trim());
     if (!hasElement || !hasText) setElementTextComboSurcharge(null);
   }, [activeTabIndex, tabs]);
+
+  const handleEditorProductsPageChange = (page: number) => {
+    setEditorProductsCurrentPage(page);
+  };
+
+  const editorProductsTotalPages = Math.ceil(editorProductsTotalCount / 8);
+
+  const getEditorProductsPageNumbers = () => {
+    const pages: (number | "ellipsis")[] = [];
+    const maxVisible = 5;
+    
+    if (editorProductsTotalPages <= maxVisible) {
+      for (let i = 1; i <= editorProductsTotalPages; i++) {
+        pages.push(i);
+      }
+    } else {
+      pages.push(1);
+      if (editorProductsCurrentPage > 3) {
+        pages.push("ellipsis");
+      }
+      const start = Math.max(2, editorProductsCurrentPage - 1);
+      const end = Math.min(editorProductsTotalPages - 1, editorProductsCurrentPage + 1);
+      for (let i = start; i <= end; i++) {
+        pages.push(i);
+      }
+      if (editorProductsCurrentPage < editorProductsTotalPages - 2) {
+        pages.push("ellipsis");
+      }
+      pages.push(editorProductsTotalPages);
+    }
+    return pages;
+  };
 
   const handleEditorProductSelect = useCallback(
     (product: EditorProductOption) => {
@@ -4772,7 +4818,7 @@ const Editor: React.FC = () => {
         }
 
         const preferredCategoryKey = (preferredCategory ?? "").toLowerCase().trim();
-        const matchingProducts = candidateProducts.filter((p) => {
+        const matchingProducts = candidateProducts.results.filter((p) => {
           const productCategoryKey = (p.categorySlug ?? "").toLowerCase().trim();
           return (
             productCategoryKey === preferredCategoryKey ||
@@ -5157,7 +5203,7 @@ const Editor: React.FC = () => {
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-2 sm:gap-4 md:gap-6 md:grid-cols-2 xl:grid-cols-3">
+              <div className="grid grid-cols-2 gap-2 sm:gap-4 md:gap-6 md:grid-cols-2 lg:grid-cols-4">
                 {editorProducts.map((item, idx) => (
                   <button
                     key={item.id}
@@ -5197,7 +5243,7 @@ const Editor: React.FC = () => {
 
                         <div className="mt-3 flex items-end justify-between gap-2 sm:mt-4">
                           <div>
-                            <p className="text-lg font-bold text-foreground sm:text-2xl">
+                            <p className="text-lg font-bold text-foreground sm:text-xl">
                               ₱{Number(item.price || 0).toLocaleString(undefined, {
                                 minimumFractionDigits: 2,
                                 maximumFractionDigits: 2,
@@ -5207,8 +5253,8 @@ const Editor: React.FC = () => {
                               Personalization available
                             </p>
                           </div>
-                          <div className="hidden sm:flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-foreground px-5 py-3 text-sm font-semibold text-background shadow-md transition-all group-hover:bg-primary group-hover:text-primary-foreground">
-                            <PenLine className="size-4 shrink-0" aria-hidden="true" />
+                          <div className="hidden sm:flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-foreground px-4 py-2.5 text-sm font-semibold text-background shadow-md transition-all group-hover:bg-primary group-hover:text-primary-foreground">
+                            <PenLine className="size-3.5 shrink-0" aria-hidden="true" />
                             Customize
                           </div>
                         </div>
@@ -5217,6 +5263,44 @@ const Editor: React.FC = () => {
                   </button>
                 ))}
               </div>
+            )}
+
+            {/* Pagination */}
+            {editorProductsTotalPages > 1 && (
+              <Pagination className="mt-8 mb-4">
+                <PaginationContent>
+                  <PaginationItem>
+                    <PaginationPrevious
+                      onClick={() => handleEditorProductsPageChange(editorProductsCurrentPage - 1)}
+                      disabled={editorProductsCurrentPage === 1}
+                      className={editorProductsCurrentPage === 1 ? "opacity-50" : ""}
+                    />
+                  </PaginationItem>
+                  {getEditorProductsPageNumbers().map((page, idx) =>
+                    page === "ellipsis" ? (
+                      <PaginationItem key={`ellipsis-${idx}`}>
+                        <PaginationEllipsis />
+                      </PaginationItem>
+                    ) : (
+                      <PaginationItem key={page}>
+                        <PaginationLink
+                          onClick={() => handleEditorProductsPageChange(page as number)}
+                          isActive={editorProductsCurrentPage === page}
+                        >
+                          {page}
+                        </PaginationLink>
+                      </PaginationItem>
+                    ),
+                  )}
+                  <PaginationItem>
+                    <PaginationNext
+                      onClick={() => handleEditorProductsPageChange(editorProductsCurrentPage + 1)}
+                      disabled={editorProductsCurrentPage === editorProductsTotalPages}
+                      className={editorProductsCurrentPage === editorProductsTotalPages ? "opacity-50" : ""}
+                    />
+                  </PaginationItem>
+                </PaginationContent>
+              </Pagination>
             )}
           </section>
         </main>
@@ -5333,7 +5417,7 @@ const Editor: React.FC = () => {
                 </p>
                 {/* Desktop full price + surcharge lines */}
                 <p
-                  className={["hidden sm:block mt-1 text-2xl font-light text-foreground", _totalSurcharge > 0 ? "cursor-pointer" : ""].join(" ")}
+                  className={["hidden sm:block mt-1 text-xl font-light text-foreground", _totalSurcharge > 0 ? "cursor-pointer" : ""].join(" ")}
                   onClick={() => { if (_totalSurcharge > 0) setIsSurchargeDetailOpen(true); }}
                 >₱{_fmtTotal}</p>
                 <div className="hidden sm:block">

@@ -647,8 +647,21 @@ class ProductViewSet(viewsets.ModelViewSet):
             value = str(supports_3d).lower() in ['1', 'true', 'yes']
             queryset = queryset.filter(customization_supports_3d=value)
 
-        serializer = ProductListSerializer(queryset.order_by('name'), many=True)
-        return Response(serializer.data)
+        # Pagination
+        from django.core.paginator import Paginator
+        page = int(request.query_params.get('page', 1))
+        page_size = int(request.query_params.get('page_size', 8))
+        
+        paginator = Paginator(queryset.order_by('name'), page_size)
+        page_obj = paginator.get_page(page)
+        
+        serializer = ProductListSerializer(page_obj.object_list, many=True)
+        return Response({
+            'results': serializer.data,
+            'count': paginator.count,
+            'next': page_obj.has_next() and page + 1 or None,
+            'previous': page_obj.has_previous() and page - 1 or None,
+        })
 
     @action(detail=False, methods=['post'], url_path='upload-asset')
     def upload_asset(self, request):
