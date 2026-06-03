@@ -1026,9 +1026,6 @@ const Checkout: React.FC = () => {
 
       await refreshCart();
 
-      if (order.preorder_confirmation) {
-        addToast(order.preorder_confirmation, "info");
-      }
       if (order.skipped_items && order.skipped_items.length > 0) {
         addToast(
           `${order.skipped_items.length} item(s) were skipped because they are unavailable.`,
@@ -1056,8 +1053,10 @@ const Checkout: React.FC = () => {
         addToast(order.payment_error, "info");
       }
       addToast(
-        `Order ${order.order_number} placed successfully!`,
+        order.has_preorder_items ? "Pre-order Placed Successfully!" : "Order placed successfully!",
         "success",
+        3000,
+        `Order ${order.order_number}`,
       );
       navigate(order.has_preorder_items ? "/dashboard?tab=preorders" : "/dashboard?tab=orders");
     } catch (err: unknown) {

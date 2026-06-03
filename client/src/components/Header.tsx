@@ -939,7 +939,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
           >
             <ShoppingBag className="size-5" />
             {cartItems.length > 0 && (
-              <span className="absolute -top-1 -right-1 size-5 bg-primary text-primary-foreground rounded-full border-2 border-background text-xs font-bold flex items-center justify-center">
+              <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 bg-primary text-primary-foreground rounded-full border-2 border-background text-[10px] font-bold flex items-center justify-center">
                 {cartItems.length > 9 ? "9+" : cartItems.length}
               </span>
             )}
@@ -958,7 +958,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
           >
             <Heart className="size-5" />
             {wishlistItems.length > 0 && (
-              <span className="absolute -top-1 -right-1 size-5 bg-red-500 text-white rounded-full border-2 border-background text-xs font-bold flex items-center justify-center">
+              <span className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 bg-red-500 text-white rounded-full border-2 border-background text-[10px] font-bold flex items-center justify-center">
                 {wishlistItems.length > 9 ? "9+" : wishlistItems.length}
               </span>
             )}

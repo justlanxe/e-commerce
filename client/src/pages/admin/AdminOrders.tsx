@@ -415,7 +415,7 @@ export default function AdminOrders({
                                       <Package className="w-3.5 h-3.5 text-muted-foreground" />
                                     )}
                                   </div>
-                                  {isPreorder && item.quantity > 1 && (
+                                  {isPreorder && (
                                     <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[14px] flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[9px] font-bold leading-none px-0.5 border border-card z-10">
                                       {order.status === 'paid' ? item.quantity : (item.fulfilled_quantity || 0)}/{item.quantity}
                                     </span>

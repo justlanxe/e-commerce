@@ -1440,7 +1440,8 @@ export const apiService = {
           productType: (item.customization_product_type || "chopping-board") as
             | "chopping-board"
             | "knife-handle"
-            | "mug-lid",
+            | "mug-lid"
+            | "cheeseboard",
           displayName:
             item.customization_display_name?.trim() || item.name,
           description: item.description || "Personalized product ready for custom engraving.",

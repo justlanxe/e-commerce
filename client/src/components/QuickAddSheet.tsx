@@ -187,6 +187,9 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
 
   const displayPrice = selectedVariant?.price ?? product?.price ?? 0;
   const totalStock = selectedVariant?.stock_quantity ?? product?.totalStock;
+  const allowPreorder = product?.allowPreorder || false;
+  const isOutOfStock = typeof totalStock === "number" && totalStock <= 0;
+  
   const cartQty = cartItems
     .filter(
       (item) =>
@@ -194,8 +197,10 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
         item.productId === parseInt(product?.id || "0"),
     )
     .reduce((sum, item) => sum + item.quantity, 0);
-  const maxAddable =
-    typeof totalStock === "number" ? Math.max(0, totalStock - cartQty) : 99;
+    
+  const maxAddable = (allowPreorder || isOutOfStock)
+    ? Math.max(0, 999 - cartQty)
+    : (typeof totalStock === "number" ? Math.max(0, totalStock - cartQty) : 99);
 
   const isYourDesignsMode = product?.isCustomizable && selectedDesignType === "your-designs";
   const selectedDesign = savedDesigns.find((d) => d.id === selectedDesignId) ?? null;
@@ -226,6 +231,7 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
         image: isYourDesignsMode && selectedDesign ? selectedDesign.thumbnail_url || product.image : product.image,
         isAvailable: product.inStock,
         availableStock: selectedVariant?.stock_quantity ?? product.totalStock,
+        isPreorder: isOutOfStock,
         isPersonalized: Boolean(isYourDesignsMode && selectedDesign),
         designName: isYourDesignsMode && selectedDesign ? selectedDesign.name : undefined,
         designPreviewUrl: isYourDesignsMode && selectedDesign ? selectedDesign.thumbnail_url : undefined,
@@ -250,7 +256,9 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
         ? "Select Options"
         : isAdding
           ? "Adding..."
-          : "Add to Cart";
+          : isOutOfStock
+            ? "Pre-order"
+            : "Add to Cart";
 
   return (
     <div className="fixed inset-0 z-[110] flex items-end lg:items-center justify-center">
@@ -283,11 +291,6 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
             <p className="text-2xl font-bold text-primary">
               ₱{Number(displayPrice || 0).toFixed(2)}
             </p>
-            {selectedVariant && (
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Stock: {selectedVariant.stock_quantity}
-              </p>
-            )}
           </div>
           <button
             onClick={onClose}
@@ -519,9 +522,6 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
                     +
                   </button>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  Order range: 1–{maxAddable}
-                </p>
               </div>
             </>
           )}
