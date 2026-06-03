@@ -1669,8 +1669,8 @@ const MAX_SIZE_CM = 4.0;
 const OVERSIZE_TRIGGER_CM = 2.5;
 
 const getSurchargeForCm = (cmW: number): { amount: number; label: string } => {
-  if (cmW < 3.5) return { amount: 50, label: "2.5�3.5 cm size" };
-  if (cmW < 4.0) return { amount: 70, label: "3.5�4.0 cm size" };
+  if (cmW < 3.5) return { amount: 50, label: "2.5–3.5 cm size" };
+  if (cmW < 4.0) return { amount: 70, label: "3.5–4.0 cm size" };
   return { amount: 100, label: "4.0 cm size (max)" };
 };
 
@@ -4366,11 +4366,11 @@ const Editor: React.FC = () => {
           </thead>
           <tbody>
             <tr>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">2.5 � 3.5 cm</td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">2.5 – 3.5 cm</td>
               <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ &#8369;50.00</td>
             </tr>
             <tr style="background:#f9fafb;">
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">3.5 � 4.0 cm</td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">3.5 – 4.0 cm</td>
               <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ &#8369;70.00</td>
             </tr>
             <tr>
@@ -5851,7 +5851,7 @@ const Editor: React.FC = () => {
                 <div className="hidden sm:block">
                   {_surchargeLines.map((s, i) => (
                     <p key={i} className="mt-0.5 text-xs text-orange-500 font-medium">
-                      +₱{s.amount}.00 � {s.label}
+                      +₱{s.amount}.00 · {s.label}
                     </p>
                   ))}
                 </div>
