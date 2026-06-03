@@ -1,4 +1,4 @@
-import React, {
+ï»¿import React, {
   useState,
   useMemo,
   useRef,
@@ -669,7 +669,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
     { width: number; height: number } | null
   >(null);
 
-  // Clear intrinsic size when URL is removed — derived from props, no effect needed.
+  // Clear intrinsic size when URL is removed ï¿½ derived from props, no effect needed.
   if (!productImageUrl && imageIntrinsicSize !== null) {
     setImageIntrinsicSize(null);
   }
@@ -876,7 +876,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
       const layer = layers[layerIndex];
       if (!layer || layer.isLocked || presentationMode) return;
       if (layer.hasOwnDesign && layer.designImageTransform) {
-        // Element / readymade — use the existing SVG pointer drag system
+        // Element / readymade ï¿½ use the existing SVG pointer drag system
         e.stopPropagation();
         document.body.classList.add("cursor-move-active");
         const mouse = toSVGCoords(e.clientX, e.clientY);
@@ -987,7 +987,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
     [getClosestPositionForDrop, onElementPresetDrop, onUploadedImageDrop, onPlacementZoneSelect, previewCanAcceptElementDrop],
   );
 
-  // Reset drag-over state when preview can no longer accept drops — derived state.
+  // Reset drag-over state when preview can no longer accept drops ï¿½ derived state.
   if (!previewCanAcceptElementDrop && isElementDragOver) {
     setIsElementDragOver(false);
   }
@@ -1669,8 +1669,8 @@ const MAX_SIZE_CM = 4.0;
 const OVERSIZE_TRIGGER_CM = 2.5;
 
 const getSurchargeForCm = (cmW: number): { amount: number; label: string } => {
-  if (cmW < 3.5) return { amount: 50, label: "2.5–3.5 cm size" };
-  if (cmW < 4.0) return { amount: 70, label: "3.5–4.0 cm size" };
+  if (cmW < 3.5) return { amount: 50, label: "2.5ï¿½3.5 cm size" };
+  if (cmW < 4.0) return { amount: 70, label: "3.5ï¿½4.0 cm size" };
   return { amount: 100, label: "4.0 cm size (max)" };
 };
 
@@ -1921,7 +1921,7 @@ const Editor: React.FC = () => {
   const [selectedCustomizableImageIndex, setSelectedCustomizableImageIndex] = useState(0);
 
   // When switching products, create one tab per customizable image (or keep single tab).
-  // Skip entirely when loading/hydrating a saved design — the hydration handles tabs.
+  // Skip entirely when loading/hydrating a saved design ï¿½ the hydration handles tabs.
   const prevProductIdRef = useRef<string | null>(null);
   const tabsHydratedRef = useRef(false);
   useEffect(() => {
@@ -4366,11 +4366,11 @@ const Editor: React.FC = () => {
           </thead>
           <tbody>
             <tr>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">2.5 – 3.5 cm</td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">2.5 ï¿½ 3.5 cm</td>
               <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ &#8369;50.00</td>
             </tr>
             <tr style="background:#f9fafb;">
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">3.5 – 4.0 cm</td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">3.5 ï¿½ 4.0 cm</td>
               <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ &#8369;70.00</td>
             </tr>
             <tr>
@@ -5682,7 +5682,7 @@ const Editor: React.FC = () => {
                         <div className="mt-3 flex items-end justify-between gap-2 sm:mt-4">
                           <div>
                             <p className="text-lg font-bold text-foreground sm:text-xl">
-                              ?{Number(item.price || 0).toLocaleString(undefined, {
+                              â‚±{Number(item.price || 0).toLocaleString(undefined, {
                                 minimumFractionDigits: 2,
                                 maximumFractionDigits: 2,
                               })}
@@ -5847,16 +5847,16 @@ const Editor: React.FC = () => {
                 <p
                   className={["hidden sm:block mt-1 text-xl font-light text-foreground", _totalSurcharge > 0 ? "cursor-pointer" : ""].join(" ")}
                   onClick={() => { if (_totalSurcharge > 0) setIsSurchargeDetailOpen(true); }}
-                >?{_fmtTotal}</p>
+                >â‚±{_fmtTotal}</p>
                 <div className="hidden sm:block">
                   {_surchargeLines.map((s, i) => (
                     <p key={i} className="mt-0.5 text-xs text-orange-500 font-medium">
-                      +?{s.amount}.00 · {s.label}
+                      +â‚±{s.amount}.00 ï¿½ {s.label}
                     </p>
                   ))}
                 </div>
 
-                {/* Product item thumbnails — only when multiple customizable images */}
+                {/* Product item thumbnails ï¿½ only when multiple customizable images */}
                 {activeEditorProduct?.customizableImages && activeEditorProduct.customizableImages.length > 1 && (
                   <div className="mt-4 hidden sm:flex flex-wrap gap-2">
                     {activeEditorProduct.customizableImages.map((url, i) => {
@@ -5940,7 +5940,7 @@ const Editor: React.FC = () => {
                           <p className="text-sm font-bold text-foreground line-clamp-1">{activeEditorProduct?.label || "Product name"}</p>
                           <div className="mt-1">
                             <div className="flex items-center gap-2">
-                              <span className="text-sm font-medium text-foreground">?{_fmtTotal}</span>
+                              <span className="text-sm font-medium text-foreground">â‚±{_fmtTotal}</span>
                               {_totalSurcharge > 0 && (
                                 <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[11px] font-semibold text-orange-600">
                                   +?{_totalSurcharge} extra
@@ -6414,7 +6414,7 @@ const Editor: React.FC = () => {
                 </div>
               )}
 
-              {/* Carousel arrows — only in preview mode with multiple items */}
+              {/* Carousel arrows ï¿½ only in preview mode with multiple items */}
               {isCanvasPreviewOpen && activeEditorProduct?.customizableImages && activeEditorProduct.customizableImages.length > 1 && (
                 <>
                   <button
@@ -7444,17 +7444,17 @@ const Editor: React.FC = () => {
                   <div className="px-5 divide-y divide-zinc-100">
                     <div className="flex justify-between py-3 text-sm text-zinc-500">
                       <span>Base price</span>
-                      <span className="font-medium text-zinc-800">?{fmtBase}</span>
+                      <span className="font-medium text-zinc-800">â‚±{fmtBase}</span>
                     </div>
                     {surchargeLines.map((s, i) => (
                       <div key={i} className="flex justify-between py-3 text-sm">
                         <span className="text-zinc-700">{s.label}</span>
-                        <span className="font-semibold text-orange-500">+?{s.amount}.00</span>
+                        <span className="font-semibold text-orange-500">+â‚±{s.amount}.00</span>
                       </div>
                     ))}
                     <div className="flex justify-between py-3 text-sm font-bold text-zinc-900">
                       <span>Total</span>
-                      <span>?{fmtTotal}</span>
+                      <span>â‚±{fmtTotal}</span>
                     </div>
                   </div>
                   <div className="px-5 pb-5 pt-3">
@@ -7478,11 +7478,3 @@ const Editor: React.FC = () => {
 };
 
 export default Editor;
-
-
-
-
-
-
-
-
