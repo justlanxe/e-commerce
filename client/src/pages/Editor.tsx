@@ -32,6 +32,7 @@ import {
   RotateCw,
   Maximize2,
   Search,
+  Menu,
 } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { useToast } from "../context/ToastContext";
@@ -668,7 +669,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
     { width: number; height: number } | null
   >(null);
 
-  // Clear intrinsic size when URL is removed — derived from props, no effect needed.
+  // Clear intrinsic size when URL is removed � derived from props, no effect needed.
   if (!productImageUrl && imageIntrinsicSize !== null) {
     setImageIntrinsicSize(null);
   }
@@ -875,7 +876,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
       const layer = layers[layerIndex];
       if (!layer || layer.isLocked || presentationMode) return;
       if (layer.hasOwnDesign && layer.designImageTransform) {
-        // Element / readymade — use the existing SVG pointer drag system
+        // Element / readymade � use the existing SVG pointer drag system
         e.stopPropagation();
         document.body.classList.add("cursor-move-active");
         const mouse = toSVGCoords(e.clientX, e.clientY);
@@ -986,7 +987,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
     [getClosestPositionForDrop, onElementPresetDrop, onUploadedImageDrop, onPlacementZoneSelect, previewCanAcceptElementDrop],
   );
 
-  // Reset drag-over state when preview can no longer accept drops — derived state.
+  // Reset drag-over state when preview can no longer accept drops � derived state.
   if (!previewCanAcceptElementDrop && isElementDragOver) {
     setIsElementDragOver(false);
   }
@@ -1067,7 +1068,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
         if (!capHitFiredRef.current) {
           capHitFiredRef.current = true;
           onResizePastCap?.(Math.round(attempted));
-          return; // modal dispatched pointerup � stop updating live state
+          return; // modal dispatched pointerup ? stop updating live state
         }
       }
       next = constrainTransformToDesignBounds(next);
@@ -1623,7 +1624,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
           );
         })}
 
-        {/* Transform handles � above all layers, not clipped */}
+        {/* Transform handles ? above all layers, not clipped */}
         {renderTransformOverlay()}
 
       </svg>
@@ -1661,15 +1662,15 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
 };
 
 // ---------------------------------------------------------------------------
-// Pure surcharge helpers (module-level � no state/props dependency)
+// Pure surcharge helpers (module-level ? no state/props dependency)
 // ---------------------------------------------------------------------------
 
 const MAX_SIZE_CM = 4.0;
 const OVERSIZE_TRIGGER_CM = 2.5;
 
 const getSurchargeForCm = (cmW: number): { amount: number; label: string } => {
-  if (cmW < 3.5) return { amount: 50, label: "2.5–3.5 cm size" };
-  if (cmW < 4.0) return { amount: 70, label: "3.5–4.0 cm size" };
+  if (cmW < 3.5) return { amount: 50, label: "2.5�3.5 cm size" };
+  if (cmW < 4.0) return { amount: 70, label: "3.5�4.0 cm size" };
   return { amount: 100, label: "4.0 cm size (max)" };
 };
 
@@ -1749,6 +1750,11 @@ const Editor: React.FC = () => {
   const [isCanvasActionMenuOpen, setIsCanvasActionMenuOpen] = useState(false);
   const [isCanvasStyleMenuOpen, setIsCanvasStyleMenuOpen] = useState(false);
   const [isMobilePlacementInputOpen, setIsMobilePlacementInputOpen] = useState(false);
+  const [isEditorBottomSheetOpen, setIsEditorBottomSheetOpen] = useState(false);
+  const [editorSubView, seteditorSubView] = useState<"none" | "shortcuts" | "specs" | "checkout">("none");
+  const [canvasSettings, setCanvasSettings] = useState({
+    showGrid: true,
+  });
   const [canvasBottomTool, setCanvasBottomTool] = useState<CanvasBottomTool>("templates");
   const [canvasToolMode, setCanvasToolMode] = useState<"collapsed" | "normal" | "expanded">("normal");
   const toolNavCenterIndexRef = useRef(0);
@@ -1915,7 +1921,7 @@ const Editor: React.FC = () => {
   const [selectedCustomizableImageIndex, setSelectedCustomizableImageIndex] = useState(0);
 
   // When switching products, create one tab per customizable image (or keep single tab).
-  // Skip entirely when loading/hydrating a saved design — the hydration handles tabs.
+  // Skip entirely when loading/hydrating a saved design � the hydration handles tabs.
   const prevProductIdRef = useRef<string | null>(null);
   const tabsHydratedRef = useRef(false);
   useEffect(() => {
@@ -2843,7 +2849,7 @@ const Editor: React.FC = () => {
       };
 
       // Check if clicking a new empty placement while another zone already has text.
-      // Skip when the user is in elements/uploads mode or the active layer is an image � modal is text-only.
+      // Skip when the user is in elements/uploads mode or the active layer is an image ? modal is text-only.
       const currentLayers = tabs[activeTabIndex]?.layers ?? [];
       const activeLayer = currentLayers[tabs[activeTabIndex]?.activeLayerIndex ?? 0];
       const isElementLayer = Boolean(activeLayer?.hasOwnDesign);
@@ -3171,7 +3177,7 @@ const Editor: React.FC = () => {
         }),
       );
 
-      addToast(`"${template.name}" added � tap fields to edit text`, "success");
+      addToast(`"${template.name}" added ? tap fields to edit text`, "success");
       setShowCanvasDesignOverlay(true);
       setCanvasBottomTool("templates");
       setReadyMadeSubPage("edit");
@@ -4360,11 +4366,11 @@ const Editor: React.FC = () => {
           </thead>
           <tbody>
             <tr>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">2.5 – 3.5 cm</td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">2.5 � 3.5 cm</td>
               <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ &#8369;50.00</td>
             </tr>
             <tr style="background:#f9fafb;">
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">3.5 – 4.0 cm</td>
+              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">3.5 � 4.0 cm</td>
               <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ &#8369;70.00</td>
             </tr>
             <tr>
@@ -4389,7 +4395,7 @@ const Editor: React.FC = () => {
     overlay.querySelector("#kst-oversize-continue")?.addEventListener("click", () => {
       oversizeWarnedRef.current = true;
       setOversizeAccepted(true);
-      // Set minimum surcharge immediately � resizeDims is never updated when the cap fires
+      // Set minimum surcharge immediately ? resizeDims is never updated when the cap fires
       // because the canvas returns early before calling onResizeLive.
       const layerId = activeLayerIdRef.current;
       if (layerId) setOversizeSurcharges(prev => ({ ...prev, [layerId]: getSurchargeForCm(OVERSIZE_TRIGGER_CM) }));
@@ -4427,7 +4433,7 @@ const Editor: React.FC = () => {
     });
   }, [activeTabIndex]);
 
-  // Watch resizeDims � update surcharge live per layer (modal is triggered by canvas cap)
+  // Watch resizeDims ? update surcharge live per layer (modal is triggered by canvas cap)
   // NOTE: do NOT reset oversizeAccepted here; only reset it when the drag ends (handleResizeEnd).
   useEffect(() => {
     if (!resizeDims) return;
@@ -5512,6 +5518,21 @@ const Editor: React.FC = () => {
     [hasUnsavedDesign],
   );
 
+  const handleClearCanvas = useCallback(() => {
+    setTabs((prev) =>
+      prev.map((tab, i) => {
+        if (i !== activeTabIndex) return tab;
+        const pos = tab.layers[0]?.designPosition ?? "center";
+        return {
+          ...tab,
+          layers: [createNewLayer(pos)],
+          activeLayerIndex: 0,
+        };
+      })
+    );
+    addToast("Canvas cleared", "success");
+  }, [activeTabIndex, addToast]);
+
   const resetEditorToSelection = useCallback(() => {
     setTabs([createNewTab("Design 1", initialProductType)]);
     setActiveTabIndex(0);
@@ -5661,7 +5682,7 @@ const Editor: React.FC = () => {
                         <div className="mt-3 flex items-end justify-between gap-2 sm:mt-4">
                           <div>
                             <p className="text-lg font-bold text-foreground sm:text-xl">
-                              ₱{Number(item.price || 0).toLocaleString(undefined, {
+                              ?{Number(item.price || 0).toLocaleString(undefined, {
                                 minimumFractionDigits: 2,
                                 maximumFractionDigits: 2,
                               })}
@@ -5826,16 +5847,16 @@ const Editor: React.FC = () => {
                 <p
                   className={["hidden sm:block mt-1 text-xl font-light text-foreground", _totalSurcharge > 0 ? "cursor-pointer" : ""].join(" ")}
                   onClick={() => { if (_totalSurcharge > 0) setIsSurchargeDetailOpen(true); }}
-                >₱{_fmtTotal}</p>
+                >?{_fmtTotal}</p>
                 <div className="hidden sm:block">
                   {_surchargeLines.map((s, i) => (
                     <p key={i} className="mt-0.5 text-xs text-orange-500 font-medium">
-                      +₱{s.amount}.00 · {s.label}
+                      +?{s.amount}.00 � {s.label}
                     </p>
                   ))}
                 </div>
 
-                {/* Product item thumbnails — only when multiple customizable images */}
+                {/* Product item thumbnails � only when multiple customizable images */}
                 {activeEditorProduct?.customizableImages && activeEditorProduct.customizableImages.length > 1 && (
                   <div className="mt-4 hidden sm:flex flex-wrap gap-2">
                     {activeEditorProduct.customizableImages.map((url, i) => {
@@ -5908,7 +5929,10 @@ const Editor: React.FC = () => {
                         className="fixed z-[200] w-64 rounded-2xl border border-border bg-background p-2 shadow-xl"
                         style={{
                           right: 8,
-                          top: (canvasActionMenuTriggerRef.current?.getBoundingClientRect().bottom ?? 0) + 4,
+                          ...(canvasActionMenuTriggerRef.current && canvasActionMenuTriggerRef.current.getBoundingClientRect().bottom > window.innerHeight - 300
+                            ? { bottom: window.innerHeight - canvasActionMenuTriggerRef.current.getBoundingClientRect().top + 4 }
+                            : { top: (canvasActionMenuTriggerRef.current?.getBoundingClientRect().bottom ?? 0) + 4 }
+                          ),
                         }}
                       >
                         {/* Product name + price header (mobile only) */}
@@ -5916,7 +5940,7 @@ const Editor: React.FC = () => {
                           <p className="text-sm font-bold text-foreground line-clamp-1">{activeEditorProduct?.label || "Product name"}</p>
                           <div className="mt-1">
                             <div className="flex items-center gap-2">
-                              <span className="text-sm font-medium text-foreground">₱{_fmtTotal}</span>
+                              <span className="text-sm font-medium text-foreground">?{_fmtTotal}</span>
                               {_totalSurcharge > 0 && (
                                 <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[11px] font-semibold text-orange-600">
                                   +?{_totalSurcharge} extra
@@ -6117,7 +6141,7 @@ const Editor: React.FC = () => {
               ) : (
                 <div
                   ref={canvasAreaRef}
-                  className={["bg-canvas-dots relative h-full max-h-full w-full overflow-hidden rounded-2xl sm:max-w-[41rem] xl:max-w-[43rem]", isCanvasPreviewOpen ? "" : "pb-14"].join(" ")}
+                  className={["bg-canvas-dots", "relative h-full max-h-full w-full overflow-hidden rounded-2xl sm:max-w-[41rem] xl:max-w-[43rem]", isCanvasPreviewOpen ? "" : "pb-14"].join(" ")}
                   style={{
                     cursor: isPanning ? "grabbing" : panMode ? "grab" : "default",
                     opacity: isCanvasPreviewOpen && previewTransitioning ? 0 : 1,
@@ -6390,7 +6414,7 @@ const Editor: React.FC = () => {
                 </div>
               )}
 
-              {/* Carousel arrows — only in preview mode with multiple items */}
+              {/* Carousel arrows � only in preview mode with multiple items */}
               {isCanvasPreviewOpen && activeEditorProduct?.customizableImages && activeEditorProduct.customizableImages.length > 1 && (
                 <>
                   <button
@@ -6464,7 +6488,7 @@ const Editor: React.FC = () => {
                   }}
                 />
 
-                {/* ── Header row: mode toggle + tabs + actions (always wide) ── */}
+                {/* -- Header row: mode toggle + tabs + actions (always wide) -- */}
                 <div className="relative mx-auto flex w-full max-w-7xl items-center gap-3 px-4 md:px-10">
                   {/* Left: mode toggle */}
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -6540,7 +6564,7 @@ const Editor: React.FC = () => {
                   </div>
 
                   {/* Right: context actions */}
-                  <div className={["flex shrink-0 items-center gap-2", canvasToolMode === "collapsed" ? "hidden" : ""].join(" ")}>
+                  <div className={["flex shrink-0 items-center gap-2 ml-auto", canvasToolMode === "collapsed" ? "hidden" : ""].join(" ")}>
                     {canvasBottomTool === "elements" && (() => {
                       const dims = resizeDims ?? (activeLayer?.hasOwnDesign && activeLayer?.designImageTransform
                         ? { w: Math.round(activeLayer.designImageTransform.width), h: Math.round(activeLayer.designImageTransform.height) }
@@ -6555,13 +6579,23 @@ const Editor: React.FC = () => {
                         </div>
                       );
                     })()}
+                    <button
+                      type="button"
+                      className="flex h-9 w-9 items-center justify-center rounded-full border border-zinc-900 bg-transparent text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.12)] transition-all hover:bg-black/5 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-white/10"
+                      title="Menu"
+                      onClick={() => {
+                        setIsEditorBottomSheetOpen(true);
+                      }}
+                    >
+                      <Menu className="h-4 w-4" />
+                    </button>
                   </div>
                 </div>
 
-                {/* ── Action row + content: tighter in normal mode ── */}
+                {/* -- Action row + content: tighter in normal mode -- */}
                 <div className={["mx-auto flex min-h-0 w-full flex-1 flex-col gap-2", canvasToolMode === "expanded" ? "max-w-7xl px-4 md:px-10" : "max-w-4xl px-4 md:px-6"].join(" ")}>
 
-                {/* ── Action row (hidden in collapsed, and hidden for text tool entirely) ── */}
+                {/* -- Action row (hidden in collapsed, and hidden for text tool entirely) -- */}
                 <div className={["flex items-center gap-2", canvasToolMode === "collapsed" || canvasBottomTool === "text" ? "hidden" : ""].join(" ")}>
                   {canvasBottomTool === "templates" && (
                     <div className="flex items-center bg-transparent rounded-full h-9 max-w-[280px] w-full px-3 border border-zinc-900/20 dark:border-zinc-300/20 focus-within:border-zinc-900/60 dark:focus-within:border-zinc-300/60 focus-within:bg-white dark:focus-within:bg-zinc-900 focus-within:shadow-[0_3px_12px_rgba(0,0,0,0.14)] transition-all">
@@ -6679,7 +6713,7 @@ const Editor: React.FC = () => {
                   )}
                 </div>
 
-                {/* ── Content area (hidden in collapsed) ── */}
+                {/* -- Content area (hidden in collapsed) -- */}
                 <div
                   className={[
                     "min-h-0 flex-1 pr-1",
@@ -6690,7 +6724,7 @@ const Editor: React.FC = () => {
                 >
 
                 {canvasBottomTool === "text" && (
-                  /* ── Text tool layout (Unified for normal and expanded modes) ── */
+                  /* -- Text tool layout (Unified for normal and expanded modes) -- */
                   <div className="flex h-full min-h-0 flex-col">
                     {/* Top Row: Search + Filters */}
                     <div className="flex w-full shrink-0 gap-4">
@@ -7166,6 +7200,217 @@ const Editor: React.FC = () => {
               </div>
             </section>
           )}
+
+          {/* Expanded Bottom Sheet Panel for Editor Menu */}
+          <div className={["absolute inset-0 z-50 flex flex-col justify-end transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]", isEditorBottomSheetOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"].join(" ")}>
+            {/* Blur overlay */}
+            <div 
+              className="absolute inset-0 backdrop-blur-md bg-black/10 dark:bg-black/40 transition-opacity cursor-pointer"
+              onClick={() => setIsEditorBottomSheetOpen(false)}
+            />
+            
+            {/* Bottom Sheet */}
+            <div className={["relative z-10 w-full bg-background border-t border-border shadow-[0_-8px_30px_rgba(0,0,0,0.12)] h-[min(420px,55vh)] overflow-y-auto overflow-x-hidden transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]", isEditorBottomSheetOpen ? "translate-y-0" : "translate-y-full"].join(" ")}>
+              <div className="mx-auto flex h-full w-full max-w-7xl flex-col px-4 md:px-10 py-6 md:py-8 lg:py-10">
+                <div className="flex items-center justify-between mb-8 shrink-0">
+                  <div className="flex items-center gap-3">
+                    {editorSubView !== "none" && (
+                      <button
+                        type="button"
+                        onClick={() => seteditorSubView("none")}
+                        className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                      >
+                        <ArrowLeft className="h-5 w-5 text-foreground" />
+                      </button>
+                    )}
+                    <h2 className="text-2xl font-bold text-foreground tracking-tight">
+                      {editorSubView === "none" && "Menu"}
+                      {editorSubView === "shortcuts" && "Keyboard Shortcuts"}
+                      {editorSubView === "specs" && "Product Specs"}
+                      {editorSubView === "checkout" && "Order Summary"}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 transition-colors"
+                    onClick={() => {
+                      setIsEditorBottomSheetOpen(false);
+                      setTimeout(() => seteditorSubView("none"), 300);
+                    }}
+                  >
+                    <X className="h-5 w-5 text-foreground" />
+                  </button>
+                </div>
+                
+                {/* Scrollable Content Area */}
+                <div className="flex-1 overflow-y-auto scrollbar-hide pb-10">
+                  
+                  {/* MAIN 3-COLUMN VIEW */}
+                  {editorSubView === "none" && (
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-12 w-full">
+                      
+                      {/* Column 1: Design Components */}
+                      <div className="space-y-6">
+                        <h3 className="text-sm font-bold text-foreground tracking-tight flex items-center gap-2">
+                          Design Components
+                        </h3>
+                        <div className="flex flex-col gap-2">
+                          {CANVAS_BOTTOM_TOOLS.map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => {
+                                selectCanvasTool(item.id);
+                                setCanvasToolMode("expanded");
+                                setIsEditorBottomSheetOpen(false);
+                              }}
+                              className="text-left py-2 px-3 -mx-3 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors flex items-center justify-between group"
+                            >
+                              <span className="text-sm font-medium text-muted-foreground group-hover:text-foreground transition-colors flex items-center gap-3"><span className="w-1 h-1 rounded-full bg-zinc-400 group-hover:bg-foreground transition-colors"></span>{item.id === "uploads" ? "Uploads" : item.label}</span>
+                              <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/50 group-hover:text-foreground transition-colors opacity-0 group-hover:opacity-100" />
+                            </button>
+                          ))}
+                          </div>
+                      </div>
+
+                      {/* Column 2: Global Actions */}
+                      <div className="space-y-6">
+                        <h3 className="text-sm font-bold text-foreground tracking-tight flex items-center gap-2">
+                          Global Actions
+                        </h3>
+                        <div className="flex flex-col gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditorSubView("checkout")}
+                            className="text-left py-2 px-3 -mx-3 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors flex items-center justify-between group"
+                          >
+                            <span className="text-sm font-medium text-muted-foreground group-hover:text-foreground transition-colors flex items-center gap-3"><span className="w-1 h-1 rounded-full bg-zinc-400 group-hover:bg-foreground transition-colors"></span>Continue to Order</span>
+                            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/50 group-hover:text-foreground transition-colors opacity-0 group-hover:opacity-100" />
+                          </button>
+                          
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsEditorBottomSheetOpen(false);
+                              setTimeout(() => openSaveDialog(), 300);
+                            }}
+                            disabled={!hasAvailableEditorProducts || isLoadingDesign || isSavingDesign}
+                            className="text-left py-2 px-3 -mx-3 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors flex items-center justify-between group disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            <span className="text-sm font-medium text-muted-foreground group-hover:text-foreground transition-colors flex items-center gap-3"><span className="w-1 h-1 rounded-full bg-zinc-400 group-hover:bg-foreground transition-colors"></span>{isSavingDesign ? "Saving..." : "Save My Design"}</span>
+                            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/50 group-hover:text-foreground transition-colors opacity-0 group-hover:opacity-100" />
+                          </button>
+
+                          <div className="pt-4 mt-2 border-t border-border">
+                            <button 
+                              type="button"
+                              className="text-left py-2 px-3 -mx-3 w-full rounded-lg text-sm font-medium text-red-600 transition-colors hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/20 flex items-center gap-3 group"
+                              onClick={() => {
+                                if (window.confirm("Are you sure you want to clear the canvas? All unsaved changes will be lost.")) {
+                                  handleClearCanvas();
+                                  setIsEditorBottomSheetOpen(false);
+                                }
+                              }}
+                            >
+                              <span className="w-1 h-1 rounded-full bg-red-400 group-hover:bg-red-600 dark:group-hover:bg-red-400 transition-colors"></span>
+                              Clear Canvas
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Column 3: Help */}
+                      <div className="space-y-6">
+                        <h3 className="text-sm font-bold text-foreground tracking-tight flex items-center gap-2">
+                          Help & Info
+                        </h3>
+                        <div className="flex flex-col gap-2">
+                          <button 
+                            onClick={() => seteditorSubView("shortcuts")}
+                            className="text-left py-2 px-3 -mx-3 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors flex items-center justify-between group"
+                          >
+                            <span className="text-sm font-medium text-muted-foreground group-hover:text-foreground transition-colors flex items-center gap-3"><span className="w-1 h-1 rounded-full bg-zinc-400 group-hover:bg-foreground transition-colors"></span>Keyboard Shortcuts</span>
+                            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/50 group-hover:text-foreground transition-colors opacity-0 group-hover:opacity-100" />
+                          </button>
+                          <button 
+                            onClick={() => seteditorSubView("specs")}
+                            className="text-left py-2 px-3 -mx-3 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors flex items-center justify-between group"
+                          >
+                            <span className="text-sm font-medium text-muted-foreground group-hover:text-foreground transition-colors flex items-center gap-3"><span className="w-1 h-1 rounded-full bg-zinc-400 group-hover:bg-foreground transition-colors"></span>Product Specs</span>
+                            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/50 group-hover:text-foreground transition-colors opacity-0 group-hover:opacity-100" />
+                          </button>
+                        </div>
+                      </div>
+                      
+                    </div>
+                  )}
+
+                  {/* SHORTCUTS VIEW */}
+                  {editorSubView === "shortcuts" && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-3xl">
+                      {[
+                        { keys: ["Ctrl", "S"], label: "Save Design" },
+                        { keys: ["P"], label: "Toggle Preview Mode" },
+                        { keys: ["H"], label: "Toggle Pan Tool" },
+                        { keys: ["Space (Hold)"], label: "Pan Canvas" },
+                        { keys: ["R"], label: "Reset Canvas Zoom" },
+                        { keys: ["Backspace"], label: "Delete Element" },
+                        { keys: ["Esc"], label: "Cancel / Close Menu" },
+                      ].map((shortcut, i) => (
+                        <div key={i} className="flex items-center justify-between p-4 rounded-xl border border-border bg-background">
+                          <span className="text-sm font-medium text-foreground">{shortcut.label}</span>
+                          <div className="flex gap-1.5">
+                            {shortcut.keys.map((k, j) => (
+                              <kbd key={j} className="px-2 py-1 bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 text-xs font-mono font-bold rounded-md">
+                                {k}
+                              </kbd>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* SPECS VIEW */}
+                  {editorSubView === "specs" && (
+                    <div className="space-y-6 max-w-2xl text-foreground">
+                      <div className="space-y-2">
+                        <h3 className="font-bold text-lg">{activeEditorProduct?.label || "Product Details"}</h3>
+                        <p className="text-sm text-muted-foreground leading-relaxed">{activeEditorProduct?.description || "No specific details available for this product."}</p>
+                      </div>
+                      
+                      <div className="grid grid-cols-2 gap-y-6 gap-x-4 pt-6 border-t border-border">
+                        <div>
+                          <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5">Base Price</p>
+                          <p className="text-sm font-medium">?{Number(activeEditorProduct?.price || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5">Dimensions</p>
+                          <p className="text-sm font-medium">Standard</p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5">Printable Area</p>
+                          <p className="text-sm font-medium">
+                            {activeEditorProduct?.placements?.[0]?.width} x {activeEditorProduct?.placements?.[0]?.height} px
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5">Supported Features</p>
+                          <div className="flex flex-wrap gap-2 mt-2">
+                            {activeEditorProduct?.supports3d && <span className="inline-flex items-center rounded-md bg-zinc-100 dark:bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300">3D Preview</span>}
+                            <span className="inline-flex items-center rounded-md bg-zinc-100 dark:bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300">Custom Text</span>
+                            <span className="inline-flex items-center rounded-md bg-zinc-100 dark:bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300">Image Upload</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                </div>
+              </div>
+            </div>
+            </div>
+
         </main>
         {unsavedLeaveDialog}
         {isSurchargeDetailOpen && createPortal(
@@ -7193,23 +7438,23 @@ const Editor: React.FC = () => {
                       onClick={() => setIsSurchargeDetailOpen(false)}
                       className="flex h-7 w-7 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 hover:bg-zinc-200 active:bg-zinc-300 transition-colors"
                     >
-                      <span className="text-lg leading-none">�</span>
+                      <span className="text-lg leading-none">?</span>
                     </button>
                   </div>
                   <div className="px-5 divide-y divide-zinc-100">
                     <div className="flex justify-between py-3 text-sm text-zinc-500">
                       <span>Base price</span>
-                      <span className="font-medium text-zinc-800">₱{fmtBase}</span>
+                      <span className="font-medium text-zinc-800">?{fmtBase}</span>
                     </div>
                     {surchargeLines.map((s, i) => (
                       <div key={i} className="flex justify-between py-3 text-sm">
                         <span className="text-zinc-700">{s.label}</span>
-                        <span className="font-semibold text-orange-500">+₱{s.amount}.00</span>
+                        <span className="font-semibold text-orange-500">+?{s.amount}.00</span>
                       </div>
                     ))}
                     <div className="flex justify-between py-3 text-sm font-bold text-zinc-900">
                       <span>Total</span>
-                      <span>₱{fmtTotal}</span>
+                      <span>?{fmtTotal}</span>
                     </div>
                   </div>
                   <div className="px-5 pb-5 pt-3">
@@ -7233,3 +7478,11 @@ const Editor: React.FC = () => {
 };
 
 export default Editor;
+
+
+
+
+
+
+
+
