@@ -3177,7 +3177,7 @@ const Editor: React.FC = () => {
         }),
       );
 
-      addToast(`"${template.name}" added ? tap fields to edit text`, "success");
+      addToast(`"${template.name}" added. ${payload.editable_fields.length} fields to edit text`, "success");
       setShowCanvasDesignOverlay(true);
       setCanvasBottomTool("templates");
       setReadyMadeSubPage("edit");
