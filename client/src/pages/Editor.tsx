@@ -1751,10 +1751,7 @@ const Editor: React.FC = () => {
   const [isCanvasStyleMenuOpen, setIsCanvasStyleMenuOpen] = useState(false);
   const [isMobilePlacementInputOpen, setIsMobilePlacementInputOpen] = useState(false);
   const [isEditorBottomSheetOpen, setIsEditorBottomSheetOpen] = useState(false);
-  const [editorSubView, seteditorSubView] = useState<"none" | "shortcuts" | "specs" | "checkout">("none");
-  const [canvasSettings, setCanvasSettings] = useState({
-    showGrid: true,
-  });
+  const [editorSubView, seteditorSubView] = useState<"none" | "shortcuts" | "checkout">("none");
   const [canvasBottomTool, setCanvasBottomTool] = useState<CanvasBottomTool>("templates");
   const [canvasToolMode, setCanvasToolMode] = useState<"collapsed" | "normal" | "expanded">("normal");
   const toolNavCenterIndexRef = useRef(0);
@@ -2213,7 +2210,7 @@ const Editor: React.FC = () => {
     setCanvasRotation((prev) => (prev + 90) % 360);
   }, []);
 
-  const handleCanvasWheel = useCallback((e: React.WheelEvent) => {
+  const handleCanvasWheel = useCallback((e: WheelEvent) => {
     e.preventDefault();
     e.stopPropagation();
     const delta = e.deltaY;
@@ -2260,22 +2257,18 @@ const Editor: React.FC = () => {
     };
   }, [isPanning, handleCanvasPointerMove, handleCanvasPointerUp]);
 
-  // Prevent browser zoom on Ctrl+Scroll within canvas area
+  // Handle canvas wheel events with passive: false to allow preventDefault
   useEffect(() => {
+    if (editorStage !== "canvas") return;
+    
     const canvasEl = canvasAreaRef.current;
     if (!canvasEl) return;
 
-    const preventBrowserZoom = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-      }
-    };
-
-    canvasEl.addEventListener("wheel", preventBrowserZoom, { passive: false });
+    canvasEl.addEventListener("wheel", handleCanvasWheel, { passive: false });
     return () => {
-      canvasEl.removeEventListener("wheel", preventBrowserZoom);
+      canvasEl.removeEventListener("wheel", handleCanvasWheel);
     };
-  }, []);
+  }, [handleCanvasWheel, editorStage]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -6147,7 +6140,6 @@ const Editor: React.FC = () => {
                     opacity: isCanvasPreviewOpen && previewTransitioning ? 0 : 1,
                     transition: isCanvasPreviewOpen ? "opacity 0.16s ease" : undefined,
                   }}
-                  onWheel={handleCanvasWheel}
                   onPointerDown={handleCanvasPointerDown}
                 >
                   <div
@@ -7226,7 +7218,6 @@ const Editor: React.FC = () => {
                     <h2 className="text-2xl font-bold text-foreground tracking-tight">
                       {editorSubView === "none" && "Menu"}
                       {editorSubView === "shortcuts" && "Keyboard Shortcuts"}
-                      {editorSubView === "specs" && "Product Specs"}
                       {editorSubView === "checkout" && "Order Summary"}
                     </h2>
                   </div>
@@ -7281,7 +7272,7 @@ const Editor: React.FC = () => {
                         <div className="flex flex-col gap-2">
                           <button
                             type="button"
-                            onClick={() => setEditorSubView("checkout")}
+                            onClick={() => seteditorSubView("checkout")}
                             className="text-left py-2 px-3 -mx-3 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors flex items-center justify-between group"
                           >
                             <span className="text-sm font-medium text-muted-foreground group-hover:text-foreground transition-colors flex items-center gap-3"><span className="w-1 h-1 rounded-full bg-zinc-400 group-hover:bg-foreground transition-colors"></span>Continue to Order</span>
@@ -7332,13 +7323,6 @@ const Editor: React.FC = () => {
                             <span className="text-sm font-medium text-muted-foreground group-hover:text-foreground transition-colors flex items-center gap-3"><span className="w-1 h-1 rounded-full bg-zinc-400 group-hover:bg-foreground transition-colors"></span>Keyboard Shortcuts</span>
                             <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/50 group-hover:text-foreground transition-colors opacity-0 group-hover:opacity-100" />
                           </button>
-                          <button 
-                            onClick={() => seteditorSubView("specs")}
-                            className="text-left py-2 px-3 -mx-3 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors flex items-center justify-between group"
-                          >
-                            <span className="text-sm font-medium text-muted-foreground group-hover:text-foreground transition-colors flex items-center gap-3"><span className="w-1 h-1 rounded-full bg-zinc-400 group-hover:bg-foreground transition-colors"></span>Product Specs</span>
-                            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/50 group-hover:text-foreground transition-colors opacity-0 group-hover:opacity-100" />
-                          </button>
                         </div>
                       </div>
                       
@@ -7371,40 +7355,6 @@ const Editor: React.FC = () => {
                     </div>
                   )}
 
-                  {/* SPECS VIEW */}
-                  {editorSubView === "specs" && (
-                    <div className="space-y-6 max-w-2xl text-foreground">
-                      <div className="space-y-2">
-                        <h3 className="font-bold text-lg">{activeEditorProduct?.label || "Product Details"}</h3>
-                        <p className="text-sm text-muted-foreground leading-relaxed">{activeEditorProduct?.description || "No specific details available for this product."}</p>
-                      </div>
-                      
-                      <div className="grid grid-cols-2 gap-y-6 gap-x-4 pt-6 border-t border-border">
-                        <div>
-                          <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5">Base Price</p>
-                          <p className="text-sm font-medium">?{Number(activeEditorProduct?.price || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
-                        </div>
-                        <div>
-                          <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5">Dimensions</p>
-                          <p className="text-sm font-medium">Standard</p>
-                        </div>
-                        <div>
-                          <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5">Printable Area</p>
-                          <p className="text-sm font-medium">
-                            {activeEditorProduct?.placements?.[0]?.width} x {activeEditorProduct?.placements?.[0]?.height} px
-                          </p>
-                        </div>
-                        <div>
-                          <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5">Supported Features</p>
-                          <div className="flex flex-wrap gap-2 mt-2">
-                            {activeEditorProduct?.supports3d && <span className="inline-flex items-center rounded-md bg-zinc-100 dark:bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300">3D Preview</span>}
-                            <span className="inline-flex items-center rounded-md bg-zinc-100 dark:bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300">Custom Text</span>
-                            <span className="inline-flex items-center rounded-md bg-zinc-100 dark:bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300">Image Upload</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
 
                 </div>
               </div>
