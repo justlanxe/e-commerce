@@ -37,7 +37,8 @@ const resolveDesignProductType = (
   if (
     product.customizationProductType === "chopping-board" ||
     product.customizationProductType === "knife-handle" ||
-    product.customizationProductType === "mug-lid"
+    product.customizationProductType === "mug-lid" ||
+    product.customizationProductType === "cheeseboard"
   ) {
     return product.customizationProductType;
   }
@@ -1162,7 +1163,6 @@ const Product: React.FC = () => {
                   className="w-16 text-center text-lg font-bold py-2 rounded-full border-2 border-border bg-transparent text-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-all duration-300 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
                 <button onClick={() => { if (quantity < maxAddableQuantityNow) setQuantity(quantity + 1); }} disabled={quantity >= maxAddableQuantityNow} className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md">+</button>
               </div>
-              <p className="text-xs text-muted-foreground">{reachedStockLimit ? `Per-order limit reached (${selectedLimit}).` : `Order range: ${getMinQuantity()}-${maxAddableQuantityNow}`}</p>
             </div>
 
             {/* Action Buttons */}
@@ -1682,7 +1682,6 @@ const Product: React.FC = () => {
                     className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                   >+</button>
                 </div>
-                <p className="text-xs text-muted-foreground">Order range: {getMinQuantity()}–{maxAddableQuantityNow}</p>
               </div>
             </div>
 

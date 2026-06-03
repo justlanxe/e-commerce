@@ -17,7 +17,7 @@ import {
   PaginationPrevious,
 } from "../components/ui/pagination";
 import { useWishlist } from "../context/WishlistContext";
-import { Heart } from "lucide-react";
+import { Heart, Clock } from "lucide-react";
 import QuickAddSheet from "../components/QuickAddSheet";
 
 const Category: React.FC = () => {
@@ -214,14 +214,10 @@ const Category: React.FC = () => {
       .filter((item) => !item.isPersonalized && item.productId === parseInt(product.id))
       .reduce((sum, item) => sum + item.quantity, 0);
     const stockLimit = typeof product.totalStock === "number" ? product.totalStock : undefined;
+    const isOutOfStock = !product.inStock || (typeof stockLimit === "number" && stockLimit <= 0);
 
     if (typeof stockLimit === "number" && stockLimit > 0 && cartQty >= stockLimit) {
       addToast(`Maximum available stock reached for ${product.name}`, "info");
-      return;
-    }
-
-    if (!product.inStock) {
-      addToast(`${product.name} is out of stock`, "error");
       return;
     }
 
@@ -242,6 +238,7 @@ const Category: React.FC = () => {
         image: product.image,
         isAvailable: product.inStock,
         availableStock: product.totalStock,
+        isPreorder: isOutOfStock,
         isPersonalized: false,
       };
 
@@ -353,22 +350,19 @@ const Category: React.FC = () => {
                   const isOutOfStock =
                     (typeof stockLimit === "number" && stockLimit <= 0) ||
                     !product.inStock;
-                  const isLowStock =
-                    !isOutOfStock &&
-                    typeof stockLimit === "number" &&
-                    stockLimit > 0 &&
-                    stockLimit <= 10;
                   const isAtLimit =
                     typeof stockLimit === "number" &&
                     stockLimit > 0 &&
                     cartQty >= stockLimit;
                   const isAdding = addingProductIds.has(product.id);
-                  const addDisabled = isOutOfStock || isAdding || isAtLimit;
+                  const addDisabled = isAdding || isAtLimit;
                   const statusText = isAdding
                       ? "Adding to cart..."
                       : isAtLimit
                         ? `Max in cart reached (${stockLimit})`
-                        : null;
+                        : isOutOfStock
+                          ? "Pre-order available"
+                          : null;
 
                   return (
                     <div
@@ -417,19 +411,6 @@ const Category: React.FC = () => {
                         )}
                         {/* Hover overlay */}
                         <div className="absolute inset-0 bg-gradient-to-t from-black/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
-
-                        {/* Stock Status Badge */}
-                        {(isOutOfStock || isLowStock) && (
-                          <div
-                            className={`absolute top-3 left-3 px-3 py-1 rounded-full text-white text-xs font-bold shadow-lg z-20 ${
-                              isOutOfStock ? "bg-red-500" : "bg-amber-500"
-                            }`}
-                          >
-                            {isOutOfStock
-                              ? "Out of Stock"
-                              : `Low Stock (${stockLimit})`}
-                          </div>
-                        )}
 
                         {/* Wishlist Button */}
                         <button
@@ -513,19 +494,23 @@ const Category: React.FC = () => {
                           disabled={addDisabled}
                           className="size-10 flex items-center justify-center rounded-full bg-primary text-primary-foreground hover:scale-110 hover:shadow-lg hover:shadow-primary/25 active:scale-95 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 disabled:hover:shadow-none"
                         >
-                          <svg
-                            className="size-5"
-                            fill="none"
-                            stroke="currentColor" 
-                            viewBox="0 0 24 24"
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              strokeWidth={2}
-                              d="M12 4v16m8-8H4"
-                            />
-                          </svg>
+                          {isOutOfStock ? (
+                            <Clock className="size-5" />
+                          ) : (
+                            <svg
+                              className="size-5"
+                              fill="none"
+                              stroke="currentColor" 
+                              viewBox="0 0 24 24"
+                            >
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth={2}
+                                d="M12 4v16m8-8H4"
+                              />
+                            </svg>
+                          )}
                         </button>
                       </div>
                       {statusText && (

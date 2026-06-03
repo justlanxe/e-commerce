@@ -736,9 +736,9 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
             </button>
           )}
           {tabStatus === "to_pay" && (
-            <button onClick={handlePayNow} disabled={processingOrderAction}
+            <button onClick={handlePayNow} disabled={processingOrderAction || order.status === 'confirmed'}
               className="flex-1 h-11 rounded-full bg-primary text-primary-foreground text-sm font-bold hover:brightness-95 transition-all disabled:opacity-60">
-              {processingOrderAction ? "Processing..." : "Pay Now"}
+              {processingOrderAction ? "Processing..." : order.status === 'confirmed' ? "Payment Confirmed" : "Pay Now"}
             </button>
           )}
           <button onClick={onClose}

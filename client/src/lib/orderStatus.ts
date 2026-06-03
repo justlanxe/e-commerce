@@ -45,7 +45,7 @@ export const ORDER_STATUS_META: Record<BackendOrderStatus, OrderStatusMeta> = {
   paid: {
     backendStatus: "paid",
     adminLabel: "To Ship - Paid",
-    customerLabel: "Paid",
+    customerLabel: "To Ship",
     tab: "to_ship",
     badgeClass:
       "bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400",
