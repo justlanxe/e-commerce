@@ -7355,6 +7355,95 @@ const Editor: React.FC = () => {
                     </div>
                   )}
 
+                  {/* CHECKOUT / ORDER SUMMARY VIEW */}
+                  {editorSubView === "checkout" && (
+                    <div className="max-w-2xl mx-auto space-y-6">
+                      {/* Product Info */}
+                      <div className="flex items-start gap-4 p-4 rounded-xl border border-border bg-background">
+                        <div className="h-20 w-20 rounded-lg bg-zinc-100 dark:bg-zinc-800 overflow-hidden flex-shrink-0">
+                          {activeEditorProduct?.previewImageUrl && (
+                            <img
+                              src={activeEditorProduct.previewImageUrl}
+                              alt={activeEditorProduct.label}
+                              className="h-full w-full object-cover"
+                            />
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <h3 className="font-semibold text-foreground truncate">{activeEditorProduct?.label || "Product"}</h3>
+                          <p className="text-sm text-muted-foreground mt-1">{activeEditorProduct?.description}</p>
+                        </div>
+                      </div>
+
+                      {/* Price Breakdown */}
+                      <div className="p-4 rounded-xl border border-border bg-background space-y-3">
+                        <h4 className="font-semibold text-foreground">Price Details</h4>
+                        <div className="flex justify-between text-sm">
+                          <span className="text-muted-foreground">Base Price</span>
+                          <span className="text-foreground">₱{Number(_basePrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                        </div>
+                        {_surchargeLines.map((s, i) => (
+                          <div key={i} className="flex justify-between text-sm">
+                            <span className="text-muted-foreground">{s.label}</span>
+                            <span className="text-orange-600">+₱{s.amount}.00</span>
+                          </div>
+                        ))}
+                        <div className="border-t border-border pt-3 flex justify-between font-semibold">
+                          <span className="text-foreground">Total</span>
+                          <span className="text-foreground">₱{_fmtTotal}</span>
+                        </div>
+                      </div>
+
+                      {/* Quantity */}
+                      <div className="p-4 rounded-xl border border-border bg-background">
+                        <h4 className="font-semibold text-foreground mb-3">Quantity</h4>
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setQuantity(Math.max(editorMinQuantity, quantity - 1))}
+                            disabled={quantity <= editorMinQuantity}
+                            className="h-9 w-9 rounded-lg border border-border bg-background hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center"
+                          >
+                            <ChevronDown className="h-4 w-4" />
+                          </button>
+                          <span className="w-12 text-center font-medium text-foreground">{quantity}</span>
+                          <button
+                            type="button"
+                            onClick={() => setQuantity(Math.min(editorEffectiveMaxQuantity, quantity + 1))}
+                            disabled={quantity >= editorEffectiveMaxQuantity}
+                            className="h-9 w-9 rounded-lg border border-border bg-background hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center"
+                          >
+                            <ChevronUp className="h-4 w-4" />
+                          </button>
+                        </div>
+                        {editorReachedCartLimit && (
+                          <p className="text-xs text-orange-600 mt-2">Maximum quantity reached</p>
+                        )}
+                      </div>
+
+                      {/* Action Buttons */}
+                      <div className="flex gap-3">
+                        <Button
+                          onClick={() => {
+                            setIsEditorBottomSheetOpen(false);
+                            void handleSave();
+                          }}
+                          disabled={!isValid || isLoadingDesign || isSavingDesign || editorOutOfStock || editorReachedCartLimit}
+                          className="flex-1 h-11 bg-zinc-900 text-white hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          {isSavingDesign ? "Adding..." : "Add to Cart"}
+                        </Button>
+                        <Button
+                          onClick={() => seteditorSubView("none")}
+                          variant="outline"
+                          className="h-11"
+                        >
+                          Back
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
 
                 </div>
               </div>
