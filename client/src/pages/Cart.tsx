@@ -11,8 +11,7 @@ import {
   Grid,
   List,
   Loader2,
-  CheckSquare,
-  Square,
+  Check,
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
@@ -335,14 +334,18 @@ const Cart: React.FC = () => {
                           <div className="flex gap-3 md:gap-6">
                             <button
                               onClick={() => toggleCartItemSelection(item.id)}
-                              className="self-start mt-1 text-primary disabled:text-muted-foreground"
+                              className="self-start mt-1 disabled:opacity-50"
                               disabled={!isCheckoutEligible(item)}
                               aria-label={`Select ${item.name} for checkout`}
                             >
                               {selectedCartItemIds.has(item.id) ? (
-                                <CheckSquare className="w-5 h-5" />
+                                <div className="flex items-center justify-center w-5 h-5 rounded-[4px] bg-primary text-primary-foreground shadow-sm">
+                                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                                </div>
                               ) : (
-                                <Square className="w-5 h-5" />
+                                <div className="flex items-center justify-center w-5 h-5 rounded-[4px] border-2 border-muted-foreground/40 text-transparent transition-colors hover:border-primary/60">
+                                  <Check className="w-3.5 h-3.5" />
+                                </div>
                               )}
                             </button>
                             {/* Product Image */}
@@ -553,14 +556,18 @@ const Cart: React.FC = () => {
                         >
                           <button
                             onClick={() => toggleCartItemSelection(item.id)}
-                            className="text-primary disabled:text-muted-foreground"
+                            className="disabled:opacity-50"
                             disabled={!isCheckoutEligible(item)}
                             aria-label={`Select ${item.name} for checkout`}
                           >
                             {selectedCartItemIds.has(item.id) ? (
-                              <CheckSquare className="w-5 h-5" />
+                              <div className="flex items-center justify-center w-5 h-5 rounded-[4px] bg-primary text-primary-foreground shadow-sm">
+                                <Check className="w-3.5 h-3.5 stroke-[3]" />
+                              </div>
                             ) : (
-                              <Square className="w-5 h-5" />
+                              <div className="flex items-center justify-center w-5 h-5 rounded-[4px] border-2 border-muted-foreground/40 text-transparent transition-colors hover:border-primary/60">
+                                <Check className="w-3.5 h-3.5" />
+                              </div>
                             )}
                           </button>
                           {/* Product Image */}

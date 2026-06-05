@@ -448,7 +448,7 @@ export function ProductModal({
         .map((result) => String(result.value.image_url || "").trim())
         .filter(Boolean);
 
-      const failedCount = uploadResults.filter((result) => result.status === "rejected").length;
+      const failedResults = uploadResults.filter((result): result is PromiseRejectedResult => result.status === "rejected");
 
       if (uploadedUrls.length > 0) {
         setImageUrls((prev) => {
@@ -459,8 +459,16 @@ export function ProductModal({
         addToast(`${uploadedUrls.length} product image(s) uploaded`, "success");
       }
 
-      if (failedCount > 0) {
-        addToast(`${failedCount} product image(s) failed to upload`, "error");
+      if (failedResults.length > 0) {
+        const errorMessages = new Set(
+          failedResults.map((result) => {
+            if (result.reason instanceof Error) return result.reason.message;
+            if (result.reason?.response?.data?.error) return result.reason.response.data.error;
+            return "Unknown error";
+          })
+        );
+        const uniqueErrors = Array.from(errorMessages).join("; ");
+        addToast(`${failedResults.length} product image(s) failed to upload: ${uniqueErrors}`, "error");
       }
     } catch (error) {
       console.error("Failed to upload product images:", error);
