@@ -286,10 +286,10 @@ class CategoryViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        max_size = 10 * 1024 * 1024
+        max_size = 25 * 1024 * 1024
         if image.size > max_size:
             return Response(
-                {'error': 'Image must be 10MB or smaller.'},
+                {'error': 'Image must be 25MB or smaller.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -607,10 +607,10 @@ class ProductViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        max_size = 10 * 1024 * 1024
+        max_size = 25 * 1024 * 1024
         if image.size > max_size:
             return Response(
-                {'error': 'Image must be 10MB or smaller.'},
+                {'error': 'Image must be 25MB or smaller.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 

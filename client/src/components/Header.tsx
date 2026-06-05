@@ -14,9 +14,8 @@ import {
   Shield,
   Plus,
   Minus,
-  CheckSquare,
-  Square,
   Clock,
+  Check,
 } from "lucide-react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useCart } from "../context/CartContext";
@@ -1266,16 +1265,37 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                     >
                       <button
                         onClick={() => toggleCartItemSelection(item.id)}
-                        className="self-start mt-1 text-primary disabled:text-muted-foreground"
+                        className="self-start mt-1 disabled:opacity-50"
                         disabled={!isDrawerItemCheckoutEligible(item)}
                         aria-label={`Select ${item.name} for checkout`}
                       >
                         {selectedCartItemIds.has(item.id) ? (
-                          <CheckSquare className="w-4 h-4" />
+                          <div className="flex items-center justify-center w-[1.125rem] h-[1.125rem] rounded bg-primary text-primary-foreground shadow-sm">
+                            <Check className="w-3.5 h-3.5 stroke-[3]" />
+                          </div>
                         ) : (
-                          <Square className="w-4 h-4" />
+                          <div className="flex items-center justify-center w-[1.125rem] h-[1.125rem] rounded border-2 border-muted-foreground/40 text-transparent transition-colors hover:border-primary/60">
+                            <Check className="w-3.5 h-3.5" />
+                          </div>
                         )}
                       </button>
+
+                      {/* Product Image */}
+                      <div className="size-14 md:size-16 rounded-lg border border-border bg-muted overflow-hidden flex-shrink-0">
+                        {item.designPreviewUrl || item.image ? (
+                          <img
+                            src={item.designPreviewUrl || item.image}
+                            alt={item.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center">
+                            <span className="text-xl font-bold text-muted-foreground/30">
+                              {item.name.charAt(0)}
+                            </span>
+                          </div>
+                        )}
+                      </div>
 
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-semibold text-foreground truncate">

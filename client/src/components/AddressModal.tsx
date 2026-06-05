@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { X, MapPin, Loader2, ChevronDown, Navigation } from "lucide-react";
 import { MapContainer, TileLayer, useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
@@ -143,6 +143,7 @@ export default function AddressModal({
   const [flyTo, setFlyTo] = useState<FlyTo | null>(null);
   const [gettingLocation, setGettingLocation] = useState(false);
   const [pinConfirmed, setPinConfirmed] = useState(false);
+  const [isPinEditable, setIsPinEditable] = useState(false);
 
   const formRef = useRef<HTMLFormElement>(null);
   const phoneInputRef = useRef<HTMLInputElement>(null);
@@ -194,6 +195,7 @@ export default function AddressModal({
         setPinLocation({ lat: 14.5995, lng: 120.9842 });
         setPinConfirmed(false);
       }
+      setIsPinEditable(false);
 
       // Load provinces if region code exists
       if (editingAddress.region_code && !isNCR(editingAddress.region_code)) {
@@ -256,9 +258,20 @@ export default function AddressModal({
       setBarangays([]);
       setPinConfirmed(false);
       setPinLocation({ lat: 14.5995, lng: 120.9842 });
+      setIsPinEditable(true);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- toE164Phone is a stable pure function with no external deps
   }, [isOpen, editingAddress]);
+
+  const handlePinLocationChange = useCallback((pos: LatLng) => {
+    setPinLocation((prev) => {
+      // If position actually changed by user interaction, uncheck confirmation
+      if (prev.lat !== pos.lat || prev.lng !== pos.lng) {
+        setPinConfirmed(false);
+      }
+      return pos;
+    });
+  }, []);
 
   // Auto-geocode: fly map whenever region/province/city/barangay/street change
   useEffect(() => {
@@ -743,12 +756,28 @@ export default function AddressModal({
 
             {/* Map Pin Picker */}
             <div className="space-y-2 col-span-2">
-              <label className="text-sm font-medium text-foreground flex items-center gap-1.5">
-                <MapPin className="w-4 h-4 text-red-500" />
-                Pin Your Location <span className="text-red-500">*</span>
-              </label>
-              <p className="text-xs text-muted-foreground">Move the map so the pin points to your exact address, then confirm below.</p>
+              <div className="flex items-center justify-between">
+                <label className="text-sm font-medium text-foreground flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-red-500" />
+                  Pin Your Location <span className="text-red-500">*</span>
+                </label>
+                {!isPinEditable && (
+                  <button
+                    type="button"
+                    onClick={() => setIsPinEditable(true)}
+                    className="text-sm font-medium text-primary hover:underline flex items-center gap-1"
+                  >
+                    Edit Pin
+                  </button>
+                )}
+              </div>
+              {isPinEditable && (
+                <p className="text-xs text-muted-foreground">Move the map so the pin points to your exact address, then confirm below.</p>
+              )}
               <div className="relative rounded-xl overflow-hidden border border-border" style={{ height: 240 }}>
+                {!isPinEditable && (
+                  <div className="absolute inset-0 z-[2000] bg-white/10 cursor-not-allowed" title="Click Edit Pin to change location" />
+                )}
                 <MapContainer
                   center={[pinLocation.lat, pinLocation.lng]}
                   zoom={15}
@@ -760,7 +789,7 @@ export default function AddressModal({
                     url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                   />
                   <FlyToLocation flyTo={flyTo} />
-                  <MapMoveHandler onChange={setPinLocation} />
+                  <MapMoveHandler onChange={handlePinLocationChange} />
                 </MapContainer>
                 {/* Use my location button — inside map, bottom right */}
                 <button
@@ -940,26 +969,28 @@ export default function AddressModal({
                 📍 {pinLocation.lat.toFixed(6)}, {pinLocation.lng.toFixed(6)}
               </p>
               {/* Pin confirmation checkbox */}
-              <label className={`flex items-start gap-2.5 cursor-pointer p-3 rounded-xl border transition-colors ${
-                submitAttempted && !pinConfirmed
-                  ? "border-red-500 bg-red-500/5"
-                  : pinConfirmed
-                  ? "border-green-500 bg-green-500/5"
-                  : "border-border bg-muted/40"
-              }`}>
-                <input
-                  type="checkbox"
-                  checked={pinConfirmed}
-                  onChange={(e) => setPinConfirmed(e.target.checked)}
-                  className="mt-0.5 size-4 rounded border-gray-300 text-primary focus:ring-primary"
-                />
-                <span className="text-sm text-foreground leading-snug">
-                  I confirm the pin is placed at my correct address location.
-                  {submitAttempted && !pinConfirmed && (
-                    <span className="block text-xs text-red-500 mt-0.5">Please confirm your pin location to continue.</span>
-                  )}
-                </span>
-              </label>
+              {isPinEditable && (
+                <label className={`flex items-start gap-2.5 cursor-pointer p-3 rounded-xl border transition-colors ${
+                  submitAttempted && !pinConfirmed
+                    ? "border-red-500 bg-red-500/5"
+                    : pinConfirmed
+                    ? "border-green-500 bg-green-500/5"
+                    : "border-border bg-muted/40"
+                }`}>
+                  <input
+                    type="checkbox"
+                    checked={pinConfirmed}
+                    onChange={(e) => setPinConfirmed(e.target.checked)}
+                    className="mt-0.5 size-4 rounded border-gray-300 text-primary focus:ring-primary"
+                  />
+                  <span className="text-sm text-foreground leading-snug">
+                    I confirm the pin is placed at my correct address location.
+                    {submitAttempted && !pinConfirmed && (
+                      <span className="block text-xs text-red-500 mt-0.5">Please confirm your pin location to continue.</span>
+                    )}
+                  </span>
+                </label>
+              )}
             </div>
 
             {/* ZIP Code */}

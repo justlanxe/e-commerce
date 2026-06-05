@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback } from "react";
-import { Link } from "react-router-dom";
-import { Plus, X } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { Plus, X, Heart, ZoomIn, ZoomOut } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
+import { useWishlist } from "../context/WishlistContext";
 import { apiService } from "../services/api";
 import type { Product } from "../services/api";
 
@@ -12,9 +13,57 @@ interface SavedDesignSummary {
   name: string;
   thumbnail_url: string;
   updated_at: string;
+  price?: number;
+  design_payload?: any;
 }
 
 // ── helpers (mirrored from Product.tsx) ──────────────────────────
+
+const calculateDesignPrice = (payload: any): number => {
+  if (!payload || !payload.tabs || !Array.isArray(payload.tabs) || payload.tabs.length === 0) return 0;
+  
+  const firstTab = payload.tabs[0];
+  const layers = firstTab.layers || [];
+  
+  let oversizeAmount = 0;
+  layers.forEach((layer: any) => {
+    if (layer.designImageTransform && layer.designImageTransform.width) {
+       const cmW = layer.designImageTransform.width * 2.54 / 96;
+       if (cmW >= 2.5) {
+         if (cmW < 3.5) oversizeAmount += 50;
+         else if (cmW < 4.0) oversizeAmount += 70;
+         else oversizeAmount += 100;
+       }
+    }
+  });
+
+  const elementCount = layers.filter((l: any) => 
+    l.hasOwnDesign && (l.designImageFile !== null || Boolean(l.designImagePreview) || Boolean(l.elementPresetId))
+  ).length;
+  
+  let multiElementAmount = 0;
+  if (elementCount >= 2) {
+    if (elementCount === 2) multiElementAmount = 50;
+    else if (elementCount === 3) multiElementAmount = 70;
+    else multiElementAmount = 100;
+  }
+
+  const hasElement = elementCount > 0;
+  const hasText = layers.some((l: any) => !l.hasOwnDesign && l.text && typeof l.text === 'string' && l.text.trim() !== '');
+  const comboAmount = (hasElement && hasText) ? 50 : 0;
+
+  const maxFontSize = layers
+    .filter((l: any) => !l.hasOwnDesign)
+    .reduce((max: number, l: any) => Math.max(max, Number(l.fontSize) || 0), 0);
+    
+  let largeFontAmount = 0;
+  if (maxFontSize > 20) {
+    if (maxFontSize <= 30) largeFontAmount = 50;
+    else largeFontAmount = 70;
+  }
+
+  return oversizeAmount + multiElementAmount + comboAmount + largeFontAmount;
+};
 
 const inferAttributeDefinitions = (
   product: Product | null,
@@ -82,10 +131,14 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
   const [loadingSavedDesigns, setLoadingSavedDesigns] = useState(false);
   const [savedDesignsError, setSavedDesignsError] = useState<string | null>(null);
   const [selectedDesignId, setSelectedDesignId] = useState<number | null>(null);
+  const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+  const [imageScale, setImageScale] = useState(1);
 
   const { addToCart, cartItems } = useCart();
   const { addToast } = useToast();
   const { user } = useAuth();
+  const { wishlistItems, addToWishlist, removeFromWishlist, isInWishlist } = useWishlist();
+  const navigate = useNavigate();
 
   const product = fullProduct ?? listProduct;
 
@@ -94,6 +147,7 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
       setFullProduct(null);
       setSelectedAttributes({});
       setQuantity(1);
+      setSelectedImageIndex(0);
       return;
     }
     setLoadingProduct(true);
@@ -101,12 +155,25 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
     setSavedDesigns([]);
     setSelectedDesignId(null);
     setSavedDesignsError(null);
+    setSelectedImageIndex(0);
     apiService
       .getProductById(listProduct.id)
       .then(setFullProduct)
       .catch(() => setFullProduct(listProduct))
       .finally(() => setLoadingProduct(false));
   }, [listProduct?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Prevent body scroll when modal is open
+  useEffect(() => {
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, []);
+
+  useEffect(() => {
+    setImageScale(1);
+  }, [selectedImageIndex, selectedDesignId, listProduct?.id]);
 
   useEffect(() => {
     if (selectedDesignType !== "your-designs" || !product?.id) return;
@@ -134,6 +201,9 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
               name: typeof item.name === "string" ? item.name : "Untitled",
               thumbnail_url: typeof item.thumbnail_url === "string" ? item.thumbnail_url : "",
               updated_at: typeof item.updated_at === "string" ? item.updated_at : new Date().toISOString(),
+              design_payload: item.design_payload,
+              price: typeof item.price === "number" ? item.price : 
+                     (typeof item.design_payload === "object" && item.design_payload ? calculateDesignPrice(item.design_payload) : undefined),
             }))
             .filter((d) => d.id > 0),
         );
@@ -220,12 +290,14 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
     );
     try {
       setIsAdding(true);
+      const basePrice = selectedVariant?.price ?? product.price;
+      const designPrice = isYourDesignsMode && selectedDesign?.price ? selectedDesign.price : 0;
       await addToCart({
         id: product.id,
         productId: parseInt(product.id),
         variantId: selectedVariant?.id,
         name: product.name,
-        price: selectedVariant?.price ?? product.price,
+        price: basePrice + designPrice,
         quantity,
         variant: variantParts.length > 0 ? variantParts.join(" - ") : undefined,
         image: isYourDesignsMode && selectedDesign ? selectedDesign.thumbnail_url || product.image : product.image,
@@ -235,9 +307,53 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
         isPersonalized: Boolean(isYourDesignsMode && selectedDesign),
         designName: isYourDesignsMode && selectedDesign ? selectedDesign.name : undefined,
         designPreviewUrl: isYourDesignsMode && selectedDesign ? selectedDesign.thumbnail_url : undefined,
+        designPayload: isYourDesignsMode && selectedDesign ? selectedDesign.design_payload : undefined,
       });
       addToast("Added to cart!", "success", 3000, "Your item is ready for checkout.");
+    } catch {
+      addToast("Failed to add to cart", "error", 3000, "Please try again or refresh the page.");
+    } finally {
+      setIsAdding(false);
+    }
+  };
+
+  const handleBuyNow = async () => {
+    if (!product) return;
+    if (hasVariantAttributes && !hasCompleteSelection) {
+      addToast("Please select all options first.", "info");
+      return;
+    }
+    if (isYourDesignsMode && savedDesigns.length > 0 && !selectedDesign) {
+      addToast("Select a saved design first.", "info");
+      return;
+    }
+    const variantParts = Object.entries(selectedAttributes).map(
+      ([k, v]) => `${k}: ${v}`,
+    );
+    try {
+      setIsAdding(true);
+      const basePrice = selectedVariant?.price ?? product.price;
+      const designPrice = isYourDesignsMode && selectedDesign?.price ? selectedDesign.price : 0;
+      await addToCart({
+        id: product.id,
+        productId: parseInt(product.id),
+        variantId: selectedVariant?.id,
+        name: product.name,
+        price: basePrice + designPrice,
+        quantity,
+        variant: variantParts.length > 0 ? variantParts.join(" - ") : undefined,
+        image: isYourDesignsMode && selectedDesign ? selectedDesign.thumbnail_url || product.image : product.image,
+        isAvailable: product.inStock,
+        availableStock: selectedVariant?.stock_quantity ?? product.totalStock,
+        isPreorder: isOutOfStock,
+        isPersonalized: Boolean(isYourDesignsMode && selectedDesign),
+        designName: isYourDesignsMode && selectedDesign ? selectedDesign.name : undefined,
+        designPreviewUrl: isYourDesignsMode && selectedDesign ? selectedDesign.thumbnail_url : undefined,
+        designPayload: isYourDesignsMode && selectedDesign ? selectedDesign.design_payload : undefined,
+      });
+      addToast("Added to cart!", "success", 3000, "Proceeding to checkout.");
       onClose();
+      navigate("/checkout");
     } catch {
       addToast("Failed to add to cart", "error", 3000, "Please try again or refresh the page.");
     } finally {
@@ -269,9 +385,19 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
       />
 
       {/* Sheet (mobile) / Dialog (desktop) */}
-      <div className="relative bg-background rounded-t-2xl lg:rounded-2xl w-full lg:max-w-[440px] lg:mx-4 max-h-[85vh] flex flex-col overflow-hidden shadow-2xl animate-quick-add-modal">
-        {/* Header — image + price + close */}
-        <div className="flex items-center gap-3 px-4 py-4 border-b border-border flex-shrink-0">
+      <div className="relative bg-background rounded-t-2xl lg:rounded-2xl w-full lg:max-w-[900px] lg:mx-4 max-h-[85vh] flex flex-col overflow-hidden shadow-2xl animate-quick-add-modal lg:border lg:border-foreground/20">
+        
+        {/* Close button (Absolute) - Desktop Only */}
+        <button
+          onClick={onClose}
+          className="hidden lg:flex absolute top-4 right-4 z-10 size-9 items-center justify-center rounded-full bg-background/80 backdrop-blur-sm border border-foreground/20 hover:bg-muted transition-colors flex-shrink-0"
+          aria-label="Close"
+        >
+          <X className="size-5" />
+        </button>
+
+        {/* Header — image + price + close - Mobile Only */}
+        <div className="flex lg:hidden items-center gap-3 px-4 py-4 border-b border-border flex-shrink-0">
           <div className="w-20 h-20 rounded-xl overflow-hidden bg-muted flex-shrink-0 border border-border">
             {product?.image ? (
               <img
@@ -288,8 +414,9 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
             )}
           </div>
           <div className="flex-1 min-w-0">
+            <h2 className="text-sm font-medium text-muted-foreground truncate">{product?.name || "Select Options"}</h2>
             <p className="text-2xl font-bold text-primary">
-              ₱{Number(displayPrice || 0).toFixed(2)}
+              ₱{Number(((displayPrice || 0) + (isYourDesignsMode && selectedDesign?.price ? selectedDesign.price : 0)) * quantity).toFixed(2)}
             </p>
           </div>
           <button
@@ -301,8 +428,104 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
           </button>
         </div>
 
-        {/* Scrollable body */}
-        <div className="flex-1 overflow-y-auto px-4 py-5 space-y-6">
+        {/* Two-column layout for desktop (Single column on mobile) */}
+        <div className="flex-1 overflow-hidden flex flex-col lg:flex-row">
+          
+          {/* Left column: Image gallery + description + price - Desktop Only */}
+          <div className="hidden lg:flex lg:w-1/2 flex-col border-r border-foreground/20">
+            {/* Main image */}
+            <div className="aspect-square lg:h-1/2 w-full bg-muted relative border-b border-foreground/20 overflow-hidden group">
+              <div 
+                className="w-full h-full transition-transform duration-300 ease-out" 
+                style={{ transform: `scale(${imageScale})` }}
+              >
+                {isYourDesignsMode && selectedDesign ? (
+                  <img
+                    src={selectedDesign.thumbnail_url || product?.image}
+                    alt={selectedDesign.name}
+                    className="w-full h-full object-contain p-4"
+                  />
+                ) : product?.image ? (
+                  <img
+                    src={product?.images && product.images.length > 0 ? product.images[selectedImageIndex] : product.image}
+                    alt={product.name}
+                    className="w-full h-full object-contain p-4"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center">
+                    <span className="text-2xl font-black text-primary/30">
+                      {product?.name?.charAt(0)}
+                    </span>
+                  </div>
+                )}
+              </div>
+              
+              {/* Zoom Controls */}
+              <div className="absolute bottom-4 right-4 flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity bg-background/80 backdrop-blur border border-border p-1.5 rounded-xl shadow-sm">
+                <button
+                  onClick={() => setImageScale(s => Math.min(s + 0.5, 3))}
+                  className="size-8 flex items-center justify-center rounded-lg hover:bg-muted text-foreground transition-colors"
+                  aria-label="Zoom In"
+                >
+                  <ZoomIn className="size-4" />
+                </button>
+                <button
+                  onClick={() => setImageScale(s => Math.max(s - 0.5, 1))}
+                  className="size-8 flex items-center justify-center rounded-lg hover:bg-muted text-foreground transition-colors"
+                  aria-label="Zoom Out"
+                  disabled={imageScale <= 1}
+                >
+                  <ZoomOut className={`size-4 ${imageScale <= 1 ? 'opacity-50' : ''}`} />
+                </button>
+              </div>
+            </div>
+            {/* Image thumbnails */}
+            <div className="flex gap-2 p-4 overflow-x-auto border-t border-foreground/20 scrollbar-hide">
+              {product?.images && product.images.length > 0 ? (
+                product.images.map((img, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => setSelectedImageIndex(idx)}
+                    className={`flex-shrink-0 w-16 h-16 rounded-lg overflow-hidden border transition-all ${
+                      selectedImageIndex === idx
+                        ? "border-primary ring-2 ring-primary ring-inset"
+                        : "border-foreground/30 hover:border-primary/60"
+                    }`}
+                  >
+                    <img
+                      src={img}
+                      alt={`${product.name} ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ))
+              ) : (
+                // Gray placeholders when no images
+                <>
+                  <div className="flex-shrink-0 w-16 h-16 rounded-lg bg-muted border border-foreground/30" />
+                  <div className="flex-shrink-0 w-16 h-16 rounded-lg bg-muted border border-foreground/30" />
+                  <div className="flex-shrink-0 w-16 h-16 rounded-lg bg-muted border border-foreground/30" />
+                  <div className="flex-shrink-0 w-16 h-16 rounded-lg bg-muted border border-foreground/30" />
+                </>
+              )}
+            </div>
+            {/* Description and price */}
+            <div className="p-4 lg:p-6 space-y-3 flex-1 overflow-y-auto scrollbar-hide">
+              <h2 className="text-xl font-bold text-foreground">{product?.name}</h2>
+              <p className="text-2xl font-bold text-primary">
+                ₱{Number((displayPrice || 0) + (isYourDesignsMode && selectedDesign?.price ? selectedDesign.price : 0)).toFixed(2)}
+              </p>
+              {product?.description && (
+                <p className="text-sm text-muted-foreground line-clamp-3">
+                  {product.description}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Right column: Variant selectors, purchase options, quantity */}
+          <div className="w-full lg:w-1/2 flex flex-col lg:pt-12">
+            <div className="flex-1 overflow-y-auto px-4 py-5 lg:px-6 lg:py-6 space-y-5 scrollbar-hide">
           {loadingProduct ? (
             <div className="space-y-4 animate-pulse">
               <div className="h-4 bg-muted rounded w-1/3" />
@@ -320,15 +543,73 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
             </div>
           ) : (
             <>
+              {/* Product Info Card - Desktop Only */}
+              <div className="hidden lg:block rounded-xl bg-gradient-to-br from-muted/50 to-muted/30 p-5 space-y-4 border border-foreground/15 shadow-sm">
+                {/* Stock status */}
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold text-muted-foreground">Availability</span>
+                  {isOutOfStock ? (
+                    <span className="px-3 py-1.5 rounded-full text-xs font-bold bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
+                      Pre-order Available
+                    </span>
+                  ) : allowPreorder ? (
+                    <span className="px-3 py-1.5 rounded-full text-xs font-bold bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
+                      Pre-order
+                    </span>
+                  ) : typeof totalStock === 'number' && totalStock <= 5 ? (
+                    <span className="px-3 py-1.5 rounded-full text-xs font-bold bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400">
+                      Low Stock ({totalStock} left)
+                    </span>
+                  ) : (
+                    <span className="px-3 py-1.5 rounded-full text-xs font-bold bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">
+                      In Stock
+                    </span>
+                  )}
+                </div>
+
+                {/* Category */}
+                <div className="flex items-center justify-between text-sm">
+                  <span className="font-semibold text-muted-foreground">Category</span>
+                  <span className="font-semibold text-foreground">
+                    {product?.category ? product.category.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') : 'N/A'}
+                  </span>
+                </div>
+
+                {/* Shipping info */}
+                <div className="pt-3 border-t border-foreground/15">
+                  <p className="text-xs font-bold text-foreground mb-3 uppercase tracking-wide">Shipping Information</p>
+                  <div className="space-y-2">
+                    <div className="flex items-start gap-3">
+                      <div className="w-1.5 h-1.5 rounded-full bg-primary mt-1.5 flex-shrink-0" />
+                      <p className="text-xs text-muted-foreground">
+                        Free shipping on orders over ₱1,000
+                      </p>
+                    </div>
+                    <div className="flex items-start gap-3">
+                      <div className="w-1.5 h-1.5 rounded-full bg-primary mt-1.5 flex-shrink-0" />
+                      <p className="text-xs text-muted-foreground">
+                        Standard delivery: 3-5 business days
+                      </p>
+                    </div>
+                    <div className="flex items-start gap-3">
+                      <div className="w-1.5 h-1.5 rounded-full bg-primary mt-1.5 flex-shrink-0" />
+                      <p className="text-xs text-muted-foreground">
+                        Express delivery available
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               {/* Variant selectors */}
               {hasVariantAttributes && (
-                <div className="space-y-5">
+                <div className="space-y-4">
                   {attributeDefinitions.map((attr) => {
                     const isColor =
                       attr.name.trim().toLowerCase() === "color";
                     return (
                       <div key={attr.name}>
-                        <p className="font-semibold text-foreground text-sm mb-3">
+                        <p className="font-bold text-foreground text-sm mb-3 uppercase tracking-wide">
                           {attr.name}
                           {selectedAttributes[attr.name] && (
                             <span className="ml-2 font-normal text-muted-foreground">
@@ -381,10 +662,10 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
                                   }));
                                 }}
                                 disabled={!selectable}
-                                className={`px-5 py-2 rounded-full border-2 font-medium text-sm transition-all duration-200 ${
+                                className={`px-5 py-2.5 rounded-lg border font-semibold text-sm transition-all duration-200 ${
                                   selectedAttributes[attr.name] === value
                                     ? "bg-primary text-primary-foreground border-primary shadow-md"
-                                    : "border-border text-foreground hover:border-primary"
+                                    : "border-foreground/30 text-foreground hover:border-primary hover:bg-primary/5"
                                 } ${!selectable ? "opacity-45 cursor-not-allowed line-through" : ""}`}
                               >
                                 {value}
@@ -400,12 +681,12 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
 
               {/* Purchase Option tabs for customizable products */}
               {product?.isCustomizable && (
-                <div className="space-y-3">
-                  <p className="font-semibold text-foreground text-sm">Purchase Option</p>
-                  <div className="border-b border-border/60 flex items-center gap-8 mb-3">
+                <div className="space-y-4">
+                  <p className="font-bold text-foreground text-sm uppercase tracking-wide">Purchase Option</p>
+                  <div className="border-b border-foreground/20 flex items-center gap-8">
                     <button
                       onClick={() => setSelectedDesignType("default")}
-                      className={`pb-3 text-sm font-semibold transition-all ${
+                      className={`pb-3 text-sm font-bold transition-all ${
                         selectedDesignType === "default"
                           ? "text-foreground border-b-2 border-foreground"
                           : "text-muted-foreground hover:text-foreground"
@@ -415,7 +696,7 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
                     </button>
                     <button
                       onClick={() => setSelectedDesignType("your-designs")}
-                      className={`pb-3 text-sm font-semibold transition-all ${
+                      className={`pb-3 text-sm font-bold transition-all ${
                         selectedDesignType === "your-designs"
                           ? "text-foreground border-b-2 border-foreground"
                           : "text-muted-foreground hover:text-foreground"
@@ -442,13 +723,13 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
                         <Link
                           to={editorUrl}
                           onClick={onClose}
-                          className="relative aspect-square rounded-lg border-2 border-dashed border-primary/40 flex items-center justify-center hover:border-primary hover:bg-primary/5 transition-all"
+                          className="relative aspect-square rounded-lg border border-dashed border-foreground/30 flex items-center justify-center hover:border-primary hover:bg-primary/5 transition-all"
                         >
                           <Plus className="w-6 h-6 text-primary/60" />
                         </Link>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-4 gap-3 max-h-[200px] overflow-y-auto">
+                      <div className="grid grid-cols-4 gap-3 max-h-[200px] overflow-y-auto scrollbar-hide">
                         {savedDesigns.map((design) => (
                           <button
                             key={design.id}
@@ -480,7 +761,7 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
                         <Link
                           to={editorUrl}
                           onClick={onClose}
-                          className="relative aspect-square rounded-lg border-2 border-dashed border-primary/40 flex items-center justify-center hover:border-primary hover:bg-primary/5 transition-all"
+                          className="relative aspect-square rounded-lg border border-dashed border-foreground/30 flex items-center justify-center hover:border-primary hover:bg-primary/5 transition-all"
                         >
                           <Plus className="w-5 h-5 text-primary/60" />
                         </Link>
@@ -489,15 +770,15 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
                   )}
                 </div>
               )}
-
-              {/* Quantity */}
-              <div className="space-y-3">
+              
+              {/* Quantity - Mobile Only */}
+              <div className="lg:hidden space-y-3 pt-4">
                 <p className="font-semibold text-foreground text-sm">Quantity</p>
                 <div className="flex items-center gap-3">
                   <button
                     onClick={() => setQuantity(Math.max(1, quantity - 1))}
                     disabled={quantity <= 1}
-                    className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="size-10 flex items-center justify-center rounded-full border border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     −
                   </button>
@@ -510,14 +791,14 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
                     }}
                     min={1}
                     max={maxAddable}
-                    className="w-16 text-center text-lg font-bold py-2 rounded-full border-2 border-border bg-transparent text-foreground focus:outline-none focus:ring-2 focus:ring-primary [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    className="w-16 text-center text-lg font-bold py-2 rounded-full border border-border bg-transparent text-foreground focus:outline-none focus:ring-2 focus:ring-primary [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                   <button
                     onClick={() => {
                       if (quantity < maxAddable) setQuantity(quantity + 1);
                     }}
                     disabled={quantity >= maxAddable}
-                    className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="size-10 flex items-center justify-center rounded-full border border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     +
                   </button>
@@ -527,8 +808,8 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
           )}
         </div>
 
-        {/* Confirm button */}
-        <div className="px-4 py-4 pb-8 lg:pb-4 border-t border-border flex-shrink-0">
+        {/* Buttons footer - Mobile Only */}
+        <div className="flex lg:hidden px-4 py-4 pb-8 border-t border-border flex-shrink-0 bg-background">
           <button
             onClick={() => void handleConfirm()}
             disabled={isAdding || loadingProduct}
@@ -536,6 +817,133 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
           >
             {buttonLabel}
           </button>
+        </div>
+
+        {/* Sticky footer with quantity, total price, and buttons - Desktop Only */}
+        <div className="hidden lg:block px-4 py-4 pb-4 border-t border-foreground/20 flex-shrink-0 bg-background">
+          {/* Quantity and Total Price */}
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                disabled={quantity <= 1}
+                className="size-10 flex items-center justify-center rounded-full border border-foreground/30 text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                −
+              </button>
+              <input
+                type="number"
+                value={quantity}
+                onChange={(e) => {
+                  const val = parseInt(e.target.value) || 1;
+                  setQuantity(Math.min(Math.max(val, 1), maxAddable));
+                }}
+                min={1}
+                max={maxAddable}
+                className="w-16 text-center text-lg font-bold py-2 rounded-full border border-foreground/30 bg-transparent text-foreground focus:outline-none focus:ring-2 focus:ring-primary [appearance:textfield] [&::-webkit-outer-spin-button]:appearance:none [&::-webkit-inner-spin-button]:appearance-none"
+              />
+              <button
+                onClick={() => {
+                  if (quantity < maxAddable) setQuantity(quantity + 1);
+                }}
+                disabled={quantity >= maxAddable}
+                className="size-10 flex items-center justify-center rounded-full border border-foreground/30 text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                +
+              </button>
+            </div>
+            <div className="text-right">
+              <p className="text-xs text-muted-foreground">Total</p>
+              <p className="text-xl font-bold text-primary">
+                ₱{Number(((displayPrice || 0) + (isYourDesignsMode && selectedDesign?.price ? selectedDesign.price : 0)) * quantity).toFixed(2)}
+              </p>
+            </div>
+          </div>
+
+          {/* Separator */}
+          <div className="border-t border-foreground/20 my-2" />
+
+          {/* Buttons */}
+          <div className="flex gap-3">
+            {isOutOfStock ? (
+              <>
+                <button
+                  onClick={() => void handleConfirm()}
+                  disabled={isAdding || loadingProduct}
+                  className="flex-1 h-14 rounded-full bg-primary text-primary-foreground font-bold text-base transition-all hover:brightness-95 disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  Pre-order
+                </button>
+                <button
+                  onClick={async () => {
+                    if (!product) return;
+                    const productId = parseInt(product.id);
+                    if (isInWishlist(productId)) {
+                      const item = wishlistItems.find(item => item.product_id === productId);
+                      if (item) {
+                        await removeFromWishlist(item.id);
+                        addToast("Removed from wishlist", "info");
+                      }
+                    } else {
+                      await addToWishlist(productId, {
+                        product_name: product.name,
+                        product_image: product.image,
+                        product_price: product.price,
+                      });
+                      addToast("Added to wishlist", "success");
+                    }
+                  }}
+                  className="size-14 rounded-full border border-foreground/30 text-foreground transition-all hover:border-primary hover:bg-primary/5 flex items-center justify-center flex-shrink-0"
+                  aria-label={isInWishlist(parseInt(product?.id || '0')) ? 'Remove from Wishlist' : 'Add to Wishlist'}
+                >
+                  <Heart className={`size-5 ${isInWishlist(parseInt(product?.id || '0')) ? 'fill-red-500 text-red-500' : ''}`} />
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  onClick={() => void handleBuyNow()}
+                  disabled={isAdding || loadingProduct}
+                  className="flex-1 h-14 rounded-full bg-primary text-primary-foreground font-bold text-base transition-all hover:brightness-95 disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  Buy Now
+                </button>
+                <button
+                  onClick={() => void handleConfirm()}
+                  disabled={isAdding || loadingProduct}
+                  className="flex-1 h-14 rounded-full border-2 border-primary text-primary font-bold text-base transition-all hover:bg-primary/10 disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  Add to Cart
+                </button>
+                <button
+                  onClick={async () => {
+                    if (!product) return;
+                    const productId = parseInt(product.id);
+                    if (isInWishlist(productId)) {
+                      const item = wishlistItems.find(item => item.product_id === productId);
+                      if (item) {
+                        await removeFromWishlist(item.id);
+                        addToast("Removed from wishlist", "info");
+                      }
+                    } else {
+                      await addToWishlist(productId, {
+                        product_name: product.name,
+                        product_image: product.image,
+                        product_price: product.price,
+                      });
+                      addToast("Added to wishlist", "success");
+                    }
+                  }}
+                  className="size-14 rounded-full border border-foreground/30 text-foreground transition-all hover:border-primary hover:bg-primary/5 flex items-center justify-center flex-shrink-0"
+                  aria-label={isInWishlist(parseInt(product?.id || '0')) ? 'Remove from Wishlist' : 'Add to Wishlist'}
+                >
+                  <Heart className={`size-5 ${isInWishlist(parseInt(product?.id || '0')) ? 'fill-red-500 text-red-500' : ''}`} />
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+        </div>
         </div>
       </div>
     </div>
