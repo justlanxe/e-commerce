@@ -1774,6 +1774,7 @@ const Editor: React.FC = () => {
 
   const productCategory = searchParams.get("category") ?? "";
   const productId = searchParams.get("productId") ?? null;
+  const productSlug = searchParams.get("productSlug") ?? "";
   const designId = searchParams.get("design") ?? null;
   const templateMode = searchParams.get("templateMode") === "1";
   const requestedTemplateKind = searchParams.get("templateKind");
@@ -5698,8 +5699,14 @@ const Editor: React.FC = () => {
   }, [designId, initialProductType]);
 
   const handleLeaveDesignEditor = useCallback(() => {
-    requestLeaveAction(resetEditorToSelection);
-  }, [requestLeaveAction, resetEditorToSelection]);
+    requestLeaveAction(() => {
+      if (productSlug && initialProductId) {
+        navigate(`/product/${productSlug}`);
+      } else {
+        resetEditorToSelection();
+      }
+    });
+  }, [requestLeaveAction, resetEditorToSelection, productSlug, initialProductId, navigate]);
 
 
   const cancelUnsavedLeaveDialog = useCallback(() => {
