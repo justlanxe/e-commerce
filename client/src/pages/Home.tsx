@@ -1111,13 +1111,8 @@ const Home: React.FC = () => {
                   borderColor="hsl(222.2 84% 15%)"
                 />
               ) : (
-                <div className="h-full w-full flex flex-col items-center justify-center gap-4 text-center px-8">
-                  <div className="h-4 w-40 rounded-full bg-primary/15 animate-pulse" />
-                  <div className="h-4 w-56 rounded-full bg-primary/10 animate-pulse" />
-                  <div className="h-40 w-40 rounded-2xl bg-primary/10 animate-pulse" />
-                  <p className="text-sm text-muted-foreground">
-                    {loading ? "Loading featured collections..." : "Preparing featured collections..."}
-                  </p>
+                <div className="h-full w-full flex flex-col items-center justify-center gap-4 text-center px-8 animate-pulse">
+                  <div className="h-40 w-40 rounded-2xl bg-primary/10" />
                 </div>
               )}
             </div>
@@ -1255,7 +1250,16 @@ const Home: React.FC = () => {
             </p>
           </div>
 
-          {categoryCount > 0 ? (
+          {loading || categoryCount === 0 ? (
+            <div className="flex items-center justify-center gap-4 sm:gap-8 md:gap-12 py-16 animate-pulse">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <div key={i} className="flex flex-col items-center gap-4">
+                  <div className="w-24 h-24 sm:w-32 sm:h-32 md:w-44 md:h-44 rounded-2xl bg-muted/50" />
+                  <div className="h-3 w-16 rounded bg-muted/50" />
+                </div>
+              ))}
+            </div>
+          ) : (
             <div className="relative mx-auto max-w-[1400px]">
               {/* Large background category name watermark */}
               <div
@@ -1386,10 +1390,6 @@ const Home: React.FC = () => {
                 Showing {currentCategoryNumber} of {categoryCount} categories
               </p>
             </div>
-          ) : (
-            <div className="text-center text-muted-foreground py-8">
-              No categories available yet.
-            </div>
           )}
         </div>
       </section>
@@ -1430,7 +1430,7 @@ const Home: React.FC = () => {
             </svg>
           </Link>
         </div>
-        {loading ? (
+        {loading || !featuredTrendingProduct ? (
           <div className="mx-auto w-full max-w-[1220px] space-y-3 md:space-y-4">
             <div className="rounded-t-2xl border border-border/50 bg-background/60 p-4 md:p-6 backdrop-blur-md animate-pulse">
               <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-10">
@@ -1455,7 +1455,7 @@ const Home: React.FC = () => {
               </div>
             </div>
           </div>
-        ) : featuredTrendingProduct ? (
+        ) : (
           <div className="mx-auto w-full max-w-[1220px] space-y-3 md:space-y-4">
             <div className="relative overflow-hidden rounded-t-2xl border border-border/50 bg-background/60 p-4 md:p-6 backdrop-blur-md shadow-sm">
               {isFeaturedMostSold && (
@@ -1624,18 +1624,6 @@ const Home: React.FC = () => {
               </div>
             </div>
           </div>
-        ) : (
-          <div className="text-center py-12">
-            <p className="text-muted-foreground">
-              No products available yet.
-            </p>
-            <Link
-              to="/admin/add-product"
-              className="text-primary hover:underline mt-2 inline-block"
-            >
-              Add your first product
-            </Link>
-          </div>
         )}
         </div>
       </section>
@@ -1650,7 +1638,25 @@ const Home: React.FC = () => {
         </div>
 
         <div className="max-w-7xl mx-auto px-4 md:px-10 relative z-10">
-          {testimonialItems.length > 0 && (
+          {loading ? (
+            <div className="animate-pulse">
+              <div className="text-center mb-12 max-w-3xl mx-auto">
+                <div className="h-10 w-64 rounded-full bg-muted/50 mx-auto mb-6" />
+                <div className="h-10 w-96 bg-muted/50 rounded-lg mx-auto mb-4" />
+                <div className="h-5 w-80 bg-muted/40 rounded mx-auto" />
+              </div>
+              <div className="flex gap-6 overflow-hidden mb-14">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="w-[360px] h-[260px] rounded-2xl bg-muted/50 flex-shrink-0" />
+                ))}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-5xl mx-auto">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="h-28 rounded-2xl bg-muted/50" />
+                ))}
+              </div>
+            </div>
+          ) : testimonialItems.length > 0 ? (
             <>
               {/* Section Header */}
               <div className="text-center mb-12 max-w-3xl mx-auto">
@@ -1775,7 +1781,7 @@ const Home: React.FC = () => {
                 </div>
               </div>
             </>
-          )}
+          ) : null}
 
           {/* Trust indicators with refined design */}
           <div ref={trustStatsRef} className="grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-5xl mx-auto">

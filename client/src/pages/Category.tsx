@@ -70,6 +70,8 @@ const Category: React.FC = () => {
 
   // Fetch products from API
   useEffect(() => {
+    let cancelled = false;
+
     const fetchProducts = async () => {
       try {
         setLoading(true);
@@ -84,24 +86,26 @@ const Category: React.FC = () => {
           page_size: itemsPerPage,
           ordering,
         });
+        if (cancelled) return;
         setProducts(data.results);
         setTotalCount(data.count);
       } catch (error: unknown) {
+        if (cancelled) return;
         const apiError = error as { response?: { status?: number } };
         console.error("Error fetching products:", error);
-        // Only show error if it's not an auth issue (401)
         if (apiError.response?.status !== 401) {
           addToast("Failed to load products", "error");
         }
         setProducts([]);
         setTotalCount(0);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     fetchProducts();
-  }, [categoryName, currentPage, sortValue, addToast]);
+    return () => { cancelled = true; };
+  }, [categoryName, currentPage, sortValue]);
 
   const getCategoryTitle = () => {
     if (categoryName === "all") return "All Products";
@@ -319,9 +323,8 @@ const Category: React.FC = () => {
 
             {/* Product Grid */}
             <div className="grid grid-cols-2 gap-3 sm:gap-4 md:gap-6 lg:grid-cols-4">
-              {loading ? (
-                // Loading skeletons
-                [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => (
+              {loading || products.length === 0 ? (
+                [1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
                   <div
                     key={i}
                     className="bg-card rounded-2xl overflow-hidden border border-border animate-pulse"
@@ -334,7 +337,7 @@ const Category: React.FC = () => {
                     </div>
                   </div>
                 ))
-              ) : products.length > 0 ? (
+              ) : (
                 products.map((product, idx) => {
                   const productIdNum = parseInt(product.id);
                   const cartQty = cartItems
@@ -522,37 +525,6 @@ const Category: React.FC = () => {
                   </div>
                   );
                 })
-              ) : (
-                <div className="col-span-full flex flex-col items-center justify-center py-20 text-center">
-                  <div className="size-20 rounded-full bg-muted/50 flex items-center justify-center mb-5">
-                    <svg
-                      className="size-9 text-muted-foreground"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={1.5}
-                        d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"
-                      />
-                    </svg>
-                  </div>
-                  <h3 className="text-lg font-bold text-foreground mb-1">
-                    No products found
-                  </h3>
-                  <p className="text-muted-foreground mb-5 max-w-sm">
-                    We couldn't find any products in this category yet. Check
-                    back soon!
-                  </p>
-                  <Link
-                    to="/category/all"
-                    className="h-10 px-6 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:brightness-95 transition-all"
-                  >
-                    Browse All Products
-                  </Link>
-                </div>
               )}
             </div>
 
