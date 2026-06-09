@@ -1791,6 +1791,7 @@ const Editor: React.FC = () => {
   const [editorProducts, setEditorProducts] = useState<EditorProductOption[]>([]);
   const [editorProductsCurrentPage, setEditorProductsCurrentPage] = useState(1);
   const [editorProductsTotalCount, setEditorProductsTotalCount] = useState(0);
+  const [editorProductsLoading, setEditorProductsLoading] = useState(true);
   const [selectedEditorProductId, setSelectedEditorProductId] = useState<number | null>(
     Number.isFinite(initialProductId) ? initialProductId : null,
   );
@@ -2415,6 +2416,7 @@ const Editor: React.FC = () => {
 
     const loadCustomizableProducts = async () => {
       try {
+        setEditorProductsLoading(true);
         const response = await apiService.getCustomizableProducts({
           page: editorProductsCurrentPage,
           page_size: 8,
@@ -2481,8 +2483,11 @@ const Editor: React.FC = () => {
         }
       } catch (error) {
         console.warn("Unable to load customizable products, using defaults", error);
+        if (mounted) addToast("Failed to load products", "error");
         setEditorProducts([]);
         setEditorProductsTotalCount(0);
+      } finally {
+        setEditorProductsLoading(false);
       }
     };
 
@@ -3176,7 +3181,7 @@ const Editor: React.FC = () => {
           return;
         } catch (error) {
           console.error("Failed to load element graphic", error);
-          addToast("Could not load this graphic element right now.", "error");
+          addToast("Failed to load element", "error");
         }
       }
 
@@ -3893,7 +3898,7 @@ const Editor: React.FC = () => {
 
         const loaded = await registerUploadedFont(nextName, source);
         if (!loaded) {
-          addToast("Could not load this font file.", "error");
+          addToast("Failed to load font", "error");
           return;
         }
 
@@ -4602,7 +4607,7 @@ const Editor: React.FC = () => {
       setDesignTemplates(templates);
     } catch (error) {
       console.error("Failed to load design templates:", error);
-      addToast("Could not load template library.", "warning");
+      addToast("Failed to load templates", "error");
     } finally {
       setIsLoadingTemplates(false);
     }
@@ -4617,19 +4622,17 @@ const Editor: React.FC = () => {
       setDesignElements(elements);
     } catch (error) {
       console.error("Failed to load design elements:", error);
-      addToast("Could not load element library.", "warning");
+      addToast("Failed to load elements", "error");
     } finally {
       setIsLoadingElements(false);
     }
   }, [addToast]);
 
   useEffect(() => {
+    if (editorStage !== "canvas") return;
     void refreshTemplateLibrary();
-  }, [refreshTemplateLibrary]);
-
-  useEffect(() => {
     void refreshElementLibrary();
-  }, [refreshElementLibrary]);
+  }, [editorStage, refreshTemplateLibrary, refreshElementLibrary]);
 
   const visibleTemplates = useMemo(() => {
     return designTemplates.filter((template) => {
@@ -4908,7 +4911,7 @@ const Editor: React.FC = () => {
         }
       } catch (error) {
         console.error("Failed to load saved design:", error);
-        addToast("Could not load the selected design.", "error");
+          addToast("Failed to load design", "error");
       } finally {
         setIsLoadingDesign(false);
       }
@@ -5791,12 +5794,21 @@ const Editor: React.FC = () => {
               </select>
             </div>
 
-            {editorProducts.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-border bg-muted/30 px-6 py-12 text-center">
-                <p className="text-lg font-semibold text-foreground">No personalized products available</p>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  Enable customizable products in admin to show them here.
-                </p>
+            {editorProductsLoading || editorProducts.length === 0 ? (
+              <div className="grid grid-cols-2 gap-2 sm:gap-4 md:gap-6 md:grid-cols-2 lg:grid-cols-4">
+                {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                  <div
+                    key={i}
+                    className="bg-card rounded-2xl overflow-hidden border border-border animate-pulse"
+                  >
+                    <div className="aspect-square bg-muted/50"></div>
+                    <div className="p-5 space-y-3">
+                      <div className="h-5 bg-muted/50 rounded-lg"></div>
+                      <div className="h-4 bg-muted/50 rounded-lg w-2/3"></div>
+                      <div className="h-7 bg-muted/50 rounded-lg w-1/3"></div>
+                    </div>
+                  </div>
+                ))}
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-2 sm:gap-4 md:gap-6 md:grid-cols-2 lg:grid-cols-4">

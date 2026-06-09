@@ -89,6 +89,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
   const [cartState, setCartState] = useState({ visible: false, active: false });
   const [itemsDropdownOpen, setItemsDropdownOpen] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileMenuState, setMobileMenuState] = useState({ visible: false, active: false });
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
@@ -140,10 +141,13 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
   useEffect(() => {
     const loadCategories = async () => {
       try {
+        setCategoriesLoading(true);
         const data = await apiService.getCategories();
         setCategories(data);
       } catch (error) {
         console.error("Error loading categories:", error);
+      } finally {
+        setCategoriesLoading(false);
       }
     };
 
@@ -583,41 +587,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
     addToast("Select at least one checkout-eligible item", "info");
   };
 
-  const fallbackCategories: Category[] = [
-    {
-      id: -1,
-      name: "Chopping Board",
-      slug: "chopping-boards",
-      description: "",
-      product_count: 0,
-    },
-    {
-      id: -2,
-      name: "Kitchen Knives",
-      slug: "kitchen-knives",
-      description: "",
-      product_count: 0,
-    },
-    {
-      id: -3,
-      name: "Can Opener",
-      slug: "can-openers",
-      description: "",
-      product_count: 0,
-    },
-    {
-      id: -4,
-      name: "Cheese Tags",
-      slug: "cheese-tags",
-      description: "",
-      product_count: 0,
-    },
-  ];
-
-  const navCategories =
-    categories.length > 0
-      ? sortStorefrontCategories(categories)
-      : sortStorefrontCategories(fallbackCategories);
+  const navCategories = sortStorefrontCategories(categories);
 
   const productMegaMenuColumns = useMemo(() => {
     if (navCategories.length === 0) {
@@ -754,35 +724,48 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                         </div>
                       </div>
 
-                      {productMegaMenuColumns.map((column, columnIndex) => (
-                        <div key={`products-column-${columnIndex}`}>
-                          <p className="text-lg font-semibold tracking-tight">{columnIndex === 0 ? "Product Categories" : "\u00a0"}</p>
-                          <div className="mt-4 space-y-2.5">
-                            {column.map((cat) => (
-                              <Link
-                                key={cat.slug}
-                                to={`/category/${cat.slug}`}
-                                className={`flex items-center gap-2.5 transition-colors ${
-                                  activeNav === cat.slug
-                                    ? "text-primary"
-                                    : "text-muted-foreground hover:text-foreground"
-                                }`}
-                                onClick={(event) =>
-                                  handleGuardedLinkClick(event, `/category/${cat.slug}`)
-                                }
-                              >
-                                <img
-                                  src={getCategoryIcon(cat)}
-                                  alt={`${cat.name} icon`}
-                                  className="size-4 rounded object-contain dark:invert"
-                                  loading="lazy"
-                                />
-                                <span>{cat.name}</span>
-                              </Link>
-                            ))}
+                      {categoriesLoading || categories.length === 0 ? (
+                        [1, 2, 3].map((col) => (
+                          <div key={`skeleton-col-${col}`} className="space-y-4">
+                            <p className="text-lg font-semibold tracking-tight">{col === 1 ? "Product Categories" : "\u00a0"}</p>
+                            <div className="mt-4 space-y-3 animate-pulse">
+                              {[1, 2, 3, 4].map((row) => (
+                                <div key={row} className="h-4 w-24 rounded bg-muted/50" />
+                              ))}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        ))
+                      ) : (
+                        productMegaMenuColumns.map((column, columnIndex) => (
+                          <div key={`products-column-${columnIndex}`}>
+                            <p className="text-lg font-semibold tracking-tight">{columnIndex === 0 ? "Product Categories" : "\u00a0"}</p>
+                            <div className="mt-4 space-y-2.5">
+                              {column.map((cat) => (
+                                <Link
+                                  key={cat.slug}
+                                  to={`/category/${cat.slug}`}
+                                  className={`flex items-center gap-2.5 transition-colors ${
+                                    activeNav === cat.slug
+                                      ? "text-primary"
+                                      : "text-muted-foreground hover:text-foreground"
+                                  }`}
+                                  onClick={(event) =>
+                                    handleGuardedLinkClick(event, `/category/${cat.slug}`)
+                                  }
+                                >
+                                  <img
+                                    src={getCategoryIcon(cat)}
+                                    alt={`${cat.name} icon`}
+                                    className="size-4 rounded object-contain dark:invert"
+                                    loading="lazy"
+                                  />
+                                  <span>{cat.name}</span>
+                                </Link>
+                              ))}
+                            </div>
+                          </div>
+                        ))
+                      )}
                     </div>
 
                   </div>
@@ -1156,26 +1139,35 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                 >
                   All Products
                 </Link>
-                {navCategories.map((category) => (
-                  <Link
-                    key={category.slug}
-                    to={`/category/${category.slug}`}
-                    className="flex items-center gap-3 px-4 py-2.5 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
-                    onClick={(event) =>
-                      handleGuardedLinkClick(event, `/category/${category.slug}`, () => {
-                        setMobileMenuOpen(false);
-                      })
-                    }
-                  >
-                    <img
-                      src={getCategoryIcon(category)}
-                      alt=""
-                      className="size-4 rounded object-contain dark:invert"
-                      loading="lazy"
+                {categoriesLoading || categories.length === 0 ? (
+                  [1, 2, 3, 4, 5].map((i) => (
+                    <div key={`mob-skel-${i}`} className="flex items-center gap-3 px-4 py-2.5 animate-pulse">
+                      <div className="size-4 rounded bg-muted/50" />
+                      <div className="h-4 w-24 rounded bg-muted/50" />
+                    </div>
+                  ))
+                ) : (
+                  navCategories.map((category) => (
+                    <Link
+                      key={category.slug}
+                      to={`/category/${category.slug}`}
+                      className="flex items-center gap-3 px-4 py-2.5 rounded-lg text-foreground hover:bg-primary/10 transition-colors text-sm font-medium"
+                      onClick={(event) =>
+                        handleGuardedLinkClick(event, `/category/${category.slug}`, () => {
+                          setMobileMenuOpen(false);
+                        })
+                      }
+                    >
+                      <img
+                        src={getCategoryIcon(category)}
+                        alt=""
+                        className="size-4 rounded object-contain dark:invert"
+                        loading="lazy"
                     />
                     {category.name}
                   </Link>
-                ))}
+                )))
+              }
               </nav>
             </div>
           </div>
