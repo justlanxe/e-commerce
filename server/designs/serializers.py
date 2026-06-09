@@ -44,6 +44,7 @@ class SavedDesignListSerializer(serializers.ModelSerializer):
             'is_draft',
             'created_at',
             'updated_at',
+            'design_payload',
         ]
         read_only_fields = fields
 

@@ -319,15 +319,15 @@ export default function Purchases() {
                   <div className="absolute top-4 right-4">
                     <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
                       tabStatus === 'to_pay' ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400' :
+                      tabStatus === 'to_ship' ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400' :
                       tabStatus === 'to_receive' ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400' :
                       tabStatus === 'completed' ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400' :
-                      order.status === 'paid' ? 'bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400' :
                       'bg-gray-100 dark:bg-gray-900/30 text-gray-700 dark:text-gray-400'
                     }`}>
                       {tabStatus === 'to_pay' ? 'To Pay' :
+                       tabStatus === 'to_ship' ? 'To Ship' :
                        tabStatus === 'to_receive' ? 'To Receive' :
                        tabStatus === 'completed' ? 'Completed' :
-                       order.status === 'paid' ? 'Paid' :
                        order.status.charAt(0).toUpperCase() + order.status.slice(1)}
                     </span>
                   </div>
@@ -371,6 +371,9 @@ export default function Purchases() {
                         <span>{order.order_number}</span>
                         <span>{new Date(order.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>
                         <span>• {totalItems} {totalItems === 1 ? "item" : "items"}</span>
+                        {order.items.some(item => item.is_preorder) && (
+                          <span className="text-amber-600 dark:text-amber-400 font-medium">• Pre-order</span>
+                        )}
                       </div>
 
                       {/* Price - inline on desktop, absolute on mobile */}
@@ -408,9 +411,9 @@ export default function Purchases() {
                       Details <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                     {tabStatus === "to_pay" && (
-                      <button onClick={() => handlePayNow(order)} disabled={isProcessing}
+                      <button onClick={() => handlePayNow(order)} disabled={isProcessing || order.status === 'confirmed'}
                         className="whitespace-nowrap px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:brightness-95 transition-all disabled:opacity-60">
-                        {isProcessing ? "Processing..." : "Pay Now"}
+                        {isProcessing ? "Processing..." : order.status === 'confirmed' ? "Payment Confirmed" : "Pay Now"}
                       </button>
                     )}
                     {tabStatus === "to_receive" && (
@@ -450,9 +453,9 @@ export default function Purchases() {
                       Details <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                     {tabStatus === "to_pay" && (
-                      <button onClick={() => handlePayNow(order)} disabled={isProcessing}
+                      <button onClick={() => handlePayNow(order)} disabled={isProcessing || order.status === 'confirmed'}
                         className="whitespace-nowrap px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:brightness-95 transition-all disabled:opacity-60">
-                        {isProcessing ? "Processing..." : "Pay Now"}
+                        {isProcessing ? "Processing..." : order.status === 'confirmed' ? "Payment Confirmed" : "Pay Now"}
                       </button>
                     )}
                     {tabStatus === "to_receive" && (

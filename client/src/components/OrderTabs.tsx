@@ -604,11 +604,6 @@ export default function OrderTabs({ initialStatus, preorderOnly = false }: { ini
               (sum, i) => sum + i.quantity,
               0,
             );
-            const preorderUnits = order.items.reduce(
-              (sum, i) => sum + (i.is_preorder ? i.quantity : 0),
-              0,
-            );
-            const hasPreorderItems = preorderUnits > 0;
             const customDesignCount = order.items.filter(
               (i) => i.design_name || i.design_preview_url,
             ).length;
@@ -629,15 +624,15 @@ export default function OrderTabs({ initialStatus, preorderOnly = false }: { ini
                 <div className="absolute top-4 right-4">
                   <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
                     tabStatus === 'to_pay' ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400' :
+                    tabStatus === 'to_ship' ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400' :
                     tabStatus === 'to_receive' ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400' :
                     tabStatus === 'completed' ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400' :
-                    order.status === 'paid' ? 'bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400' :
                     'bg-gray-100 dark:bg-gray-900/30 text-gray-700 dark:text-gray-400'
                   }`}>
                     {tabStatus === 'to_pay' ? 'To Pay' :
+                     tabStatus === 'to_ship' ? 'To Ship' :
                      tabStatus === 'to_receive' ? 'To Receive' :
                      tabStatus === 'completed' ? 'Completed' :
-                     order.status === 'paid' ? 'Paid' :
                      order.status.charAt(0).toUpperCase() + order.status.slice(1)}
                   </span>
                 </div>
@@ -706,6 +701,12 @@ export default function OrderTabs({ initialStatus, preorderOnly = false }: { ini
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span>•</span>
                             <span>{totalItems} {totalItems === 1 ? "item" : "items"}</span>
+                            {order.items.some((i) => i.is_preorder) && (
+                              <>
+                                <span>•</span>
+                                <span className="text-amber-600 dark:text-amber-400">Pre-order</span>
+                              </>
+                            )}
                             {order.items.some((i) => i.is_personalized) && (
                               <>
                                 <span>•</span>
@@ -716,12 +717,6 @@ export default function OrderTabs({ initialStatus, preorderOnly = false }: { ini
                               <>
                                 <span>•</span>
                                 <span className="text-primary">{customDesignCount} custom design{customDesignCount > 1 ? "s" : ""}</span>
-                              </>
-                            )}
-                            {hasPreorderItems && (
-                              <>
-                                <span>•</span>
-                                <span className="text-amber-700 dark:text-amber-300 font-medium">{preorderUnits} pre-order{preorderUnits > 1 ? " units" : " unit"}</span>
                               </>
                             )}
                           </div>
@@ -768,10 +763,10 @@ export default function OrderTabs({ initialStatus, preorderOnly = false }: { ini
                   {tabStatus === "to_pay" && (
                     <button
                       onClick={() => handlePayNow(order)}
-                      disabled={isProcessingOrderAction}
+                      disabled={isProcessingOrderAction || order.status === 'confirmed'}
                       className="px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs sm:text-sm font-medium hover:brightness-95 transition-all disabled:opacity-60 whitespace-nowrap"
                     >
-                      {isProcessingOrderAction ? "Processing..." : "Pay Now"}
+                      {isProcessingOrderAction ? "Processing..." : order.status === 'confirmed' ? "Payment Confirmed" : "Pay Now"}
                     </button>
                   )}
                   {tabStatus === "to_receive" && (

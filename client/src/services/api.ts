@@ -33,7 +33,7 @@ const UPLOAD_REQUEST_TIMEOUT_MS = Number(import.meta.env.VITE_UPLOAD_TIMEOUT_MS 
 const UPLOAD_URL_PATTERN = /\/upload-(image|asset)\/?$/;
 const RETRYABLE_STATUS_CODES = new Set([502, 503, 504]);
 const MAX_RETRY_ATTEMPTS = Number(import.meta.env.VITE_API_MAX_RETRIES || 1);
-const MAX_FILE_UPLOAD_BYTES = 5 * 1024 * 1024;
+const MAX_FILE_UPLOAD_BYTES = 25 * 1024 * 1024; // 25MB
 
 type UploadProgressHandler = (progressPercent: number) => void;
 
@@ -41,7 +41,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const validateFileUploadSize = (file: File, limitBytes = MAX_FILE_UPLOAD_BYTES) => {
   if (file.size > limitBytes) {
-    throw new Error("File must be 5MB or smaller.");
+    throw new Error("File must be 25MB or smaller.");
   }
 };
 
@@ -106,7 +106,10 @@ function resolveBackendAssetUrl(value?: string): string {
       const isLocal =
         parsed.hostname === "localhost" ||
         parsed.hostname === "127.0.0.1" ||
-        parsed.hostname === "0.0.0.0";
+        parsed.hostname === "0.0.0.0" ||
+        parsed.hostname.startsWith("192.168.") ||
+        parsed.hostname.startsWith("10.") ||
+        parsed.hostname.startsWith("172.");
       if (isLocal && BACKEND_ORIGIN) {
         const backendParsed = new URL(BACKEND_ORIGIN);
         parsed.hostname = backendParsed.hostname;
@@ -1440,7 +1443,8 @@ export const apiService = {
           productType: (item.customization_product_type || "chopping-board") as
             | "chopping-board"
             | "knife-handle"
-            | "mug-lid",
+            | "mug-lid"
+            | "cheeseboard",
           displayName:
             item.customization_display_name?.trim() || item.name,
           description: item.description || "Personalized product ready for custom engraving.",

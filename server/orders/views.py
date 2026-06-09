@@ -435,8 +435,7 @@ class OrderViewSet(viewsets.GenericViewSet):
         total_units = sum(item.quantity for item in preorder_items)
         return (
             f'Pre-order confirmed for {total_units} item(s). '
-            'Allocation is first-come, first-served based on order creation time. '
-            'You will be notified once stock is available for fulfillment.'
+            'You will be notified when stock is available.'
         )
 
     def _to_money(self, value):

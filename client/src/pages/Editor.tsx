@@ -2380,6 +2380,8 @@ const Editor: React.FC = () => {
     };
   }, [editorStage, handleZoomReset]);
 
+  const hasAutoPagedRef = useRef(false);
+
   useEffect(() => {
     let mounted = true;
 
@@ -2419,20 +2421,50 @@ const Editor: React.FC = () => {
         
         if (!mounted) return;
 
-        const mapped = response.results.map(mapCustomizableProduct);
-        setEditorProducts(mapped);
-        setEditorProductsTotalCount(response.count);
+        let mapped = response.results.map(mapCustomizableProduct);
+        let currentCount = response.count;
 
         if (selectedEditorProductId !== null) {
-          const selected = mapped.find((p) => p.productId === selectedEditorProductId);
+          let selected = mapped.find((p) => p.productId === selectedEditorProductId);
+          
+          if (!selected && !hasAutoPagedRef.current) {
+            // Find which page it's on by fetching all only on first load
+            try {
+              const allRes = await apiService.getCustomizableProducts({ page: 1, page_size: 100 });
+              const allMapped = allRes.results.map(mapCustomizableProduct);
+              const idx = allMapped.findIndex((p) => p.productId === selectedEditorProductId);
+              
+              if (idx !== -1) {
+                const targetPage = Math.floor(idx / 8) + 1;
+                if (targetPage !== editorProductsCurrentPage) {
+                  mapped = allMapped.slice((targetPage - 1) * 8, targetPage * 8);
+                  setEditorProductsCurrentPage(targetPage);
+                  currentCount = allRes.count;
+                  selected = mapped.find((p) => p.productId === selectedEditorProductId);
+                }
+              }
+            } catch (err) {
+              console.warn("Failed to find product on other pages", err);
+            }
+          }
+
+          hasAutoPagedRef.current = true;
+
+          setEditorProducts(mapped);
+          setEditorProductsTotalCount(currentCount);
+
           if (selected) {
             setSelectedProductCategory(selected.categorySlug);
             if (!tabsHydratedRef.current && !designId && selected.productType !== activeTab.productType) {
               switchActiveTabProductType(selected.productType);
             }
-            return;
           }
+          return;
         }
+
+        hasAutoPagedRef.current = true;
+        setEditorProducts(mapped);
+        setEditorProductsTotalCount(currentCount);
 
         const categoryKey = (productCategory ?? "").toLowerCase().trim();
         const byCategory = mapped.find(
@@ -2570,6 +2602,7 @@ const Editor: React.FC = () => {
 
   const handleEditorProductsPageChange = (page: number) => {
     setEditorProductsCurrentPage(page);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const editorProductsTotalPages = Math.ceil(editorProductsTotalCount / 8);
