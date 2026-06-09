@@ -1306,9 +1306,9 @@ const Product: React.FC = () => {
                           <button key={design.id} onClick={() => { if (selectedSavedDesignId === design.id) { setSelectedSavedDesignId(null); setSelectedSavedDesign(null); return; } setSelectedSavedDesignId(design.id); if (!user) setSelectedSavedDesign({ ...design, preview_url: design.thumbnail_url, design_payload: {} }); }}
                             className={`relative aspect-square rounded-lg overflow-hidden transition-all duration-300 ${selectedSavedDesignId === design.id ? "border-[2.5px] border-primary ring-2 ring-primary ring-inset shadow-sm" : "border border-border hover:border-primary/60 shadow-sm hover:shadow-md"}`} title={design.name}>
                             {design.thumbnail_url ? <img src={design.thumbnail_url} alt={design.name} className="w-full h-full object-cover" loading="lazy" /> : <div className="w-full h-full flex items-center justify-center text-muted-foreground text-[11px] font-medium">No Preview</div>}
-                            <button onClick={(e) => handleDeleteDesign(e, design.id)} className="absolute top-0.5 right-0.5 size-5 flex items-center justify-center rounded-full bg-black/50 hover:bg-black/70 text-white transition-all z-10" title="Delete design">
+                            <span onClick={(e) => handleDeleteDesign(e, design.id)} className="absolute top-0.5 right-0.5 size-5 flex items-center justify-center rounded-full bg-black/50 hover:bg-black/70 text-white transition-all z-10 cursor-pointer" title="Delete design">
                               <X className="size-3" />
-                            </button>
+                            </span>
                           </button>
                         ))}
                         <Link to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`} className="relative aspect-square rounded-lg border-2 border-dashed border-primary/40 overflow-hidden transition-all duration-300 group hover:border-primary hover:bg-primary/5 flex items-center justify-center"><Plus className="w-5 h-5 text-primary/60 group-hover:text-primary transition-all" /></Link>
