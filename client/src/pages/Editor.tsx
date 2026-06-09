@@ -143,9 +143,11 @@ const getGuestDesignsStorageKey = (productId: number | null): string | null => {
   return `${GUEST_DESIGNS_STORAGE_PREFIX}:${productId}`;
 };
 
-const saveGuestDesignToStorage = (productId: number | null, design: GuestDesign): void => {
+const GUEST_DESIGNS_MAX_PER_PRODUCT = 20;
+
+const saveGuestDesignToStorage = (productId: number | null, design: GuestDesign): { success: boolean; message?: string } => {
   const key = getGuestDesignsStorageKey(productId);
-  if (!key) return;
+  if (!key) return { success: false, message: "Invalid product." };
 
   try {
     const existing = localStorage.getItem(key);
@@ -155,12 +157,20 @@ const saveGuestDesignToStorage = (productId: number | null, design: GuestDesign)
     if (existingIndex >= 0) {
       designs[existingIndex] = design;
     } else {
+      if (designs.length >= GUEST_DESIGNS_MAX_PER_PRODUCT) {
+        return { success: false, message: `You can only save up to ${GUEST_DESIGNS_MAX_PER_PRODUCT} designs. Delete some to save new ones.` };
+      }
       designs.push(design);
     }
 
     localStorage.setItem(key, JSON.stringify(designs));
+    return { success: true };
   } catch (error) {
+    if (error instanceof DOMException && error.name === "QuotaExceededError") {
+      return { success: false, message: "Storage is full. Delete some designs to free up space." };
+    }
     console.error("Failed to save guest design to localStorage:", error);
+    return { success: false, message: "Failed to save design." };
   }
 };
 
@@ -4978,7 +4988,13 @@ const Editor: React.FC = () => {
           createdAt: new Date().toISOString(),
         };
 
-        saveGuestDesignToStorage(designProductId, guestDesign);
+        const result = saveGuestDesignToStorage(designProductId, guestDesign);
+
+        if (!result.success) {
+          addToast(result.message || "Failed to save design.", "warning");
+          return;
+        }
+
         setSavedDesignId(guestDesignId);
         setSavedDesignSignature(currentDesignSignature);
         setDesignName(resolvedDesignName);

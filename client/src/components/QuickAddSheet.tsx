@@ -108,6 +108,32 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
       .finally(() => setLoadingProduct(false));
   }, [listProduct?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Prevent body scroll when modal is open
+  useEffect(() => {
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, []);
+
+  useEffect(() => {
+    setImageScale(1);
+  }, [selectedImageIndex, selectedDesignId, listProduct?.id]);
+
+  const handleDeleteDesign = async (e: React.MouseEvent, designId: number) => {
+    e.stopPropagation();
+    e.preventDefault();
+
+    try {
+      await apiService.designs.delete(designId);
+      setSavedDesigns((prev) => prev.filter((d) => d.id !== designId));
+      if (selectedDesignId === designId) setSelectedDesignId(null);
+      addToast("Design deleted.", "success");
+    } catch (error) {
+      console.error("Failed to delete design:", error);
+      addToast("Failed to delete design.", "error");
+    }
+  };
   useEffect(() => {
     if (selectedDesignType !== "your-designs" || !product?.id) return;
     if (!user) {
@@ -472,6 +498,9 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
                                 No Preview
                               </div>
                             )}
+                            <button onClick={(e) => handleDeleteDesign(e, design.id)} className="absolute top-0.5 right-0.5 size-5 flex items-center justify-center rounded-full bg-black/50 hover:bg-black/70 text-white transition-all z-10" title="Delete design">
+                              <X className="size-3" />
+                            </button>
                           </button>
                         ))}
                         <Link
