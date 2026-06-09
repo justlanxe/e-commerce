@@ -84,6 +84,22 @@ const getGuestDesignsFromStorage = (productId: number | null): GuestDesign[] => 
   }
 };
 
+const deleteGuestDesignFromStorage = (productId: number | null, designId: string): void => {
+  const key = getGuestDesignsStorageKey(productId);
+  if (!key) return;
+
+  try {
+    const existing = localStorage.getItem(key);
+    if (!existing) return;
+
+    const designs: GuestDesign[] = JSON.parse(existing);
+    const filtered = designs.filter((d) => d.id !== designId);
+    localStorage.setItem(key, JSON.stringify(filtered));
+  } catch (error) {
+    console.error("Failed to delete guest design from localStorage:", error);
+  }
+};
+
 const resolveDesignProductType = (
   product: ProductType | null,
 ): DesignProductType | null => {
@@ -504,6 +520,36 @@ const Product: React.FC = () => {
     loadSavedDesigns();
   }, [selectedDesignType, product?.id, designProductType, user]);
 
+  const handleDeleteDesign = async (e: React.MouseEvent, designId: number | string) => {
+    e.stopPropagation();
+    e.preventDefault();
+
+    const productIdNum = product?.id ? Number(product.id) : null;
+
+    if (!user) {
+      deleteGuestDesignFromStorage(productIdNum, String(designId));
+      setSavedDesigns((prev) => prev.filter((d) => d.id !== designId));
+      if (selectedSavedDesignId === designId) {
+        setSelectedSavedDesignId(null);
+        setSelectedSavedDesign(null);
+      }
+      addToast("Design deleted.", "success");
+    } else {
+      try {
+        await apiService.designs.delete(designId);
+        setSavedDesigns((prev) => prev.filter((d) => d.id !== designId));
+        if (selectedSavedDesignId === designId) {
+          setSelectedSavedDesignId(null);
+          setSelectedSavedDesign(null);
+        }
+        addToast("Design deleted.", "success");
+      } catch (error) {
+        console.error("Failed to delete design:", error);
+        addToast("Failed to delete design.", "error");
+      }
+    }
+  };
+
   useEffect(() => {
     const loadSelectedDesignDetail = async () => {
       if (!selectedSavedDesignId) {
@@ -916,7 +962,7 @@ const Product: React.FC = () => {
     const mode = modeOverride ?? sheetMode;
     if (!product) return;
     if (requiresCustomization) {
-      addToast("Please use Customize first for Your Designs.", "info");
+      navigate(`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`);
       return;
     }
     if (requiresSavedDesignSelection) {
@@ -1232,28 +1278,42 @@ const Product: React.FC = () => {
                   <button onClick={() => { setSelectedDesignType("default"); setSelectedSavedDesignId(null); setSelectedSavedDesign(null); }} className={`pb-3 text-sm font-semibold transition-all duration-300 ${selectedDesignType === "default" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}>Default</button>
                   <button onClick={() => setSelectedDesignType("your-designs")} className={`pb-3 text-sm font-semibold transition-all duration-300 ${selectedDesignType === "your-designs" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}>Your Designs</button>
                 </div>
+                {selectedDesignType === "default" && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(85px,1fr))] gap-3 auto-rows-max max-h-[280px] overflow-y-auto overflow-x-hidden pr-1">
+                      {activeGallery.map((img, i) => (
+                        <button key={i} onClick={() => { setSelectedImageIndex(i); setSelectedSavedDesignId(null); setSelectedSavedDesign(null); }}
+                          className={`relative aspect-square rounded-lg border overflow-hidden transition-all duration-300 ${safeSelectedImageIndex === i ? "border-primary ring-2 ring-primary ring-inset shadow-sm" : "border-border hover:border-primary/60 shadow-sm hover:shadow-md"}`} title={`${product.name} design ${i + 1}`}>
+                          <img src={img} alt={`${product.name} design ${i + 1}`} className="w-full h-full object-cover" loading="lazy" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {selectedDesignType === "your-designs" && (
                   <div className="space-y-3">
                     {loadingSavedDesigns ? (
-                      <div className="grid grid-cols-4 gap-3 auto-rows-max max-w-[360px]">{[1,2,3,4].map((i) => <div key={i} className="aspect-square rounded-lg border border-border animate-pulse"><div className="w-full h-full rounded-lg bg-muted/40" /></div>)}</div>
+                      <div className="grid grid-cols-[repeat(auto-fill,minmax(85px,1fr))] gap-3 auto-rows-max">{[1,2,3,4].map((i) => <div key={i} className="aspect-square rounded-lg border border-border animate-pulse"><div className="w-full h-full rounded-lg bg-muted/40" /></div>)}</div>
                     ) : savedDesignsError ? (
                       <div className="rounded-xl border border-amber-300/60 bg-amber-50/60 dark:bg-amber-900/20 px-4 py-3"><p className="text-sm font-medium text-amber-700 dark:text-amber-300">{savedDesignsError}</p></div>
                     ) : savedDesigns.length === 0 ? (
-                      <div className="grid grid-cols-4 gap-3 auto-rows-max max-w-[360px]">
+                      <div className="grid grid-cols-[repeat(auto-fill,minmax(85px,1fr))] gap-3 auto-rows-max">
                         <Link to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`} className="relative aspect-square rounded-lg border-2 border-dashed border-primary/40 overflow-hidden transition-all duration-300 group hover:border-primary hover:bg-primary/5 flex items-center justify-center"><Plus className="w-6 h-6 text-primary/60 group-hover:text-primary group-hover:scale-110 transition-all duration-300" /></Link>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-4 gap-3 auto-rows-max max-h-[280px] max-w-[360px] overflow-y-auto overflow-x-hidden pr-1">
+                      <div className="grid grid-cols-[repeat(auto-fill,minmax(85px,1fr))] gap-3 auto-rows-max max-h-[280px] overflow-y-auto overflow-x-hidden pr-1">
                         {savedDesigns.map((design) => (
                           <button key={design.id} onClick={() => { if (selectedSavedDesignId === design.id) { setSelectedSavedDesignId(null); setSelectedSavedDesign(null); return; } setSelectedSavedDesignId(design.id); if (!user) setSelectedSavedDesign({ ...design, preview_url: design.thumbnail_url, design_payload: {} }); }}
-                            className={`relative aspect-square rounded-lg border overflow-hidden transition-all duration-300 ${selectedSavedDesignId === design.id ? "border-primary ring-2 ring-primary ring-inset shadow-sm" : "border-border hover:border-primary/60 shadow-sm hover:shadow-md"}`} title={design.name}>
+                            className={`relative aspect-square rounded-lg overflow-hidden transition-all duration-300 ${selectedSavedDesignId === design.id ? "border-[2.5px] border-primary ring-2 ring-primary ring-inset shadow-sm" : "border border-border hover:border-primary/60 shadow-sm hover:shadow-md"}`} title={design.name}>
                             {design.thumbnail_url ? <img src={design.thumbnail_url} alt={design.name} className="w-full h-full object-cover" loading="lazy" /> : <div className="w-full h-full flex items-center justify-center text-muted-foreground text-[11px] font-medium">No Preview</div>}
+                            <button onClick={(e) => handleDeleteDesign(e, design.id)} className="absolute top-0.5 right-0.5 size-5 flex items-center justify-center rounded-full bg-black/50 hover:bg-black/70 text-white transition-all z-10" title="Delete design">
+                              <X className="size-3" />
+                            </button>
                           </button>
                         ))}
                         <Link to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`} className="relative aspect-square rounded-lg border-2 border-dashed border-primary/40 overflow-hidden transition-all duration-300 group hover:border-primary hover:bg-primary/5 flex items-center justify-center"><Plus className="w-5 h-5 text-primary/60 group-hover:text-primary transition-all" /></Link>
                       </div>
                     )}
-                    {selectedSavedDesign && <p className="text-xs text-muted-foreground">{selectedSavedDesign.name}</p>}
                   </div>
                 )}
               </div>
@@ -1704,10 +1764,20 @@ const Product: React.FC = () => {
                       className={`pb-3 text-sm font-semibold transition-all ${selectedDesignType === "your-designs" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}
                     >Your Designs</button>
                   </div>
+                  {selectedDesignType === "default" && (
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(85px,1fr))] gap-3 auto-rows-max max-h-[200px] overflow-y-auto">
+                      {activeGallery.map((img, i) => (
+                        <button key={i} onClick={() => { setSelectedImageIndex(i); setSelectedSavedDesignId(null); setSelectedSavedDesign(null); }}
+                          className={`relative aspect-square rounded-lg border overflow-hidden transition-all ${safeSelectedImageIndex === i ? "border-primary ring-2 ring-primary ring-inset shadow-sm" : "border-border hover:border-primary/60"}`} title={`${product.name} design ${i + 1}`}>
+                          <img src={img} alt={`${product.name} design ${i + 1}`} className="w-full h-full object-cover" loading="lazy" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {selectedDesignType === "your-designs" && (
                     <div className="space-y-3">
                       {loadingSavedDesigns ? (
-                        <div className="grid grid-cols-4 gap-3">
+                        <div className="grid grid-cols-[repeat(auto-fill,minmax(85px,1fr))] gap-3 auto-rows-max">
                           {[1,2,3,4].map(i => <div key={i} className="aspect-square rounded-lg bg-muted animate-pulse" />)}
                         </div>
                       ) : savedDesignsError ? (
@@ -1715,7 +1785,7 @@ const Product: React.FC = () => {
                           <p className="text-sm font-medium text-amber-700 dark:text-amber-300">{savedDesignsError}</p>
                         </div>
                       ) : savedDesigns.length === 0 ? (
-                        <div className="grid grid-cols-4 gap-3">
+                        <div className="grid grid-cols-[repeat(auto-fill,minmax(85px,1fr))] gap-3 auto-rows-max">
                           <Link
                             to={`/design?category=${product.category}&productId=${product.id}&productSlug=${product.slug || ""}&locked=true`}
                             onClick={() => setShowVariantSheet(false)}
@@ -1725,7 +1795,7 @@ const Product: React.FC = () => {
                           </Link>
                         </div>
                       ) : (
-                        <div className="grid grid-cols-4 gap-3 max-h-[200px] overflow-y-auto">
+                        <div className="grid grid-cols-[repeat(auto-fill,minmax(85px,1fr))] gap-3 auto-rows-max max-h-[200px] overflow-y-auto">
                           {savedDesigns.map((design) => (
                             <button
                               key={design.id}
@@ -1738,13 +1808,16 @@ const Product: React.FC = () => {
                                 setSelectedSavedDesignId(design.id);
                                 if (!user) setSelectedSavedDesign({ ...design, preview_url: design.thumbnail_url, design_payload: {} });
                               }}
-                              className={`relative aspect-square rounded-lg border overflow-hidden transition-all ${selectedSavedDesignId === design.id ? "border-primary ring-2 ring-primary ring-inset shadow-sm" : "border-border hover:border-primary/60"}`}
+                              className={`relative aspect-square rounded-lg overflow-hidden transition-all ${selectedSavedDesignId === design.id ? "border-[2.5px] border-primary ring-2 ring-primary ring-inset shadow-sm" : "border border-border hover:border-primary/60"}`}
                             >
                               {design.thumbnail_url ? (
                                 <img src={design.thumbnail_url} alt={design.name} className="w-full h-full object-cover" />
                               ) : (
                                 <div className="w-full h-full flex items-center justify-center text-muted-foreground text-[11px]">No Preview</div>
                               )}
+                              <button onClick={(e) => handleDeleteDesign(e, design.id)} className="absolute top-0.5 right-0.5 size-5 flex items-center justify-center rounded-full bg-black/50 hover:bg-black/70 text-white transition-all z-10" title="Delete design">
+                                <X className="size-3" />
+                              </button>
                             </button>
                           ))}
                           <Link
