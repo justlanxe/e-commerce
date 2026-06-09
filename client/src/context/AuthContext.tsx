@@ -32,6 +32,94 @@ import {
 } from "../config/firebase";
 import { apiService } from "../services/api";
 
+// Guest design storage helpers
+const GUEST_DESIGNS_STORAGE_PREFIX = "guest_designs";
+
+interface GuestDesign {
+  id: string;
+  name: string;
+  productType: string;
+  productId: number | null;
+  payload: Record<string, unknown>;
+  previewUrl: string;
+  thumbnailUrl: string;
+  createdAt: string;
+}
+
+const getAllGuestDesignsFromStorage = (): Array<{ productId: number; designs: GuestDesign[] }> => {
+  const results: Array<{ productId: number; designs: GuestDesign[] }> = [];
+  const prefix = `${GUEST_DESIGNS_STORAGE_PREFIX}:`;
+
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(prefix)) {
+        const productId = Number(key.replace(prefix, ""));
+        if (Number.isFinite(productId)) {
+          const designs = JSON.parse(localStorage.getItem(key) || "[]") as GuestDesign[];
+          results.push({ productId, designs });
+        }
+      }
+    }
+  } catch (error) {
+    console.error("Failed to load guest designs from localStorage:", error);
+  }
+
+  return results;
+};
+
+const clearGuestDesignsFromStorage = (): void => {
+  const prefix = `${GUEST_DESIGNS_STORAGE_PREFIX}:`;
+
+  try {
+    const keysToDelete: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(prefix)) {
+        keysToDelete.push(key);
+      }
+    }
+    keysToDelete.forEach((key) => localStorage.removeItem(key));
+  } catch (error) {
+    console.error("Failed to clear guest designs from localStorage:", error);
+  }
+};
+
+const mergeGuestDesignsToBackend = async (): Promise<void> => {
+  const guestDesignsData = getAllGuestDesignsFromStorage();
+
+  if (guestDesignsData.length === 0) {
+    return;
+  }
+
+  try {
+    for (const { productId, designs } of guestDesignsData) {
+      for (const design of designs) {
+        try {
+          await apiService.designs.create({
+            name: design.name,
+            description: "",
+            product_type: design.productType,
+            product: productId,
+            design_payload: design.payload,
+            preview_url: design.previewUrl,
+            thumbnail_url: design.thumbnailUrl,
+            is_draft: true,
+            is_public: false,
+          });
+        } catch (error) {
+          console.error("Failed to merge guest design:", error);
+        }
+      }
+    }
+
+    // Clear localStorage after successful merge
+    clearGuestDesignsFromStorage();
+  } catch (error) {
+    console.error("Failed to merge guest designs to backend:", error);
+  }
+};
+
 // Types
 interface AuthUser {
   uid: string;
@@ -259,6 +347,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const result = await signInWithEmailAndPassword(auth, email, password);
       await result.user.reload();
 
+      // Merge guest designs to backend after successful login
+      await mergeGuestDesignsToBackend();
+
       // Email verification gate — temporarily disabled
       // if (isUnverifiedPasswordUser(result.user)) {
       //   await sendEmailVerification(result.user);
@@ -299,6 +390,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       );
       // Update display name
       await updateProfile(result.user, { displayName });
+
+      // Merge guest designs to backend after successful signup
+      await mergeGuestDesignsToBackend();
 
       // Persist primary phone number in backend profile during signup.
       const normalizedPhone = (phoneNumber || "").trim();
@@ -391,6 +485,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setLoading(true);
       const result = await signInWithPopup(auth, googleProvider);
 
+      // Merge guest designs to backend after successful login
+      await mergeGuestDesignsToBackend();
+
       // Guard against stale Google-link scenarios after account email changes.
       // If the Google provider identity email no longer matches the Firebase
       // account email, force logout to prevent unintended account access.
@@ -434,6 +531,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setError(null);
       setLoading(true);
       await signInWithPopup(auth, facebookProvider);
+
+      // Merge guest designs to backend after successful login
+      await mergeGuestDesignsToBackend();
     } catch (err: unknown) {
       const errorCode = isFirebaseError(err) ? err.code : "unknown";
 

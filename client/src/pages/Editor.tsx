@@ -99,6 +99,71 @@ interface UploadedFontItem {
   source: string;
 }
 
+interface GuestDesign {
+  id: string;
+  name: string;
+  productType: string;
+  productId: number | null;
+  payload: {
+    source: string;
+    tabs: Array<{
+      productType: string;
+      layers: Array<{
+        text: string;
+        font: string;
+        fontSize: number;
+        fontStyle: "normal" | "italic";
+        fontWeight: "400" | "700";
+        textDecoration: "none" | "underline";
+        textColor: string;
+        designPosition: DesignPosition;
+        textPosition: { x: number; y: number } | null;
+        designImage: string | null;
+        hasOwnDesign: boolean;
+        designImageSource: "upload" | "element" | null;
+        elementPresetId: string | null;
+        premadeFont: string;
+        imageTransform: ImageTransform | null;
+        readyMadeTemplateId: number | null;
+        readyMadePayload: ReadyMadeDesignPayload | null;
+        readyMadeValues: ReadyMadeFieldValue[] | null;
+      }>;
+    }>;
+    createdAt: string;
+  };
+  previewUrl: string;
+  thumbnailUrl: string;
+  createdAt: string;
+}
+
+const GUEST_DESIGNS_STORAGE_PREFIX = "guest_designs";
+
+const getGuestDesignsStorageKey = (productId: number | null): string | null => {
+  if (!productId || !Number.isFinite(productId)) return null;
+  return `${GUEST_DESIGNS_STORAGE_PREFIX}:${productId}`;
+};
+
+const saveGuestDesignToStorage = (productId: number | null, design: GuestDesign): void => {
+  const key = getGuestDesignsStorageKey(productId);
+  if (!key) return;
+
+  try {
+    const existing = localStorage.getItem(key);
+    const designs: GuestDesign[] = existing ? JSON.parse(existing) : [];
+    const existingIndex = designs.findIndex((d) => d.id === design.id);
+
+    if (existingIndex >= 0) {
+      designs[existingIndex] = design;
+    } else {
+      designs.push(design);
+    }
+
+    localStorage.setItem(key, JSON.stringify(designs));
+  } catch (error) {
+    console.error("Failed to save guest design to localStorage:", error);
+  }
+};
+
 type CanvasBottomTool = "templates" | "text" | "elements" | "uploads";
 type EditorStage = "selection" | "canvas" | "editor";
 
@@ -4850,11 +4915,6 @@ const Editor: React.FC = () => {
       return;
     }
 
-    if (!user) {
-      addToast("Log in first to use Save to My Designs.", "info");
-      return;
-    }
-
     if (!isValid) {
       addToast("Add text or upload a design before saving.", "warning");
       return;
@@ -4933,6 +4993,43 @@ const Editor: React.FC = () => {
         }
       }
 
+      // Guest: Save to localStorage
+      if (!user) {
+        const guestDesignId = savedDesignId && typeof savedDesignId === "string" ? savedDesignId : generateUUID();
+        const guestDesign: GuestDesign = {
+          id: guestDesignId,
+          name: resolvedDesignName,
+          productType: activeTab.productType,
+          productId: designProductId,
+          payload: {
+            source: "editor",
+            tabs: allDesigns,
+            createdAt: new Date().toISOString(),
+          },
+          previewUrl: savedPreviewUrl,
+          thumbnailUrl: savedPreviewUrl,
+          createdAt: new Date().toISOString(),
+        };
+
+        saveGuestDesignToStorage(designProductId, guestDesign);
+        setSavedDesignId(guestDesignId);
+        setSavedDesignSignature(currentDesignSignature);
+        setDesignName(resolvedDesignName);
+
+        addToast(`Design "${resolvedDesignName}" saved! Log in to access it later.`, "success");
+
+        // Redirect to product page with design ID to auto-select it
+        if (activeEditorProduct?.productId) {
+          navigate(`/product/${activeEditorProduct.productId}?design=${guestDesignId}`);
+        } else if (activeEditorProduct?.categorySlug) {
+          navigate(`/category/${activeEditorProduct.categorySlug}`);
+        } else {
+          navigate("/");
+        }
+        return;
+      }
+
+      // Authenticated: Save to backend
       const savePayload = {
         name: resolvedDesignName,
         description: "",
@@ -5002,6 +5099,15 @@ const Editor: React.FC = () => {
 
       setSavedDesignSignature(currentDesignSignature);
       setDesignName(resolvedDesignName);
+
+      // Redirect to product page with design ID to auto-select it
+      if (activeEditorProduct?.productId && nextSavedDesignId) {
+        navigate(`/product/${activeEditorProduct.productId}?design=${nextSavedDesignId}`);
+      } else if (activeEditorProduct?.categorySlug) {
+        navigate(`/category/${activeEditorProduct.categorySlug}`);
+      } else {
+        navigate("/");
+      }
     } catch (error: unknown) {
       console.error("Failed to save design:", error);
 
@@ -5054,6 +5160,7 @@ const Editor: React.FC = () => {
     activeTabIndex,
     activeTab,
     activeEditorProduct?.previewImageUrl,
+    activeEditorProduct?.categorySlug,
     editorCanvasImageUrl,
     designId,
     savedDesignId,
@@ -5062,6 +5169,7 @@ const Editor: React.FC = () => {
     addToast,
     productId,
     selectedEditorProductId,
+    navigate,
   ]);
 
   // @ts-expect-error reserved for future admin Save Template action
@@ -5422,7 +5530,7 @@ const Editor: React.FC = () => {
         designPayload: {
           source: "editor",
           productId: resolvedProductId,
-          productSlug: searchParams.get("productSlug") || product.slug || "",
+          productSlug: product.slug || "",
           productCategory: selectedProductCategory,
           designs: allDesigns,
           ...(Object.keys(oversizeSurcharges).length > 0 ? { oversizeSurcharges } : {}),
@@ -5433,6 +5541,8 @@ const Editor: React.FC = () => {
       });
 
       addToast("Custom design added to cart", "success", 3000, "Your personalized item is ready for checkout.");
+      // Store referrer for cart page back navigation
+      localStorage.setItem("cartReferrer", window.location.pathname);
       navigate("/checkout");
     } catch (error: unknown) {
       console.error("Failed to save custom design to cart:", error);
@@ -5465,7 +5575,6 @@ const Editor: React.FC = () => {
     addToCart,
     addToast,
     navigate,
-    searchParams,
     editorProducts,
     oversizeSurcharges,
     multiElementSurcharge,
@@ -6000,7 +6109,7 @@ const Editor: React.FC = () => {
                           className="flex h-11 w-full items-center gap-2 rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-zinc-900"
                         >
                           <ShoppingCart className="h-4 w-4" />
-                          Checkout
+                          Add to Cart
                         </button>
                         <button
                           type="button"
@@ -6124,7 +6233,7 @@ const Editor: React.FC = () => {
                   className="h-9 min-w-[96px] rounded-full bg-zinc-900 px-3 text-xs text-white shadow-[0_2px_6px_rgba(0,0,0,0.25)] hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed sm:h-11 sm:min-w-[124px] sm:text-sm"
                 >
                   <ShoppingCart className="mr-1.5 h-3.5 w-3.5" />
-                  Checkout
+                  Add to Cart
                 </Button>
 
                 <Button

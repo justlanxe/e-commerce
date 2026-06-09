@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import { useParams, Link, useNavigate, useSearchParams } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { usePageTitle } from "../hooks/usePageTitle";
@@ -15,7 +15,7 @@ import { Star, MessageSquare, Heart, PenLine, Plus, X } from "lucide-react";
 type DesignProductType = string;
 
 interface SavedDesignSummary {
-  id: number;
+  id: number | string;
   name: string;
   product_type: DesignProductType;
   thumbnail_url: string;
@@ -26,6 +26,63 @@ interface SavedDesignDetail extends SavedDesignSummary {
   preview_url?: string;
   design_payload?: Record<string, unknown>;
 }
+
+interface GuestDesign {
+  id: string;
+  name: string;
+  productType: string;
+  productId: number | null;
+  payload: {
+    source: string;
+    tabs: Array<{
+      productType: string;
+      layers: Array<{
+        text: string;
+        font: string;
+        fontSize: number;
+        fontStyle: "normal" | "italic";
+        fontWeight: "400" | "700";
+        textDecoration: "none" | "underline";
+        textColor: string;
+        designPosition: string;
+        textPosition: { x: number; y: number } | null;
+        designImage: string | null;
+        hasOwnDesign: boolean;
+        designImageSource: "upload" | "element" | null;
+        elementPresetId: string | null;
+        premadeFont: string;
+        imageTransform: { x: number; y: number; width: number; height: number; rotation: number } | null;
+        readyMadeTemplateId: number | null;
+        readyMadePayload: Record<string, unknown> | null;
+        readyMadeValues: Array<Record<string, unknown>> | null;
+      }>;
+    }>;
+    createdAt: string;
+  };
+  previewUrl: string;
+  thumbnailUrl: string;
+  createdAt: string;
+}
+
+const GUEST_DESIGNS_STORAGE_PREFIX = "guest_designs";
+
+const getGuestDesignsStorageKey = (productId: number | null): string | null => {
+  if (!productId || !Number.isFinite(productId)) return null;
+  return `${GUEST_DESIGNS_STORAGE_PREFIX}:${productId}`;
+};
+
+const getGuestDesignsFromStorage = (productId: number | null): GuestDesign[] => {
+  const key = getGuestDesignsStorageKey(productId);
+  if (!key) return [];
+
+  try {
+    const existing = localStorage.getItem(key);
+    return existing ? JSON.parse(existing) : [];
+  } catch (error) {
+    console.error("Failed to load guest designs from localStorage:", error);
+    return [];
+  }
+};
 
 const resolveDesignProductType = (
   product: ProductType | null,
@@ -205,6 +262,7 @@ const Product: React.FC = () => {
     useWishlist();
   const { addToast } = useToast();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
 
   const [product, setProduct] = useState<ProductType | null>(null);
@@ -220,7 +278,7 @@ const Product: React.FC = () => {
   const [selectedDesignType, setSelectedDesignType] =
     useState<"default" | "your-designs">("default");
   const [savedDesigns, setSavedDesigns] = useState<SavedDesignSummary[]>([]);
-  const [selectedSavedDesignId, setSelectedSavedDesignId] = useState<number | null>(null);
+  const [selectedSavedDesignId, setSelectedSavedDesignId] = useState<number | string | null>(null);
   const [selectedSavedDesign, setSelectedSavedDesign] =
     useState<SavedDesignDetail | null>(null);
   const [loadingSavedDesigns, setLoadingSavedDesigns] = useState(false);
@@ -292,7 +350,14 @@ const Product: React.FC = () => {
         const data = await apiService.getProductById(productSlug);
         setProduct(data);
 
-        setSelectedDesignType("default");
+        // Check if design parameter is in URL to auto-open Your Designs tab
+        const designId = searchParams.get("design");
+        if (designId && data.isCustomizable) {
+          setSelectedDesignType("your-designs");
+          setSelectedSavedDesignId(designId);
+        } else {
+          setSelectedDesignType("default");
+        }
 
         // Start with no preselected variant options; user can choose if needed.
         setSelectedAttributes({});
@@ -325,7 +390,7 @@ const Product: React.FC = () => {
     };
 
     fetchProduct();
-  }, [productSlug, addToast]);
+  }, [productSlug, addToast, searchParams]);
 
   // Fetch reviews
   useEffect(() => {
@@ -358,19 +423,34 @@ const Product: React.FC = () => {
         return;
       }
 
+      const productIdNum = Number(product.id);
+
+      // Guest: Load from localStorage
       if (!user) {
-        setSavedDesigns([]);
-        setSelectedSavedDesignId(null);
-        setSelectedSavedDesign(null);
-        setSavedDesignsError("Log in to view your saved designs.");
+        const guestDesigns = getGuestDesignsFromStorage(productIdNum);
+        const mappedDesigns: SavedDesignSummary[] = guestDesigns.map((gd) => ({
+          id: gd.id, // Keep as string UUID for guest designs
+          name: gd.name,
+          product_type: gd.productType as DesignProductType,
+          thumbnail_url: gd.thumbnailUrl,
+          updated_at: gd.createdAt,
+        }));
+
+        setSavedDesigns(mappedDesigns);
+        setLoadingSavedDesigns(false);
+        setSavedDesignsError(null);
+
+        if (mappedDesigns.length === 0) {
+          setSavedDesignsError("No designs saved yet. Create one in the editor!");
+        }
         return;
       }
 
+      // Authenticated: Load from backend
       setLoadingSavedDesigns(true);
       setSavedDesignsError(null);
 
       try {
-        const productIdNum = Number(product.id);
         const response = await apiService.designs.list({
           page_size: 50,
           product: productIdNum,
@@ -399,7 +479,7 @@ const Product: React.FC = () => {
                 ? item.updated_at
                 : new Date().toISOString(),
           }))
-          .filter((item: SavedDesignSummary) => item.id > 0);
+          .filter((item: SavedDesignSummary) => item.id !== null && item.id !== undefined && item.id !== "" && item.id !== 0);
 
         setSavedDesigns(filtered);
 
@@ -432,13 +512,38 @@ const Product: React.FC = () => {
       }
 
       setLoadingSavedDesignDetail(true);
+
+      // Guest: Load from localStorage
+      if (!user) {
+        const productIdNum = product?.id ? Number(product.id) : null;
+        const guestDesigns = getGuestDesignsFromStorage(productIdNum);
+        const guestDesign = guestDesigns.find((gd) => gd.id === String(selectedSavedDesignId) || gd.id === selectedSavedDesignId);
+
+        if (guestDesign) {
+          setSelectedSavedDesign({
+            id: guestDesign.id, // Keep as string UUID
+            name: guestDesign.name,
+            product_type: guestDesign.productType as DesignProductType,
+            thumbnail_url: guestDesign.thumbnailUrl,
+            preview_url: guestDesign.previewUrl,
+            design_payload: guestDesign.payload as Record<string, unknown>,
+            updated_at: guestDesign.createdAt,
+          });
+        } else {
+          setSelectedSavedDesign(null);
+        }
+        setLoadingSavedDesignDetail(false);
+        return;
+      }
+
+      // Authenticated: Load from backend
       try {
         const detail = (await apiService.designs.get(
           selectedSavedDesignId,
         )) as Record<string, unknown>;
 
         setSelectedSavedDesign({
-          id: Number(detail.id) || selectedSavedDesignId,
+          id: Number(detail.id) || Number(selectedSavedDesignId) || 0,
           name: typeof detail.name === "string" ? detail.name : "Untitled Design",
           product_type:
             (detail.product_type as DesignProductType) ||
@@ -466,7 +571,7 @@ const Product: React.FC = () => {
     };
 
     loadSelectedDesignDetail();
-  }, [selectedSavedDesignId, addToast, designProductType]);
+  }, [selectedSavedDesignId, addToast, designProductType, user, product?.id]);
 
   const isUsableImageUrl = (value: string): boolean => {
     const normalized = String(value || "").trim();
@@ -1124,7 +1229,7 @@ const Product: React.FC = () => {
               <div className="hidden lg:block space-y-2">
                 <h3 className="font-semibold text-foreground text-sm tracking-wide uppercase opacity-90">Purchase Option</h3>
                 <div className="border-b border-border/60 flex items-center gap-8">
-                  <button onClick={() => setSelectedDesignType("default")} className={`pb-3 text-sm font-semibold transition-all duration-300 ${selectedDesignType === "default" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}>Default</button>
+                  <button onClick={() => { setSelectedDesignType("default"); setSelectedSavedDesignId(null); setSelectedSavedDesign(null); }} className={`pb-3 text-sm font-semibold transition-all duration-300 ${selectedDesignType === "default" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}>Default</button>
                   <button onClick={() => setSelectedDesignType("your-designs")} className={`pb-3 text-sm font-semibold transition-all duration-300 ${selectedDesignType === "your-designs" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}>Your Designs</button>
                 </div>
                 {selectedDesignType === "your-designs" && (
@@ -1140,7 +1245,7 @@ const Product: React.FC = () => {
                     ) : (
                       <div className="grid grid-cols-4 gap-3 auto-rows-max max-h-[280px] max-w-[360px] overflow-y-auto overflow-x-hidden pr-1">
                         {savedDesigns.map((design) => (
-                          <button key={design.id} onClick={() => { if (selectedSavedDesignId === design.id) { setSelectedSavedDesignId(null); setSelectedSavedDesign(null); return; } setSelectedSavedDesignId(design.id); setSelectedSavedDesign({ ...design, preview_url: design.thumbnail_url, design_payload: {} }); }}
+                          <button key={design.id} onClick={() => { if (selectedSavedDesignId === design.id) { setSelectedSavedDesignId(null); setSelectedSavedDesign(null); return; } setSelectedSavedDesignId(design.id); if (!user) setSelectedSavedDesign({ ...design, preview_url: design.thumbnail_url, design_payload: {} }); }}
                             className={`relative aspect-square rounded-lg border overflow-hidden transition-all duration-300 ${selectedSavedDesignId === design.id ? "border-primary ring-2 ring-primary ring-inset shadow-sm" : "border-border hover:border-primary/60 shadow-sm hover:shadow-md"}`} title={design.name}>
                             {design.thumbnail_url ? <img src={design.thumbnail_url} alt={design.name} className="w-full h-full object-cover" loading="lazy" /> : <div className="w-full h-full flex items-center justify-center text-muted-foreground text-[11px] font-medium">No Preview</div>}
                           </button>
@@ -1591,7 +1696,7 @@ const Product: React.FC = () => {
                   <p className="font-semibold text-foreground text-sm">Purchase Option</p>
                   <div className="border-b border-border/60 flex items-center gap-8">
                     <button
-                      onClick={() => setSelectedDesignType("default")}
+                      onClick={() => { setSelectedDesignType("default"); setSelectedSavedDesignId(null); setSelectedSavedDesign(null); }}
                       className={`pb-3 text-sm font-semibold transition-all ${selectedDesignType === "default" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}
                     >Default</button>
                     <button
@@ -1631,7 +1736,7 @@ const Product: React.FC = () => {
                                   return;
                                 }
                                 setSelectedSavedDesignId(design.id);
-                                setSelectedSavedDesign({ ...design, preview_url: design.thumbnail_url, design_payload: {} });
+                                if (!user) setSelectedSavedDesign({ ...design, preview_url: design.thumbnail_url, design_payload: {} });
                               }}
                               className={`relative aspect-square rounded-lg border overflow-hidden transition-all ${selectedSavedDesignId === design.id ? "border-primary ring-2 ring-primary ring-inset shadow-sm" : "border-border hover:border-primary/60"}`}
                             >
