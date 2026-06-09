@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import Header from "../components/Header";
 import { usePageTitle } from "../hooks/usePageTitle";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Trash2,
   Plus,
@@ -20,6 +20,7 @@ import { useAuth } from "../context/AuthContext";
 
 const Cart: React.FC = () => {
   usePageTitle("Cart");
+  const navigate = useNavigate();
   const {
     cartItems,
     selectedCartItemIds,
@@ -38,10 +39,16 @@ const Cart: React.FC = () => {
   const [viewMode, setViewMode] = useState<"grid" | "list">("list");
   const [updatingItems, setUpdatingItems] = useState<Set<string>>(new Set());
   const [quantityDrafts, setQuantityDrafts] = useState<Record<string, string>>({});
+  const [referrerPath, setReferrerPath] = useState<string | null>(null);
 
-  // Scroll to top on page load
+  // Scroll to top on page load and get referrer
   useEffect(() => {
     window.scrollTo(0, 0);
+    const referrer = localStorage.getItem("cartReferrer");
+    if (referrer) {
+      setReferrerPath(referrer);
+      localStorage.removeItem("cartReferrer");
+    }
   }, []);
 
   useEffect(() => {
@@ -221,13 +228,14 @@ const Cart: React.FC = () => {
             <div className="absolute top-0 right-0 w-96 h-96 bg-primary/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3"></div>
           </div>
           <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 md:py-12 relative z-10">
-            <Link
-              to="/"
+            <button
+              type="button"
+              onClick={() => navigate(referrerPath || "/category/all")}
               className="inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors mb-4"
             >
               <ArrowLeft className="w-4 h-4" />
               Continue Shopping
-            </Link>
+            </button>
             <div className="flex items-center justify-between">
               <div>
                 <h1 className="text-3xl md:text-4xl font-bold text-foreground">
@@ -284,12 +292,13 @@ const Cart: React.FC = () => {
                 Looks like you haven't added any items to your cart yet. Start
                 shopping to fill it up!
               </p>
-              <Link
-                to="/category/all"
+              <button
+                type="button"
+                onClick={() => navigate(referrerPath || "/category/all")}
                 className="px-8 h-12 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-base font-bold hover:brightness-95 transition-all"
               >
                 Continue Shopping
-              </Link>
+              </button>
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -798,12 +807,13 @@ const Cart: React.FC = () => {
                       Proceed to Checkout
                     </Link>
 
-                    <Link
-                      to="/"
+                    <button
+                      type="button"
+                      onClick={() => navigate(referrerPath || "/category/all")}
                       className="w-full h-11 rounded-full border border-border text-sm text-foreground font-medium hover:border-primary hover:bg-primary/5 transition-all flex items-center justify-center"
                     >
                       Continue Shopping
-                    </Link>
+                    </button>
 
                   </div>
                 </div>
