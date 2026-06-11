@@ -18,6 +18,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
+import { useOrders } from "../hooks/useOrders";
 import {
   CUSTOMER_TAB_LABELS,
   getTabStatusFromBackend,
@@ -98,70 +99,20 @@ export default function OrderTabs({ initialStatus, preorderOnly = false }: { ini
     null,
   );
   const [showOrderDetails, setShowOrderDetails] = useState(false);
-  const [orders, setOrders] = useState<OrderResponse[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [reviewingItem, setReviewingItem] = useState<OrderItemResponse | null>(
     null,
   );
   const [processingOrderActionId, setProcessingOrderActionId] = useState<
     number | null
   >(null);
-  const [isRefreshing, setIsRefreshing] = useState(false);
   const { addToast } = useToast();
 
-  // Fetch orders from backend
-  const fetchOrders = useCallback(async (options?: { silent?: boolean }) => {
-    const silent = options?.silent ?? false;
-    if (!silent) {
-      setIsLoading(true);
-    } else {
-      setIsRefreshing(true);
-    }
-
-    setError(null);
-    try {
-      const data = await apiService.getOrders();
-      setOrders(data);
-    } catch (err) {
-      console.error("Failed to fetch orders:", err);
-      setError("Failed to load orders. Please try again.");
-    } finally {
-      if (!silent) {
-        setIsLoading(false);
-      } else {
-        setIsRefreshing(false);
-      }
-    }
-  }, []);
+  const { data: orders = [], isLoading, error: fetchError, isFetching, refetch } = useOrders();
 
   useEffect(() => {
-    fetchOrders();
-
-    // Keep order statuses fresh when admins update them.
-    const intervalId = window.setInterval(() => {
-      fetchOrders({ silent: true });
-    }, 15000);
-
-    const handleWindowFocus = () => {
-      fetchOrders({ silent: true });
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        fetchOrders({ silent: true });
-      }
-    };
-
-    window.addEventListener("focus", handleWindowFocus);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-
-    return () => {
-      window.clearInterval(intervalId);
-      window.removeEventListener("focus", handleWindowFocus);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, [fetchOrders]);
+    const intervalId = window.setInterval(() => refetch(), 15000);
+    return () => window.clearInterval(intervalId);
+  }, [refetch]);
 
   useEffect(() => {
     if (!selectedOrder) {
@@ -231,7 +182,7 @@ export default function OrderTabs({ initialStatus, preorderOnly = false }: { ini
   };
 
   const handleReviewSuccess = async () => {
-    await fetchOrders();
+    await refetch();
     setReviewingItem(null);
   };
 
@@ -257,7 +208,7 @@ export default function OrderTabs({ initialStatus, preorderOnly = false }: { ini
     try {
       await apiService.confirmOrderReceived(order.id);
       addToast("Order marked as received successfully.", "success");
-      await fetchOrders();
+      await refetch();
     } catch (err) {
       console.error("Failed to confirm received order:", err);
       addToast("Unable to confirm this order as received.", "error");
@@ -352,7 +303,7 @@ export default function OrderTabs({ initialStatus, preorderOnly = false }: { ini
   }
 
   // Error state
-  if (error) {
+  if (fetchError) {
     return (
       <div className="text-center py-16">
         <div className="size-16 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center mx-auto mb-4">
@@ -361,7 +312,7 @@ export default function OrderTabs({ initialStatus, preorderOnly = false }: { ini
         <h3 className="text-lg font-semibold text-foreground mb-2">
           Something went wrong
         </h3>
-        <p className="text-muted-foreground mb-4">{error}</p>
+        <p className="text-muted-foreground mb-4">{fetchError instanceof Error ? fetchError.message : "Failed to load orders."}</p>
         <button
           onClick={() => window.location.reload()}
           className="px-6 py-2 rounded-full bg-primary text-primary-foreground font-medium hover:brightness-95 transition-all"
@@ -500,13 +451,13 @@ export default function OrderTabs({ initialStatus, preorderOnly = false }: { ini
       <div className={`bg-background border-b border-border mb-6 ${isStuck ? "lg:visible invisible" : ""}`}>
         <div className="flex items-center justify-between gap-3 mb-2">
           <p className="text-xs text-muted-foreground">
-            {isRefreshing ? "Refreshing orders..." : "Orders auto-refresh every 15s"}
+            {isFetching ? "Refreshing orders..." : "Orders auto-refresh every 15s"}
           </p>
           <button
-            onClick={() => fetchOrders({ silent: true })}
+            onClick={() => refetch()}
             className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-border text-xs font-medium text-foreground hover:bg-muted transition-all"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`} />
             Refresh
           </button>
         </div>
@@ -880,7 +831,7 @@ export default function OrderTabs({ initialStatus, preorderOnly = false }: { ini
           order={selectedOrder}
           isOpen={showOrderDetails}
           onClose={closeOrderDetails}
-          onOrderUpdated={fetchOrders}
+          onOrderUpdated={() => refetch()}
         />
       )}
 

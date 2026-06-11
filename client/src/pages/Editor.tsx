@@ -8,6 +8,8 @@
 import { createPortal } from "react-dom";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { usePageTitle } from "../hooks/usePageTitle";
+import { useSystemFonts } from "../hooks/useSystemFonts";
+import { useDesignTemplates, useDesignElements } from "../hooks/useDesigns";
 import {
   Upload,
   Trash2,
@@ -39,6 +41,7 @@ import { useToast } from "../context/ToastContext";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
 import { apiService } from "../services/api";
+import { queryClient } from "../services/queryClient";
 import {
   Pagination,
   PaginationContent,
@@ -50,11 +53,9 @@ import {
 } from "../components/ui/pagination";
 import type {
   CustomizableProductOption,
-  DesignElementResponse,
   DesignTemplateKind,
   DesignTemplateResponse,
   ReadyMadeDesignPayload,
-  SystemFontResponse,
 } from "../services/api";
 import Header from "../components/Header";
 import ChoppingBoard3DPreview from "../components/ChoppingBoard3DPreview";
@@ -1233,6 +1234,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
         width={imgLayout.width}
         height={imgLayout.height}
         preserveAspectRatio="xMidYMid meet"
+        aria-label="Product photo"
       />
     );
 
@@ -1619,6 +1621,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
                       width={t.width}
                       height={t.height}
                       preserveAspectRatio="xMidYMid meet"
+                      aria-label="Design element"
                       style={{ opacity: isActiveText ? 1 : 0.85 }}
                     />
 
@@ -2049,7 +2052,7 @@ const Editor: React.FC = () => {
   const [canvasImageFilter, setCanvasImageFilter] = useState<"current" | "uploaded">("current");
   const [uploadedFonts, setUploadedFonts] = useState<UploadedFontItem[]>([]);
   const [hasHydratedAccountFonts, setHasHydratedAccountFonts] = useState(false);
-  const [systemFonts, setSystemFonts] = useState<SystemFontResponse[]>([]);
+  const { data: systemFonts = [] } = useSystemFonts({ include_data: 1 });
   const [uploadedImages, setUploadedImages] = useState<{ id: string; name: string; source: string; width?: number; height?: number }[]>([]);
   const [isLoadingDesign, setIsLoadingDesign] = useState(false);
   const [readyMadeSubPage, setReadyMadeSubPage] = useState<"pick" | "edit">("pick");
@@ -2064,14 +2067,15 @@ const Editor: React.FC = () => {
   } | null>(null);
   const [savedDesignSignature, setSavedDesignSignature] = useState<string | null>(null);
   const [savedDesignId, setSavedDesignId] = useState<number | string | null>(designId);
-  const [designTemplates, setDesignTemplates] = useState<DesignTemplateResponse[]>([]);
+  const templatesQuery = useDesignTemplates({ page_size: 100 }, { enabled: editorStage === "canvas" });
+  const elementsQuery = useDesignElements({ page_size: 200 }, { enabled: editorStage === "canvas" });
+  const designTemplates = useMemo(() => templatesQuery.data ?? [], [templatesQuery.data]);
+  const designElements = useMemo(() => elementsQuery.data ?? [], [elementsQuery.data]);
+  const isLoadingTemplates = editorStage === "canvas" && (templatesQuery.isLoading || templatesQuery.isFetching);
   const [templateKindFilter, setTemplateKindFilter] = useState<
     "all" | DesignTemplateKind
   >("all");
-  const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
   const [readyMadePreviewUrls, setReadyMadePreviewUrls] = useState<Record<number, string>>({});
-  const [designElements, setDesignElements] = useState<DesignElementResponse[]>([]);
-  const [, setIsLoadingElements] = useState(false);
   const [, setIsSavingTemplate] = useState(false);
 
   useEffect(() => {
@@ -2672,9 +2676,9 @@ const Editor: React.FC = () => {
     const loadCustomizableProducts = async () => {
       try {
         setEditorProductsLoading(true);
-        const response = await apiService.getCustomizableProducts({
-          page: editorProductsCurrentPage,
-          page_size: 8,
+        const response = await queryClient.fetchQuery({
+          queryKey: ["products", "customizable", { page: editorProductsCurrentPage, page_size: 8 }],
+          queryFn: () => apiService.getCustomizableProducts({ page: editorProductsCurrentPage, page_size: 8 }),
         });
         
         if (!mounted) return;
@@ -2688,7 +2692,10 @@ const Editor: React.FC = () => {
           if (!selected && !hasAutoPagedRef.current) {
             // Find which page it's on by fetching all only on first load
             try {
-              const allRes = await apiService.getCustomizableProducts({ page: 1, page_size: 100 });
+              const allRes = await queryClient.fetchQuery({
+                queryKey: ["products", "customizable", { page: 1, page_size: 100 }],
+                queryFn: () => apiService.getCustomizableProducts({ page: 1, page_size: 100 }),
+              });
               const allMapped = allRes.results.map(mapCustomizableProduct);
               const idx = allMapped.findIndex((p) => p.productId === selectedEditorProductId);
               
@@ -2757,6 +2764,7 @@ const Editor: React.FC = () => {
     selectedEditorProductId,
     switchActiveTabProductType,
     editorProductsCurrentPage,
+    addToast,
   ]);
 
   // Convenience: derived active layer
@@ -3796,41 +3804,23 @@ const Editor: React.FC = () => {
     }
   }, []);
 
-  // Fetch system fonts from backend and register them via FontFace API
+  // Register system fonts via FontFace API when loaded from React Query cache
   useEffect(() => {
-    let mounted = true;
-
-    const loadSystemFonts = async () => {
-      try {
-        const fonts = await apiService.systemFonts.list({ include_data: 1 });
-        if (!mounted) return;
-
-        for (const font of fonts) {
-          if (font.font_data) {
-            try {
-              const fontFace = new FontFace(font.name, `url(${font.font_data})`);
-              await fontFace.load();
-              document.fonts.add(fontFace);
-            } catch (err) {
-              console.warn(`Failed to register system font "${font.name}"`, err);
-            }
+    const registerFonts = async () => {
+      for (const font of systemFonts) {
+        if (font.font_data) {
+          try {
+            const fontFace = new FontFace(font.name, `url(${font.font_data})`);
+            await fontFace.load();
+            document.fonts.add(fontFace);
+          } catch (err) {
+            console.warn(`Failed to register system font "${font.name}"`, err);
           }
         }
-
-        if (mounted) {
-          setSystemFonts(fonts);
-        }
-      } catch (error) {
-        console.warn("Failed to load system fonts", error);
       }
     };
-
-    void loadSystemFonts();
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
+    void registerFonts();
+  }, [systemFonts]);
 
   // Regenerate blob URLs for ready-made template layers after hydration
   useEffect(() => {
@@ -3978,7 +3968,10 @@ const Editor: React.FC = () => {
       }
 
       try {
-        const profile = (await apiService.getUserProfile()) as {
+        const profile = (await queryClient.fetchQuery({
+          queryKey: ["user-profile"],
+          queryFn: () => apiService.getUserProfile(),
+        })) as {
           uploaded_fonts?: unknown;
         };
 
@@ -4036,8 +4029,8 @@ const Editor: React.FC = () => {
     }
 
     if (user) {
-      void apiService
-        .getUserProfile()
+      void queryClient
+        .fetchQuery({ queryKey: ["user-profile"], queryFn: () => apiService.getUserProfile() })
         .then((profile) => {
           if (!mounted) return;
           const remote = (profile as { uploaded_images?: unknown })?.uploaded_images;
@@ -4854,40 +4847,8 @@ const Editor: React.FC = () => {
   const [isSavingDesign, setIsSavingDesign] = useState(false);
 
   const refreshTemplateLibrary = useCallback(async () => {
-    setIsLoadingTemplates(true);
-    try {
-      const templates = await apiService.designTemplates.list({
-        page_size: 100,
-      });
-      setDesignTemplates(templates);
-    } catch (error) {
-      console.error("Failed to load design templates:", error);
-      addToast("Failed to load templates", "error");
-    } finally {
-      setIsLoadingTemplates(false);
-    }
-  }, [addToast]);
-
-  const refreshElementLibrary = useCallback(async () => {
-    setIsLoadingElements(true);
-    try {
-      const elements = await apiService.designElements.list({
-        page_size: 200,
-      });
-      setDesignElements(elements);
-    } catch (error) {
-      console.error("Failed to load design elements:", error);
-      addToast("Failed to load elements", "error");
-    } finally {
-      setIsLoadingElements(false);
-    }
-  }, [addToast]);
-
-  useEffect(() => {
-    if (editorStage !== "canvas") return;
-    void refreshTemplateLibrary();
-    void refreshElementLibrary();
-  }, [editorStage, refreshTemplateLibrary, refreshElementLibrary]);
+    await templatesQuery.refetch();
+  }, [templatesQuery]);
 
   const visibleTemplates = useMemo(() => {
     return designTemplates.filter((template) => {
@@ -4903,7 +4864,10 @@ const Editor: React.FC = () => {
     async (template: DesignTemplateResponse) => {
       let templateToApply: DesignTemplateResponse = template;
       try {
-        templateToApply = await apiService.designTemplates.get(template.id);
+        templateToApply = await queryClient.fetchQuery({
+          queryKey: ["design-templates", template.id],
+          queryFn: () => apiService.designTemplates.get(template.id),
+        });
       } catch (error) {
         console.warn("Failed to fetch full template payload, using list data:", error);
       }
@@ -5117,7 +5081,10 @@ const Editor: React.FC = () => {
       setSavedDesignSignature(null);
       setIsLoadingDesign(true);
       try {
-        const savedDesign = await apiService.designs.get(designId);
+        const savedDesign = await queryClient.fetchQuery({
+          queryKey: ["designs", designId],
+          queryFn: () => apiService.designs.get(designId),
+        });
         if (savedDesign?.id !== undefined && savedDesign?.id !== null) {
           setSavedDesignId(savedDesign.id as number | string);
         }
@@ -5327,8 +5294,10 @@ const Editor: React.FC = () => {
       // If user opened an existing design or already saved once in-session, overwrite that record.
       if (targetDesignId) {
         await apiService.designs.update(targetDesignId, savePayload);
+        queryClient.invalidateQueries({ queryKey: ["designs"] });
       } else {
         const createdDesign = await apiService.designs.create(savePayload);
+        queryClient.invalidateQueries({ queryKey: ["designs"] });
         const createdId =
           createdDesign && typeof createdDesign === "object"
             ? (
@@ -5436,6 +5405,7 @@ const Editor: React.FC = () => {
     activeTab,
     activeEditorProduct?.previewImageUrl,
     activeEditorProduct?.categorySlug,
+    activeEditorProduct?.productId,
     editorCanvasImageUrl,
     designId,
     savedDesignId,
@@ -5548,6 +5518,7 @@ const Editor: React.FC = () => {
         thumbnail_url: templatePreviewUrl,
         is_active: templateKindToSave === "kst-design",
       });
+      queryClient.invalidateQueries({ queryKey: ["design-templates"] });
 
       setDesignName(resolvedTemplateName);
       addToast(
@@ -5644,7 +5615,10 @@ const Editor: React.FC = () => {
 
     if (!resolvedProductId) {
       try {
-        const candidateProducts = await apiService.getCustomizableProducts();
+        const candidateProducts = await queryClient.fetchQuery({
+          queryKey: ["products", "customizable", {}],
+          queryFn: () => apiService.getCustomizableProducts(),
+        });
         const preferredCategory =
           selectedProductCategory ||
           (designCategories.length === 1 ? designCategories[0] : "");
@@ -6962,12 +6936,13 @@ const Editor: React.FC = () => {
               style={{ animationDelay: "120ms", animationFillMode: "backwards" }}
             >
               <div className="mx-auto flex h-full w-full flex-col gap-2 sm:gap-3">
-                <input
-                  ref={fontUploadInputRef}
-                  type="file"
-                  accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
-                  className="hidden"
-                  onClick={(e) => {
+                      <input
+                        ref={fontUploadInputRef}
+                        type="file"
+                        accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
+                        className="hidden"
+                        aria-label="Upload font"
+                        onClick={(e) => {
                     (e.currentTarget as HTMLInputElement).value = "";
                   }}
                   onChange={(e) => {
@@ -7409,6 +7384,7 @@ const Editor: React.FC = () => {
                                   value={fieldValue?.value ?? ""}
                                   onChange={(e) => updateReadyMadeFieldValue(field.id, e.target.value)}
                                   placeholder=""
+                                  aria-label={field.label}
                                   maxLength={field.max_chars ?? 100}
                                   autoFocus={focusedReadyMadeFieldId === field.id}
                                   onFocus={() => setFocusedReadyMadeFieldId(field.id)}
@@ -7705,6 +7681,7 @@ const Editor: React.FC = () => {
                     {editorSubView !== "none" && (
                       <button
                         type="button"
+                        aria-label="Go back"
                         onClick={() => seteditorSubView("none")}
                         className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                       >
@@ -7719,6 +7696,7 @@ const Editor: React.FC = () => {
                   </div>
                   <button
                     type="button"
+                    aria-label="Close menu"
                     className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 transition-colors"
                     onClick={() => {
                       setIsEditorBottomSheetOpen(false);
@@ -7896,6 +7874,7 @@ const Editor: React.FC = () => {
                         <div className="flex items-center gap-3">
                           <button
                             type="button"
+                            aria-label="Decrease quantity"
                             onClick={() => setQuantity(Math.max(editorMinQuantity, quantity - 1))}
                             disabled={quantity <= editorMinQuantity}
                             className="h-9 w-9 rounded-lg border border-border bg-background hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center"
@@ -7905,6 +7884,7 @@ const Editor: React.FC = () => {
                           <span className="w-12 text-center font-medium text-foreground">{quantity}</span>
                           <button
                             type="button"
+                            aria-label="Increase quantity"
                             onClick={() => setQuantity(Math.min(editorEffectiveMaxQuantity, quantity + 1))}
                             disabled={quantity >= editorEffectiveMaxQuantity}
                             className="h-9 w-9 rounded-lg border border-border bg-background hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center"

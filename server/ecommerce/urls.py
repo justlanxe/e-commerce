@@ -69,6 +69,7 @@ urlpatterns = [
     path('api/admin/me/', views.admin_me, name='admin_me'),
     path('api/admin/users/', views.admin_users, name='admin_users'),
     path('api/admin/users/<int:user_id>/', views.admin_user_detail, name='admin_user_detail'),
+    path('api/admin/dashboard-stats/', views.admin_dashboard_stats, name='admin_dashboard_stats'),
     path('api/admin/analytics/sales/', views.admin_sales_analytics, name='admin_sales_analytics'),
     path('api/auth/verify-email/', views.send_verification_email, name='send_verification_email'),
     path('api/auth/update-linked-email/', views.update_linked_provider_email, name='update_linked_provider_email'),

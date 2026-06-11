@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useParams, Link, useNavigate, useSearchParams } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
@@ -8,8 +8,10 @@ import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
 import { useWishlist } from "../context/WishlistContext";
 import { useToast } from "../context/ToastContext";
+import { useProducts, useProductById } from "../hooks/useProducts";
+import { useReviewsByProduct, useToggleReviewLike } from "../hooks/useReviews";
 import { apiService } from "../services/api";
-import type { Product as ProductType, ReviewResponse } from "../services/api";
+import type { Product as ProductType } from "../services/api";
 import { Star, MessageSquare, Heart, PenLine, Plus, X } from "lucide-react";
 
 type DesignProductType = string;
@@ -281,13 +283,30 @@ const Product: React.FC = () => {
   const [searchParams] = useSearchParams();
 
 
-  const [product, setProduct] = useState<ProductType | null>(null);
+  const { data: product, isLoading: loading } = useProductById(productSlug);
+  const { data: reviews = [], isLoading: reviewsLoading } = useReviewsByProduct(productSlug);
+  const toggleReviewLikeMutation = useToggleReviewLike();
+
   usePageTitle(product?.name || "Product");
-  const [relatedProducts, setRelatedProducts] = useState<ProductType[]>([]);
-  const [reviews, setReviews] = useState<ReviewResponse[]>([]);
-  const [reviewsLoading, setReviewsLoading] = useState(true);
+
+  // Related products with category fallback
+  const productCategory = product?.category;
+  const relatedQuery = useProducts(
+    { category: productCategory, page_size: 5 },
+    { enabled: !!productCategory },
+  );
+  const relatedFallback = useProducts(
+    { page_size: 5 },
+    { enabled: !!productCategory && relatedQuery.isError },
+  );
+
+  const relatedProducts = useMemo(() => {
+    if (!product) return [];
+    const source = relatedQuery.data?.length ? relatedQuery.data : (relatedFallback.data || []);
+    return source.filter((p) => p.id !== product.id).slice(0, 4);
+  }, [relatedQuery.data, relatedFallback.data, product]);
+
   const [showAllReviews, setShowAllReviews] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [selectedAttributes, setSelectedAttributes] = useState<
     Record<string, string>
   >({});
@@ -358,74 +377,24 @@ const Product: React.FC = () => {
     setShowVariantValidationHint(false);
   }, [selectedAttributes]);
 
-  // Fetch product data
+  // Initialize UI state when product data loads
   useEffect(() => {
-    const fetchProduct = async () => {
-      try {
-        setLoading(true);
-        const data = await apiService.getProductById(productSlug);
-        setProduct(data);
+    if (!product) return;
 
-        // Check if design parameter is in URL to auto-open Your Designs tab
-        const designId = searchParams.get("design");
-        if (designId && data.isCustomizable) {
-          setSelectedDesignType("your-designs");
-          setSelectedSavedDesignId(designId);
-        } else {
-          setSelectedDesignType("default");
-        }
+    const designId = searchParams.get("design");
+    if (designId && product.isCustomizable) {
+      setSelectedDesignType("your-designs");
+      setSelectedSavedDesignId(designId);
+    } else {
+      setSelectedDesignType("default");
+    }
 
-        // Start with no preselected variant options; user can choose if needed.
-        setSelectedAttributes({});
-        setShowVariantValidationHint(false);
+    setSelectedAttributes({});
+    setShowVariantValidationHint(false);
+    setQuantity(1);
+  }, [product, searchParams]);
 
-        setQuantity(1);
-
-        // Fetch related products (same category, exclude current product)
-        try {
-          const related = await apiService.getProducts({
-            category: data.category,
-            page_size: 5,
-          });
-          setRelatedProducts(
-            related.filter((p) => p.id !== data.id).slice(0, 4),
-          );
-        } catch {
-          // Fallback: get any products if category filter fails
-          const allProducts = await apiService.getProducts({ page_size: 5 });
-          setRelatedProducts(
-            allProducts.filter((p) => p.id !== data.id).slice(0, 4),
-          );
-        }
-      } catch (error) {
-        console.error("Error fetching product:", error);
-        addToast("Failed to load product.", "error");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchProduct();
-  }, [productSlug, addToast, searchParams]);
-
-  // Fetch reviews
-  useEffect(() => {
-    const fetchReviews = async () => {
-      try {
-        setReviewsLoading(true);
-        const data = await apiService.reviews.getByProduct(productSlug);
-        setReviews(data);
-      } catch (error) {
-        console.error("Error fetching reviews:", error);
-      } finally {
-        setReviewsLoading(false);
-      }
-    };
-
-    fetchReviews();
-  }, [productSlug]);
-
-  const designProductType = resolveDesignProductType(product);
+  const designProductType = resolveDesignProductType(product ?? null);
 
   useEffect(() => {
     const loadSavedDesigns = async () => {
@@ -661,7 +630,7 @@ const Product: React.FC = () => {
 
   const productImages = getProductImages();
   const hasNetworkProductImage = productImages.some(isNetworkImageUrl);
-  const attributeDefinitions = inferAttributeDefinitions(product);
+  const attributeDefinitions = inferAttributeDefinitions(product ?? null);
   const hasVariantAttributes = attributeDefinitions.length > 0;
   const hasCompleteAttributeSelection = hasVariantAttributes
     ? attributeDefinitions.every((attr) => Boolean(selectedAttributes[attr.name]))
@@ -894,65 +863,15 @@ const Product: React.FC = () => {
   };
 
   const handleToggleReviewLike = async (reviewId: number) => {
-    const currentReview = reviews.find((review) => review.id === reviewId);
-    if (!currentReview) return;
-
-    const optimisticLiked = !currentReview.liked_by_current_user;
-    const currentLikes = Number(currentReview.likes_count || 0);
-    const optimisticLikes = Math.max(0, currentLikes + (optimisticLiked ? 1 : -1));
-
     setLikingReviewId(reviewId);
-    setReviews((prevReviews) =>
-      prevReviews.map((review) =>
-        review.id === reviewId
-          ? {
-              ...review,
-              liked_by_current_user: optimisticLiked,
-              likes_count: optimisticLikes,
-            }
-          : review,
-      ),
-    );
-
     try {
-      const response = await apiService.reviews.toggleLike(reviewId);
-      setReviews((prevReviews) =>
-        prevReviews.map((review) =>
-          review.id === reviewId
-            ? {
-                ...review,
-                liked_by_current_user: response.liked_by_current_user,
-                likes_count: response.likes_count,
-              }
-            : review,
-        ),
-      );
+      await toggleReviewLikeMutation.mutateAsync(reviewId);
     } catch (error: unknown) {
-      setReviews((prevReviews) =>
-        prevReviews.map((review) =>
-          review.id === reviewId
-            ? {
-                ...review,
-                liked_by_current_user: Boolean(currentReview.liked_by_current_user),
-                likes_count: currentLikes,
-              }
-            : review,
-        ),
-      );
-
       const status =
-        typeof error === "object" &&
-        error !== null &&
-        "response" in error &&
-        typeof (error as { response?: { status?: number } }).response?.status === "number"
+        typeof error === "object" && error !== null && "response" in error
           ? (error as { response?: { status?: number } }).response?.status
           : undefined;
-
-      if (status === 401) {
-        addToast("Please log in to like reviews.", "error");
-      } else {
-        addToast("Failed to update review like.", "error");
-      }
+      addToast(status === 401 ? "Please log in to like reviews." : "Failed to update review like.", "error");
     } finally {
       setLikingReviewId(null);
     }
@@ -1145,6 +1064,7 @@ const Product: React.FC = () => {
                   ? [
                       ...activeGallery.slice(0, 4).map((img, i) => (
                         <button
+                          type="button"
                           key={i}
                           onClick={() => setSelectedImageIndex(i)}
                           className={`relative aspect-square rounded-lg border overflow-hidden transition-all duration-300 group ${
@@ -1152,6 +1072,7 @@ const Product: React.FC = () => {
                               ? "border-primary ring-2 ring-primary ring-offset-2 shadow-md scale-105"
                               : "border-border hover:border-primary/60 shadow-sm hover:shadow-md hover:scale-105"
                           }`}
+                          title={`${product.name} ${i + 1}`}
                         >
                           <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent z-0 group-hover:from-primary/20 transition-all duration-300" />
                           <img
@@ -1231,15 +1152,15 @@ const Product: React.FC = () => {
                     if (attr.name.trim().toLowerCase() === "color") {
                       return (
                         <div key={attr.name}>
-                          <label className="font-semibold text-foreground text-sm block mb-2 tracking-wide uppercase opacity-90">{attr.name}</label>
+                          <p className="font-semibold text-foreground text-sm block mb-2 tracking-wide uppercase opacity-90">{attr.name}</p>
                           <div className="grid grid-cols-3 gap-3">
                             {attr.values.map((value) => {
                               const isSelectable = isAttributeValueSelectable(attr.name, value);
                               const colorStyle = resolveColorSwatchStyle(value);
                               return (
-                                <button key={value} onClick={() => { if (!isSelectable) return; setSelectedAttributes((prev) => ({ ...prev, [attr.name]: prev[attr.name] === value ? "" : value })); }} disabled={!isSelectable}
-                                  className={`h-12 w-full rounded-full border-2 transition-all duration-300 ${selectedAttributes[attr.name] === value ? "ring-2 ring-offset-2 ring-primary scale-110 shadow-md" : "hover:scale-110 hover:ring-2 hover:ring-offset-2 hover:ring-primary/50"} ${!isSelectable ? "opacity-35 cursor-not-allowed grayscale" : "cursor-pointer"}`}
-                                  style={{ backgroundColor: colorStyle.backgroundColor, borderColor: colorStyle.borderColor }} aria-label={value} title={value} />
+                              <button type="button" key={value} onClick={() => { if (!isSelectable) return; setSelectedAttributes((prev) => ({ ...prev, [attr.name]: prev[attr.name] === value ? "" : value })); }} disabled={!isSelectable}
+                                  className={`swatch-btn-color h-12 w-full rounded-full border-2 transition-all duration-300 ${selectedAttributes[attr.name] === value ? "ring-2 ring-offset-2 ring-primary scale-110 shadow-md" : "hover:scale-110 hover:ring-2 hover:ring-offset-2 hover:ring-primary/50"} ${!isSelectable ? "opacity-35 cursor-not-allowed grayscale" : "cursor-pointer"}`}
+                                  style={{ "--swatch-bg": colorStyle.backgroundColor, "--swatch-border": colorStyle.borderColor } as React.CSSProperties} aria-label={value} title={value} />
                               );
                             })}
                           </div>
@@ -1248,7 +1169,7 @@ const Product: React.FC = () => {
                     }
                     return (
                       <div key={attr.name}>
-                        <label className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">{attr.name}</label>
+                        <p className="font-semibold text-foreground text-sm block mb-4 tracking-wide uppercase opacity-90">{attr.name}</p>
                         <div className="grid grid-cols-3 gap-3">
                           {attr.values.map((value) => {
                             const isSelectable = isAttributeValueSelectable(attr.name, value);
@@ -1275,14 +1196,14 @@ const Product: React.FC = () => {
               <div className="hidden lg:block space-y-2">
                 <h3 className="font-semibold text-foreground text-sm tracking-wide uppercase opacity-90">Purchase Option</h3>
                 <div className="border-b border-border/60 flex items-center gap-8">
-                  <button onClick={() => { setSelectedDesignType("default"); setSelectedSavedDesignId(null); setSelectedSavedDesign(null); }} className={`pb-3 text-sm font-semibold transition-all duration-300 ${selectedDesignType === "default" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}>Default</button>
-                  <button onClick={() => setSelectedDesignType("your-designs")} className={`pb-3 text-sm font-semibold transition-all duration-300 ${selectedDesignType === "your-designs" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}>Your Designs</button>
+                  <button type="button" onClick={() => { setSelectedDesignType("default"); setSelectedSavedDesignId(null); setSelectedSavedDesign(null); }} className={`pb-3 text-sm font-semibold transition-all duration-300 ${selectedDesignType === "default" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}>Default</button>
+                  <button type="button" onClick={() => setSelectedDesignType("your-designs")} className={`pb-3 text-sm font-semibold transition-all duration-300 ${selectedDesignType === "your-designs" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}>Your Designs</button>
                 </div>
                 {selectedDesignType === "default" && (
                   <div className="space-y-3">
                     <div className="grid grid-cols-[repeat(auto-fill,minmax(85px,1fr))] gap-3 auto-rows-max max-h-[280px] overflow-y-auto overflow-x-hidden pr-1">
                       {activeGallery.map((img, i) => (
-                        <button key={i} onClick={() => { setSelectedImageIndex(i); setSelectedSavedDesignId(null); setSelectedSavedDesign(null); }}
+                        <button type="button" key={i} onClick={() => { setSelectedImageIndex(i); setSelectedSavedDesignId(null); setSelectedSavedDesign(null); }}
                           className={`relative aspect-square rounded-lg border overflow-hidden transition-all duration-300 ${safeSelectedImageIndex === i ? "border-primary ring-2 ring-primary ring-inset shadow-sm" : "border-border hover:border-primary/60 shadow-sm hover:shadow-md"}`} title={`${product.name} design ${i + 1}`}>
                           <img src={img} alt={`${product.name} design ${i + 1}`} className="w-full h-full object-cover" loading="lazy" />
                         </button>
@@ -1303,7 +1224,7 @@ const Product: React.FC = () => {
                     ) : (
                       <div className="grid grid-cols-[repeat(auto-fill,minmax(85px,1fr))] gap-3 auto-rows-max max-h-[280px] overflow-y-auto overflow-x-hidden pr-1">
                         {savedDesigns.map((design) => (
-                          <button key={design.id} onClick={() => { if (selectedSavedDesignId === design.id) { setSelectedSavedDesignId(null); setSelectedSavedDesign(null); return; } setSelectedSavedDesignId(design.id); if (!user) setSelectedSavedDesign({ ...design, preview_url: design.thumbnail_url, design_payload: {} }); }}
+                          <button type="button" key={design.id} onClick={() => { if (selectedSavedDesignId === design.id) { setSelectedSavedDesignId(null); setSelectedSavedDesign(null); return; } setSelectedSavedDesignId(design.id); if (!user) setSelectedSavedDesign({ ...design, preview_url: design.thumbnail_url, design_payload: {} }); }}
                             className={`relative aspect-square rounded-lg overflow-hidden transition-all duration-300 ${selectedSavedDesignId === design.id ? "border-[2.5px] border-primary ring-2 ring-primary ring-inset shadow-sm" : "border border-border hover:border-primary/60 shadow-sm hover:shadow-md"}`} title={design.name}>
                             {design.thumbnail_url ? <img src={design.thumbnail_url} alt={design.name} className="w-full h-full object-cover" loading="lazy" /> : <div className="w-full h-full flex items-center justify-center text-muted-foreground text-[11px] font-medium">No Preview</div>}
                             <span onClick={(e) => handleDeleteDesign(e, design.id)} className="absolute top-0.5 right-0.5 size-5 flex items-center justify-center rounded-full bg-black/50 hover:bg-black/70 text-white transition-all z-10 cursor-pointer" title="Delete design">
@@ -1321,12 +1242,12 @@ const Product: React.FC = () => {
 
             {/* Quantity — desktop only */}
             <div className="hidden lg:block space-y-2">
-              <label className="font-semibold text-foreground text-sm block tracking-wide uppercase opacity-90">Quantity</label>
+              <label htmlFor="product-quantity" className="font-semibold text-foreground text-sm block tracking-wide uppercase opacity-90">Quantity</label>
               <div className="flex items-center gap-3">
-                <button onClick={() => setQuantity(Math.max(getMinQuantity(), quantity - 1))} disabled={quantity <= getMinQuantity()} className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md">−</button>
+                <button type="button" onClick={() => setQuantity(Math.max(getMinQuantity(), quantity - 1))} disabled={quantity <= getMinQuantity()} className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md">−</button>
                 <input id="product-quantity" type="number" value={quantity} onChange={(e) => { const val = parseInt(e.target.value) || getMinQuantity(); setQuantity(Math.min(Math.max(val, getMinQuantity()), maxAddableQuantityNow)); }} min={getMinQuantity()} max={maxAddableQuantityNow}
                   className="w-16 text-center text-lg font-bold py-2 rounded-full border-2 border-border bg-transparent text-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-all duration-300 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
-                <button onClick={() => { if (quantity < maxAddableQuantityNow) setQuantity(quantity + 1); }} disabled={quantity >= maxAddableQuantityNow} className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md">+</button>
+                <button type="button" onClick={() => { if (quantity < maxAddableQuantityNow) setQuantity(quantity + 1); }} disabled={quantity >= maxAddableQuantityNow} className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md">+</button>
               </div>
             </div>
 
@@ -1335,6 +1256,7 @@ const Product: React.FC = () => {
               <div className="flex items-center gap-2">
                 {/* Mobile: opens bottom sheet */}
                 <button
+                  type="button"
                   onClick={() => { setSheetMode("buynow"); setSelectedDesignType("default"); setShowVariantSheet(true); }}
                   disabled={isPreorderMode || !selectedVariantInStock}
                   className={`flex-1 min-w-0 h-12 lg:hidden rounded-full border-2 text-sm font-bold transition-all duration-300 whitespace-nowrap${(isPreorderMode || !selectedVariantInStock) ? " bg-muted border-muted text-muted-foreground cursor-not-allowed pointer-events-none" : " border-primary text-primary hover:bg-primary/10"}`}
@@ -1342,6 +1264,7 @@ const Product: React.FC = () => {
                   Buy Now
                 </button>
                 <button
+                  type="button"
                   onClick={() => { setSheetMode("cart"); setSelectedDesignType("default"); setShowVariantSheet(true); }}
                   className="flex-1 min-w-0 h-12 lg:hidden rounded-full bg-primary text-primary-foreground text-sm font-bold shadow-md hover:shadow-lg hover:brightness-95 transition-all duration-300 whitespace-nowrap"
                 >
@@ -1349,6 +1272,7 @@ const Product: React.FC = () => {
                 </button>
                 {/* Desktop: direct action */}
                 <button
+                  type="button"
                   onClick={() => handleSheetConfirm("buynow")}
                   disabled={isAddingToCart || isPreorderMode || !selectedVariantInStock}
                   className={`flex-1 min-w-0 hidden lg:block h-12 rounded-full border-2 text-sm font-bold transition-all duration-300 whitespace-nowrap${(isPreorderMode || !selectedVariantInStock) ? " bg-muted border-muted text-muted-foreground cursor-not-allowed pointer-events-none" : " border-primary text-primary hover:bg-primary/10 disabled:opacity-50 disabled:cursor-not-allowed"}`}
@@ -1356,6 +1280,7 @@ const Product: React.FC = () => {
                   Buy Now
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleSheetConfirm("cart")}
                   disabled={isAddingToCart}
                   className="flex-1 min-w-0 hidden lg:block h-12 rounded-full bg-primary text-primary-foreground text-sm font-bold shadow-md hover:shadow-lg hover:brightness-95 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
@@ -1365,6 +1290,7 @@ const Product: React.FC = () => {
 
                 {/* Wishlist Button */}
                 <button
+                  type="button"
                   onClick={async () => {
                     try {
                       const productIdNum = parseInt(product.id);
@@ -1434,10 +1360,8 @@ const Product: React.FC = () => {
               ].map((feature, i) => (
                 <div
                   key={i}
-                  className="flex items-center gap-3 text-sm text-foreground p-3 rounded-lg bg-gray-50/50 dark:bg-gray-900/30 hover:bg-gray-100 dark:hover:bg-gray-800/50 transition-all duration-300"
-                  style={{
-                    animation: `slideInUp 0.6s ease-out ${i * 0.1}s backwards`,
-                  }}
+                  className="animate-slideInUpStaggered flex items-center gap-3 text-sm text-foreground p-3 rounded-lg bg-gray-50/50 dark:bg-gray-900/30 hover:bg-gray-100 dark:hover:bg-gray-800/50 transition-all duration-300"
+                  style={{ "--anim-delay": `${i * 0.1}s` } as React.CSSProperties}
                 >
                   <span className="size-6 flex-shrink-0 flex items-center justify-center rounded-full bg-primary/20 text-primary font-bold text-xs">
                     {feature.icon}
@@ -1462,6 +1386,7 @@ const Product: React.FC = () => {
             </div>
             {/* Desktop toggle */}
             <button
+              type="button"
               onClick={() => setShowAllReviews((prev) => !prev)}
               className="hidden lg:inline text-sm font-semibold text-primary hover:underline"
             >
@@ -1509,10 +1434,8 @@ const Product: React.FC = () => {
               {(showAllReviews ? reviews : reviews.slice(0, window.innerWidth < 1024 ? 2 : 3)).map((review, i) => (
                 <div
                   key={review.id}
-                  className="rounded-2xl border border-border p-7 bg-gray-50/30 dark:bg-gray-900/20 hover:border-primary/40 hover:shadow-md transition-all duration-300"
-                  style={{
-                    animation: `slideInUp 0.5s ease-out ${i * 0.08}s backwards`,
-                  }}
+                  className="animate-slideInUpStaggered rounded-2xl border border-border p-7 bg-gray-50/30 dark:bg-gray-900/20 hover:border-primary/40 hover:shadow-md transition-all duration-300"
+                  style={{ "--anim-delay": `${i * 0.08}s` } as React.CSSProperties}
                 >
                   <div className="flex items-start justify-between mb-4">
                     <div className="flex items-center gap-3">
@@ -1612,12 +1535,8 @@ const Product: React.FC = () => {
                   <Link
                     key={relatedProduct.id}
                     to={`/product/${relatedProduct.slug}`}
-                    className="group bg-card rounded-2xl overflow-hidden border border-border hover:border-primary/50 hover:shadow-lg hover:scale-105 transform transition-all duration-300 cursor-pointer relative"
-                    style={{
-                      animation: `slideInUp 0.6s ease-out ${
-                        1.2 + i * 0.1
-                      }s backwards`,
-                    }}
+                    className="animate-slideInUpStaggered group bg-card rounded-2xl overflow-hidden border border-border hover:border-primary/50 hover:shadow-lg hover:scale-105 transform transition-all duration-300 cursor-pointer relative"
+                    style={{ "--anim-delay": `${1.2 + i * 0.1}s` } as React.CSSProperties}
                   >
                     <div className="aspect-square bg-gradient-to-br from-primary/15 to-primary/5 group-hover:from-primary/25 transition-all duration-300 relative overflow-hidden">
                       {relatedProduct.image ? (
@@ -1685,8 +1604,10 @@ const Product: React.FC = () => {
                 )}
               </div>
               <button
+                type="button"
                 onClick={() => setShowVariantSheet(false)}
                 className="size-9 flex items-center justify-center rounded-full hover:bg-muted transition-colors flex-shrink-0"
+                aria-label="Close"
               >
                 <X className="size-5" />
               </button>
@@ -1714,20 +1635,22 @@ const Product: React.FC = () => {
                               const colorStyle = resolveColorSwatchStyle(value);
                               return (
                                 <button
+                                  type="button"
                                   key={value}
                                   onClick={() => {
                                     if (!isSelectable) return;
                                     setSelectedAttributes((prev) => ({ ...prev, [attr.name]: prev[attr.name] === value ? "" : value }));
                                   }}
                                   disabled={!isSelectable}
-                                  className={`w-10 h-10 rounded-full border-2 transition-all duration-200 ${selectedAttributes[attr.name] === value ? "ring-2 ring-offset-2 ring-primary scale-110 shadow-md" : "hover:scale-110"} ${!isSelectable ? "opacity-35 cursor-not-allowed grayscale" : "cursor-pointer"}`}
-                                  style={{ backgroundColor: colorStyle.backgroundColor, borderColor: colorStyle.borderColor }}
+                                  className={`swatch-btn-color w-10 h-10 rounded-full border-2 transition-all duration-200 ${selectedAttributes[attr.name] === value ? "ring-2 ring-offset-2 ring-primary scale-110 shadow-md" : "hover:scale-110"} ${!isSelectable ? "opacity-35 cursor-not-allowed grayscale" : "cursor-pointer"}`}
+                                  style={{ "--swatch-bg": colorStyle.backgroundColor, "--swatch-border": colorStyle.borderColor } as React.CSSProperties}
                                   title={value}
                                 />
                               );
                             }
                             return (
                               <button
+                                type="button"
                                 key={value}
                                 onClick={() => {
                                   if (!isSelectable) return;
@@ -1756,10 +1679,12 @@ const Product: React.FC = () => {
                   <p className="font-semibold text-foreground text-sm">Purchase Option</p>
                   <div className="border-b border-border/60 flex items-center gap-8">
                     <button
+                      type="button"
                       onClick={() => { setSelectedDesignType("default"); setSelectedSavedDesignId(null); setSelectedSavedDesign(null); }}
                       className={`pb-3 text-sm font-semibold transition-all ${selectedDesignType === "default" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}
                     >Default</button>
                     <button
+                      type="button"
                       onClick={() => setSelectedDesignType("your-designs")}
                       className={`pb-3 text-sm font-semibold transition-all ${selectedDesignType === "your-designs" ? "text-foreground border-b-2 border-foreground" : "text-muted-foreground hover:text-foreground"}`}
                     >Your Designs</button>
@@ -1767,7 +1692,7 @@ const Product: React.FC = () => {
                   {selectedDesignType === "default" && (
                     <div className="grid grid-cols-[repeat(auto-fill,minmax(85px,1fr))] gap-3 auto-rows-max max-h-[200px] overflow-y-auto">
                       {activeGallery.map((img, i) => (
-                        <button key={i} onClick={() => { setSelectedImageIndex(i); setSelectedSavedDesignId(null); setSelectedSavedDesign(null); }}
+                        <button type="button" key={i} onClick={() => { setSelectedImageIndex(i); setSelectedSavedDesignId(null); setSelectedSavedDesign(null); }}
                           className={`relative aspect-square rounded-lg border overflow-hidden transition-all ${safeSelectedImageIndex === i ? "border-primary ring-2 ring-primary ring-inset shadow-sm" : "border-border hover:border-primary/60"}`} title={`${product.name} design ${i + 1}`}>
                           <img src={img} alt={`${product.name} design ${i + 1}`} className="w-full h-full object-cover" loading="lazy" />
                         </button>
@@ -1798,6 +1723,7 @@ const Product: React.FC = () => {
                         <div className="grid grid-cols-[repeat(auto-fill,minmax(85px,1fr))] gap-3 auto-rows-max max-h-[200px] overflow-y-auto">
                           {savedDesigns.map((design) => (
                             <button
+                              type="button"
                               key={design.id}
                               onClick={() => {
                                 if (selectedSavedDesignId === design.id) {
@@ -1815,7 +1741,7 @@ const Product: React.FC = () => {
                               ) : (
                                 <div className="w-full h-full flex items-center justify-center text-muted-foreground text-[11px]">No Preview</div>
                               )}
-                              <button onClick={(e) => handleDeleteDesign(e, design.id)} className="absolute top-0.5 right-0.5 size-5 flex items-center justify-center rounded-full bg-black/50 hover:bg-black/70 text-white transition-all z-10" title="Delete design">
+                              <button type="button" onClick={(e) => handleDeleteDesign(e, design.id)} className="absolute top-0.5 right-0.5 size-5 flex items-center justify-center rounded-full bg-black/50 hover:bg-black/70 text-white transition-all z-10" title="Delete design">
                                 <X className="size-3" />
                               </button>
                             </button>
@@ -1839,12 +1765,14 @@ const Product: React.FC = () => {
                 <p className="font-semibold text-foreground text-sm">Quantity</p>
                 <div className="flex items-center gap-3">
                   <button
+                    type="button"
                     onClick={() => setQuantity(Math.max(getMinQuantity(), quantity - 1))}
                     disabled={quantity <= getMinQuantity()}
                     className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                   >−</button>
                   <input
                     type="number"
+                    aria-label="Quantity"
                     value={quantity}
                     onChange={(e) => {
                       const val = parseInt(e.target.value) || getMinQuantity();
@@ -1855,6 +1783,7 @@ const Product: React.FC = () => {
                     className="w-16 text-center text-lg font-bold py-2 rounded-full border-2 border-border bg-transparent text-foreground focus:outline-none focus:ring-2 focus:ring-primary [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
                   <button
+                    type="button"
                     onClick={() => { if (quantity < maxAddableQuantityNow) setQuantity(quantity + 1); }}
                     disabled={quantity >= maxAddableQuantityNow}
                     className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
@@ -1866,6 +1795,7 @@ const Product: React.FC = () => {
             {/* Confirm button */}
             <div className="px-4 py-4 pb-8 border-t border-border flex-shrink-0">
               <button
+                type="button"
                 onClick={() => handleSheetConfirm()}
                 disabled={isAddingToCart}
                 className="w-full h-14 rounded-full bg-primary text-primary-foreground font-bold text-base transition-all hover:brightness-95 disabled:opacity-60 disabled:cursor-not-allowed"

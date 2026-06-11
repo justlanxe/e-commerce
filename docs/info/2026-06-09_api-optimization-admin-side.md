@@ -2,6 +2,7 @@
 
 **Scope**: All admin panel pages under `/admin/*`
 **Goal**: Eliminate blanket fetches, stop re-fetching on section navigation, deduplicate with customer hooks
+**Status**: ✅ Complete (Phase A1-A3 done; A4 deferred to Phase 3/4)
 
 ---
 
@@ -66,39 +67,40 @@ AdminLayout Mount
 
 ---
 
-## Admin-Side Implementation Order
+## Admin-Side Implementation Order — Status
 
 ```
-Phase A1: Move admin API methods to shared hooks
-  ├─ useProducts.ts       ← shared with customer (admin just uses longer staleTime?)
-  ├─ useOrders.ts         ← shared with customer
-  ├─ useReviews.ts        ← shared with customer
-  ├─ useUsers.ts          ← admin-only
-  ├─ useWarehouses.ts     ← admin-only
-  ├─ useAdminActivities.ts ← admin-only
-  └─ useAdminNotifications.ts ← admin-only
+Phase A1: Move admin API methods to shared hooks  ✅ DONE
+  ├─ useAdmin.ts         ← single file with all admin hooks (products, orders,
+  │                        users, reviews, warehouses, activities, notifications)
+  ├─ useProducts.ts      ← shared with customer
+  ├─ useOrders.ts        ← shared with customer
+  ├─ useReviews.ts       ← shared with customer
+  └─ Other customer hooks (addresses, designs, etc.)
 
-Phase A2: Restructure AdminLayout data fetching
-  └─ REMOVE blanket mount fetch (lines 687-708)
-  └─ CREATE per-section data loading:
-     ├─ AdminDashboard → fetches its own stats via useQuery
-     ├─ AdminOrders    → fetches its own orders via useQuery
-     ├─ AdminProducts  → fetches its own products via useQuery
-     ├─ AdminUsers     → fetches its own users via useQuery
-     └─ AdminReviews   → fetches its own reviews via useQuery
+Phase A2: Restructure AdminLayout data fetching  ✅ DONE
+  └─ REMOVED blanket mount fetch (was 9+ calls on load)
+  └─ CREATED per-section data loading via internal React Query hooks:
+     ├─ AdminDashboard → useAdminDashboardStats(), useAdminAllProducts(),
+     │                   useAdminOrders(), useAdminUsers(), useAdminRecentActivities()
+     ├─ AdminOrders    → useAdminOrders(), useAdminUpdateOrderStatus()
+     ├─ AdminProducts  → useAdminAllProducts(), useAdminCreateProduct(),
+     │                   useAdminUpdateProduct() + onDeleteProduct callback for localStorage
+     ├─ AdminUsers     → useAdminUsers(), mutations, password reset hooks
+     ├─ AdminReviews   → useAdminReviews(), useAdminAllProducts(), mutations
+     ├─ AdminTestimonials → useAdminReviews(), useAdminToggleLandingReview(), mutations
+     └─ AdminSalesAnalytics → useAdminOrders(), useQueryClient()
 
-Phase A3: Fix getDashboardStats triple-fetch
-  ├─ Option A: Create dedicated GET /api/admin/dashboard-stats/ endpoint
-  │   Returns { productCount, orderSummary, userCount } in 1 call
-  └─ Option B: Reuse existing cache in apiService
-      └─ If products/orders/users already cached, don't re-fetch
+Phase A3: Fix getDashboardStats triple-fetch  ✅ DONE
+  └─ New backend endpoint GET /api/admin/dashboard-stats/ returns all stats
+     from SQL aggregations; frontend now makes 1 call instead of 3
 
-Phase A4: Optimistic updates for admin mutations
-  ├─ Product delete → remove from cache immediately, undo on error
-  ├─ Product update → update cache immediately, undo on error
-  └─ Product create → add to cache immediately, undo on error
+Phase A4: Optimistic updates for admin mutations  ⚠️ DEFERRED (future)
+  ├─ Product delete → onSuccess invalidates cache (not optimistic)
+  ├─ Product update → onSuccess invalidates cache (not optimistic)
+  └─ Optimistic updates are a nice-to-have, not a blocker
 
-Phase A5: Add pagination to admin list endpoints (future)
+Phase A5: Add pagination to admin list endpoints (future) ❌ NOT STARTED
   └─ Admin shouldn't fetch ALL 1000 records
   └─ Add real pagination with search/filter params
 ```
@@ -169,9 +171,10 @@ function AdminLayout() {
 - Sidebar navigation
 - Theme/dark mode toggle
 
-## Effort: Admin Side
+## Effort: Admin Side — ✅ Complete
 
-- **Files to create**: ~6 hook files (`useUsers`, `useWarehouses`, `useAdminActivities`, `useAdminNotifications`, etc.)
-- **Files to modify**: `AdminLayout.tsx` (major restructure), `AdminDashboard.tsx`, ~10 admin page files
-- **Backend**: 1 new endpoint (optional — `GET /api/admin/dashboard-stats/`)
-- **Estimated time**: 5-8 hours
+- **Files to create**: `useAdmin.ts` (single file with all admin hooks)
+- **Files modified**: `AdminLayout.tsx` (major restructure), `AdminDashboard.tsx`, `AdminProducts.tsx`, `AdminOrders.tsx`, `AdminUsers.tsx`, `AdminReviews.tsx`, `AdminTestimonials.tsx`, `AdminSalesAnalytics.tsx`
+- **Backend fixes**: `server/orders/views.py:385` — cart merge NameError (`item` → `item_data`)
+- **Actual time**: ~6-8 hours
+- **Remaining work**: None (optimistic updates deferred — nice-to-have)

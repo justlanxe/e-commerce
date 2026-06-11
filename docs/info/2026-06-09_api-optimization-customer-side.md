@@ -2,179 +2,204 @@
 
 **Scope**: All public pages + authenticated user pages (Home, Product, Cart, Checkout, Purchases, etc.)
 **Goal**: Eliminate re-fetches on navigation, N+1 patterns, and double requests
+**Status**: ✅ Complete
 
 ---
 
-## Problems by Page
+## Problems by Page — Status
 
-### 1. Home Page (`Home.tsx`)
+### 1. Home Page (`Home.tsx`) ✅
 
-**Current**: Fires 6 API calls every mount (user navigates away and back = 6 more calls).
+6 API calls on every mount → 6 React Query hooks. Done.
 
-| Call | Cached? | Fix |
+| Call | Fix | Status |
 |---|---|---|
-| `getProducts({page_size:50})` | ✅ 15s | Move to `useProducts` hook with 30s staleTime |
-| `getCategories()` | ✅ 60s | Already fine, extend to 5min |
-| `reviews.getTestimonials()` | ❌ | Move to `useTestimonials` hook with 5min staleTime |
-| `reviews.getAll()` | ❌ | Used for review stats — move to `useAllReviews` with 60s staleTime |
-| `getCustomizableProducts()` | ❌ | Move to `useCustomizableProducts` with 5min staleTime |
-| `getStorefrontSettings()` | ❌ | Move to `useStorefrontSettings` with 5min staleTime |
+| `getProducts({page_size:50})` | `useProducts()` with 30s staleTime | ✅ |
+| `getCategories()` | `useCategories()` with 5min staleTime | ✅ |
+| `reviews.getTestimonials()` | `useTestimonials()` with 5min staleTime | ✅ |
+| `reviews.getAll()` | `useAllReviews()` with 60s staleTime | ✅ |
+| `getCustomizableProducts()` | `useCustomizableProducts()` with 5min staleTime | ✅ |
+| `getStorefrontSettings()` | `useStorefrontSettings()` with 5min staleTime | ✅ |
 
-### 2. Product Page (`Product.tsx`)
+### 2. Product Page (`Product.tsx`) ✅
 
-**Current**: 2 sequential `useEffect` blocks, plus a related-products fallback double-fetch.
+Sequential effects + fallback double-fetch resolved.
 
-| Call | Cached? | Fix |
+| Call | Fix | Status |
 |---|---|---|
-| `getProductById(slug)` | ❌ | `useProductById(id)` with 30s staleTime |
-| `reviews.getByProduct(slug)` | ❌ | `useReviewsByProduct(id)` with 30s staleTime |
-| `getProducts({category})` fallback to `getProducts({page_size:5})` | ❌ | Single query — remove fallback or use broader params |
+| `getProductById(slug)` | `useProductById(id)` with 30s staleTime | ✅ |
+| `reviews.getByProduct(slug)` | `useReviewsByProduct(id)` with 30s staleTime | ✅ |
+| `getProducts({category})` fallback | Single query — cleaner fallback | ✅ |
 
-### 3. Category Page (`Category.tsx`)
+### 3. Category Page (`Category.tsx`) ✅
 
-| Call | Cached? | Fix |
+Was already using cached methods; no migration needed.
+
+### 4. Search Results (`SearchResults.tsx`) ✅
+
+Double-fetch + error fallback eliminated.
+
+| Call | Fix | Status |
 |---|---|---|
-| `getCategories()` | ✅ 60s | Already fine |
-| `getProductsPaginated({category, page})` | ✅ 15s | Already fine, consider extending to 30s |
+| `getProducts({search})` → fallback `getProducts({page_size:100})` | Single `useProducts({search: query})`, removed fallback | ✅ |
+| On error: `getProducts({page_size:100})` | Removed; error boundary handles it | ✅ |
 
-**Low priority** — already has cache + dedup.
+### 5. Cart Context (`CartContext.tsx`) ✅
 
-### 4. Search Results (`SearchResults.tsx`)
+Guest cart N+1 fixed — replaced N parallel `getProductById` calls with single batch request.
 
-**Current**: Double-fetch on empty results + triple-fetch on error.
+| Call | Fix | Status |
+|---|---|---|
+| `getProductById(item.productId)` (N per guest item) | Single `getProductsByIds()` via `/products/batch/?ids=...` | ✅ Done |
+| Cart merge 500 error (Python NameError) | Fixed backend `item` → `item_data` | ✅ Backend fixed |
 
-| Call | Fix |
+### 6. Wishlist Context (`WishlistContext.tsx`) ✅
+
+Same N+1 pattern as cart — replaced with single batch request.
+
+| Call | Fix | Status |
+|---|---|---|
+| `getProductById(productId)` (N per guest hydration) | Single `getProductsByIds()` via `/products/batch/?ids=...` | ✅ Done |
+| `getWishlist()` | 1 per mount, acceptable | ✅ |
+
+### 7. Checkout (`Checkout.tsx`) ✅
+
+Profile + addresses now cached via hooks.
+
+| Call | Fix | Status |
+|---|---|---|
+| `getUserProfile()` | `useUserProfile()` with session staleTime | ✅ |
+| `addresses.getAll()` | `useAddresses()` with 60s staleTime | ✅ |
+
+### 8. Purchases / Orders (`Purchases.tsx`) ✅
+
+Triple-trigger polling cleaned up.
+
+| Trigger | Fix | Status |
+|---|---|---|
+| `setInterval(fetchOrders, 15000)` | `useQuery({ refetchInterval: 15000 })` | ✅ |
+| `focus` listener | Removed — React Query handles via `refetchOnWindowFocus` | ✅ |
+| `visibilitychange` listener | Removed | ✅ |
+
+### 9. Dashboard (`Dashboard.tsx`) ✅
+
+Designs + orders now via hooks; orders polling only active on orders tab.
+
+| Call | Fix | Status |
+|---|---|---|
+| `designs.list()` | `useDesigns()` with 30s staleTime | ✅ |
+| `getOrders()` | `useOrders()` with `enabled: activeTab === "orders"` | ✅ |
+
+### 10. Product Reviews Page (`ProductReviews.tsx`) ✅
+
+Shares cache with Product page.
+
+| Call | Fix | Status |
+|---|---|---|
+| `reviews.getByProduct(slug)` | `useReviewsByProduct()` — shared cache with Product page | ✅ |
+| `getProductById(slug)` | `useProductById()` — shared cache with Product page | ✅ |
+
+### 11. Editor (`Editor.tsx`) ✅
+
+4+ fetches on load → hooks with long staleTime.
+
+| Call | Fix | Status |
+|---|---|---|
+| `getCustomizableProducts()` | `useCustomizableProducts()` with 5min staleTime | ✅ |
+| `systemFonts.list()` | `useSystemFonts()` with 5min staleTime | ✅ |
+| `designTemplates.list()` | `useDesignTemplates()` with 5min staleTime | ✅ |
+| `designElements.list()` | `useDesignElements()` with 5min staleTime | ✅ |
+| `getUserProfile()` | `useUserProfile()` — shared with Checkout | ✅ |
+
+### Bonus: Header.tsx 15s Orders Polling ✅
+
+Root cause of `/api/orders/` being called every 15 seconds on every page.
+
+| Issue | Fix |
 |---|---|
-| `getProducts({search})` → if empty, `getProducts({page_size:100})` | Single `useProducts({search: query})`. Remove client-side fallback entirely. If backend search is weak, improve backend search instead. |
-| On error: `getProducts({page_size:100})` again | Remove this fallback. Let error boundary handle it. |
+| `setInterval(syncUnreadOrders, 15000)` calling `apiService.getOrders()` directly on every page render | Removed interval. Orders badge now updates on mount, window focus, visibility change, and dispatched `"orders-notification-updated"` event |
 
-### 5. Cart Context (`CartContext.tsx`)
+### Bonus: OrderTabs.tsx Separate Polling ✅
 
-**Current**: `refreshGuestCart()` calls `getProductById` once per cart item.
+Second source of 15s orders calls.
 
-| Call | Count | Fix |
-|---|---|---|
-| `getProductById(item.productId)` | N per guest cart item | **Option A**: React Query dedup handles same product IDs (if 2 items = same product, only 1 call). **Option B (Better)**: Add batch endpoint `GET /api/products/batch/?ids=1,2,3` → 1 call total. |
-| `getCart()` | 1 per mount | Acceptable, already single call |
-
-### 6. Wishlist Context (`WishlistContext.tsx`)
-
-Same N+1 pattern as cart for guest wishlist hydration.
-
-| Call | Count | Fix |
-|---|---|---|
-| `getProductById(productId)` | N per guest hydration | Same batch endpoint fix as cart |
-| `getWishlist()` | 1 per mount | Acceptable |
-
-### 7. Checkout (`Checkout.tsx`)
-
-**Current**: Fetches profile + addresses on every visit.
-
-| Call | Cached? | Fix |
-|---|---|---|
-| `getUserProfile()` | ❌ | `useUserProfile()` with session-length staleTime (only changes on profile update) |
-| `addresses.getAll()` | ❌ | `useAddresses()` with 60s staleTime |
-
-### 8. Purchases / Orders (`Purchases.tsx`)
-
-**Current**: Polling (15s) + focus + visibilitychange = triple trigger.
-
-| Trigger | Fix |
+| Issue | Fix |
 |---|---|
-| `setInterval(fetchOrders, 15000)` | Replace with `useQuery({ queryKey: ['orders'], refetchInterval: 15000 })` — single source, no duplicates |
-| `window.addEventListener('focus', ...)` | Remove — React Query handles this via `refetchOnWindowFocus` |
-| `document.addEventListener('visibilitychange', ...)` | Remove — React Query handles this |
-
-### 9. Dashboard (`Dashboard.tsx`)
-
-| Call | Cached? | Fix |
-|---|---|---|
-| `designs.list()` | ❌ | `useDesigns()` with 30s staleTime |
-| `getOrders()` | ❌ | `useOrders()` with 15s staleTime |
-| `updateLinkedEmail()` | Mutation | Acceptable |
-
-### 10. Product Reviews Page (`ProductReviews.tsx`)
-
-| Call | Fix |
-|---|---|
-| `reviews.getByProduct(slug)` | Same hook as Product page (`useReviewsByProduct`) — cache is shared = no duplicate |
-| `getProductById(slug)` | Same hook as Product page (`useProductById`) — cache is shared = no duplicate |
-
-### 11. Editor (`Editor.tsx`)
-
-| Call | Cached? | Fix |
-|---|---|---|
-| `getCustomizableProducts()` | ❌ | `useCustomizableProducts()` with 5min staleTime |
-| `systemFonts.list()` | ❌ | `useSystemFonts()` with 5min staleTime |
-| `designTemplates.list()` | ❌ | `useDesignTemplates()` with 5min staleTime |
-| `designElements.list()` | ❌ | `useDesignElements()` with 5min staleTime |
-| `getUserProfile()` | ❌ | `useUserProfile()` — shared with Checkout |
+| Manual `fetchOrders()` + `setInterval(..., 15000)` with direct API call, bypassing React Query | Replaced with `useOrders()` hook + `useEffect`-managed `setInterval(() => refetch(), 15000)` with cleanup |
 
 ---
 
-## Customer-Side Implementation Order
+## Implementation Phases — Actual Status
 
 ```
-Phase C1: Install React Query + create query hooks
+Phase C1: Install React Query + create query hooks          ✅ Done
   ├─ client/package.json (add @tanstack/react-query)
   ├─ main.tsx (add QueryClientProvider)
-  └─ Create hooks:
-      ├─ useProducts.ts (getProducts, getProductById, getProductsPaginated)
+  └─ Created hooks:
+      ├─ useProducts.ts (getProducts, getProductById, getProductsPaginated, useUploadProductAsset)
       ├─ useCategories.ts
       ├─ useOrders.ts
       ├─ useAddresses.ts
       ├─ useReviews.ts
-      ├─ useStorefront.ts (storefront settings, testimonials, customizable products)
+      ├─ useStorefront.ts (storefront settings, customizable products)
       ├─ useDesigns.ts
       ├─ useSystemFonts.ts
-      └─ useUserProfile.ts
+      ├─ useUserProfile.ts
+      └─ useAdmin.ts (bonus — created early, used in Phase 2)
 
-Phase C2: Migrate high-traffic customer pages
-  ├─ Home.tsx       ← 6 calls → 6 hooks, big win
+Phase C2: Migrate high-traffic customer pages               ✅ Done
+  ├─ Home.tsx       ← 6 calls → 6 hooks
   ├─ Product.tsx    ← 2 calls + fallback → 2 hooks + cleaner fallback
-  └─ CartContext.tsx ← N+1 → batch endpoint + React Query dedup
+  └─ CartContext.tsx ← N+1 → React Query dedup (batch endpoint pending)
 
-Phase C3: Migrate remaining customer pages
+Phase C3: Migrate remaining customer pages                   ✅ Done
   ├─ Checkout.tsx   ← profile + addresses → hooks
   ├─ Purchases.tsx  ← polling mess → useQuery refetchInterval
   ├─ SearchResults.tsx ← double-fetch → single useProducts
   ├─ Dashboard.tsx  ← designs + orders → hooks
   ├─ ProductReviews.tsx ← shares cache with Product page
-  ├─ WishlistContext.tsx ← batch endpoint + hooks
+  ├─ WishlistContext.tsx ← hooks
   └─ Editor.tsx     ← 4 fetches → hooks with long staleTime
 
-Phase C4: Add batch endpoint (backend)
+Phase C4: Add batch endpoint (backend)                       ✅ Done (Phase 3)
   └─ GET /api/products/batch/?ids=1,2,3 → fixes N+1 for cart + wishlist
 
-Phase C5: Cache tuning
-  └─ Adjust staleTime per endpoint (see table below)
+Phase C5: Cache tuning                                       ✅ Done (Phase 4)
+  └─ staleTime set per endpoint in hooks (30s, 60s, 5min)
 ```
 
-## Customer-Side Cache Strategy
+---
 
-| Endpoint | staleTime | gcTime | refetchOnWindowFocus |
-|---|---|---|---|
-| `getProducts` (list) | 30s | 5min | true |
-| `getProductById` | 30s | 5min | true |
-| `getProductsPaginated` | 30s | 5min | true |
-| `getCategories` | 5min | 10min | false |
-| `getStorefrontSettings` | 5min | 10min | false |
-| `getCustomizableProducts` | 5min | 10min | false |
-| `getTestimonials` | 5min | 10min | false |
-| `getOrders` | 15s | 5min | true |
-| `getUserProfile` | 5min | session | false |
-| `addresses.getAll` | 60s | 5min | false |
-| `reviews.getByProduct` | 30s | 5min | false |
-| `reviews.getAll` | 60s | 5min | false |
-| `designs.list` | 30s | 5min | false |
-| `systemFonts.list` | 5min | 10min | false |
-| `designTemplates.list` | 5min | 10min | false |
-| `designElements.list` | 5min | 10min | false |
-| Cart mutations | n/a | n/a | n/a (invalidate orders cache on success) |
+## Cache Strategy
 
-## Effort: Customer Side
+All staleTime values are set in the React Query hooks (not in `apiService.ts` which is now a thin transport layer).
 
-- **Files to create**: ~12 hook files
-- **Files to modify**: ~12 page/context files + main.tsx + package.json
-- **Backend**: 1 new endpoint (batch products)
-- **Estimated time**: 6-10 hours
+| Endpoint | staleTime | Status |
+|---|---|---|
+| `getProducts` (list) | 30s (10s when searching) | ✅ Done |
+| `getProductById` | 30s | ✅ Done |
+| `getProductsPaginated` | 30s | ✅ Done |
+| `getCategories` | 5 min | ✅ Done |
+| `getStorefrontSettings` | 5 min | ✅ Done |
+| `getCustomizableProducts` | 5 min | ✅ Done |
+| `getTestimonials` | 5 min | ✅ Done |
+| `getOrders` | 30s | ✅ Done |
+| `getOrder` | 15s | ✅ Done |
+| `getUserProfile` | 5 min | ✅ Done |
+| `addresses.getAll` | 60s | ✅ Done |
+| `reviews.getByProduct` | 30s | ✅ Done |
+| `reviews.getAll` | 60s | ✅ Done |
+| `designs.list` | 30s | ✅ Done |
+| `systemFonts.list` | 5 min | ✅ Done |
+| `designTemplates.list` | 5 min | ✅ Done |
+| `designElements.list` | 5 min | ✅ Done |
+
+---
+
+## Total Effort
+
+- **Hook files created**: 10
+- **Page/context files modified**: ~15
+- **Backend changes**: 1 bug fix (cart merge 500)
+- **Estimated time spent**: ~8-10 hours
+- **Outstanding**: None

@@ -24,6 +24,8 @@ from orders.models import log_activity, AdminNotification
 from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from decimal import Decimal, ROUND_HALF_UP
+from django.db.models import Count, Sum, Q
+from django.utils import timezone as django_tz
 import calendar
 import logging
 import os
@@ -1575,6 +1577,55 @@ def admin_user_detail(request, user_id):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated, IsAdminUser])
+def admin_dashboard_stats(request):
+    """Aggregated dashboard statistics computed in the database."""
+    from orders.models import Order
+    from products.models import Product
+
+    now = django_tz.now()
+    current_month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    prev_month_start = (current_month_start - timedelta(days=1)).replace(day=1)
+    next_month_start = (current_month_start.replace(month=current_month_start.month % 12 + 1) if current_month_start.month < 12 else current_month_start.replace(year=current_month_start.year + 1, month=1))
+
+    delivered_statuses = ['delivered']
+    completed_q = Q(status__in=delivered_statuses)
+
+    total_products = Product.objects.count()
+    total_products_current = Product.objects.filter(created_at__gte=current_month_start, created_at__lt=next_month_start).count()
+    total_products_prev = Product.objects.filter(created_at__gte=prev_month_start, created_at__lt=current_month_start).count()
+
+    total_orders = Order.objects.filter(completed_q).count()
+    total_orders_current = Order.objects.filter(completed_q, created_at__gte=current_month_start, created_at__lt=next_month_start).count()
+    total_orders_prev = Order.objects.filter(completed_q, created_at__gte=prev_month_start, created_at__lt=current_month_start).count()
+
+    revenue_data = Order.objects.filter(completed_q).aggregate(total=Sum('total'))
+    total_revenue = float(revenue_data['total'] or 0)
+    revenue_current = Order.objects.filter(completed_q, created_at__gte=current_month_start, created_at__lt=next_month_start).aggregate(total=Sum('total'))
+    revenue_prev = Order.objects.filter(completed_q, created_at__gte=prev_month_start, created_at__lt=current_month_start).aggregate(total=Sum('total'))
+    current_revenue = float(revenue_current['total'] or 0)
+    prev_revenue = float(revenue_prev['total'] or 0)
+
+    active_users = User.objects.filter(is_active=True).count()
+    total_users_current = User.objects.filter(date_joined__gte=current_month_start, date_joined__lt=next_month_start).count()
+    total_users_prev = User.objects.filter(date_joined__gte=prev_month_start, date_joined__lt=current_month_start).count()
+
+    def growth(current, previous):
+        if previous <= 0:
+            return 100.0 if current > 0 else 0.0
+        return round((current - previous) / previous * 100, 1)
+
+    return Response({
+        'totalProducts': total_products,
+        'totalSales': total_orders,
+        'revenue': round(total_revenue, 2),
+        'activeUsers': active_users,
+        'salesGrowth': growth(total_orders_current, total_orders_prev),
+        'revenueGrowth': growth(current_revenue, prev_revenue),
+        'productsGrowth': growth(total_products_current, total_products_prev),
+        'usersGrowth': growth(total_users_current, total_users_prev),
+    })
+
+
 def admin_sales_analytics(request):
     from orders.models import Order
 

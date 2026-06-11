@@ -3,17 +3,22 @@ import { Link, useParams } from "react-router-dom";
 import { Star, Heart, ArrowLeft, MessageSquare, X, ImageIcon, SlidersHorizontal } from "lucide-react";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
-import { apiService, type ReviewResponse } from "../services/api";
 import { useToast } from "../context/ToastContext";
 import { usePageTitle } from "../hooks/usePageTitle";
+import { useReviewsByProduct, useToggleReviewLike } from "../hooks/useReviews";
+import { useProductById } from "../hooks/useProducts";
 
 const ProductReviews = () => {
   const { productSlug } = useParams<{ productSlug: string }>();
   const { addToast } = useToast();
 
-  const [reviews, setReviews] = useState<ReviewResponse[]>([]);
-  const [reviewsLoading, setReviewsLoading] = useState(true);
-  const [productName, setProductName] = useState<string>("");
+  const reviewsQuery = useReviewsByProduct(productSlug);
+  const productQuery = useProductById(productSlug);
+  const toggleLikeMutation = useToggleReviewLike();
+  const reviews = reviewsQuery.data ?? [];
+  const reviewsLoading = reviewsQuery.isLoading;
+  const productName = productQuery.data?.name ?? "";
+
   const [likingReviewId, setLikingReviewId] = useState<number | null>(null);
   const [selectedReviewImage, setSelectedReviewImage] = useState<string | null>(null);
   const [withImage, setWithImage] = useState(false);
@@ -28,26 +33,6 @@ const ProductReviews = () => {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
-
-  useEffect(() => {
-    if (!productSlug) return;
-    const fetchData = async () => {
-      try {
-        setReviewsLoading(true);
-        const [reviewData, productData] = await Promise.all([
-          apiService.reviews.getByProduct(productSlug),
-          apiService.getProductById(productSlug),
-        ]);
-        setReviews(reviewData);
-        setProductName(productData.name);
-      } catch {
-        addToast("Failed to load reviews.", "error");
-      } finally {
-        setReviewsLoading(false);
-      }
-    };
-    fetchData();
-  }, [productSlug, addToast]);
 
   const averageRating =
     reviews.length > 0
@@ -80,36 +65,11 @@ const ProductReviews = () => {
     const current = reviews.find((r) => r.id === reviewId);
     if (!current) return;
 
-    const optimisticLiked = !current.liked_by_current_user;
-    const currentLikes = Number(current.likes_count || 0);
-    const optimisticLikes = Math.max(0, currentLikes + (optimisticLiked ? 1 : -1));
-
     setLikingReviewId(reviewId);
-    setReviews((prev) =>
-      prev.map((r) =>
-        r.id === reviewId
-          ? { ...r, liked_by_current_user: optimisticLiked, likes_count: optimisticLikes }
-          : r,
-      ),
-    );
 
     try {
-      const response = await apiService.reviews.toggleLike(reviewId);
-      setReviews((prev) =>
-        prev.map((r) =>
-          r.id === reviewId
-            ? { ...r, liked_by_current_user: response.liked_by_current_user, likes_count: response.likes_count }
-            : r,
-        ),
-      );
+      await toggleLikeMutation.mutateAsync(reviewId);
     } catch (error: unknown) {
-      setReviews((prev) =>
-        prev.map((r) =>
-          r.id === reviewId
-            ? { ...r, liked_by_current_user: Boolean(current.liked_by_current_user), likes_count: currentLikes }
-            : r,
-        ),
-      );
       const status =
         typeof error === "object" && error !== null && "response" in error
           ? (error as { response?: { status?: number } }).response?.status
@@ -157,6 +117,7 @@ const ProductReviews = () => {
             {withImage && starFilter !== null && `${starFilter}-star with image`}
           </p>
           <button
+            type="button"
             onClick={() => setShowFilterSheet(true)}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-full border-2 text-sm font-semibold transition-all duration-200 ${
               hasActiveFilter
@@ -220,8 +181,8 @@ const ProductReviews = () => {
               return (
                 <div
                   key={review.id}
-                  className="rounded-2xl border border-border p-5 bg-gray-50/30 dark:bg-gray-900/20 hover:border-primary/40 hover:shadow-md transition-all duration-300"
-                  style={{ animation: `slideInUp 0.5s ease-out ${i * 0.06}s backwards` }}
+                  className="animate-slideInUpStaggered rounded-2xl border border-border p-5 bg-gray-50/30 dark:bg-gray-900/20 hover:border-primary/40 hover:shadow-md transition-all duration-300"
+                  style={{ "--anim-delay": `${i * 0.06}s` } as React.CSSProperties}
                 >
                   <div className="flex items-start justify-between mb-3">
                     <div className="flex items-center gap-3">
@@ -315,8 +276,10 @@ const ProductReviews = () => {
             <div className="flex items-center justify-between px-5 py-4 border-b border-border">
               <h3 className="font-bold text-base text-foreground">Filter Reviews</h3>
               <button
+                type="button"
                 onClick={() => setShowFilterSheet(false)}
                 className="size-8 flex items-center justify-center rounded-full hover:bg-muted transition-colors"
+                aria-label="Close filter sheet"
               >
                 <X className="size-4" />
               </button>
@@ -327,6 +290,7 @@ const ProductReviews = () => {
               {/* All Comments + With Image — side by side pills */}
               <div className="flex items-center gap-2 pb-1">
                 <button
+                  type="button"
                   onClick={() => { setWithImage(false); setStarFilter(null); }}
                   className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-full border-2 text-sm font-semibold transition-all duration-200 ${
                     isAllComments
@@ -337,6 +301,7 @@ const ProductReviews = () => {
                   All Comments
                 </button>
                 <button
+                  type="button"
                   onClick={() => setWithImage((prev) => !prev)}
                   className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-full border-2 text-sm font-semibold transition-all duration-200 ${
                     withImage
@@ -364,9 +329,10 @@ const ProductReviews = () => {
                 }).length;
                 const active = starFilter === star;
                 return (
-                  <button
-                    key={star}
-                    onClick={() => setStarFilter(active ? null : star)}
+                    <button
+                      type="button"
+                      key={star}
+                      onClick={() => setStarFilter(active ? null : star)}
                     className={`w-full flex items-center justify-between px-4 py-3 rounded-xl transition-all duration-150 ${
                       active ? "bg-primary/10 text-primary font-semibold" : "text-foreground hover:bg-muted"
                     }`}
@@ -401,6 +367,7 @@ const ProductReviews = () => {
             type="button"
             onClick={() => setSelectedReviewImage(null)}
             className="absolute top-4 right-4 inline-flex items-center justify-center rounded-full bg-black/50 p-2 text-white hover:bg-black/70 transition-colors"
+            aria-label="Close full image"
           >
             <X className="h-5 w-5" />
           </button>

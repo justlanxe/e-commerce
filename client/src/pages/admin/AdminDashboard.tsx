@@ -11,20 +11,18 @@ import { StatCard } from "../../components/admin/StatCard";
 import { SalesChart } from "../../components/admin/SalesChart";
 import { RecentActivityTable } from "../../components/admin/RecentActivityTable";
 import { Button } from "../../components/ui/button";
-import { apiService } from "../../services/api";
-import type { AdminOrderResponse } from "../../services/api";
-import type {
-  DashboardStats,
-  SalesData,
-  RecentActivity,
-  Product as AdminProduct,
-  User as AdminUser,
-} from "../../types/admin";
+import {
+  useAdminDashboardStats,
+  useAdminAllProducts,
+  useAdminOrders,
+  useAdminUsers,
+  useAdminRecentActivities,
+} from "../../hooks/useAdmin";
+import type { SalesData } from "../../types/admin";
 
 type ModalType = "products" | "sales" | "revenue" | "users" | null;
 
 interface AdminDashboardProps {
-  stats: DashboardStats;
   canViewSpendData?: boolean;
   canAccessUsers?: boolean;
   canAccessActivities?: boolean;
@@ -49,21 +47,18 @@ interface DetailedStats {
   };
 }
 
-const DASHBOARD_RECENT_ACTIVITY_LIMIT = 4;
-
 export function AdminDashboard({
-  stats,
   canViewSpendData = true,
   canAccessUsers = true,
   canAccessActivities = true,
 }: AdminDashboardProps) {
   const navigate = useNavigate();
   const [activeModal, setActiveModal] = useState<ModalType>(null);
-  const [modalProducts, setModalProducts] = useState<AdminProduct[]>([]);
-  const [modalOrders, setModalOrders] = useState<AdminOrderResponse[]>([]);
-  const [modalUsers, setModalUsers] = useState<AdminUser[]>([]);
-  const [recentActivity, setRecentActivity] = useState<RecentActivity[]>([]);
-  const [modalDataError, setModalDataError] = useState<string | null>(null);
+  const { data: stats = { totalProducts: 0, totalSales: 0, revenue: 0, activeUsers: 0, salesGrowth: 0, revenueGrowth: 0, productsGrowth: 0, usersGrowth: 0 } } = useAdminDashboardStats();
+  const { data: modalProducts = [] } = useAdminAllProducts();
+  const { data: modalOrders = [] } = useAdminOrders();
+  const { data: modalUsers = [] } = useAdminUsers();
+  const { data: recentActivity = [] } = useAdminRecentActivities(4);
 
   // Lock/unlock body scroll when modal opens/closes
   useEffect(() => {
@@ -128,33 +123,7 @@ export function AdminDashboard({
     setActiveModal(null);
   }
 
-  useEffect(() => {
-    const fetchModalData = async () => {
-      try {
-        setModalDataError(null);
 
-        const usersPromise = canAccessUsers
-          ? apiService.admin.users.getAll()
-          : Promise.resolve([] as AdminUser[]);
-        const [products, orders, users, activities] = await Promise.all([
-          apiService.admin.getAllProducts(),
-          apiService.admin.orders.getAll(),
-          usersPromise,
-          apiService.admin.activities.getRecent(DASHBOARD_RECENT_ACTIVITY_LIMIT),
-        ]);
-
-        setModalProducts(products);
-        setModalOrders(orders);
-        setModalUsers(users);
-        setRecentActivity(activities.slice(0, DASHBOARD_RECENT_ACTIVITY_LIMIT));
-      } catch (error) {
-        console.error("Error fetching dashboard modal data:", error);
-        setModalDataError("Failed to load complete dashboard analytics.");
-      }
-    };
-
-    fetchModalData();
-  }, [canAccessUsers]);
 
   const formatDate = (isoDate: string) => {
     const date = new Date(isoDate);
@@ -704,9 +673,7 @@ export function AdminDashboard({
                   <h4 className="font-semibold text-foreground mb-3">
                     User Status
                   </h4>
-                  {modalDataError && (
-                    <p className="text-xs text-red-500 mb-3">{modalDataError}</p>
-                  )}
+
                   <div className="space-y-3">
                     {detailedStats.users.byStatus.map((status, idx) => (
                       <div

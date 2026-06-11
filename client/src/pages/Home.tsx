@@ -7,14 +7,11 @@ import { ChevronLeft, ChevronRight, Flame, Heart } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import { useWishlist } from "../context/WishlistContext";
-import { apiService } from "../services/api";
-import type {
-  Category,
-  CustomizableProductOption,
-  Product,
-  ReviewResponse,
-  StorefrontSettingsResponse,
-} from "../services/api";
+import { useProducts, useCustomizableProducts } from "../hooks/useProducts";
+import { useCategories } from "../hooks/useCategories";
+import { useStorefrontSettings } from "../hooks/useStorefront";
+import { useTestimonials, useReviewsAll } from "../hooks/useReviews";
+import type { Category, Product } from "../services/api";
 import TestimonialLoop from "../components/TestimonialLoop";
 import { mockBrands } from "../data/mockBrands";
 import FlowingMenu from "../components/FlowingMenu";
@@ -141,20 +138,26 @@ const Home: React.FC = () => {
   const { addToast } = useToast();
   const { addToWishlist, removeFromWishlist, isInWishlist, wishlistItems } =
     useWishlist();
-  const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [loading, setLoading] = useState(true);
+  const productsQuery = useProducts({ page_size: 50, ordering: '-total_sold' });
+  const categoriesQuery = useCategories();
+  const testimonialsQuery = useTestimonials();
+  const allReviewsQuery = useReviewsAll();
+  const customizableQuery = useCustomizableProducts();
+  const storefrontSettingsQuery = useStorefrontSettings();
+
+  const products = useMemo(() => productsQuery.data ?? [], [productsQuery.data]);
+  const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data]);
+  const loading = productsQuery.isLoading || categoriesQuery.isLoading;
+  const testimonialReviews = useMemo(() => testimonialsQuery.data ?? [], [testimonialsQuery.data]);
+  const allReviews = useMemo(() => allReviewsQuery.data ?? [], [allReviewsQuery.data]);
+  const customizableProducts = useMemo(() => customizableQuery.data?.results ?? [], [customizableQuery.data]);
+  const storefrontSettings = useMemo(() => storefrontSettingsQuery.data ?? null, [storefrontSettingsQuery.data]);
+  const heroCategorySlugs = useMemo(() => storefrontSettings?.hero_category_slugs || [], [storefrontSettings]);
+
   const [isDarkMode, setIsDarkMode] = useState(() =>
     document.documentElement.classList.contains("dark"),
   );
   const [addingProductIds, setAddingProductIds] = useState<Set<string>>(new Set());
-  const [testimonialReviews, setTestimonialReviews] = useState<ReviewResponse[]>([]);
-  const [allReviews, setAllReviews] = useState<ReviewResponse[]>([]);
-  const [customizableProducts, setCustomizableProducts] = useState<
-    CustomizableProductOption[]
-  >([]);
-  const [heroCategorySlugs, setHeroCategorySlugs] = useState<string[]>([]);
-  const [storefrontSettings, setStorefrontSettings] = useState<StorefrontSettingsResponse | null>(null);
   const [activeCategoryIndex, setActiveCategoryIndex] = useState(0);
   const [carouselCards, setCarouselCards] = useState<CategoryCarouselCard[]>([]);
   const [isCategorySliding, setIsCategorySliding] = useState(false);
@@ -738,46 +741,6 @@ const Home: React.FC = () => {
       observer.disconnect();
     };
   }, []);
-
-  // Fetch featured products
-  useEffect(() => {
-    const fetchProducts = async () => {
-      try {
-        setLoading(true);
-        const [
-          productsData,
-          categoriesData,
-          testimonialsData,
-          allReviewsData,
-          customizableProductsData,
-          storefrontSettings,
-        ] = await Promise.all([
-          apiService.getProducts({ page_size: 50, ordering: '-total_sold' }),
-          apiService.getCategories(),
-          apiService.reviews.getTestimonials().catch(() => []),
-          apiService.reviews.getAll().catch(() => []),
-          apiService.getCustomizableProducts().catch(() => []),
-          apiService.getStorefrontSettings().catch(() => null),
-        ]);
-        setProducts(productsData);
-        setCategories(categoriesData);
-        setTestimonialReviews(Array.isArray(testimonialsData) ? testimonialsData : []);
-        setAllReviews(Array.isArray(allReviewsData) ? allReviewsData : []);
-        setCustomizableProducts(
-          Array.isArray(customizableProductsData) ? customizableProductsData : [],
-        );
-        setStorefrontSettings(storefrontSettings ?? null);
-        setHeroCategorySlugs(storefrontSettings?.hero_category_slugs || []);
-      } catch (error) {
-        console.error("Error fetching products:", error);
-        addToast("Failed to load products", "error");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchProducts();
-  }, [addToast]);
 
   const addProductToCart = async (product: Product): Promise<boolean> => {
       const cartQty = cartItems
@@ -1375,6 +1338,7 @@ const Home: React.FC = () => {
                 })}
 
                 <button
+                  type="button"
                   onClick={handleSlidePrev}
                   disabled={categoryCount <= 1 || isCategorySliding}
                   className="absolute left-0 md:left-4 top-1/2 -translate-y-1/2 size-11 rounded-full border border-border bg-background/90 text-foreground hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center z-30"
@@ -1385,6 +1349,7 @@ const Home: React.FC = () => {
                 </button>
 
                 <button
+                  type="button"
                   onClick={handleSlideNext}
                   disabled={categoryCount <= 1 || isCategorySliding}
                   className="absolute right-0 md:right-4 top-1/2 -translate-y-1/2 size-11 rounded-full border border-border bg-background/90 text-foreground hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center z-30"
@@ -1475,6 +1440,7 @@ const Home: React.FC = () => {
               <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-4 xl:gap-5 items-center min-w-0">
               <div className="relative">
               <button
+                type="button"
                 onClick={(e) => { e.preventDefault(); void handleToggleWishlist(featuredTrendingProduct); }}
                 disabled={isTrendingSwapping || togglingWishlistProductId === featuredTrendingProduct.id}
                 className={`xl:hidden absolute top-2 right-2 z-10 h-9 w-9 rounded-full border-2 bg-background/80 backdrop-blur-sm flex items-center justify-center transition-all duration-300 shadow disabled:opacity-60 disabled:cursor-not-allowed ${isInWishlist(parseInt(featuredTrendingProduct.id, 10)) ? "border-red-500 text-red-500" : "border-border text-foreground hover:border-red-500 hover:text-red-500"}`}
@@ -1560,6 +1526,7 @@ const Home: React.FC = () => {
 
                 <div className="flex items-center gap-2 pt-2">
                   <button
+                    type="button"
                     onClick={() => void handleCheckoutNow(featuredTrendingProduct)}
                     disabled={isTrendingSwapping || addingProductIds.has(featuredTrendingProduct.id)}
                     className="flex-1 min-w-0 h-10 px-3 rounded-full border border-foreground/20 bg-background text-foreground text-sm font-semibold hover:bg-muted transition-colors disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap"
@@ -1567,6 +1534,7 @@ const Home: React.FC = () => {
                     Buy Now
                   </button>
                   <button
+                    type="button"
                     onClick={(event) => void handleAddToCart(event, featuredTrendingProduct)}
                     disabled={featuredProductCartStatus?.addDisabled}
                     title={featuredProductCartStatus?.buttonTitle}
@@ -1575,6 +1543,7 @@ const Home: React.FC = () => {
                     Add to cart
                   </button>
                   <button
+                    type="button"
                     onClick={() => void handleToggleWishlist(featuredTrendingProduct)}
                     disabled={isTrendingSwapping || togglingWishlistProductId === featuredTrendingProduct.id}
                     className={`hidden xl:flex flex-shrink-0 h-10 w-10 rounded-full border-2 items-center justify-center transition-all duration-300 shadow disabled:opacity-60 disabled:cursor-not-allowed ${isInWishlist(parseInt(featuredTrendingProduct.id, 10)) ? "border-red-500 text-red-500 bg-red-50 dark:bg-red-900/20" : "border-border text-foreground hover:border-red-500 hover:text-red-500"}`}

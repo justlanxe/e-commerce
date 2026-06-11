@@ -1137,46 +1137,6 @@ export interface UserAddressInput {
   longitude?: number | null;
 }
 
-const PRODUCTS_CACHE_TTL_MS = 15_000;
-const CATEGORIES_CACHE_TTL_MS = 60_000;
-
-const productsCache = new Map<
-  string,
-  { expiresAt: number; data: Product[] }
->();
-const productsInFlight = new Map<string, Promise<Product[]>>();
-
-const paginatedProductsCache = new Map<
-  string,
-  { expiresAt: number; data: PaginatedResponse<Product> }
->();
-const paginatedProductsInFlight = new Map<
-  string,
-  Promise<PaginatedResponse<Product>>
->();
-
-let categoriesCache: { expiresAt: number; data: Category[] } | null = null;
-let categoriesInFlight: Promise<Category[]> | null = null;
-
-export const invalidateCategoriesCache = () => {
-  categoriesCache = null;
-  categoriesInFlight = null;
-};
-
-const serializeQueryParams = (
-  params?: Record<string, string | number | undefined>,
-): string => {
-  if (!params) {
-    return "";
-  }
-
-  return Object.entries(params)
-    .filter(([, value]) => value !== undefined && value !== null && value !== "")
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, value]) => `${key}:${String(value)}`)
-    .join("|");
-};
-
 function normalizeStorefrontSettings(data: any): StorefrontSettingsResponse { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   const rawOverrides = data?.trust_stats_overrides ?? {};
   return {
@@ -1221,8 +1181,6 @@ function normalizeStorefrontSettings(data: any): StorefrontSettingsResponse { //
 
 // API functions
 export const apiService = {
-  invalidateCategoriesCache,
-
   // Health check
   checkHealth: async () => {
     const response = await api.get("/health/");
@@ -1237,48 +1195,18 @@ export const apiService = {
     ordering?: string;
     search?: string;
   }): Promise<Product[]> => {
-    const key = serializeQueryParams(params);
-    const now = Date.now();
+    const response = await api.get("/products/", { params });
+    const data = response.data;
 
-    const cached = productsCache.get(key);
-    if (cached && cached.expiresAt > now) {
-      return cached.data;
+    let transformed: Product[] = [];
+
+    if (data.results) {
+      transformed = data.results.map(transformProduct);
+    } else if (Array.isArray(data)) {
+      transformed = data.map(transformProduct);
     }
 
-    const inFlight = productsInFlight.get(key);
-    if (inFlight) {
-      return inFlight;
-    }
-
-    const request = (async () => {
-      const response = await api.get("/products/", { params });
-      const data = response.data;
-
-      let transformed: Product[] = [];
-
-      // Handle paginated response
-      if (data.results) {
-        transformed = data.results.map(transformProduct);
-      } else if (Array.isArray(data)) {
-        // Handle non-paginated response (array)
-        transformed = data.map(transformProduct);
-      }
-
-      productsCache.set(key, {
-        data: transformed,
-        expiresAt: Date.now() + PRODUCTS_CACHE_TTL_MS,
-      });
-
-      return transformed;
-    })();
-
-    productsInFlight.set(key, request);
-
-    try {
-      return await request;
-    } finally {
-      productsInFlight.delete(key);
-    }
+    return transformed;
   },
 
   getProductsPaginated: async (params?: {
@@ -1288,57 +1216,24 @@ export const apiService = {
     ordering?: string;
     search?: string;
   }): Promise<PaginatedResponse<Product>> => {
-    const key = serializeQueryParams(params);
-    const now = Date.now();
+    const response = await api.get("/products/", { params });
+    const data = response.data;
 
-    const cached = paginatedProductsCache.get(key);
-    if (cached && cached.expiresAt > now) {
-      return cached.data;
+    if (data.results) {
+      return {
+        count: data.count,
+        next: data.next,
+        previous: data.previous,
+        results: data.results.map(transformProduct),
+      };
     }
 
-    const inFlight = paginatedProductsInFlight.get(key);
-    if (inFlight) {
-      return inFlight;
-    }
-
-    const request = (async () => {
-      const response = await api.get("/products/", { params });
-      const data = response.data;
-
-      let transformed: PaginatedResponse<Product>;
-
-      if (data.results) {
-        transformed = {
-          count: data.count,
-          next: data.next,
-          previous: data.previous,
-          results: data.results.map(transformProduct),
-        };
-      } else {
-        // Fallback for non-paginated response
-        transformed = {
-          count: data.length,
-          next: null,
-          previous: null,
-          results: data.map(transformProduct),
-        };
-      }
-
-      paginatedProductsCache.set(key, {
-        data: transformed,
-        expiresAt: Date.now() + PRODUCTS_CACHE_TTL_MS,
-      });
-
-      return transformed;
-    })();
-
-    paginatedProductsInFlight.set(key, request);
-
-    try {
-      return await request;
-    } finally {
-      paginatedProductsInFlight.delete(key);
-    }
+    return {
+      count: data.length,
+      next: null,
+      previous: null,
+      results: data.map(transformProduct),
+    };
   },
 
   getProductById: async (id: number | string): Promise<Product> => {
@@ -1346,47 +1241,29 @@ export const apiService = {
     return transformProduct(response.data);
   },
 
+  getProductsByIds: async (ids: (number | string)[]): Promise<Product[]> => {
+    if (ids.length === 0) return [];
+    const response = await api.get('/products/batch/', {
+      params: { ids: ids.join(',') },
+    });
+    return (response.data as BackendProduct[]).map(transformProduct);
+  },
+
   // Categories
   getCategories: async (): Promise<Category[]> => {
-    const now = Date.now();
+    const response = await api.get("/categories/");
+    const data = response.data;
+    const categories = Array.isArray(data) ? data : (data.results || []);
+    const sorted = [...categories].sort((a, b) => {
+      const orderDiff = (a.display_order ?? 9999) - (b.display_order ?? 9999);
+      if (orderDiff !== 0) return orderDiff;
+      return a.name.localeCompare(b.name);
+    });
 
-    if (categoriesCache && categoriesCache.expiresAt > now) {
-      return categoriesCache.data;
-    }
-
-    if (categoriesInFlight) {
-      return categoriesInFlight;
-    }
-
-    categoriesInFlight = (async () => {
-      const response = await api.get("/categories/");
-      // Handle both array response and paginated response
-      const data = response.data;
-      const categories = Array.isArray(data) ? data : (data.results || []);
-      const sorted = [...categories].sort((a, b) => {
-        const orderDiff = (a.display_order ?? 9999) - (b.display_order ?? 9999);
-        if (orderDiff !== 0) return orderDiff;
-        return a.name.localeCompare(b.name);
-      });
-
-      const normalized = sorted.map((category) => ({
-        ...category,
-        image_url: resolveBackendAssetUrl(category.image_url),
-      }));
-
-      categoriesCache = {
-        data: normalized,
-        expiresAt: Date.now() + CATEGORIES_CACHE_TTL_MS,
-      };
-
-      return normalized;
-    })();
-
-    try {
-      return await categoriesInFlight;
-    } finally {
-      categoriesInFlight = null;
-    }
+    return sorted.map((category) => ({
+      ...category,
+      image_url: resolveBackendAssetUrl(category.image_url),
+    }));
   },
 
   getStorefrontSettings: async (): Promise<StorefrontSettingsResponse> => {
@@ -1897,6 +1774,44 @@ export const apiService = {
     await api.delete(`/wishlist/items/${itemId}/remove/`);
   },
 
+  mergeWishlist: async (items: { product_id: number }[]): Promise<WishlistItem[]> => {
+    const response = await api.post("/wishlist/merge/", { items });
+    const result = response.data.items || [];
+    return result.map((item: Record<string, unknown>) => ({
+      id: Number(item.id) || 0,
+      product_id: Number(item.product_id) || 0,
+      product_name: typeof item.product_name === "string" ? item.product_name : "",
+      product_price:
+        typeof item.product_price === "string"
+          ? parseFloat(item.product_price)
+          : typeof item.product_price === "number"
+            ? item.product_price
+            : 0,
+      product_image:
+        typeof item.product_image === "string"
+          ? resolveBackendAssetUrl(item.product_image)
+          : undefined,
+      product_category:
+        typeof item.product_category === "string" ? item.product_category : undefined,
+      product_description:
+        typeof item.product_description === "string" ? item.product_description : undefined,
+      product_in_stock:
+        typeof item.product_in_stock === "boolean" ? item.product_in_stock : undefined,
+      product_total_stock:
+        typeof item.product_total_stock === "number"
+          ? item.product_total_stock
+          : typeof item.product_total_stock === "string"
+            ? parseInt(item.product_total_stock, 10)
+            : undefined,
+      added_at:
+        typeof item.added_at === "string" ? item.added_at : new Date().toISOString(),
+    }));
+  },
+
+  clearWishlist: async (): Promise<void> => {
+    await api.delete("/wishlist/clear/");
+  },
+
   // Admin API functions
   admin: {
     me: async (): Promise<{ role: string; assignedWarehouseIds: string[] }> => {
@@ -1969,178 +1884,8 @@ export const apiService = {
     // Dashboard stats
     getDashboardStats: async (): Promise<DashboardStats> => {
       try {
-        const [productsResponse, ordersResponse, usersResponse] =
-          await Promise.all([
-            api.get("/products/", {
-              params: { page_size: 1000 },
-            }),
-            api.get("/orders/admin/all/"),
-            api.get("/admin/users/"),
-          ]);
-
-        const productData: Array<Record<string, unknown>> = Array.isArray(
-          productsResponse.data?.results,
-        )
-          ? productsResponse.data.results
-          : Array.isArray(productsResponse.data)
-            ? productsResponse.data
-            : [];
-
-        const orderData: Array<Record<string, unknown>> = Array.isArray(
-          ordersResponse.data,
-        )
-          ? ordersResponse.data
-          : [];
-
-        const userData: Array<Record<string, unknown>> = Array.isArray(
-          usersResponse.data,
-        )
-          ? usersResponse.data
-          : [];
-
-        const now = new Date();
-        const currentMonthStart = new Date(
-          now.getFullYear(),
-          now.getMonth(),
-          1,
-        );
-        const nextMonthStart = new Date(
-          now.getFullYear(),
-          now.getMonth() + 1,
-          1,
-        );
-        const previousMonthStart = new Date(
-          now.getFullYear(),
-          now.getMonth() - 1,
-          1,
-        );
-
-        const parseDate = (value: unknown): Date | null => {
-          if (typeof value !== "string") {
-            return null;
-          }
-          const date = new Date(value);
-          return Number.isNaN(date.getTime()) ? null : date;
-        };
-
-        const inRange = (date: Date | null, start: Date, end: Date) => {
-          return Boolean(date && date >= start && date < end);
-        };
-
-        const getGrowthPercentage = (current: number, previous: number) => {
-          if (previous <= 0) {
-            return current > 0 ? 100 : 0;
-          }
-
-          return Number((((current - previous) / previous) * 100).toFixed(1));
-        };
-
-        const completedOrderStatuses = new Set(["delivered"]);
-
-        const completedOrders = orderData.filter((order) =>
-          completedOrderStatuses.has(String(order.status || "").toLowerCase()),
-        );
-
-        const currentMonthCompletedOrders = completedOrders.filter((order) =>
-          inRange(parseDate(order.created_at), currentMonthStart, nextMonthStart),
-        );
-
-        const previousMonthCompletedOrders = completedOrders.filter((order) =>
-          inRange(
-            parseDate(order.created_at),
-            previousMonthStart,
-            currentMonthStart,
-          ),
-        );
-
-        const currentMonthRevenue = currentMonthCompletedOrders.reduce(
-          (sum, order) => sum + parseDecimal(order.total),
-          0,
-        );
-
-        const previousMonthRevenue = previousMonthCompletedOrders.reduce(
-          (sum, order) => sum + parseDecimal(order.total),
-          0,
-        );
-
-        const currentMonthProducts = productData.filter((product) =>
-          inRange(
-            parseDate(
-              product.created_at ||
-                product.createdAt ||
-                product.updated_at ||
-                product.updatedAt,
-            ),
-            currentMonthStart,
-            nextMonthStart,
-          ),
-        ).length;
-
-        const previousMonthProducts = productData.filter((product) =>
-          inRange(
-            parseDate(
-              product.created_at ||
-                product.createdAt ||
-                product.updated_at ||
-                product.updatedAt,
-            ),
-            previousMonthStart,
-            currentMonthStart,
-          ),
-        ).length;
-
-        const currentMonthUsers = userData.filter((user) =>
-          inRange(
-            parseDate(user.createdAt || user.created_at),
-            currentMonthStart,
-            nextMonthStart,
-          ),
-        ).length;
-
-        const previousMonthUsers = userData.filter((user) =>
-          inRange(
-            parseDate(user.createdAt || user.created_at),
-            previousMonthStart,
-            currentMonthStart,
-          ),
-        ).length;
-
-        const activeUsers = userData.filter((user) => {
-          if (typeof user.status === "string") {
-            return user.status.toLowerCase() === "active";
-          }
-
-          if (typeof user.is_active === "boolean") {
-            return user.is_active;
-          }
-
-          return true;
-        }).length;
-
-        const totalRevenue = completedOrders.reduce(
-          (sum, order) => sum + parseDecimal(order.total),
-          0,
-        );
-
-        return {
-          totalProducts: productData.length,
-          totalSales: completedOrders.length,
-          revenue: Number(totalRevenue.toFixed(2)),
-          activeUsers,
-          salesGrowth: getGrowthPercentage(
-            currentMonthCompletedOrders.length,
-            previousMonthCompletedOrders.length,
-          ),
-          revenueGrowth: getGrowthPercentage(
-            Number(currentMonthRevenue.toFixed(2)),
-            Number(previousMonthRevenue.toFixed(2)),
-          ),
-          productsGrowth: getGrowthPercentage(
-            currentMonthProducts,
-            previousMonthProducts,
-          ),
-          usersGrowth: getGrowthPercentage(currentMonthUsers, previousMonthUsers),
-        };
+        const response = await api.get("/admin/dashboard-stats/");
+        return response.data as DashboardStats;
       } catch (error) {
         console.error("Error fetching dashboard stats:", error);
         return {

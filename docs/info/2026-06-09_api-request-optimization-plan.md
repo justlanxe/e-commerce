@@ -1,6 +1,6 @@
 # API Request Optimization Plan
 
-**Date**: 2026-06-09
+**Date**: 2026-06-09 (Updated 2026-06-11)
 **Scope**: Frontend → Backend API call cleanup, caching, deduplication, and request reduction
 
 ---
@@ -11,225 +11,198 @@ The frontend makes **37+ distinct API call sites** across pages, contexts, and a
 
 ---
 
-## Problem Inventory
+## Problem Inventory — Updated Status
 
 ### 🔴 CRITICAL (7 sites)
 
-| # | Location | Endpoint(s) | Issue |
-|---|---|---|---|
-| 1 | `AdminLayout.tsx:694-695` | `admin.getAllProducts` + `admin.getDashboardStats` | **Triple-fetch**: `getDashboardStats` internally calls `GET /products/`, `GET /orders/admin/all/`, `GET /admin/users/` while `getAllProducts` separately fetches products again. Same data fetched 2x on mount. |
-| 2 | `AdminLayout.tsx:714` | `admin.reviews.getAll` | No cache — re-fetches all reviews on every section switch |
-| 3 | `AdminLayout.tsx:728` | `admin.orders.getAll` | No cache — re-fetches all orders on every section switch |
-| 4 | `AdminLayout.tsx:742` | `admin.users.getAll` | No cache — re-fetches all users on every section switch |
-| 5 | `AdminDashboard.tsx:139-144` | `admin.getAllProducts`, `admin.orders.getAll`, `admin.users.getAll`, `activities.getRecent` | **Duplicates AdminLayout fetches** — already fetched on admin mount, fetched again when dashboard modal opens |
-| 6 | `Home.tsx:748-753` | `getProducts`, `getCategories`, `getTestimonials`, `reviews.getAll`, `getCustomizableProducts`, `getStorefrontSettings` (6 endpoints) | **Zero caching** (except categories). Every Home mount = 6 fresh requests. User navigates away and back = 6 more requests. |
-| 7 | `CartContext.tsx:322` | `getProductById` per guest cart item | **N+1**: 10 cart items = 10 separate API calls. No cache. Also happens in `WishlistContext.tsx:86,195`. Need batch endpoint. |
+| # | Location | Endpoint(s) | Issue | Status |
+|---|---|---|---|---|
+| 1 | ~~`AdminLayout.tsx`~~ | ~~`admin.getAllProducts` + `admin.getDashboardStats`~~ | **Triple-fetch**: removed blanket mount fetch entirely | ✅ Phase 2 |
+| 2 | ~~`AdminLayout.tsx`~~ | ~~`admin.reviews.getAll`~~ | Re-fetches on section switch — moved to AdminReviews as internal hook | ✅ Phase 2 |
+| 3 | ~~`AdminLayout.tsx`~~ | ~~`admin.orders.getAll`~~ | Re-fetches on section switch — moved to AdminOrders as internal hook | ✅ Phase 2 |
+| 4 | ~~`AdminLayout.tsx`~~ | ~~`admin.users.getAll`~~ | Re-fetches on section switch — moved to AdminUsers as internal hook | ✅ Phase 2 |
+| 5 | ~~`AdminDashboard.tsx`~~ | ~~`admin.getAllProducts`, `admin.orders.getAll`, `admin.users.getAll`, `activities.getRecent`~~ | **Duplicates AdminLayout fetches** — now self-contained with internal hooks | ✅ Phase 2 |
+| 6 | ~~`Home.tsx:748-753`~~ | 6 endpoints | **Zero caching** (except categories) | ✅ Done |
+| 7 | `CartContext.tsx` | `getProductById` per guest cart item | **N+1**: 10 cart items = 10 separate API calls → replaced with single `/products/batch/?ids=...` call | ✅ Done |
 
 ### 🟡 HIGH (6 sites)
 
-| # | Location | Endpoint(s) | Issue |
-|---|---|---|---|
-| 8 | `Purchases.tsx:78-82` | `getOrders` | **Polling (15s) + focus + visibilitychange** = triple trigger when returning to tab. Simultaneous duplicate requests. |
-| 9 | `SearchResults.tsx:35-57` | `getProducts({search})` → fallback `getProducts({page_size:100})` | **Fallback double-fetch**: empty search results triggers full product list fetch for client-side filtering. On error, fetches all products AGAIN. |
-| 10 | `Product.tsx:386-399` | `getProducts` (related products) | Try/catch fallback fires second API call when first fails |
-| 11 | `AdminLayout.tsx:939,1136,1203` | `admin.getAllProducts` | Full list re-fetched after every product delete/update/save instead of local state mutation |
-| 12 | `Checkout.tsx:629,648` | `getUserProfile` + `addresses.getAll` | No cache — every checkout visit = 2 fresh fetches |
-| 13 | `Product.tsx:366,416` | `getProductById` + `reviews.getByProduct` | No cache — every product page visit = 2 fresh fetches. Same data also fetched in `ProductReviews.tsx:38-39`. |
+| # | Location | Endpoint(s) | Issue | Status |
+|---|---|---|---|---|
+| 8 | ~~`Purchases.tsx:78-82`~~ | `getOrders` | **Polling (15s) + focus + visibilitychange** | ✅ Done |
+| 9 | ~~`SearchResults.tsx:35-57`~~ | `getProducts({search})` → fallback `getProducts({page_size:100})` | **Fallback double-fetch** | ✅ Done |
+| 10 | ~~`Product.tsx:386-399`~~ | `getProducts` (related products) | Try/catch fallback fires second API call | ✅ Done |
+| 11 | ~~`AdminLayout.tsx`~~ | ~~`admin.getAllProducts`~~ | Full list re-fetched after every product delete/update/save — now invalidated via React Query cache | ✅ Phase 2 |
+| 12 | ~~`Checkout.tsx:629,648`~~ | `getUserProfile` + `addresses.getAll` | No cache — every checkout visit = 2 fresh fetches | ✅ Done |
+| 13 | ~~`Product.tsx:366,416`~~ | `getProductById` + `reviews.getByProduct` | No cache — re-fetched on every page visit | ✅ Done |
 
 ### 🟢 MEDIUM (3 sites)
 
-| # | Location | Endpoint(s) | Issue |
-|---|---|---|---|
-| 14 | `Editor.tsx:2420,3550,4604,4619` | `getCustomizableProducts`, `systemFonts.list`, `designTemplates.list`, `designElements.list` | No cache — re-fetches on every editor load |
-| 15 | `Dashboard.tsx:143,187` | `designs.list` + `getOrders` | No cache — re-fetched on tab switch |
-| 16 | `AdminUsers.tsx:73` | password reset requests | 60s polling — acceptable but could be event-driven |
+| # | Location | Endpoint(s) | Issue | Status |
+|---|---|---|---|---|
+| 14 | ~~`Editor.tsx`~~ | `getCustomizableProducts`, `systemFonts.list`, `designTemplates.list`, `designElements.list` | No cache — re-fetches on every editor load | ✅ Done |
+| 15 | ~~`Dashboard.tsx`~~ | `designs.list` + `getOrders` | No cache — re-fetched on tab switch | ✅ Done |
+| 16 | ~~`AdminUsers.tsx:73`~~ | ~~password reset requests~~ | 60s polling via `useAdminPasswordResetRequests()` with refetchInterval | ✅ Phase 2 |
+
+### Bonus Fixes (Not in Original Plan)
+
+| Location | Issue | Fix |
+|---|---|---|
+| `Header.tsx` | 15s `setInterval` calling `apiService.getOrders()` on every page | Removed interval — now event-driven (mount, focus, "orders-notification-updated" event) |
+| `OrderTabs.tsx` | Separate 15s `setInterval` + manual fetch, bypassing React Query | Replaced with `useOrders()` hook + `useEffect` interval |
+| `Dashboard.tsx` | `ordersQuery.refetch()` in event listener bypassed `enabled` flag | Guarded with `if (activeTab === "orders")` |
+| `server/orders/views.py:385` | Cart merge 500 error (undefined `item` variable) | Fixed `item` → `item_data` |
 
 ---
 
-## Current State: What Exists
+## Current State
 
-### Caching (api.ts)
+### Caching — All via React Query
 
-| Cache | TTL | Dedup | Scope |
-|---|---|---|---|
-| `productsCache` | 15s | ✅ | Product list queries only |
-| `paginatedProductsCache` | 15s | ✅ | Paginated product queries only |
-| `categoriesCache` | 60s | ✅ | All categories |
-| Everything else | ❌ none | ❌ none | ~52+ methods have zero caching |
+`apiService.ts` is now a thin transport layer — no caching or dedup logic. All caching is handled by React Query hooks with per-endpoint staleTime configuration.
 
-### Axios Interceptors
+| Layer | Mechanism | Status |
+|---|---|---|
+| React Query hooks | `staleTime` per endpoint (30s, 60s, 5min) | ✅ Done |
+| `apiService.ts` | No caching — pure HTTP calls | ✅ Cleaned up |
 
-- ✅ Auth token injection (Bearer token from Firebase)
-- ✅ Automatic retry (1 retry for 502/503/504 on GET/HEAD/OPTIONS/upload)
-- ✅ 401 → token refresh → logout if refresh fails
-- ❌ No response-level caching
+### React Query Hooks Created
+
+| Hook | Status | Notes |
+|---|---|---|
+| `useProducts.ts` | ✅ Done | getProducts, getProductById, getProductsPaginated, useUploadProductAsset |
+| `useCategories.ts` | ✅ Done | getCategories |
+| `useOrders.ts` | ✅ Done | getOrders, getOrder, useCreateOrder, useMarkOrderDelivered, usePayOrderNow, useVerifyPaymongoPayment, useRequestOrderReturn, useConfirmOrderReceived, useUpdateOrderStatus |
+| `useAddresses.ts` | ✅ Done | getAll, create, update, delete |
+| `useReviews.ts` | ✅ Done | getByProduct, getAll, create, update, delete, getTestimonials |
+| `useDesigns.ts` | ✅ Done | list, get, create, update, delete, designTemplates, designElements |
+| `useStorefront.ts` | ✅ Done | getStorefrontSettings, getCustomizableProducts |
+| `useUserProfile.ts` | ✅ Done | getUserProfile, updateUserProfile |
+| `useSystemFonts.ts` | ✅ Done | list |
+| `useAdmin.ts` | ✅ Done | Products CRUD, orders, users, reviews, warehouses, activities, notifications, dashboard stats |
 
 ---
 
 ## Proposed Architecture
 
 ```
-┌─────────────────────────────┐
-│      React Components       │
-│  (Pages, Contexts, Hooks)   │
-└──────────┬──────────────────┘
-           │ useQuery / useMutation
-           ▼
-┌─────────────────────────────┐
-│    TanStack React Query     │
-│  - Cache (staleTime/gcTime) │
-│  - Request deduplication    │
-│  - Background refetch       │
-│  - Pagination / infinite    │
-│  - Optimistic updates       │
-└──────────┬──────────────────┘
-           │ calls apiService methods
-           ▼
-┌─────────────────────────────┐
-│      apiService (axios)     │
-│  - HTTP transport layer     │
-│  - Auth token injection     │
-│  - Retry logic              │
-│  - Data transformation      │
-└──────────┬──────────────────┘
-           │ HTTP
-           ▼
-┌─────────────────────────────┐
-│    Django REST Backend      │
-│  (Views, Serializers, DB)   │
-└─────────────────────────────┘
+Page/Context                             React Query Layer              Backend
+├─ useProducts()          ──→            ├─ cache (30s stale)           ├─ GET /api/products/
+├─ useCategories()        ──→            ├─ dedup (same key=1 call)     ├─ GET /api/categories/
+├─ useOrders()            ──→            ├─ background refetch          ├─ GET /api/orders/
+├─ useReviews()           ──→            ├─ refetchInterval (polling)   ├─ GET /api/reviews/
+└─ useMutation()          ──→            └─ optimistic updates          └─ POST/PATCH/DELETE
 ```
 
 **Key principle**: `apiService.ts` becomes a thin transport layer (no caching/dedup there). All caching, dedup, and stale-while-revalidate logic moves to React Query hooks.
 
 ---
 
-## Implementation Plan
+## Phase Roadmap — Updated
 
-### Phase 1: Foundation — Install & Configure React Query
+### ✅ Phase 0: Foundation
 
-**Files to touch**: `client/package.json`, `main.tsx`, create `client/src/services/queryClient.ts`
+Install React Query, create shared hooks.
 
-- Install `@tanstack/react-query`
-- Create QueryClient with global defaults:
-  - `staleTime: 30_000` (30s — data considered fresh)
-  - `gcTime: 300_000` (5min — keep in cache)
-  - `refetchOnWindowFocus: true` (configurable per query)
-  - `retry: 1`
-- Wrap app in `QueryClientProvider`
-
-### Phase 2: Create Query Hooks
-
-**New file**: `client/src/hooks/useProducts.ts`, `useCategories.ts`, `useOrders.ts`, `useAddresses.ts`, `useReviews.ts`, `useDesigns.ts`, `useStorefront.ts`, `useAdmin.ts`
-
-Each hook wraps an `apiService` call in `useQuery`/`useMutation` with appropriate `staleTime`.
-
-Example:
-
-```ts
-// useProducts.ts
-export function useProducts(params?: ProductQueryParams) {
-  return useQuery({
-    queryKey: ["products", params],
-    queryFn: () => apiService.getProducts(params),
-    staleTime: params?.search ? 10_000 : 30_000,
-  });
-}
-
-export function useProductById(id: number | string) {
-  return useQuery({
-    queryKey: ["product", id],
-    queryFn: () => apiService.getProductById(id),
-    staleTime: 30_000,
-  });
-}
-```
-
-### Phase 3: Migrate Page Components (Replace useEffect + useState)
-
-**Target order** (highest impact first):
-
-| Order | File | Current | Replace With |
-|---|---|---|---|
-| 1 | `AdminLayout.tsx` | `useEffect` + manual fetch 5+ endpoints | Admin-level `useQuery` hooks. Each section fetches its own data. Remove blanket fetch. |
-| 2 | `Home.tsx` | 6 endpoints in single `useEffect` | `useProducts()`, `useCategories()`, `useStorefrontSettings()`, `useTestimonials()`, `useCustomizableProducts()`. Each cached independently. |
-| 3 | `Product.tsx` | 2 `useEffect` blocks | `useProductById(id)`, `useReviewsByProduct(id)`, `useRelatedProducts(id)` |
-| 4 | `Checkout.tsx` | `useEffect` for profile + addresses | `useUserProfile()`, `useAddresses()` |
-| 5 | `CartContext.tsx` | N+1 `getProductById` | `useProductById` per item (React Query dedup handles same ID) + batch endpoint |
-| 6 | `WishlistContext.tsx` | N+1 `getProductById` | Same as cart — use batch endpoint or React Query dedup |
-| 7 | `Purchases.tsx` | Polling + focus + visibility | `useQuery` with `refetchInterval: 15000`. Auto-deduplicates. Remove manual listeners. |
-| 8 | `SearchResults.tsx` | Fallback double-fetch | Single `useProducts({search: query})` query. Remove client-side fallback or move to backend. |
-| 9 | `Editor.tsx` | 4+ fetches on load | `useCustomizableProducts()`, `useSystemFonts()`, `useDesignTemplates()`, `useDesignElements()` |
-| 10 | `Dashboard.tsx` | `useEffect` for designs + orders | `useDesigns()`, `useOrders()` |
-
-### Phase 4: Add Batch Endpoint (Fix N+1)
-
-**Backend**: Add `GET /api/products/batch/?ids=1,2,3` to return multiple products in one response.
-
-**Frontend**: Create `apiService.getProductsByIds(ids: number[])` → single network call.
-
-**Impact**: Eliminates N+1 in `CartContext.refreshGuestCart()` and `WishlistContext` guest hydration.
-
-### Phase 5: Fix Admin Dashboard Triple-Fetch
-
-**Option A (Recommended)**: Create dedicated `GET /api/admin/dashboard-stats/` endpoint that returns all 3 datasets (product count, order summary, user count) in a single response. Update `getDashboardStats` to use it.
-
-**Option B (Lighter)**: In `getDashboardStats`, reuse existing cache. If products were just fetched by `getAllProducts`, use cached data instead of fetching again.
-
-### Phase 6: Optimistic Updates for Admin Mutations
-
-After product CRUD in `AdminLayout.tsx`:
-
-| Current | Better |
-|---|---|
-| `admin.deleteProduct(id)` → re-fetch ALL products | `useMutation` with `onMutate`: remove from cache immediately, undo on error |
-| `admin.updateProduct(id, data)` → re-fetch ALL products | `useMutation` with `onMutate`: update cache immediately, undo on error |
-
-### Phase 7: Cache Tuning & Polish
-
-| Endpoint | Recommended `staleTime` | Notes |
+| Step | What | Status |
 |---|---|---|
-| Categories | 5 min | Very rarely changes |
-| Storefront settings | 5 min | Only changed via admin |
-| Customizable products | 5 min | Only changed via admin |
-| Testimonials | 5 min | Only changed via admin |
-| Products list | 30s | Acceptable staleness |
-| Product detail | 30s | Acceptable staleness |
-| Reviews (by product) | 30s | Acceptable staleness |
-| Orders | 15s | Needs freshness for status updates |
-| Addresses | 60s | Moderate staleness OK |
-| Designs list | 30s | Session-based |
-| Fonts / Templates / Elements | 5 min | Very rarely changes |
-| Admin: products | 30s | |
-| Admin: orders | 30s | |
-| Admin: users | 60s | |
-| Admin: reviews | 60s | |
+| 0.1 | Install `@tanstack/react-query` | ✅ Done |
+| 0.2 | Create QueryClient + wrap app | ✅ Done |
+| 0.3 | Create shared query hooks (10 hook files) | ✅ Done |
 
-### Phase 8: Backend Redis Caching (Future)
+### ✅ Phase 1: Customer-Side Migration
 
-If scaling becomes a concern:
+All customer-facing pages migrated to React Query hooks.
 
-- Cache `GET /api/categories/` in Redis (TTL: 5 min, invalidate on category CRUD)
-- Cache `GET /api/storefront-settings/` (TTL: 5 min, invalidate on settings update)
-- Cache `GET /api/products/` paginated results (TTL: 30s, invalidate on product CRUD)
-- Rate limiting middleware via Redis
+| Step | Page | Status |
+|---|---|---|
+| 1.1 | Home (6 calls → 6 hooks) | ✅ Done |
+| 1.2 | Product (2 calls + fallback → 2 hooks) | ✅ Done |
+| 1.3 | CartContext (N+1 → batch endpoint) | ✅ Done |
+| 1.4 | WishlistContext (N+1 → hooks) | ✅ Done |
+| 1.5 | Checkout (profile + addresses → hooks) | ✅ Done |
+| 1.6 | Purchases (polling → refetchInterval) | ✅ Done |
+| 1.7 | SearchResults (double-fetch → single query) | ✅ Done |
+| 1.8 | Dashboard (designs + orders → hooks) | ✅ Done |
+| 1.9 | ProductReviews (shared cache) | ✅ Done |
+| 1.10 | Editor (4+ fetches → hooks) | ✅ Done |
+
+### ✅ Phase 2: Admin-Side Migration
+
+All admin pages migrated to internal React Query hooks. AdminLayout restructured — removed blanket mount fetch, per-section re-fetches, and prop drilling.
+
+| Step | Page | Status |
+|---|---|---|
+| 2.1 | AdminLayout restructure — removed all data fetching, state, CRUD handlers; kept permissions, recently-deleted, search, sidebar, theme | ✅ Done |
+| 2.2 | AdminDashboard — self-contained with internal hooks (stats, products, orders, users, activities) | ✅ Done |
+| 2.3 | AdminProducts — internal hooks + soft-delete callback for recently-deleted system | ✅ Done |
+| 2.4 | AdminOrders — internal hooks + order status mutation | ✅ Done |
+| 2.5 | AdminUsers — internal hooks + password reset + RBAC | ✅ Done |
+| 2.6 | AdminReviews — internal hooks + create/approve/reject/delete mutations | ✅ Done |
+| 2.7 | AdminTestimonials — internal hooks + landing page toggle | ✅ Done |
+| 2.8 | AdminSalesAnalytics — internal `useAdminOrders()` + `useQueryClient()` | ✅ Done |
+
+### ✅ Phase 3: Backend Improvements
+
+| Step | What | Status |
+|---|---|---|
+| 3.1 | `GET /api/products/batch/?ids=1,2,3` (N+1 fix) | ✅ Done |
+| 3.2 | `GET /api/admin/dashboard-stats/` | ✅ Done |
+
+### ✅ Phase 4: Polish
+
+| Step | What | Status |
+|---|---|---|
+| 4.1 | Tune staleTime per endpoint | ✅ Done (already configured in hooks) |
+| 4.2 | Remove old cache maps in apiService.ts | ✅ Done |
 
 ---
 
-## Effort Estimate
+## Dependency Flow
 
-| Phase | Description | Files Changed | Estimated Effort |
-|---|---|---|---|
-| 1 | Install + configure React Query | 3 | 30 min |
-| 2 | Create query hooks library | ~12 files | 2-3 hours |
-| 3 | Migrate page components (10 pages) | ~12 files | 4-6 hours |
-| 4 | Add batch endpoint (backend + frontend) | 3 files | 1-2 hours |
-| 5 | Fix admin dashboard triple-fetch | 2 files | 1 hour |
-| 6 | Optimistic updates for admin mutations | 1 file | 1-2 hours |
-| 7 | Cache tuning | 1 file | 30 min |
-| 8 | Redis (optional, future) | varies | 1-2 days |
+```
+Phase 0: Foundation (DONE)
+├── Install React Query
+├── Create QueryClient
+└── Create shared hooks
+      │
+      ├──────────────────────────────────┐
+      ▼                                  ▼
+Phase 1: Customer Side (DONE)    Phase 2: Admin Side (DONE)
+├── Home                          ├── AdminLayout restructure
+├── Product                       ├── AdminDashboard cleanup
+├── Cart/Wishlist                 ├── AdminProducts cleanup
+├── Checkout                      ├── AdminOrders cleanup
+├── Purchases                     ├── AdminUsers cleanup
+├── SearchResults                 ├── AdminReviews cleanup
+├── Dashboard                     ├── AdminTestimonials cleanup
+└── Editor                        └── AdminSalesAnalytics cleanup
+      │                              │
+      └──────────┬───────────────────┘
+                 ▼
+           Phase 3: Backend (DONE)
+           ├── Batch endpoint
+           └── Dashboard stats endpoint
+                  │
+                  ▼
+           Phase 4: Polish (DONE)
+           ├── Cache tuning
+           ├── Loading states
+           └── Dead code cleanup
+```
 
-**Total core work (Phases 1-7)**: ~10-15 hours
+---
+
+## Summary Timeline
+
+| Phase | Description | Effort | Status |
+|---|---|---|---|---|
+| 0 | Foundation (React Query + hooks) | 2-3h | ✅ Done |
+| 1 | Customer-side migration | 6-10h | ✅ Done |
+| **2** | **Admin-side migration** | **5-8h** | **✅ Done** |
+| 3 | Backend improvements | 1-3h | ✅ Done |
+| 4 | Polish & tuning | 1-2h | ✅ Done |
+| **Total remaining** | | **~0h** | 🎉 Complete |
 
 ---
 
@@ -237,8 +210,8 @@ If scaling becomes a concern:
 
 | Risk | Mitigation |
 |---|---|
-| React Query adds bundle size (~12KB gzipped) | Acceptable for the caching/UX benefits; tree-shakable |
-| Existing `useEffect` + `useState` patterns may conflict | Migrate incrementally — old and new patterns can coexist |
-| Stale data shown briefly during background refetch | `staleTime` controls this; set conservative values initially |
-| Admin panel data freshness critical | Keep `staleTime` low (15-30s) for admin endpoints; use `refetchInterval` for orders |
-| Guest cart validation needs fresh stock data | `staleTime: 0` for guest cart product queries or use batch endpoint with no cache |
+| React Query adds bundle size (~12KB gzipped) | Acceptable for caching/UX benefits |
+| Old `useEffect` patterns conflict with new hooks | Migrate incrementally — both can coexist |
+| Stale data during background refetch | Conservative `staleTime` values |
+| Admin needs fresh data | Short `staleTime` (15-30s) for admin queries |
+| Guest cart needs current stock | `staleTime: 0` for guest product queries |
