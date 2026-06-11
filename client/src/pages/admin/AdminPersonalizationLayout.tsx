@@ -225,7 +225,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     setIsLoading(true);
     try {
       const list = await apiService.getCustomizableProducts();
-      setProducts(list);
+      setProducts(Array.isArray(list) ? list : list.results || []);
     } catch (error) {
       console.error("Failed to load customizable products:", error);
       addToast("Failed to load customizable products.", "error");
@@ -239,7 +239,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
   }, [fetchProducts]);
 
   const activeProduct = useMemo(
-    () => products.find((item) => item.id === activeId) ?? null,
+    () => (Array.isArray(products) ? products.find((item) => item.id === activeId) : null) ?? null,
     [products, activeId],
   );
 
@@ -276,6 +276,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
   }, [activeProduct, effectiveSavedPlacements]);
 
   const filteredProducts = useMemo(() => {
+    if (!Array.isArray(products)) return [];
     const q = search.trim().toLowerCase();
     if (!q) return products;
     return products.filter((item) =>

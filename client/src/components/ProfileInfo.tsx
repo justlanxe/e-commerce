@@ -88,7 +88,7 @@ export default function ProfileInfo() {
   const [savedDesigns, setSavedDesigns] = useState(0);
   const [loadingStats, setLoadingStats] = useState(true);
   const profilePhotoUrl = profileData?.photo_url || profileData?.avatar_url;
-  const googleProviderEmail = auth.currentUser?.providerData.find((p) => p.providerId === "google.com")?.email ?? null;
+  const googleProviderEmail = auth?.currentUser?.providerData.find((p) => p.providerId === "google.com")?.email ?? null;
   const currentEmail = googleProviderEmail || user?.email || profileData?.user?.email || "";
   const isEmailVerified = Boolean(user?.emailVerified || profileData?.email_verified);
   const profilePhoneNumber = toPhilippineE164Phone(profileData?.phone_number || "");
@@ -263,7 +263,7 @@ export default function ProfileInfo() {
       });
       
       // Update Firebase displayName and force auth context refresh
-      const firebaseUser = auth.currentUser;
+      const firebaseUser = auth?.currentUser;
       if (firebaseUser) {
         const newDisplayName = `${editingProfile.firstName} ${editingProfile.lastName}`.trim();
         await updateProfile(firebaseUser, { displayName: newDisplayName });
@@ -315,7 +315,7 @@ export default function ProfileInfo() {
       const downloadURL = uploadResponse.photo_url || uploadResponse.avatar_url || "";
 
       // Update Firebase user
-      const firebaseUser = auth.currentUser;
+      const firebaseUser = auth?.currentUser;
       if (firebaseUser && downloadURL) {
         await updateProfile(firebaseUser, { photoURL: downloadURL });
         // Force auth listeners (e.g., header avatar) to receive fresh profile data.
@@ -375,7 +375,7 @@ const handleEmailInputChange = (value: string) => {
 
 const handleChangeEmailVerification = async () => {
   const normalizedEmail = newEmail.trim().toLowerCase();
-  const firebaseUser = auth.currentUser;
+  const firebaseUser = auth?.currentUser;
 
   if (!firebaseUser) {
     addToast("Please log in again before changing your email.", "error");

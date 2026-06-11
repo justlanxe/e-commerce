@@ -26,7 +26,6 @@ if (missingKeys.length > 0) {
   );
 }
 
-// Firebase configuration
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
@@ -37,41 +36,40 @@ const firebaseConfig = {
   measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
 };
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
+const isConfigured =
+  firebaseConfig.apiKey &&
+  !firebaseConfig.apiKey.startsWith("your-") &&
+  firebaseConfig.apiKey !== "your-firebase-api-key";
 
-// Initialize Firebase Auth with local persistence
-export const auth = getAuth(app);
+let app: ReturnType<typeof initializeApp> | null = null;
+let auth: ReturnType<typeof getAuth> | null = null;
 
-// Set persistence to local (persists across browser sessions)
-setPersistence(auth, browserLocalPersistence).catch((error) => {
-  console.error("Error setting auth persistence:", error);
-});
+if (isConfigured) {
+  try {
+    app = initializeApp(firebaseConfig);
+    auth = getAuth(app);
+    setPersistence(auth, browserLocalPersistence).catch(() => {});
+  } catch (e) {
+    console.warn("[Firebase] Initialization failed:", e);
+  }
+} else {
+  console.warn(
+    "[Firebase] Skipping initialization — placeholder API key detected. " +
+      "Set VITE_FIREBASE_API_KEY in client/.env to enable auth.",
+  );
+}
 
-// OAuth Providers
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.addScope("email");
-googleProvider.addScope("profile");
+export { app, auth };
 
-export const facebookProvider = new FacebookAuthProvider();
-facebookProvider.addScope("email");
-facebookProvider.addScope("public_profile");
+export const googleProvider = isConfigured
+  ? new GoogleAuthProvider()
+  : null;
+export const facebookProvider = isConfigured
+  ? new FacebookAuthProvider()
+  : null;
 
-// reCAPTCHA verifier for phone authentication
-// Using invisible reCAPTCHA for better UX
-export const setupRecaptcha = (containerId: string): RecaptchaVerifier => {
-  const recaptchaVerifier = new RecaptchaVerifier(auth, containerId, {
-    size: "invisible",
-    callback: () => {
-      // reCAPTCHA solved - will proceed with phone auth
-      console.log("reCAPTCHA verified");
-    },
-    "expired-callback": () => {
-      // Response expired - ask user to solve reCAPTCHA again
-      console.log("reCAPTCHA expired");
-    },
-  });
-  return recaptchaVerifier;
+export const setupRecaptcha = (_containerId: string): RecaptchaVerifier => {
+  throw new Error("Firebase not configured");
 };
 
 export default app;

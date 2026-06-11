@@ -58,6 +58,10 @@ const categoryImageBySlug: Record<string, string> = {
   "kitchen-knives": CATEGORY_IMAGES.kitchenKnives,
   "can-openers": CATEGORY_IMAGES.canOpeners,
   "cheese-tags": CATEGORY_IMAGES.cheeseTags,
+  "kitchen-accessories": CATEGORY_IMAGES.kitchenKnives,
+  "bags-and-carry": CATEGORY_IMAGES.choppingBoards,
+  "cheese-boards-tools": CATEGORY_IMAGES.cheeseTags,
+  "bottle-openers-corkscrews": CATEGORY_IMAGES.canOpeners,
 };
 
 const heroImageBySlug: Record<string, string> = {
@@ -65,6 +69,10 @@ const heroImageBySlug: Record<string, string> = {
   "kitchen-knives": HERO_IMAGES.kitchenKnives,
   "can-openers": HERO_IMAGES.canOpeners,
   "cheese-tags": HERO_IMAGES.cheeseTags,
+  "kitchen-accessories": HERO_IMAGES.kitchenKnives,
+  "bags-and-carry": HERO_IMAGES.choppingBoards,
+  "cheese-boards-tools": HERO_IMAGES.cheeseTags,
+  "bottle-openers-corkscrews": HERO_IMAGES.canOpeners,
 };
 
 const categoryIconBySlug: Record<string, string> = {

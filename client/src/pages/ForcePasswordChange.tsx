@@ -41,7 +41,7 @@ export default function ForcePasswordChange() {
 
     setLoading(true);
     try {
-      const firebaseUser = auth.currentUser;
+      const firebaseUser = auth?.currentUser;
       if (!firebaseUser || !firebaseUser.email) {
         setError("Session expired. Please log in again.");
         return;
