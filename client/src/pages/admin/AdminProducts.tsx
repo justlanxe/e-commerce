@@ -1,31 +1,31 @@
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Package, CheckCircle2, Paintbrush, PackageX } from "lucide-react";
 import { ProductTable } from "../../components/admin/ProductTable";
 import { ProductModal } from "../../components/admin/ProductModal";
+import {
+  useAdminAllProducts,
+  useAdminCreateProduct,
+  useAdminUpdateProduct,
+} from "../../hooks/useAdmin";
 import type { Product, ProductFormData } from "../../types/admin";
 
 interface AdminProductsProps {
-  products: Product[];
-  onUpdateProduct: (
-    productId: string,
-    productData: ProductFormData,
-  ) => Promise<void>;
-  onDeleteProduct: (productId: string) => Promise<void>;
-  onAddProduct: (productData: ProductFormData) => Promise<void>;
-  onTogglePersonalized: (productId: string, isPersonalized: boolean) => void;
   canDeleteProducts: boolean;
-  canEditProducts?: boolean;
+  canEditProducts: boolean;
+  onDeleteProduct?: (productId: string) => Promise<void>;
 }
 
 export function AdminProducts({
-  products,
-  onUpdateProduct,
-  onDeleteProduct,
-  onAddProduct,
-  onTogglePersonalized,
   canDeleteProducts,
   canEditProducts = true,
+  onDeleteProduct,
 }: AdminProductsProps) {
+  const navigate = useNavigate();
+  const { data: products = [] } = useAdminAllProducts();
+  const createProductMutation = useAdminCreateProduct();
+  const updateProductMutation = useAdminUpdateProduct();
+
   const stats = useMemo(() => ({
     total: products.length,
     active: products.filter((p) => p.status === "active").length,
@@ -67,13 +67,58 @@ export function AdminProducts({
 
   const handleSaveProduct = async (productData: ProductFormData) => {
     if (modalState.mode === "add") {
-      await onAddProduct(productData);
+      const parsedCategoryId = Number(productData.category);
+      const categoryId = Number.isFinite(parsedCategoryId) && parsedCategoryId > 0
+        ? parsedCategoryId
+        : undefined;
+      const categorySlug = categoryId ? undefined : productData.category;
+
+      if (!categoryId && !categorySlug) {
+        return;
+      }
+
+      await createProductMutation.mutateAsync({
+        name: productData.name,
+        description: productData.description,
+        category_id: categoryId,
+        category_slug: categorySlug,
+        base_price: productData.price,
+        image_url: productData.image || "",
+        is_active: productData.status === "active",
+        allow_preorder: Boolean(productData.allowPreorder),
+        preorder_message: productData.allowPreorder
+          ? (productData.preorderMessage || "")
+          : "",
+        total_sold: Number(productData.totalSold || 0),
+      });
       handleCloseModal();
+      navigate("/admin/products");
       return;
     }
 
     if (modalState.mode === "edit" && modalState.product) {
-      await onUpdateProduct(modalState.product.id, productData);
+      await updateProductMutation.mutateAsync({
+        id: modalState.product.id,
+        data: {
+          name: productData.name,
+          description: productData.description,
+          category_id: Number(productData.category) || undefined,
+          base_price: productData.price,
+          image_url: productData.image || "",
+          image_urls: productData.images || [],
+          is_active: productData.status === "active",
+          allow_preorder: Boolean(productData.allowPreorder),
+          preorder_message: productData.allowPreorder ? (productData.preorderMessage || "") : "",
+          is_customizable: Boolean(productData.isCustomizable),
+          customization_product_type: productData.customizationProductType || undefined,
+          customization_display_name: productData.customizationDisplayName || "",
+          customization_preview_image_url: productData.customizationPreviewImageUrl || "",
+          customization_supports_3d: Boolean(productData.customizationSupports3d),
+          customization_3d_model_url: productData.customizationSupports3d ? (productData.customization3dModelUrl || "") : "",
+          customization_available_images: productData.customizationAvailableImages || [],
+          total_sold: Number(productData.totalSold || 0),
+        },
+      });
       handleCloseModal();
     }
   };
@@ -82,14 +127,21 @@ export function AdminProducts({
     if (!canDeleteProducts) {
       return;
     }
+    if (onDeleteProduct) {
+      await onDeleteProduct(productId);
+    }
+  };
 
-    await onDeleteProduct(productId);
+  const handleTogglePersonalized = async (productId: string, isPersonalized: boolean) => {
+    await updateProductMutation.mutateAsync({
+      id: productId,
+      data: { is_personalized: isPersonalized },
+    });
   };
 
   return (
     <div className="space-y-6">
       <section className="bg-card/95 backdrop-blur-md rounded-2xl border border-border/50 shadow-xl overflow-hidden">
-        {/* Header */}
         <div className="p-8 border-b border-border/50 bg-gradient-to-r from-primary/5 to-transparent">
           <h2 className="text-2xl font-bold text-foreground flex items-center gap-3">
             <Package className="w-6 h-6 text-primary" />
@@ -100,9 +152,7 @@ export function AdminProducts({
           </p>
         </div>
 
-        {/* Body */}
         <div className="p-6 space-y-6">
-          {/* Stats Row */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div className="bg-card p-5 rounded-lg border">
               <p className="text-xs uppercase tracking-wide text-muted-foreground">Total Products</p>
@@ -136,20 +186,18 @@ export function AdminProducts({
             </div>
           </div>
 
-          {/* Product Table */}
           <ProductTable
             products={products}
             onEdit={handleEdit}
             onDelete={handleDelete}
             onView={handleView}
-            onTogglePersonalized={onTogglePersonalized}
+            onTogglePersonalized={handleTogglePersonalized}
             canDelete={canDeleteProducts}
             canEdit={canEditProducts}
           />
         </div>
       </section>
 
-      {/* Product Modal */}
       <ProductModal
         isOpen={modalState.isOpen}
         onClose={handleCloseModal}

@@ -299,97 +299,100 @@ class CartViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=['post'], url_path='merge')
     def merge_cart(self, request):
         """Merge localStorage cart items after login"""
-        cart = self.get_cart(request.user)
-        serializer = CartMergeSerializer(data=request.data)
-        
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        
-        items = serializer.validated_data.get('items', [])
-        
-        with transaction.atomic():
-            for item_data in items:
-                product_id = item_data.get('product_id')
-                variant_id = item_data.get('variant_id')
-                quantity = item_data.get('quantity', 1)
-                is_personalized = item_data.get('is_personalized', False)
-                design_name = item_data.get('design_name', '')
-                design_preview_url = item_data.get('design_preview_url', '')
-                design_payload = item_data.get('design_payload', {})
-                has_custom_design = bool(design_name or design_preview_url or design_payload)
-                
-                try:
-                    product = Product.objects.get(id=product_id, is_active=True)
-                except Product.DoesNotExist:
-                    continue
-                
-                variant = None
-                if variant_id:
+        try:
+            cart = self.get_cart(request.user)
+            serializer = CartMergeSerializer(data=request.data)
+
+            if not serializer.is_valid():
+                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+            items = serializer.validated_data.get('items', [])
+
+            with transaction.atomic():
+                for item_data in items:
+                    product_id = item_data.get('product_id')
+                    variant_id = item_data.get('variant_id')
+                    quantity = item_data.get('quantity', 1)
+                    is_personalized = item_data.get('is_personalized', False)
+                    design_name = item_data.get('design_name', '')
+                    design_preview_url = item_data.get('design_preview_url', '')
+                    design_payload = item_data.get('design_payload', {})
+                    has_custom_design = bool(design_name or design_preview_url or design_payload)
+
                     try:
-                        variant = ProductVariant.objects.get(id=variant_id, product=product)
-                    except ProductVariant.DoesNotExist:
+                        product = Product.objects.get(id=product_id, is_active=True)
+                    except Product.DoesNotExist:
                         continue
-                # Keep variant unset when local item has no variant_id.
 
-                if product.variant_attributes and variant is None:
-                    continue
-                selection_items = CartItem.objects.filter(
-                    cart=cart,
-                    product=product,
-                    variant=variant,
-                )
-                existing_selection_quantity = sum(item.quantity for item in selection_items)
-                requested_total_quantity = existing_selection_quantity + quantity
+                    variant = None
+                    if variant_id:
+                        try:
+                            variant = ProductVariant.objects.get(id=variant_id, product=product)
+                        except ProductVariant.DoesNotExist:
+                            continue
 
-                stock_ok, _ = self._validate_stock(product, variant, requested_total_quantity)
-                if not stock_ok:
-                    continue
-                
-                existing_item = None
-                if is_personalized or has_custom_design:
-                    incoming_signature = self._design_signature(
-                        design_name,
-                        design_preview_url,
-                        design_payload,
+                    if product.variant_attributes and variant is None:
+                        continue
+                    selection_items = CartItem.objects.filter(
+                        cart=cart,
+                        product=product,
+                        variant=variant,
                     )
+                    existing_selection_quantity = sum(item.quantity for item in selection_items)
+                    requested_total_quantity = existing_selection_quantity + quantity
 
-                    candidates = selection_items.filter(is_personalized=True)
-                    for candidate in candidates:
-                        candidate_signature = self._design_signature(
-                            candidate.design_name,
-                            candidate.design_preview_url,
-                            candidate.design_payload,
+                    stock_ok, _ = self._validate_stock(product, variant, requested_total_quantity)
+                    if not stock_ok:
+                        continue
+
+                    existing_item = None
+                    if is_personalized or has_custom_design:
+                        incoming_signature = self._design_signature(
+                            design_name,
+                            design_preview_url,
+                            design_payload,
                         )
-                        if candidate_signature == incoming_signature:
-                            existing_item = candidate
-                            break
-                elif not is_personalized and not has_custom_design:
-                    existing_item = CartItem.objects.filter(
-                        cart=cart,
-                        product=product,
-                        variant=variant,
-                        is_personalized=False
-                    ).first()
-                
-                if existing_item:
-                    new_quantity = existing_item.quantity + quantity
-                    existing_item.quantity = new_quantity
-                    existing_item.save()
-                else:
-                    CartItem.objects.create(
-                        cart=cart,
-                        product=product,
-                        variant=variant,
-                        quantity=quantity,
-                        is_personalized=is_personalized,
-                        is_preorder=item.get('is_preorder', False),
-                        design_name=design_name,
-                        design_preview_url=design_preview_url,
-                        design_payload=design_payload,
-                    )
-        
-        cart_serializer = CartSerializer(cart)
-        return Response(cart_serializer.data)
+
+                        candidates = selection_items.filter(is_personalized=True)
+                        for candidate in candidates:
+                            candidate_signature = self._design_signature(
+                                candidate.design_name,
+                                candidate.design_preview_url,
+                                candidate.design_payload,
+                            )
+                            if candidate_signature == incoming_signature:
+                                existing_item = candidate
+                                break
+                    elif not is_personalized and not has_custom_design:
+                        existing_item = CartItem.objects.filter(
+                            cart=cart,
+                            product=product,
+                            variant=variant,
+                            is_personalized=False
+                        ).first()
+
+                    if existing_item:
+                        new_quantity = existing_item.quantity + quantity
+                        existing_item.quantity = new_quantity
+                        existing_item.save()
+                    else:
+                        CartItem.objects.create(
+                            cart=cart,
+                            product=product,
+                            variant=variant,
+                            quantity=quantity,
+                            is_personalized=is_personalized,
+                            is_preorder=item_data.get('is_preorder', False),
+                            design_name=design_name,
+                            design_preview_url=design_preview_url,
+                            design_payload=design_payload,
+                        )
+
+            cart_serializer = CartSerializer(cart)
+            return Response(cart_serializer.data)
+        except Exception as exc:
+            logger.exception("Cart merge failed: %s", exc)
+            return Response({'error': 'Failed to merge cart'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class OrderViewSet(viewsets.GenericViewSet):

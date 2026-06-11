@@ -1,82 +1,58 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import { usePageTitle } from "../hooks/usePageTitle";
+import { useProducts } from "../hooks/useProducts";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { ArrowLeft, Search, Loader2 } from "lucide-react";
-import { apiService } from "../services/api";
 import type { Product } from "../services/api";
 
 const SearchResults: React.FC = () => {
   const [searchParams] = useSearchParams();
   const query = searchParams.get("q") || "";
   usePageTitle(query ? `Search: ${query}` : "Search");
-  const [results, setResults] = useState<Product[]>([]);
-  const [loading, setLoading] = useState(false);
+  const trimmedQuery = query.trim();
 
   // Scroll to top when search query changes
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [query]);
 
-  // Fetch search results from API with frontend fallback partial matching
-  useEffect(() => {
-    const fetchResults = async () => {
-      const trimmedQuery = query.trim();
+  // Primary search query
+  const searchQuery = useProducts(
+    { search: trimmedQuery, page_size: 50 },
+    { enabled: !!trimmedQuery, staleTime: 10_000 },
+  );
 
-      if (!trimmedQuery) {
-        setResults([]);
-        return;
-      }
+  // Fallback: when primary search returns empty, fetch all and filter client-side
+  const needsFallback = !!trimmedQuery && searchQuery.isFetched && searchQuery.data?.length === 0 && !searchQuery.isError;
 
-      try {
-        setLoading(true);
+  const fallbackQuery = useProducts(
+    { page_size: 100 },
+    { enabled: needsFallback, staleTime: 10_000 },
+  );
 
-        const apiResults = await apiService.getProducts({ search: trimmedQuery, page_size: 50 });
+  const results: Product[] = useMemo(() => {
+    if (!trimmedQuery) return [];
 
-        if (apiResults.length > 0) {
-          setResults(apiResults);
-          return;
-        }
+    if (searchQuery.data && searchQuery.data.length > 0) {
+      return searchQuery.data;
+    }
 
-        const allProducts = await apiService.getProducts({ page_size: 100 });
-        const normalizedQuery = trimmedQuery.toLowerCase();
+    if (fallbackQuery.data && fallbackQuery.data.length > 0) {
+      const q = trimmedQuery.toLowerCase();
+      return fallbackQuery.data.filter((product) => {
+        const categoryText = typeof product.category === "string" ? product.category : "";
+        return [product.name, product.description, categoryText].some(
+          (value) => value.toLowerCase().includes(q),
+        );
+      });
+    }
 
-        const filteredProducts = allProducts.filter((product) => {
-          const categoryText =
-            typeof product.category === "string" ? product.category : "";
+    return [];
+  }, [trimmedQuery, searchQuery.data, fallbackQuery.data]);
 
-          return [product.name, product.description, categoryText].some((value) =>
-            value.toLowerCase().includes(normalizedQuery),
-          );
-        });
-
-        setResults(filteredProducts);
-      } catch {
-        try {
-          const allProducts = await apiService.getProducts({ page_size: 100 });
-          const normalizedQuery = trimmedQuery.toLowerCase();
-
-          const filteredProducts = allProducts.filter((product) => {
-            const categoryText =
-              typeof product.category === "string" ? product.category : "";
-
-            return [product.name, product.description, categoryText].some(
-              (value) => value.toLowerCase().includes(normalizedQuery),
-            );
-          });
-
-          setResults(filteredProducts);
-        } catch {
-          setResults([]);
-        }
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchResults();
-  }, [query]);
+  const loading = searchQuery.isLoading || searchQuery.isFetching || fallbackQuery.isLoading;
 
   return (
     <div className="relative flex min-h-screen flex-col">

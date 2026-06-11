@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { MapContainer, TileLayer, Marker, useMap, useMapEvent } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -18,7 +18,9 @@ import Footer from "../components/Footer";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
-import { apiService, type UserAddress } from "../services/api";
+import { useUserProfile } from "../hooks/useUserProfile";
+import { useAddresses, useCreateAddress } from "../hooks/useAddresses";
+import { useCreateOrder } from "../hooks/useOrders";
 import {
   getRegions,
   getProvinces,
@@ -310,14 +312,35 @@ const Checkout: React.FC = () => {
   const [selectedAddressId, setSelectedAddressId] = useState<number | null>(
     null,
   );
-  const [savedAddresses, setSavedAddresses] = useState<UserAddress[]>([]);
-  const [primaryProfilePhone, setPrimaryProfilePhone] = useState("");
-  const [primaryProfileFirstName, setPrimaryProfileFirstName] = useState("");
-  const [primaryProfileLastName, setPrimaryProfileLastName] = useState("");
   const [addressMode, setAddressMode] = useState<AddressMode>("custom");
   const [customAddressLabel, setCustomAddressLabel] = useState<AddressLabel>("other");
-  const [addressLoading, setAddressLoading] = useState(true);
   const [isProcessing, setIsProcessing] = useState(false);
+
+  const profileQuery = useUserProfile({ enabled: !!userId });
+  const addressesQuery = useAddresses({ enabled: !!userId });
+  const profile = profileQuery.data as
+    | { phone_number?: string; user?: { first_name?: string; last_name?: string } }
+    | undefined;
+  const savedAddresses = useMemo(() => addressesQuery.data ?? [], [addressesQuery.data]);
+  const addressLoading = profileQuery.isLoading || addressesQuery.isLoading;
+  const fromDisplayName = useMemo(
+    () => splitFullName(user?.displayName || ""),
+    [user?.displayName],
+  );
+  const primaryProfileFirstName = useMemo(
+    () => String(profile?.user?.first_name || "").trim() || fromDisplayName.firstName,
+    [profile?.user?.first_name, fromDisplayName.firstName],
+  );
+  const primaryProfileLastName = useMemo(
+    () => String(profile?.user?.last_name || "").trim() || fromDisplayName.lastName,
+    [profile?.user?.last_name, fromDisplayName.lastName],
+  );
+  const primaryProfilePhone = useMemo(
+    () => toPhilippineE164Phone(profile?.phone_number || ""),
+    [profile?.phone_number],
+  );
+  const createAddressMutation = useCreateAddress();
+  const createOrderMutation = useCreateOrder();
   const [summaryExpanded, setSummaryExpanded] = useState(false);
   const [showPayConfirm, setShowPayConfirm] = useState(false);
 
@@ -596,104 +619,64 @@ const Checkout: React.FC = () => {
   }, [billingInfo.city, cityOptions]);
 
   // Load user's default address and pre-fill billing info
+  const initialLoadDoneRef = useRef(false);
   useEffect(() => {
-    const applyAddressToBilling = (address: UserAddress) => {
-      const nameParts = address.recipient_name.trim().split(/\s+/);
+    if (!userId) {
+      return;
+    }
+    if (profileQuery.isLoading || addressesQuery.isLoading) {
+      return;
+    }
+    if (initialLoadDoneRef.current) {
+      return;
+    }
+    initialLoadDoneRef.current = true;
+
+    const defaultAddr = savedAddresses.find((a) => a.is_default) || savedAddresses[0];
+
+    if (defaultAddr) {
+      const nameParts = defaultAddr.recipient_name.trim().split(/\s+/);
       const addressFirstName = nameParts[0] || "";
       const addressLastName = nameParts.slice(1).join(" ") || "";
-      const addressPhone = toPhilippineE164Phone(address.phone || "");
-      const fallbackPhone = toPhilippineE164Phone(primaryProfilePhone || "");
 
+      setAddressMode("saved");
+      setSelectedAddressId(defaultAddr.id);
       setBillingInfo((prev) => ({
         ...prev,
         firstName: primaryProfileFirstName || addressFirstName || prev.firstName,
         lastName: primaryProfileLastName || addressLastName || prev.lastName,
         email: userEmail || prev.email,
-        phone: fallbackPhone || addressPhone || prev.phone,
-        address: address.street_address || prev.address,
-        barangay: address.barangay || prev.barangay,
-        city: address.city || prev.city,
-        province: address.province || address.region || prev.province,
-        zipCode: address.postal_code || prev.zipCode,
-        country: address.country || "Philippines",
+        phone:
+          toPhilippineE164Phone(primaryProfilePhone || "") ||
+          toPhilippineE164Phone(defaultAddr.phone || "") ||
+          prev.phone,
+        address: defaultAddr.street_address || prev.address,
+        barangay: defaultAddr.barangay || prev.barangay,
+        city: defaultAddr.city || prev.city,
+        province: defaultAddr.province || defaultAddr.region || prev.province,
+        zipCode: defaultAddr.postal_code || prev.zipCode,
+        country: defaultAddr.country || "Philippines",
       }));
-    };
-
-    const loadDefaultAddress = async () => {
-      let resolvedPrimaryPhone = toPhilippineE164Phone(primaryProfilePhone || "");
-      let resolvedPrimaryFirstName = primaryProfileFirstName;
-      let resolvedPrimaryLastName = primaryProfileLastName;
-
-      try {
-        setAddressLoading(true);
-        const profile = (await apiService.getUserProfile()) as {
-          phone_number?: string;
-          user?: {
-            first_name?: string;
-            last_name?: string;
-          };
-        };
-
-        const fromDisplayName = splitFullName(user?.displayName || "");
-        resolvedPrimaryFirstName =
-          String(profile?.user?.first_name || "").trim() || fromDisplayName.firstName;
-        resolvedPrimaryLastName =
-          String(profile?.user?.last_name || "").trim() || fromDisplayName.lastName;
-        resolvedPrimaryPhone = toPhilippineE164Phone(profile?.phone_number || "");
-
-        setPrimaryProfileFirstName(resolvedPrimaryFirstName);
-        setPrimaryProfileLastName(resolvedPrimaryLastName);
-        setPrimaryProfilePhone(resolvedPrimaryPhone);
-
-        const addresses = await apiService.addresses.getAll();
-        setSavedAddresses(addresses);
-        const defaultAddr = addresses.find((a) => a.is_default) || addresses[0];
-
-        if (defaultAddr) {
-          setAddressMode("saved");
-          setSelectedAddressId(defaultAddr.id);
-          applyAddressToBilling(defaultAddr);
-        } else {
-          setAddressMode("custom");
-          setSelectedAddressId(null);
-          // No saved address — still pre-fill email
-          setBillingInfo((prev) => ({
-            ...prev,
-            firstName: resolvedPrimaryFirstName || prev.firstName,
-            lastName: resolvedPrimaryLastName || prev.lastName,
-            email: userEmail || prev.email,
-            phone: resolvedPrimaryPhone || prev.phone,
-          }));
-        }
-      } catch (error) {
-        console.error("Error loading default address:", error);
-        setAddressMode("custom");
-        setSelectedAddressId(null);
-        // Still pre-fill email even if address fetch fails
-        setBillingInfo((prev) => ({
-          ...prev,
-          firstName: resolvedPrimaryFirstName || prev.firstName,
-          lastName: resolvedPrimaryLastName || prev.lastName,
-          email: userEmail || prev.email,
-          phone: resolvedPrimaryPhone || prev.phone,
-        }));
-      } finally {
-        setAddressLoading(false);
-      }
-    };
-
-    if (userId) {
-      loadDefaultAddress();
     } else {
-      setAddressLoading(false);
+      setBillingInfo((prev) => ({
+        ...prev,
+        firstName: primaryProfileFirstName || prev.firstName,
+        lastName: primaryProfileLastName || prev.lastName,
+        email: userEmail || prev.email,
+        phone: toPhilippineE164Phone(primaryProfilePhone || "") || prev.phone,
+      }));
     }
   }, [
+    profileQuery.data,
+    addressesQuery.data,
+    profileQuery.isLoading,
+    addressesQuery.isLoading,
+    userId,
+    userEmail,
     primaryProfileFirstName,
     primaryProfileLastName,
     primaryProfilePhone,
-    user?.displayName,
-    userEmail,
-    userId,
+    savedAddresses,
   ]);
 
   useEffect(() => {
@@ -727,7 +710,7 @@ const Checkout: React.FC = () => {
     }, 800);
 
     return () => { cancelled = true; };
-  }, [billingInfo.barangay, billingInfo.city, billingInfo.province, addressMode]);
+  }, [billingInfo.barangay, billingInfo.city, billingInfo.province, addressMode]); // eslint-disable-line react-hooks/exhaustive-deps -- watch individual billingInfo props, not the object
 
   const checkoutItems = cartItems.filter(
     (item) =>
@@ -1009,11 +992,11 @@ const Checkout: React.FC = () => {
           longitude: customPinLocation.lng,
           };
 
-          const newAddress = await apiService.addresses.create(addressPayload);
+          const newAddress = await createAddressMutation.mutateAsync(addressPayload);
         addressIdForOrder = newAddress.id;
       }
 
-      const order = await apiService.createOrder({
+      const order = await createOrderMutation.mutateAsync({
         address_id: addressIdForOrder,
         customer_notes: "",
         cart_item_ids: checkoutItems

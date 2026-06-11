@@ -229,7 +229,6 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
     syncUnreadOrders();
     syncUnreadDesigns();
 
-    const intervalId = window.setInterval(syncUnreadOrders, 15000);
     const handleWindowFocus = () => {
       syncUnreadOrders();
     };
@@ -252,7 +251,6 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
 
     return () => {
       cancelled = true;
-      window.clearInterval(intervalId);
       window.removeEventListener("focus", handleWindowFocus);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener(ORDERS_NOTIFICATION_EVENT, handleOrdersNotificationUpdated);

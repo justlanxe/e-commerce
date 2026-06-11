@@ -76,18 +76,18 @@ Install React Query, create shared hooks. **Everything depends on this.**
 
 **See full detail**: [Customer-Side Plan](2026-06-09_api-optimization-customer-side.md)
 
-| Step | Page | Fixes | Impact |
-|---|---|---|---|
-| 1.1 | **Home** | 6 raw calls → 6 cached hooks | Eliminates re-fetch on every navigation back |
-| 1.2 | **Product** | 2 calls + fallback → 2 hooks + cleaner fallback | Shares cache with ProductReviews page |
-| 1.3 | **CartContext** | N+1 `getProductById` → batch endpoint + React Query dedup | 10 items = 1 call instead of 10 |
-| 1.4 | **WishlistContext** | Same N+1 fix | Same improvement |
-| 1.5 | **Checkout** | profile + addresses → hooks | No re-fetch on every checkout visit |
-| 1.6 | **Purchases** | Polling + focus + visibility → `refetchInterval` | Eliminates double-fetch on tab return |
-| 1.7 | **SearchResults** | Double-fetch fallback → single query | No more cascade of requests |
-| 1.8 | **Dashboard** | designs + orders → hooks | Tab switch no longer re-fetches |
-| 1.9 | **ProductReviews** | Same hooks as Product page | Cache shared = zero duplicate calls |
-| 1.10 | **Editor** | 4+ fetches → hooks with long staleTime | Fast reloads |
+| Step | Page | Fixes | Impact | Status |
+|---|---|---|---|---|---|
+| 1.1 | **Home** | 6 raw calls → 6 cached hooks | Eliminates re-fetch on every navigation back | ✅ Done |
+| 1.2 | **Product** | 2 calls + fallback → 2 hooks + cleaner fallback | Shares cache with ProductReviews page | ✅ Done |
+| 1.3 | **CartContext** | N+1 `getProductById` → batch endpoint + React Query dedup | 10 items = 1 call instead of 10 | ✅ Done |
+| 1.4 | **WishlistContext** | Same N+1 fix | Same improvement | ✅ Done |
+| 1.5 | **Checkout** | profile + addresses → hooks | No re-fetch on every checkout visit | ✅ Done |
+| 1.6 | **Purchases** | Polling + focus + visibility → `refetchInterval` | Eliminates double-fetch on tab return | ✅ Done |
+| 1.7 | **SearchResults** | Double-fetch fallback → single query | No more cascade of requests | ✅ Done |
+| 1.8 | **Dashboard** | designs + orders → hooks | Tab switch no longer re-fetches | ✅ Done |
+| 1.9 | **ProductReviews** | Same hooks as Product page | Cache shared = zero duplicate calls | ✅ Done |
+| 1.10 | **Editor** | 4+ fetches → hooks with long staleTime | Fast reloads | 🔜 Pending |
 
 **Effort**: ~6-10 hours
 
@@ -192,3 +192,18 @@ Phase 1: Customer Side           Phase 2: Admin Side
 | Stale data during background refetch | Conservative `staleTime` values |
 | Admin needs fresh data | Short `staleTime` (15-30s) for admin queries |
 | Guest cart needs current stock | `staleTime: 0` for guest product queries |
+| Guest checkout not supported | Current checkout requires saved address → auth. Backend needs inline shipping + order creation without auth. See note below. |
+
+## Notes / Edge Cases
+
+### Guest Checkout (Not Yet Supported)
+Checkout currently requires authentication because:
+1. `POST /api/addresses/` creates a saved address tied to a user account
+2. `POST /api/orders/` requires `address_id` referencing a saved address + authenticated user
+
+To support guest checkout, the backend would need:
+- Accept inline shipping details in the order payload (no saved address required)
+- Allow order creation without auth (or auto-create guest account)
+- PayMongo webhook can handle post-payment account creation
+
+**Left as future work** — not blocking the React Query migration.

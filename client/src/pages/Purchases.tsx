@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import OrderDetails from "../components/OrderDetails";
 import ReviewModal from "../components/ReviewModal";
+import { useOrders } from "../hooks/useOrders";
 import { apiService } from "../services/api";
 import type { OrderResponse, OrderItemResponse } from "../services/api";
 import { useToast } from "../context/ToastContext";
@@ -40,9 +41,7 @@ export default function Purchases() {
   const { user } = useAuth();
   const { addToast } = useToast();
   const [activeStatus, setActiveStatus] = useState<CustomerOrderTabStatus>(initialStatus);
-  const [orders, setOrders] = useState<OrderResponse[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { data: orders = [], isLoading, error: fetchError, refetch: fetchOrders } = useOrders();
   const [selectedOrder, setSelectedOrder] = useState<OrderResponse | null>(null);
   const [showOrderDetails, setShowOrderDetails] = useState(false);
   const [reviewingItem, setReviewingItem] = useState<OrderItemResponse | null>(null);
@@ -52,40 +51,14 @@ export default function Purchases() {
   const [searchQuery, setSearchQuery] = useState("");
   const tabScrollRef = useRef<HTMLDivElement>(null);
 
+  const error = fetchError ? "Failed to load orders. Please try again." : null;
+
   useEffect(() => {
     const uid = user?.uid;
     if (!uid) return;
     const raw = window.localStorage.getItem(`orders:seenSignature:${uid}`) || "";
     setSeenSet(new Set(raw.split("|").filter(Boolean)));
   }, [user?.uid]);
-
-  const fetchOrders = useCallback(async (options?: { silent?: boolean }) => {
-    const silent = options?.silent ?? false;
-    if (!silent) setIsLoading(true);
-    setError(null);
-    try {
-      const data = await apiService.getOrders();
-      setOrders(data);
-    } catch {
-      setError("Failed to load orders. Please try again.");
-    } finally {
-      if (!silent) setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchOrders();
-    const id = window.setInterval(() => fetchOrders({ silent: true }), 15000);
-    const onFocus = () => fetchOrders({ silent: true });
-    const onVisible = () => { if (document.visibilityState === "visible") fetchOrders({ silent: true }); };
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      window.clearInterval(id);
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [fetchOrders]);
 
   useEffect(() => {
     if (!selectedOrder) return;

@@ -31,6 +31,8 @@ import Avatar from "../components/Avatar";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiService } from "../services/api";
+import { useDesigns, useDeleteDesign } from "../hooks/useDesigns";
+import { useOrders } from "../hooks/useOrders";
 import { auth } from "../config/firebase";
 
 interface SavedDesign {
@@ -86,9 +88,6 @@ export default function Dashboard() {
   const [activeTab, setActiveTab] = useState<DashboardTab>(
     tabParam && validTabs.includes(tabParam) ? tabParam : "profile"
   );
-  const [designs, setDesigns] = useState<SavedDesign[]>([]);
-  const [loadingDesigns, setLoadingDesigns] = useState(false);
-  const [designsError, setDesignsError] = useState<string | null>(null);
   const [hasUnseenOrders, setHasUnseenOrders] = useState(false);
   const [hasUnseenDesigns, setHasUnseenDesigns] = useState(false);
   const [deletingDesignId, setDeletingDesignId] = useState<number | null>(null);
@@ -114,6 +113,13 @@ export default function Dashboard() {
     ? auth.currentUser?.providerData.find((p) => p.providerId === "google.com")?.email ?? null
     : null;
 
+  const designsQuery = useDesigns(undefined, { enabled: activeTab === "designs" && !!userId && !loading });
+  const ordersQuery = useOrders({ enabled: activeTab === "orders" && !!userId && !loading, refetchInterval: activeTab === "orders" ? 30_000 : false });
+  const deleteDesignMutation = useDeleteDesign();
+  const designs: SavedDesign[] = designsQuery.data?.results ?? (Array.isArray(designsQuery.data) ? designsQuery.data : []);
+  const loadingDesigns = designsQuery.isLoading;
+  const designsError = designsQuery.error ? "Failed to load saved designs." : null;
+
   // Scroll to top on page load
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -126,93 +132,44 @@ export default function Dashboard() {
     }
   }, [googleEmail]);
 
-  const fetchDesigns = useCallback(async () => {
-    if (loading) {
-      return;
-    }
-
-    if (!userId) {
-      setDesigns([]);
-      setDesignsError("Please log in again to load your saved designs.");
-      return;
-    }
-
-    setLoadingDesigns(true);
-    setDesignsError(null);
-    try {
-      const response = await apiService.designs.list();
-      if (response.results) {
-        setDesigns(response.results);
-      } else if (Array.isArray(response)) {
-        setDesigns(response);
-      } else {
-        setDesigns([]);
-      }
-    } catch (error: unknown) {
-      console.error("Error loading designs:", error);
-
-      const status =
-        typeof error === "object" &&
-        error !== null &&
-        "response" in error &&
-        typeof (error as { response?: { status?: number } }).response?.status ===
-          "number"
-          ? (error as { response?: { status?: number } }).response?.status
-          : undefined;
-      if (status === 401 || status === 403) {
-        setDesignsError("Session expired. Please log in again, then retry.");
-      } else {
-        setDesignsError("Failed to load saved designs.");
-      }
-
-      setDesigns([]);
-    } finally {
-      setLoadingDesigns(false);
-    }
-  }, [loading, userId]);
-
   useEffect(() => {
     if (activeTab === "designs" && !loading) {
-      fetchDesigns();
+      designsQuery.refetch();
     }
-  }, [activeTab, loading, fetchDesigns]);
+  }, [activeTab, loading, designsQuery]);
 
-  const fetchOrdersNotificationState = useCallback(async () => {
-    if (loading || !userId) {
+  useEffect(() => {
+    if (loading || !userId || !ordersQuery.data) {
       setHasUnseenOrders(false);
       return;
     }
 
-    try {
-      const orders = await apiService.getOrders();
-      const { seenSignatureKey } = getOrderNotificationKeys(userId);
-      const storedSeenSignature = window.localStorage.getItem(seenSignatureKey);
+    const orders = ordersQuery.data;
+    const { seenSignatureKey } = getOrderNotificationKeys(userId);
+    const storedSeenSignature = window.localStorage.getItem(seenSignatureKey);
 
-      if (storedSeenSignature === null) {
-        const signature = buildOrderSignature(orders);
-        window.localStorage.setItem(seenSignatureKey, signature);
-        setHasUnseenOrders(false);
-        return;
-      }
-
-      // Per-order comparison so partial tab-clears are respected
-      const seenSet = new Set(storedSeenSignature.split("|").filter(Boolean));
-      const hasUnseen = orders.some((order) => {
-        const entry = `${order.id}:${order.status}:${order.created_at || ""}:${order.paid_at || ""}:${order.shipped_at || ""}:${order.delivered_at || ""}`;
-        return !seenSet.has(entry);
-      });
-      setHasUnseenOrders(hasUnseen);
-    } catch (error) {
-      console.error("Error loading orders notification state:", error);
+    if (storedSeenSignature === null) {
+      const signature = buildOrderSignature(orders);
+      window.localStorage.setItem(seenSignatureKey, signature);
+      setHasUnseenOrders(false);
+      return;
     }
-  }, [loading, userId]);
+
+    const seenSet = new Set(storedSeenSignature.split("|").filter(Boolean));
+    const hasUnseen = orders.some((order) => {
+      const entry = `${order.id}:${order.status}:${order.created_at || ""}:${order.paid_at || ""}:${order.shipped_at || ""}:${order.delivered_at || ""}`;
+      return !seenSet.has(entry);
+    });
+    setHasUnseenOrders(hasUnseen);
+  }, [ordersQuery, loading, userId]);
 
   useEffect(() => {
-    fetchOrdersNotificationState();
-    const handler = () => fetchOrdersNotificationState();
+    const handler = () => {
+      if (activeTab === "orders") ordersQuery.refetch();
+    };
     window.addEventListener("orders-notification-updated", handler);
     return () => window.removeEventListener("orders-notification-updated", handler);
-  }, [fetchOrdersNotificationState]);
+  }, [ordersQuery, activeTab]);
 
   const fetchDesignsNotificationState = useCallback(() => {
     if (loading || !userId) {
@@ -293,8 +250,7 @@ export default function Dashboard() {
     if (!deletingDesignId) return;
     setDeletingDesignLoading(true);
     try {
-      await apiService.designs.delete(deletingDesignId);
-      setDesigns((prev) => prev.filter((design) => design.id !== deletingDesignId));
+      await deleteDesignMutation.mutateAsync(deletingDesignId);
       addToast("Design deleted successfully", "success");
       setDeletingDesignId(null);
     } catch (error) {
@@ -567,7 +523,7 @@ export default function Dashboard() {
                     <div>
                       <p className="text-sm text-red-700">{designsError}</p>
                       <button
-                        onClick={fetchDesigns}
+                        onClick={() => designsQuery.refetch()}
                         className="mt-3 px-4 py-2 rounded-md bg-red-100 text-red-700 text-sm font-medium hover:bg-red-200 transition-colors"
                       >
                         Retry
@@ -704,6 +660,7 @@ export default function Dashboard() {
                         <button
                           onClick={() => setShowGoogleMenu((v) => !v)}
                           className="size-9 rounded-lg border border-border flex items-center justify-center hover:bg-muted transition-colors"
+                          aria-label="Google account options"
                         >
                           <MoreHorizontal className="w-4 h-4" />
                         </button>
@@ -770,18 +727,20 @@ export default function Dashboard() {
 
                   {/* Expandable password form */}
                   {showPasswordForm && (
-                    <div className="px-6 pb-6 space-y-4 border-t border-border pt-5">
+                    <form onSubmit={(e) => { e.preventDefault(); handleUpdatePassword(); }} className="px-6 pb-6 space-y-4 border-t border-border pt-5">
                       {/* Old password */}
                       <div className="space-y-1.5">
-                        <label className="text-sm font-semibold text-foreground">Old password</label>
+                        <label className="text-sm font-semibold text-foreground" htmlFor="old-password">Old password</label>
                         <div className="relative">
                           <input
+                            id="old-password"
                             type={showOldPw ? "text" : "password"}
+                            autoComplete="current-password"
                             value={oldPassword}
                             onChange={(e) => setOldPassword(e.target.value)}
                             className="w-full h-10 px-3 pr-10 rounded-lg border border-border bg-muted/50 text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
                           />
-                          <button type="button" onClick={() => setShowOldPw((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                          <button type="button" onClick={() => setShowOldPw((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label={showOldPw ? "Hide old password" : "Show old password"}>
                             {showOldPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                           </button>
                         </div>
@@ -789,15 +748,17 @@ export default function Dashboard() {
 
                       {/* New password */}
                       <div className="space-y-1.5">
-                        <label className="text-sm font-semibold text-foreground">New password</label>
+                        <label className="text-sm font-semibold text-foreground" htmlFor="new-password">New password</label>
                         <div className="relative">
                           <input
+                            id="new-password"
                             type={showNewPw ? "text" : "password"}
+                            autoComplete="new-password"
                             value={newPassword}
                             onChange={(e) => setNewPassword(e.target.value)}
                             className="w-full h-10 px-3 pr-10 rounded-lg border border-border bg-muted/50 text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
                           />
-                          <button type="button" onClick={() => setShowNewPw((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                          <button type="button" onClick={() => setShowNewPw((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label={showNewPw ? "Hide new password" : "Show new password"}>
                             {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                           </button>
                         </div>
@@ -805,15 +766,17 @@ export default function Dashboard() {
 
                       {/* Confirm new password */}
                       <div className="space-y-1.5">
-                        <label className="text-sm font-semibold text-foreground">Confirm new password</label>
+                        <label className="text-sm font-semibold text-foreground" htmlFor="confirm-password">Confirm new password</label>
                         <div className="relative">
                           <input
+                            id="confirm-password"
                             type={showConfirmPw ? "text" : "password"}
+                            autoComplete="new-password"
                             value={confirmPassword}
                             onChange={(e) => setConfirmPassword(e.target.value)}
                             className="w-full h-10 px-3 pr-10 rounded-lg border border-border bg-muted/50 text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
                           />
-                          <button type="button" onClick={() => setShowConfirmPw((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                          <button type="button" onClick={() => setShowConfirmPw((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label={showConfirmPw ? "Hide confirm password" : "Show confirm password"}>
                             {showConfirmPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                           </button>
                         </div>
@@ -832,7 +795,7 @@ export default function Dashboard() {
                       {/* Actions */}
                       <div className="flex items-center gap-4 pt-1">
                         <button
-                          onClick={handleUpdatePassword}
+                          type="submit"
                           disabled={updatingPassword}
                           className="h-9 px-5 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-all disabled:opacity-50"
                         >
@@ -853,7 +816,7 @@ export default function Dashboard() {
                           {sendingPasswordReset ? "Sending..." : resetCooldown > 0 ? `Resend in ${resetCooldown}s` : "I forgot my password"}
                         </button>
                       </div>
-                    </div>
+                    </form>
                   )}
                 </div>
 

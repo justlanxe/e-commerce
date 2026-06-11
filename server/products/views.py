@@ -1,7 +1,10 @@
+import logging
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
+
+logger = logging.getLogger(__name__)
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.views import APIView
 from django.shortcuts import get_object_or_404
@@ -483,7 +486,7 @@ class ProductViewSet(viewsets.ModelViewSet):
         Allow anyone to list/retrieve products.
         Require admin permissions for create/update/delete.
         """
-        if self.action in ['list', 'retrieve', 'customizable']:
+        if self.action in ['list', 'retrieve', 'customizable', 'batch']:
             permission_classes = [AllowAny]
         else:
             permission_classes = [IsAdminUser]
@@ -589,6 +592,22 @@ class ProductViewSet(viewsets.ModelViewSet):
         )
 
         return queryset
+
+    @action(detail=False, methods=['get'], url_path='batch')
+    def batch(self, request):
+        """Return multiple products by IDs (comma-separated). Avoids N+1 queries for cart/wishlist."""
+        ids_param = request.query_params.get('ids', '')
+        if not ids_param:
+            return Response({'error': 'ids parameter is required'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            ids = [int(x.strip()) for x in ids_param.split(',') if x.strip()]
+        except ValueError:
+            return Response({'error': 'ids must be comma-separated integers'}, status=status.HTTP_400_BAD_REQUEST)
+        if not ids:
+            return Response({'error': 'ids parameter is required'}, status=status.HTTP_400_BAD_REQUEST)
+        queryset = self.filter_queryset(self.get_queryset()).filter(pk__in=ids)
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)
 
     @action(detail=False, methods=['post'], url_path='upload-image')
     def upload_image(self, request):
@@ -1602,42 +1621,42 @@ class WishlistViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=['post'], url_path='merge')
     def merge_wishlist(self, request):
         """Merge localStorage wishlist items after login"""
-        wishlist = self.get_wishlist(request.user)
-        serializer = WishlistMergeSerializer(data=request.data)
-        
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        
-        items = serializer.validated_data.get('items', [])
-        
-        with transaction.atomic():
-            for item_data in items:
-                # Support multiple field names from frontend
-                product_id = item_data.get('product_id') or item_data.get('productId') or item_data.get('id')
-                
-                if not product_id:
-                    continue
-                
-                # Convert to int if string
-                try:
-                    product_id = int(product_id)
-                except (ValueError, TypeError):
-                    continue
-                
-                try:
-                    product = Product.objects.get(id=product_id, is_active=True)
-                except Product.DoesNotExist:
-                    continue  # Skip invalid products
-                
-                # Check if item already exists (use get_or_create for simplicity)
-                WishlistItem.objects.get_or_create(
-                    wishlist=wishlist,
-                    product=product
-                )
-        
-        # Return updated wishlist
-        wishlist_serializer = WishlistSerializer(wishlist)
-        return Response(wishlist_serializer.data)
+        try:
+            wishlist = self.get_wishlist(request.user)
+            serializer = WishlistMergeSerializer(data=request.data)
+
+            if not serializer.is_valid():
+                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+            items = serializer.validated_data.get('items', [])
+
+            with transaction.atomic():
+                for item_data in items:
+                    product_id = item_data.get('product_id') or item_data.get('productId') or item_data.get('id')
+
+                    if not product_id:
+                        continue
+
+                    try:
+                        product_id = int(product_id)
+                    except (ValueError, TypeError):
+                        continue
+
+                    try:
+                        product = Product.objects.get(id=product_id, is_active=True)
+                    except Product.DoesNotExist:
+                        continue
+
+                    WishlistItem.objects.get_or_create(
+                        wishlist=wishlist,
+                        product=product
+                    )
+
+            wishlist_serializer = WishlistSerializer(wishlist)
+            return Response(wishlist_serializer.data)
+        except Exception as exc:
+            logger.exception("Wishlist merge failed: %s", exc)
+            return Response({'error': 'Failed to merge wishlist'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class UserAddressViewSet(viewsets.GenericViewSet):

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   PackageCheck,
   RefreshCw,
@@ -16,21 +17,17 @@ import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
 import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
 import { MiniTrendChart } from "../../components/admin/MiniTrendChart";
 import {
+  useAdminOrders,
+  useAdminUpdateOrderStatus,
+} from "../../hooks/useAdmin";
+import {
   BACKEND_ORDER_STATUS_OPTIONS,
   getAdminStatusLabel,
   getBackendStatusBadgeClass,
 } from "../../lib/orderStatus";
 
 interface AdminOrdersProps {
-  orders: AdminOrderResponse[];
-  isLoading?: boolean;
   isPreorder?: boolean;
-  onRefresh: () => Promise<void>;
-  onUpdateStatus: (
-    orderId: number,
-    status: string,
-    adminNotes?: string,
-  ) => Promise<void>;
 }
 
 function formatCurrency(value: number): string {
@@ -50,12 +47,11 @@ const STATUS_FILTER_OPTIONS = [
 ];
 
 export default function AdminOrders({
-  orders,
-  isLoading = false,
   isPreorder = false,
-  onRefresh,
-  onUpdateStatus,
 }: AdminOrdersProps) {
+  const { data: orders = [], isLoading } = useAdminOrders();
+  const updateOrderStatusMutation = useAdminUpdateOrderStatus();
+  const queryClient = useQueryClient();
   const activeStatuses = useMemo(
     () => new Set(["pending", "confirmed", "paid", "processing", "shipped"]),
     [],
@@ -203,17 +199,17 @@ export default function AdminOrders({
   }, [orders, activeStatuses]);
 
   const handleRefresh = async () => {
-    try {
-      setIsRefreshing(true);
-      await onRefresh();
-    } finally {
-      setIsRefreshing(false);
-    }
+    setIsRefreshing(true);
+    await queryClient.invalidateQueries({ queryKey: ["admin", "orders"] });
+    setIsRefreshing(false);
   };
 
   const handleStatusConfirm = async (newStatus: string, adminNotes: string) => {
     if (!statusChangeOrder) return;
-    await onUpdateStatus(statusChangeOrder.id, newStatus, adminNotes);
+    await updateOrderStatusMutation.mutateAsync({
+      orderId: statusChangeOrder.id,
+      data: { status: newStatus, admin_notes: adminNotes },
+    });
   };
 
   const filterRows: FilterRow[] = [

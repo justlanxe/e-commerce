@@ -10,7 +10,8 @@ import {
   Package,
 } from "lucide-react";
 import AdminActionButton from "../../components/admin/AdminActionButton";
-import api, { apiService, invalidateCategoriesCache } from "../../services/api";
+import api, { apiService } from "../../services/api";
+import { queryClient } from "../../services/queryClient";
 import ManageCategoryProductsModal from "../../components/admin/ManageCategoryProductsModal";
 
 interface Category {
@@ -141,7 +142,7 @@ const AllCategoriesPage = () => {
     try {
       const response = await api.post("/categories/", formData);
       setCategories((prev) => sortCategories([...prev, response.data]));
-      invalidateCategoriesCache();
+      queryClient.invalidateQueries({ queryKey: ["categories"] });
       setSuccess("Category added successfully");
       setShowAddModal(false);
       setFormData({
@@ -209,7 +210,7 @@ const AllCategoriesPage = () => {
           ),
         ),
       );
-      invalidateCategoriesCache();
+      queryClient.invalidateQueries({ queryKey: ["categories"] });
       setSuccess("Category updated successfully");
       setShowEditModal(false);
       setSelectedCategory(null);
@@ -251,7 +252,7 @@ const AllCategoriesPage = () => {
       setCategories((prev) =>
         sortCategories(prev.filter((cat) => cat.id !== selectedCategory.id)),
       );
-      invalidateCategoriesCache();
+      queryClient.invalidateQueries({ queryKey: ["categories"] });
       setSuccess("Category deleted successfully");
       setShowDeleteModal(false);
       setSelectedCategory(null);
