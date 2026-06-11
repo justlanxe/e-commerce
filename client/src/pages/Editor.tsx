@@ -430,18 +430,29 @@ const getFontStack = (fontValue: string): string => {
 const PREVIEW_CANVAS_WIDTH = 800;
 const PREVIEW_CANVAS_HEIGHT = 660;
 
-const loadCanvasImage = (src: string): Promise<HTMLImageElement> =>
-  new Promise((resolve, reject) => {
+const imageCache = new Map<string, HTMLImageElement>();
+
+const loadCanvasImage = (src: string): Promise<HTMLImageElement> => {
+  // Check cache first
+  if (imageCache.has(src)) {
+    return Promise.resolve(imageCache.get(src)!);
+  }
+
+  return new Promise((resolve, reject) => {
     const img = new Image();
 
     if (!src.startsWith("data:") && !src.startsWith("blob:")) {
       img.crossOrigin = "anonymous";
     }
 
-    img.onload = () => resolve(img);
+    img.onload = () => {
+      imageCache.set(src, img);
+      resolve(img);
+    };
     img.onerror = () => reject(new Error("Failed to load preview image"));
     img.src = src;
   });
+};
 
 const getPreviewImageLayout = () => {
   return { x: 10, y: 0, width: 780, height: 640, rotate: 0 };
@@ -1300,17 +1311,89 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
         />
         {/* Corner resize handles */}
         {corners.map((c) => (
-          <circle
-            key={c.id}
-            cx={c.lx}
-            cy={c.ly}
-            r={6}
-            fill="white"
-            stroke="#8B5CF6"
-            strokeWidth="1.5"
-            style={{ cursor: "nwse-resize", touchAction: "none" }}
-            onPointerDown={(e) => handleDragStart(c.id, e)}
-          />
+          <g key={c.id}>
+            {/* Invisible larger touch target */}
+            <circle
+              cx={c.lx}
+              cy={c.ly}
+              r={25}
+              fill="transparent"
+              style={{ touchAction: "none" }}
+              onTouchStart={(e) => {
+                e.stopPropagation();
+                if (!currentTransform) return;
+
+                const touch = e.touches[0];
+                const mouse = toSVGCoords(touch.clientX, touch.clientY);
+                capHitFiredRef.current = false;
+
+                const startState = {
+                  type: c.id,
+                  startMouse: mouse,
+                  startTransform: { ...currentTransform },
+                };
+
+                setDragState(startState);
+
+                // Touch-specific resize handling without pointer capture
+                const handleTouchMove = (te: TouchEvent) => {
+                  te.preventDefault();
+                  if (te.touches.length === 0) return;
+                  const t = te.touches[0];
+                  const currentMouse = toSVGCoords(t.clientX, t.clientY);
+                  const { type, startMouse, startTransform } = startState;
+
+                  if (!type || !startMouse || !startTransform) return;
+
+                  const startDist = Math.hypot(
+                    startMouse.x - startTransform.x,
+                    startMouse.y - startTransform.y,
+                  );
+                  const currentDist = Math.hypot(
+                    currentMouse.x - startTransform.x,
+                    currentMouse.y - startTransform.y,
+                  );
+                  const scale = Math.max(0.15, currentDist / Math.max(startDist, 1));
+                  let next = {
+                    ...startTransform,
+                    width: startTransform.width * scale,
+                    height: startTransform.height * scale,
+                  };
+
+                  next = constrainTransformToDesignBounds(next);
+                  latestTransformRef.current = next;
+                  setLiveTransform(next);
+                  onResizeLive?.(Math.round(next.width), Math.round(next.height));
+                };
+
+                const handleTouchEnd = () => {
+                  if (latestTransformRef.current && onImageTransformChange) {
+                    onImageTransformChange(latestTransformRef.current);
+                  }
+                  onResizeEnd?.();
+                  setDragState(null);
+                  setLiveTransform(null);
+                  latestTransformRef.current = null;
+                  document.removeEventListener('touchmove', handleTouchMove);
+                  document.removeEventListener('touchend', handleTouchEnd);
+                };
+
+                document.addEventListener('touchmove', handleTouchMove, { passive: false });
+                document.addEventListener('touchend', handleTouchEnd);
+              }}
+            />
+            {/* Visible handle */}
+            <circle
+              cx={c.lx}
+              cy={c.ly}
+              r={15}
+              fill="white"
+              stroke="#8B5CF6"
+              strokeWidth="2"
+              style={{ cursor: "nwse-resize", touchAction: "none", pointerEvents: "none" }}
+              onPointerDown={(e) => handleDragStart(c.id, e)}
+            />
+          </g>
         ))}
       </g>
     );
@@ -1454,7 +1537,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
                 <g clipPath="url(#board-clip)">
                   <g
                     transform={`translate(${t.x},${t.y}) rotate(${t.rotation})`}
-                    style={!presentationMode ? { cursor: "pointer" } : undefined}
+                    style={!presentationMode ? { cursor: "pointer", touchAction: "none" } : undefined}
                     onClick={
                       !presentationMode
                         ? (e) => {
@@ -1478,6 +1561,55 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
                             e.stopPropagation();
                             onLayerSelect?.(idx);
                             onLayerContextMenu?.(idx, e.clientX, e.clientY);
+                          }
+                        : undefined
+                    }
+                    onTouchStart={
+                      !presentationMode
+                        ? (e) => {
+                            e.stopPropagation();
+                            onLayerSelect?.(idx);
+                            // Check if touch is near resize handles to prevent drag
+                            const touch = e.touches[0];
+                            const svgElement = svgRef.current;
+                            if (!svgElement) return;
+
+                            const svgPoint = svgElement.createSVGPoint();
+                            svgPoint.x = touch.clientX;
+                            svgPoint.y = touch.clientY;
+                            const svgCoords = svgPoint.matrixTransform(svgElement.getScreenCTM()!.inverse());
+
+                            // Calculate distance to resize handles
+                            const hw = t.width / 2;
+                            const hh = t.height / 2;
+                            const corners = [
+                              { x: -hw, y: -hh },
+                              { x: hw, y: -hh },
+                              { x: hw, y: hh },
+                              { x: -hw, y: hh }
+                            ];
+
+                            const isNearResizeHandle = corners.some(corner => {
+                              const cornerX = t.x + corner.x;
+                              const cornerY = t.y + corner.y;
+                              const distance = Math.sqrt(
+                                Math.pow(svgCoords.x - cornerX, 2) +
+                                Math.pow(svgCoords.y - cornerY, 2)
+                              );
+                              return distance < 20; // 20px touch tolerance
+                            });
+
+                            // Only enable drag if not near resize handles
+                            if (!isNearResizeHandle) {
+                              const pointerEvent = new PointerEvent('pointerdown', {
+                                pointerId: 1,
+                                clientX: touch.clientX,
+                                clientY: touch.clientY,
+                                bubbles: true,
+                                cancelable: true
+                              });
+                              handleFloatingToolbarMoveStart(pointerEvent as unknown as React.MouseEvent, idx, t.x, t.y);
+                            }
                           }
                         : undefined
                     }
@@ -1569,6 +1701,60 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
                                 }
                       }
                       onMouseDown={(e) => e.stopPropagation()}
+                      onTouchStart={
+                        !presentationMode && !layer.isLocked
+                          ? (e) => {
+                              e.stopPropagation();
+                              onLayerSelect?.(idx);
+                              const textX = layer.textPosition?.x ?? layerPos.svgX;
+                              const textY = layer.textPosition?.y ?? (layerPos.svgY + getDefaultTextYOffset(Boolean(hasImage && t)));
+
+                              // Check if touch is near resize handles to prevent drag
+                              const touch = e.touches[0];
+                              const svgElement = svgRef.current;
+                              if (!svgElement) return;
+
+                              const svgPoint = svgElement.createSVGPoint();
+                              svgPoint.x = touch.clientX;
+                              svgPoint.y = touch.clientY;
+                              const svgCoords = svgPoint.matrixTransform(svgElement.getScreenCTM()!.inverse());
+
+                              // Calculate text box dimensions
+                              const boxW = layer.textBoxWidth ?? 220;
+                              const charsPerLine = Math.max(1, Math.floor(boxW / (layer.fontSize * 0.62)));
+                              const numLines = Math.max(1, Math.ceil(layer.text.length / charsPerLine));
+                              const boxH = Math.max(28, Math.round(numLines * layer.fontSize * 1.35 + 10));
+
+                              // Calculate corners of text box
+                              const corners = [
+                                { x: textX - boxW / 2, y: textY - boxH / 2 },
+                                { x: textX + boxW / 2, y: textY - boxH / 2 },
+                                { x: textX + boxW / 2, y: textY + boxH / 2 },
+                                { x: textX - boxW / 2, y: textY + boxH / 2 }
+                              ];
+
+                              const isNearResizeHandle = corners.some(corner => {
+                                const distance = Math.sqrt(
+                                  Math.pow(svgCoords.x - corner.x, 2) +
+                                  Math.pow(svgCoords.y - corner.y, 2)
+                                );
+                                return distance < 20; // 20px touch tolerance
+                              });
+
+                              // Only enable drag if not near resize handles
+                              if (!isNearResizeHandle) {
+                                const pointerEvent = new PointerEvent('pointerdown', {
+                                  pointerId: 1,
+                                  clientX: touch.clientX,
+                                  clientY: touch.clientY,
+                                  bubbles: true,
+                                  cancelable: true
+                                }) as any;
+                                handleTextDragStart(pointerEvent as unknown as React.MouseEvent, idx, textX, textY);
+                              }
+                            }
+                          : undefined
+                      }
                       onDoubleClick={
                         presentationMode || isActiveText || layer.isLocked
                           ? undefined
@@ -1997,6 +2183,33 @@ const Editor: React.FC = () => {
   }, [activeTab.productType, editorProducts, selectedEditorProductId]);
 
   const [selectedCustomizableImageIndex, setSelectedCustomizableImageIndex] = useState(0);
+  const [isImageLoading, setIsImageLoading] = useState(false);
+
+  // Preload product images for instant loading
+  useEffect(() => {
+    if (!activeEditorProduct) return;
+
+    const imagesToPreload = [
+      activeEditorProduct.previewImageUrl,
+      ...(activeEditorProduct.customizableImages || []),
+    ].filter(Boolean);
+
+    // Check if on mobile for optimized loading
+    const isMobile = window.innerWidth < 768;
+
+    // Preload all images with higher priority using multiple connections
+    imagesToPreload.forEach((imageUrl) => {
+      const img = new Image();
+      img.src = imageUrl;
+      img.loading = "eager"; // Load immediately, not lazily
+      img.crossOrigin = "anonymous"; // Handle CORS if needed
+
+      // On mobile, use decode() for better performance
+      if (isMobile && img.decode) {
+        img.decode().catch(() => {}); // Silently handle decode errors
+      }
+    });
+  }, [activeEditorProduct]);
 
   // When switching products, create one tab per customizable image (or keep single tab).
   // Skip entirely when loading/hydrating a saved design � the hydration handles tabs.
@@ -2013,29 +2226,71 @@ const Editor: React.FC = () => {
       return;
     }
 
-    setSelectedCustomizableImageIndex(0);
-    setActiveTabIndex(0);
+    // Use requestAnimationFrame for smoother updates
+    requestAnimationFrame(() => {
+      setSelectedCustomizableImageIndex(0);
+      setActiveTabIndex(0);
 
-    const images = activeEditorProduct?.customizableImages ?? [];
-    const productType = activeEditorProduct?.productType ?? "";
-    const firstPlacementId = (activeEditorProduct?.placements?.[0]?.id ?? "center") as DesignPosition;
-    if (images.length > 1) {
-      setTabs(images.map((_, i) => {
-        const tab = createNewTab(`Item ${i + 1}`, productType);
+      const images = activeEditorProduct?.customizableImages ?? [];
+      const productType = activeEditorProduct?.productType ?? "";
+      const firstPlacementId = (activeEditorProduct?.placements?.[0]?.id ?? "center") as DesignPosition;
+      if (images.length > 1) {
+        setTabs(images.map((_, i) => {
+          const tab = createNewTab(`Item ${i + 1}`, productType);
+          tab.layers = [createNewLayer(firstPlacementId)];
+          return tab;
+        }));
+      } else {
+        const tab = createNewTab("Design 1", productType);
         tab.layers = [createNewLayer(firstPlacementId)];
-        return tab;
-      }));
-    } else {
-      const tab = createNewTab("Design 1", productType);
-      tab.layers = [createNewLayer(firstPlacementId)];
-      setTabs([tab]);
-    }
+        setTabs([tab]);
+      }
+    });
   }, [activeEditorProduct?.id, activeEditorProduct?.customizableImages, activeEditorProduct?.productType, activeEditorProduct?.placements, designId]);
 
   const handleSelectCustomizableImage = useCallback((index: number) => {
-    setSelectedCustomizableImageIndex(index);
-    setActiveTabIndex(index);
-  }, []);
+    // Show loading state
+    setIsImageLoading(true);
+
+    // Batch state updates to prevent multiple re-renders on mobile
+    requestAnimationFrame(() => {
+      setSelectedCustomizableImageIndex(index);
+      setActiveTabIndex(index);
+    });
+
+    // Load the image and detect when it's ready
+    if (activeEditorProduct?.customizableImages) {
+      const imageUrl = activeEditorProduct.customizableImages[index];
+      if (imageUrl) {
+        const img = new Image();
+        img.src = imageUrl;
+        img.onload = () => {
+          setIsImageLoading(false);
+        };
+        img.onerror = () => {
+          setIsImageLoading(false); // Hide loading even on error
+        };
+      } else {
+        setIsImageLoading(false); // No image to load
+      }
+
+      // Preload the next and previous images for smoother switching on mobile
+      const images = activeEditorProduct.customizableImages;
+      const nextIndex = (index + 1) % images.length;
+      const prevIndex = (index - 1 + images.length) % images.length;
+
+      // Preload adjacent images
+      [images[nextIndex], images[prevIndex]].forEach((imageUrl) => {
+        if (imageUrl) {
+          const img = new Image();
+          img.src = imageUrl;
+          img.loading = "eager";
+        }
+      });
+    } else {
+      setIsImageLoading(false);
+    }
+  }, [activeEditorProduct?.customizableImages]);
 
   const handlePreviewNavigate = useCallback((index: number) => {
     if (previewNavTimerRef.current) clearTimeout(previewNavTimerRef.current);
@@ -5755,7 +6010,7 @@ const Editor: React.FC = () => {
           </section>
 
           <section className="mt-6 border-t border-border pt-5">
-            <div className="mb-6 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+            <div className="hidden sm:flex mb-6 flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
               <p className="text-sm text-muted-foreground">
                 Showing 1-{editorProducts.length} of {editorProducts.length} products
               </p>
@@ -5957,6 +6212,32 @@ const Editor: React.FC = () => {
             isCanvasPreviewOpen ? "pt-0" : "pt-5 sm:pt-6",
           ].join(" ")}>
             <div className="relative mx-auto h-full w-full max-w-7xl px-10 sm:px-4 md:px-10">
+            {/* Mobile product gallery - only visible on mobile */}
+            {!isCanvasPreviewOpen && (
+              <div className="hidden items-center justify-center gap-2 overflow-x-auto pb-2 pt-1 px-2 scrollbar-hide">
+                {editorProducts.map((product) => (
+                  <button
+                    key={product.id}
+                    type="button"
+                    onClick={() => handleEditorProductSelect(product)}
+                    className={[
+                      "relative flex-shrink-0 h-14 w-14 overflow-hidden rounded-xl border-2 bg-white shadow-sm transition-all duration-200",
+                      activeEditorProduct?.id === product.id
+                        ? "border-zinc-900 ring-2 ring-zinc-900/20 dark:border-white dark:ring-white/20"
+                        : "border-border hover:border-zinc-400 opacity-70 hover:opacity-100",
+                    ].join(" ")}
+                    title={product.label}
+                  >
+                    <img
+                      src={product.previewImageUrl}
+                      alt={product.label}
+                      className="h-full w-full object-contain p-1"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
+
             <button
               type="button"
               onClick={handleLeaveDesignEditor}
@@ -6002,7 +6283,7 @@ const Editor: React.FC = () => {
 
                 {/* Product item thumbnails � only when multiple customizable images */}
                 {activeEditorProduct?.customizableImages && activeEditorProduct.customizableImages.length > 1 && (
-                  <div className="mt-4 hidden sm:flex flex-wrap gap-2">
+                  <div className="flex mt-0 sm:mt-4 flex-wrap gap-2 justify-center sm:justify-start">
                     {activeEditorProduct.customizableImages.map((url, i) => {
                       const itemTab = tabs[i];
                       const hasDesign = itemTab?.layers.some(
@@ -6014,7 +6295,7 @@ const Editor: React.FC = () => {
                           type="button"
                           onClick={() => handleSelectCustomizableImage(i)}
                           className={[
-                            "relative h-16 w-16 overflow-hidden rounded-xl border-2 bg-white shadow-sm transition-all duration-200",
+                            "relative h-12 w-12 sm:h-16 sm:w-16 overflow-hidden rounded-xl border-2 bg-white shadow-sm transition-all duration-200",
                             selectedCustomizableImageIndex === i
                               ? "border-zinc-900 ring-2 ring-zinc-900/20 dark:border-white dark:ring-white/20"
                               : "border-border hover:border-zinc-400",
@@ -6036,6 +6317,16 @@ const Editor: React.FC = () => {
                 )}
               </>
             </div>
+
+            {/* Loading overlay when switching images */}
+            {isImageLoading && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-white/80 backdrop-blur-sm">
+                <div className="flex flex-col items-center gap-3">
+                  <div className="h-8 w-8 animate-spin rounded-full border-4 border-zinc-200 border-t-zinc-900" />
+                  <p className="text-sm font-medium text-zinc-600">Loading product...</p>
+                </div>
+              </div>
+            )}
 
             <div
               className={[
@@ -6271,12 +6562,23 @@ const Editor: React.FC = () => {
                 <div
                   className="preview-product-wrap flex h-full max-h-full w-full items-center justify-center sm:max-w-[41rem] xl:max-w-[43rem]"
                   style={{ transform: (() => {
-                    if (isCanvasPreviewOpen) return "scale(1.11) translate(0%, 0%)";
+                    if (isCanvasPreviewOpen) {
+                      const isMobile = window.innerWidth < 640;
+                      return isMobile ? "scale(1.7) translate(0%, 0%)" : "scale(1.11) translate(0%, 0%)";
+                    }
                     const isMobile = window.innerWidth < 640;
                     if (!isMobile) return "scale(1) translate(0%, 0%)";
                     return "scale(1) translate(0%, 0%)";
                   })(),
-                  transition: isCanvasPreviewOpen ? "opacity 0.16s ease, transform 0.5s cubic-bezier(.33,.81,.49,1)" : "transform 0.5s cubic-bezier(.33,.81,.49,1)",
+                  transition: (() => {
+                    if (isCanvasPreviewOpen) {
+                      const isMobile = window.innerWidth < 640;
+                      const duration = isMobile ? "0.6s" : "0.5s";
+                      return `opacity ${duration} ease, transform ${duration} cubic-bezier(.25,.46,.45,.94)`;
+                    }
+                    return "transform 0.5s cubic-bezier(.33,.81,.49,1)";
+                  })(),
+                  willChange: isCanvasPreviewOpen ? "transform, opacity" : "auto",
                   opacity: isCanvasPreviewOpen && previewTransitioning ? 0 : 1,
                 }}
                 >
@@ -6297,8 +6599,24 @@ const Editor: React.FC = () => {
                     ref={canvasProductRef}
                     className="preview-product-wrap h-full"
                     style={{
-                      transform: isCanvasPreviewOpen ? `rotate(${canvasRotation}deg)` : `translate(${canvasPan.x}px, ${canvasPan.y}px) scale(${canvasZoom}) rotate(${canvasRotation}deg)`,
-                      transition: isPanning ? "none" : "transform 0.2s cubic-bezier(0.33, 0.81, 0.49, 1)",
+                      transform: (() => {
+                        if (isCanvasPreviewOpen) {
+                          const isMobile = window.innerWidth < 640;
+                          const scale = isMobile ? 1.7 : 1;
+                          return `scale(${scale}) rotate(${canvasRotation}deg)`;
+                        }
+                        return `translate(${canvasPan.x}px, ${canvasPan.y}px) scale(${canvasZoom}) rotate(${canvasRotation}deg)`;
+                      })(),
+                      transition: (() => {
+                        if (isPanning) return "none";
+                        if (isCanvasPreviewOpen) {
+                          const isMobile = window.innerWidth < 640;
+                          const duration = isMobile ? "0.6s" : "0.2s";
+                          return `transform ${duration} cubic-bezier(.25,.46,.45,.94)`;
+                        }
+                        return "transform 0.2s cubic-bezier(0.33, 0.81, 0.49, 1)";
+                      })(),
+                      willChange: isCanvasPreviewOpen ? "transform" : "auto",
                     }}
                   >
                     <ProductPreview
@@ -6446,14 +6764,14 @@ const Editor: React.FC = () => {
                         type="button"
                         onClick={() => setPanMode(!panMode)}
                         className={[
-                          "group relative rounded-lg p-2 transition-all duration-200",
+                          "group relative rounded-lg p-1 sm:p-2 transition-all duration-200",
                           panMode
                             ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
                             : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800",
                         ].join(" ")}
                         title="Hand tool (H)"
                       >
-                        <Hand className="h-4 w-4" />
+                        <Hand className="h-3 w-3 sm:h-4 sm:w-4" />
                       </button>
                       <div className="h-5 w-px bg-border" />
                       <button
@@ -6529,7 +6847,7 @@ const Editor: React.FC = () => {
                         type="button"
                         onClick={() => setPreviewMode("flat")}
                         className={[
-                          "rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all duration-200",
+                          "rounded-md px-0.5 py-0.5 sm:px-2.5 sm:py-1.5 text-[9px] sm:text-xs font-medium transition-all duration-200",
                           previewMode === "flat"
                             ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
                             : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800",
@@ -6543,7 +6861,7 @@ const Editor: React.FC = () => {
                         onClick={() => setPreviewMode("3d")}
                         disabled={!activeEditorProduct?.supports3d}
                         className={[
-                          "rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed",
+                          "rounded-md px-0.5 py-0.5 sm:px-2.5 sm:py-1.5 text-[9px] sm:text-xs font-medium transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed",
                           previewMode === "3d"
                             ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
                             : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800",
@@ -6693,6 +7011,7 @@ const Editor: React.FC = () => {
                               : canvasToolMode === "expanded"
                                 ? "scale-100 text-sm text-muted-foreground hover:opacity-70 sm:text-base"
                                 : "scale-100 text-sm text-muted-foreground hover:opacity-70 sm:text-base",
+                            !isActive ? "hidden sm:flex" : "",
                           ].join(" ")}
                         >
                           {displayLabel}

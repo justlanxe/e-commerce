@@ -36,7 +36,7 @@ const AdminLogin: React.FC = () => {
     clearError,
   } = useAuth();
 
-  // Redirect if already logged in as admin
+  // Redirect if already logged in
   useEffect(() => {
     if (user?.isAdmin) {
       addToast("Login successful!", "success");
@@ -44,6 +44,9 @@ const AdminLogin: React.FC = () => {
         (location.state as { from?: { pathname: string } })?.from?.pathname ||
         "/admin";
       navigate(from, { replace: true });
+    } else if (user && !user.isAdmin) {
+      addToast("Signed in! You don't have staff access.", "info");
+      navigate("/", { replace: true });
     }
   }, [user, navigate, location, addToast]);
 

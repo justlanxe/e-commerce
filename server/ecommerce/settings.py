@@ -29,7 +29,7 @@ DEBUG = True
 
 ALLOWED_HOSTS = config(
     'ALLOWED_HOSTS',
-    default='localhost,127.0.0.1,192.168.3.103,192.168.3.160,192.168.3.88,192.168.3.124,192.168.3.92,192.168.3.82,192.168.3.184,192.168.3.140,192.168.3.90,192.168.3.51',
+    default='localhost,127.0.0.1,192.168.3.103,192.168.3.160,192.168.3.88,192.168.3.124,192.168.3.92,192.168.3.82,192.168.3.184,192.168.3.140,192.168.3.90,192.168.3.51,192.168.3.69',
     cast=Csv(),
 )
 
@@ -155,7 +155,7 @@ CORS_ALLOWED_ORIGINS = [
     'http://192.168.3.184:5173',
     'http://192.168.3.184:5174',
     'http://192.168.3.140:5173',
-    'http://192.168.3.90:5173',
+    'http://192.168.3.69:5173',
     'http://192.168.3.51:5173'
 ]
 
@@ -201,3 +201,7 @@ FRONTEND_BASE_URL = config('FRONTEND_BASE_URL', default='http://localhost:5173')
 PAYMONGO_SECRET_KEY = config('PAYMONGO_SECRET_KEY', default='')
 PAYMONGO_PUBLIC_KEY = config('PAYMONGO_PUBLIC_KEY', default='')
 PAYMONGO_WEBHOOK_SECRET = config('PAYMONGO_WEBHOOK_SECRET', default='')
+
+# Disable Cross-Origin-Opener-Policy so Firebase Auth popup can
+# communicate back to the parent window after Google sign-in.
+SECURE_CROSS_ORIGIN_OPENER_POLICY = None

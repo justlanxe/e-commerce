@@ -245,11 +245,7 @@ const Home: React.FC = () => {
     const source =
       configuredHeroCategories.length > 0
         ? configuredHeroCategories
-        : (
-            customizableBrowseReady && customizableCategories.length > 0
-              ? customizableCategories
-              : orderedCategories
-          ).slice(0, 4);
+        : orderedCategories.slice(0, 4);
 
     if (source.length === 0) {
       return [];
@@ -262,6 +258,7 @@ const Home: React.FC = () => {
     }));
   }, [
     configuredHeroCategories,
+    customizableCategorySlugSet,
     customizableBrowseReady,
     customizableCategories,
     orderedCategories,
@@ -317,6 +314,7 @@ const Home: React.FC = () => {
   const heroCustomerCount =
     storefrontSettings?.trust_stats_overrides?.happy_customers ??
     storefrontSettings?.total_customers ??
+    reviewStats.total ??
     null;
   const heroCustomerLabel = heroCustomerCount != null
     ? formatCompactMetric(heroCustomerCount)
@@ -405,7 +403,16 @@ const Home: React.FC = () => {
     );
 
     observer.observe(trustStatsRef.current);
-    return () => observer.disconnect();
+
+    // Fallback: trigger animation after a delay if observer doesn't fire
+    const fallbackTimeout = setTimeout(() => {
+      setShouldAnimateTrustStats(true);
+    }, 1000);
+
+    return () => {
+      observer.disconnect();
+      clearTimeout(fallbackTimeout);
+    };
   }, []);
 
   useEffect(() => {
@@ -415,7 +422,7 @@ const Home: React.FC = () => {
 
     const customerTarget =
       storefrontSettings?.trust_stats_overrides?.happy_customers ??
-      (storefrontSettings?.total_customers ?? 0);
+      (storefrontSettings?.total_customers ?? reviewStats.total ?? 0);
     const ratingTarget = Math.max(0, reviewStats.average);
     const productsTarget = storefrontSettings?.total_products
       ? storefrontSettings.total_products
@@ -558,27 +565,27 @@ const Home: React.FC = () => {
 
   const getCardVisualState = (position: CategoryCarouselCard["position"]) => {
     if (position === -3) {
-      return { x: -480, scale: 0.48, opacity: 0, blur: 6, zIndex: 3 };
+      return { x: -640, scale: 0.48, opacity: 0, blur: 6, zIndex: 3 };
     }
 
     if (position === -2) {
-      return { x: -360, scale: 0.55, opacity: 0.18, blur: 5, zIndex: 6 };
+      return { x: -440, scale: 0.35, opacity: 0.18, blur: 5, zIndex: 6 };
     }
 
     if (position === -1) {
-      return { x: -270, scale: 0.7, opacity: 0.38, blur: 2.5, zIndex: 12 };
+      return { x: -320, scale: 0.45, opacity: 0.32, blur: 2.5, zIndex: 12 };
     }
 
     if (position === 1) {
-      return { x: 270, scale: 0.7, opacity: 0.38, blur: 2.5, zIndex: 12 };
+      return { x: 320, scale: 0.45, opacity: 0.32, blur: 2.5, zIndex: 12 };
     }
 
     if (position === 2) {
-      return { x: 360, scale: 0.55, opacity: 0.18, blur: 5, zIndex: 6 };
+      return { x: 440, scale: 0.35, opacity: 0.18, blur: 5, zIndex: 6 };
     }
 
     if (position === 3) {
-      return { x: 480, scale: 0.48, opacity: 0, blur: 6, zIndex: 3 };
+      return { x: 640, scale: 0.48, opacity: 0, blur: 6, zIndex: 3 };
     }
 
     return { x: 0, scale: 1, opacity: 1, blur: 0, zIndex: 24 };
@@ -1058,7 +1065,7 @@ const Home: React.FC = () => {
                 </div>
               </div>
             </div>
-            <div className="relative h-96 lg:h-[550px] rounded-3xl overflow-hidden animate-slideInRight shadow-2xl border border-border/60 bg-card/60">
+            <div className="hidden md:block relative h-96 lg:h-[550px] rounded-3xl overflow-hidden animate-slideInRight shadow-2xl border border-border/60 bg-card/60">
               {heroMenuReady ? (
                 <FlowingMenu
                   items={menuItems}
@@ -1279,7 +1286,7 @@ const Home: React.FC = () => {
                           handleSlidePrev();
                         }
                       }}
-                      className={`group absolute left-1/2 top-1/2 -translate-y-1/2 flex flex-col items-center w-[min(96vw,760px)] px-4 sm:px-8 md:px-12 ${
+                      className={`group absolute left-1/2 top-1/2 -translate-y-1/2 flex flex-col items-center w-[min(85vw,760px)] sm:w-[min(90vw,760px)] md:w-[min(96vw,760px)] px-4 sm:px-8 md:px-12 ${
                         isCategoryTeleporting
                           ? "transition-none"
                           : "transition-[transform,opacity,filter] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
@@ -1310,11 +1317,13 @@ const Home: React.FC = () => {
                           card.category.image_url,
                         )}
                         alt={card.category.name}
-                        className={`relative z-10 w-full object-contain transition-transform duration-500 ${
+                        className={`block w-full object-contain rounded-2xl ${
                           isCenter
-                            ? "h-[320px] sm:h-[400px] md:h-[500px] group-hover:scale-[1.03] drop-shadow-[0_30px_30px_rgba(15,23,42,0.35)] [filter:drop-shadow(0_8px_16px_rgba(15,23,42,0.2))_drop-shadow(0_30px_30px_rgba(15,23,42,0.25))]"
-                            : "h-52 lg:h-60 drop-shadow-[0_12px_14px_rgba(15,23,42,0.10)] grayscale-[20%]"
+                            ? ""
+                            : "opacity-60 grayscale-[20%]"
                         }`}
+                        style={{ maxHeight: "450px", backgroundColor: "transparent" }}
+                        loading="lazy"
                       />
                       <h3 className={`${titleClass} text-center`}>
                         {card.category.name}
@@ -1360,7 +1369,7 @@ const Home: React.FC = () => {
       </section>
 
       {/* Featured Products */}
-      <section id="featured-products" className="scroll-reveal-section has-bg w-full bg-mesh-warm py-20 md:py-28 section-fade-top section-fade-bottom">
+      <section id="featured-products" className="hidden md:block scroll-reveal-section has-bg w-full bg-mesh-warm py-20 md:py-28 section-fade-top section-fade-bottom">
         <div className="max-w-7xl mx-auto px-4 md:px-10">
         <div className="flex items-end justify-between mb-6">
           <div>
