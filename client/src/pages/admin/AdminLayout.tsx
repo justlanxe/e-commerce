@@ -695,6 +695,9 @@ export function AdminLayout() {
           apiService.admin.getDashboardStats(),
         ]);
 
+        console.log("Fetched products:", productsData);
+        console.log("Fetched stats:", statsData);
+
         setProducts(productsData);
         setDashboardStats(statsData);
       } catch (error) {
@@ -1500,6 +1503,7 @@ export function AdminLayout() {
       case "activities":
         return <AdminSystemActivities />;
       case "products":
+        console.log("Rendering products section with:", { filteredProducts, loading });
         return (
           <AdminProducts
             products={filteredProducts}

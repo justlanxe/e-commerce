@@ -57,12 +57,25 @@ class UserSerializer(serializers.ModelSerializer):
 class CategorySerializer(serializers.ModelSerializer):
     """Serializer for product categories"""
     product_count = serializers.SerializerMethodField()
+    image_url = serializers.SerializerMethodField()
 
     def get_product_count(self, obj):
         """Use DB annotation when available, fall back to model property."""
         if hasattr(obj, '_product_count'):
             return obj._product_count
         return obj.product_count
+
+    def get_image_url(self, obj):
+        if obj.image_url:
+            return obj.image_url
+        product = Product.objects.filter(category=obj, is_active=True).order_by('id').first()
+        if product:
+            primary = ProductImage.objects.filter(product=product, is_primary=True).first()
+            if not primary:
+                primary = ProductImage.objects.filter(product=product).order_by('display_order', 'id').first()
+            if primary:
+                return self.context['request'].build_absolute_uri(primary.url) if self.context.get('request') else primary.url
+        return ''
     
     class Meta:
         model = Category

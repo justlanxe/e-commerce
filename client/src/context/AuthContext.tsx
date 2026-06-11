@@ -25,11 +25,13 @@ import {
   FacebookAuthProvider,
 } from "firebase/auth";
 import {
-  auth,
+  auth as firebaseAuth,
   googleProvider,
   facebookProvider,
   setupRecaptcha,
 } from "../config/firebase";
+
+const auth = firebaseAuth;
 import { apiService } from "../services/api";
 
 // Guest design storage helpers
@@ -288,20 +290,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // Listen for auth state and token changes
   useEffect(() => {
+    if (!auth) {
+      setLoading(false);
+      setUser(null);
+      return;
+    }
+
     // Use onIdTokenChanged to capture token refreshes
     const unsubscribe = onIdTokenChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
-        // Email verification gate — temporarily disabled
-        // if (isUnverifiedPasswordUser(firebaseUser)) {
-        //   syncedUsers.delete(firebaseUser.uid);
-        //   syncedAdminStatus.delete(firebaseUser.uid);
-        //   syncedEmailByUid.delete(firebaseUser.uid);
-        //   await firebaseSignOut(auth);
-        //   setUser(null);
-        //   setLoading(false);
-        //   return;
-        // }
-
         const { isAdmin, mustChangePw } = await syncUserWithBackend(firebaseUser);
         setUser(formatUser(firebaseUser, isAdmin, mustChangePw));
       } else {
@@ -326,10 +323,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           return;
         }
         // Logout in this tab when another tab logs out
-        firebaseSignOut(auth);
+        firebaseSignOut(auth!);
       } else if (event.data.type === "LOGIN") {
         // Force token refresh when another tab logs in
-        auth.currentUser?.getIdToken(true);
+        auth!.currentUser?.getIdToken(true);
       }
     };
 
@@ -339,12 +336,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, [syncUserWithBackend]);
 
+  const requireAuth = () => {
+    if (!auth || !googleProvider) throw new Error("Firebase is not configured. Set up your .env file.");
+  };
+
+  const requireFacebookAuth = () => {
+    if (!auth || !facebookProvider) throw new Error("Firebase is not configured. Set up your .env file.");
+  };
+
   // Email Sign In
   const signInWithEmail = async (email: string, password: string) => {
     try {
+      requireAuth();
       setError(null);
       setLoading(true);
-      const result = await signInWithEmailAndPassword(auth, email, password);
+      const result = await signInWithEmailAndPassword(auth!, email, password);
       await result.user.reload();
 
       // Merge guest designs to backend after successful login
@@ -381,10 +387,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     phoneNumber?: string,
   ) => {
     try {
+      requireAuth();
       setError(null);
       setLoading(true);
       const result = await createUserWithEmailAndPassword(
-        auth,
+        auth!,
         email,
         password,
       );
@@ -406,7 +413,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
       // Email verification — temporarily disabled
       // await sendEmailVerification(result.user);
-      await firebaseSignOut(auth);
+      await firebaseSignOut(auth!);
       syncedUsers.delete(result.user.uid);
       syncedEmailByUid.delete(result.user.uid);
       setUser(null);
@@ -426,6 +433,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   // Phone verification - Step 1: Send code
   const sendPhoneVerification = async (phoneNumber: string) => {
     try {
+      requireAuth();
       setError(null);
       setPhoneVerificationLoading(true);
       setIsPhoneVerificationSent(false);
@@ -437,7 +445,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         setRecaptchaVerifier(verifier);
       }
 
-      const result = await signInWithPhoneNumber(auth, phoneNumber, verifier);
+      const result = await signInWithPhoneNumber(auth!, phoneNumber, verifier);
       setConfirmationResult(result);
       setIsPhoneVerificationSent(true);
     } catch (err: unknown) {
@@ -481,9 +489,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   // Google Sign In
   const signInWithGoogle = async () => {
     try {
+      requireAuth();
       setError(null);
       setLoading(true);
-      const result = await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(auth!, googleProvider);
 
       // Merge guest designs to backend after successful login
       await mergeGuestDesignsToBackend();
@@ -503,7 +512,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         firebaseAccountEmail &&
         googleIdentityEmail !== firebaseAccountEmail
       ) {
-        await firebaseSignOut(auth);
+        await firebaseSignOut(auth!);
         syncedUsers.delete(result.user.uid);
         syncedAdminStatus.delete(result.user.uid);
         syncedEmailByUid.delete(result.user.uid);
@@ -528,9 +537,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   // Facebook Sign In
   const signInWithFacebook = async () => {
     try {
+      requireFacebookAuth();
       setError(null);
       setLoading(true);
-      await signInWithPopup(auth, facebookProvider);
+      await signInWithPopup(auth!, facebookProvider);
 
       // Merge guest designs to backend after successful login
       await mergeGuestDesignsToBackend();
@@ -538,7 +548,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const errorCode = isFirebaseError(err) ? err.code : "unknown";
 
       if (errorCode === "auth/popup-blocked") {
-        await signInWithRedirect(auth, facebookProvider);
+        await signInWithRedirect(auth!, facebookProvider);
         return;
       }
 
@@ -556,10 +566,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             : "";
 
         if (email && pendingCredential) {
-          const existingMethods = await fetchSignInMethodsForEmail(auth, email);
+          const existingMethods = await fetchSignInMethodsForEmail(auth!, email);
 
           if (existingMethods.includes("google.com")) {
-            const googleResult = await signInWithPopup(auth, googleProvider);
+            const googleResult = await signInWithPopup(auth!, googleProvider);
             await linkWithCredential(googleResult.user, pendingCredential);
             return;
           }
@@ -583,28 +593,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   // Set auth persistence (Remember Me)
   const setAuthPersistence = async (rememberMe: boolean) => {
     try {
+      requireAuth();
       const persistence = rememberMe
         ? browserLocalPersistence
         : browserSessionPersistence;
-      await setPersistence(auth, persistence);
+      await setPersistence(auth!, persistence);
     } catch (err: unknown) {
       const errorCode = isFirebaseError(err) ? err.code : "unknown";
       const errorMessage = getFirebaseErrorMessage(errorCode);
-      setError(errorMessage);
-      throw new Error(errorMessage);
+      setError(err instanceof Error ? err.message : errorMessage);
+      throw err instanceof Error ? err : new Error(errorMessage);
     }
   };
 
   // Sign Out
   const signOut = async () => {
     try {
-      setError(null);
+      requireAuth();
       // Broadcast logout to other tabs
       const channel = new BroadcastChannel("auth_channel");
       channel.postMessage({ type: "LOGOUT" });
       channel.close();
 
-      await firebaseSignOut(auth);
+      await firebaseSignOut(auth!);
       setUser(null);
       // Clear synced users so they can re-sync on next login
       syncedUsers.clear();

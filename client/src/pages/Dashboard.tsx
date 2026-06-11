@@ -105,13 +105,13 @@ export default function Dashboard() {
   const [showNewPw, setShowNewPw] = useState(false);
   const [showConfirmPw, setShowConfirmPw] = useState(false);
   const [linkedProviders, setLinkedProviders] = useState<string[]>(
-    () => auth.currentUser?.providerData.map((p) => p.providerId) ?? []
+    () => auth?.currentUser?.providerData.map((p) => p.providerId) ?? []
   );
   const [linkingGoogle, setLinkingGoogle] = useState(false);
   const [showGoogleMenu, setShowGoogleMenu] = useState(false);
 
   const googleEmail = linkedProviders.includes("google.com")
-    ? auth.currentUser?.providerData.find((p) => p.providerId === "google.com")?.email ?? null
+    ? auth?.currentUser?.providerData.find((p) => p.providerId === "google.com")?.email ?? null
     : null;
 
   // Scroll to top on page load
@@ -262,9 +262,9 @@ export default function Dashboard() {
 
     const refreshEmailState = async () => {
       try {
-        if (auth.currentUser) {
-          await auth.currentUser.reload();
-          await auth.currentUser.getIdToken(true);
+        if (auth?.currentUser) {
+          await auth?.currentUser.reload();
+          await auth?.currentUser.getIdToken(true);
         }
         addToast(
           updatedEmail
@@ -306,7 +306,7 @@ export default function Dashboard() {
   };
 
   const handleUnlinkGoogle = async () => {
-    const firebaseUser = auth.currentUser;
+    const firebaseUser = auth?.currentUser;
     if (!firebaseUser) return;
     try {
       await unlink(firebaseUser, "google.com");
@@ -323,12 +323,12 @@ export default function Dashboard() {
   };
 
   const handleLinkGoogle = async () => {
-    if (!auth.currentUser) return;
+    if (!auth?.currentUser) return;
     setLinkingGoogle(true);
     try {
       const provider = new GoogleAuthProvider();
-      const result = await linkWithPopup(auth.currentUser, provider);
-      setLinkedProviders(auth.currentUser.providerData.map((p) => p.providerId));
+      const result = await linkWithPopup(auth?.currentUser, provider);
+      setLinkedProviders(auth?.currentUser.providerData.map((p) => p.providerId));
       const googleEmail = result.user.providerData.find((p) => p.providerId === "google.com")?.email;
       if (googleEmail) {
         await apiService.updateLinkedEmail(googleEmail);
@@ -362,7 +362,7 @@ export default function Dashboard() {
       setPasswordError("Password must be at least 8 characters.");
       return;
     }
-    const firebaseUser = auth.currentUser;
+    const firebaseUser = auth?.currentUser;
     if (!firebaseUser || !firebaseUser.email) {
       setPasswordError("No authenticated user found.");
       return;
@@ -389,7 +389,7 @@ export default function Dashboard() {
   };
 
   const handleSendPasswordReset = async () => {
-    const googleEmail = auth.currentUser?.providerData.find((p) => p.providerId === "google.com")?.email;
+    const googleEmail = auth?.currentUser?.providerData.find((p) => p.providerId === "google.com")?.email;
     const targetEmail = googleEmail ?? user?.email;
 
     if (!targetEmail) {
@@ -692,7 +692,7 @@ export default function Dashboard() {
                     <p className="font-semibold text-foreground">Google</p>
                     <p className="text-sm text-muted-foreground">
                       {linkedProviders.includes("google.com")
-                        ? (auth.currentUser?.providerData.find((p) => p.providerId === "google.com")?.email
+                        ? (auth?.currentUser?.providerData.find((p) => p.providerId === "google.com")?.email
                             ?? "1 Google account connected")
                         : "No Google account connected"}
                     </p>
@@ -840,7 +840,7 @@ export default function Dashboard() {
                         </button>
                         <button
                           onClick={() => {
-                            const hasGoogle = auth.currentUser?.providerData.some((p) => p.providerId === "google.com");
+                            const hasGoogle = auth?.currentUser?.providerData.some((p) => p.providerId === "google.com");
                             if (!user?.emailVerified && !hasGoogle) {
                               addToast("Please verify your email first before resetting your password.", "error");
                               return;
