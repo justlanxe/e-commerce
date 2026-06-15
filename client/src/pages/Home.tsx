@@ -258,9 +258,6 @@ const Home: React.FC = () => {
     }));
   }, [
     configuredHeroCategories,
-    customizableCategorySlugSet,
-    customizableBrowseReady,
-    customizableCategories,
     orderedCategories,
   ]);
 
