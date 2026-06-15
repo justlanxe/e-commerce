@@ -492,7 +492,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       requireAuth();
       setError(null);
       setLoading(true);
-      const result = await signInWithPopup(auth!, googleProvider);
+      const result = await signInWithPopup(auth!, googleProvider!);
 
       // Merge guest designs to backend after successful login
       await mergeGuestDesignsToBackend();
@@ -540,7 +540,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       requireFacebookAuth();
       setError(null);
       setLoading(true);
-      await signInWithPopup(auth!, facebookProvider);
+      await signInWithPopup(auth!, facebookProvider!);
 
       // Merge guest designs to backend after successful login
       await mergeGuestDesignsToBackend();
@@ -548,7 +548,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const errorCode = isFirebaseError(err) ? err.code : "unknown";
 
       if (errorCode === "auth/popup-blocked") {
-        await signInWithRedirect(auth!, facebookProvider);
+        await signInWithRedirect(auth!, facebookProvider!);
         return;
       }
 
@@ -569,7 +569,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           const existingMethods = await fetchSignInMethodsForEmail(auth!, email);
 
           if (existingMethods.includes("google.com")) {
-            const googleResult = await signInWithPopup(auth!, googleProvider);
+            const googleResult = await signInWithPopup(auth!, googleProvider!);
             await linkWithCredential(googleResult.user, pendingCredential);
             return;
           }

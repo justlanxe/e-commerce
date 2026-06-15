@@ -170,8 +170,10 @@ class Product(models.Model):
         default=list,
         blank=True,
         help_text=(
-            "Admin-defined placement zones used by the customer-facing editor. "
-            "Each entry is {id, label, description?, svgX, svgY}. "
+            "Admin-defined design/engraving zones used by the customer-facing editor. "
+            "Each entry is {id, label, description?, svgX, svgY, width, height, rotation?, shape?, cornerRadius?}. "
+            "Each zone defines a design area (center at svgX/svgY with given width/height). "
+            "Shape options: 'rectangle', 'circle'. cornerRadius (0+) rounds rectangle corners. "
             "When empty, the editor falls back to built-in defaults for the product type."
         ),
     )

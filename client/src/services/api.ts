@@ -291,6 +291,9 @@ export interface BackendProduct {
     description?: string;
     svgX: number;
     svgY: number;
+    width?: number;
+    height?: number;
+    rotation?: number;
   }>;
   customization_image_rotation?: number;
   customization_image_scale?: number;
@@ -303,7 +306,11 @@ export interface CustomizationPlacementZone {
   description?: string;
   svgX: number;
   svgY: number;
+  width: number;
+  height: number;
   rotation?: number;
+  shape?: 'rectangle' | 'circle';
+  cornerRadius?: number;
 }
 
 export interface CustomizableProductOption {
@@ -541,6 +548,8 @@ function transformAdminProduct(
           )
           .map((entry) => {
             const rotation = Number.isFinite(Number(entry.rotation)) ? Number(entry.rotation) : 0;
+            const rawW = Number(entry.width);
+            const rawH = Number(entry.height);
             return {
               id: String(entry.id),
               label: String(entry.label),
@@ -548,6 +557,8 @@ function transformAdminProduct(
                 typeof entry.description === "string" ? entry.description : undefined,
               svgX: Number(entry.svgX),
               svgY: Number(entry.svgY),
+              width: Number.isFinite(rawW) && rawW > 0 ? rawW : 200,
+              height: Number.isFinite(rawH) && rawH > 0 ? rawH : 120,
               rotation,
             };
           })
@@ -1342,15 +1353,23 @@ export const apiService = {
                     Number.isFinite(Number(zone.svgX)) &&
                     Number.isFinite(Number(zone.svgY)),
                 )
-                .map((zone) => ({
-                  id: String(zone.id),
-                  label: String(zone.label),
-                  description:
-                    typeof zone.description === "string" ? zone.description : undefined,
-                  svgX: Number(zone.svgX),
-                  svgY: Number(zone.svgY),
-                  rotation: Number.isFinite(Number((zone as { rotation?: unknown }).rotation)) ? Number((zone as { rotation?: unknown }).rotation) : 0,
-                }))
+                .map((zone) => {
+                  const rawW = Number((zone as { width?: unknown }).width);
+                  const rawH = Number((zone as { height?: unknown }).height);
+                  return {
+                    id: String(zone.id),
+                    label: String(zone.label),
+                    description:
+                      typeof zone.description === "string" ? zone.description : undefined,
+                    svgX: Number(zone.svgX),
+                    svgY: Number(zone.svgY),
+                    width: Number.isFinite(rawW) && rawW > 0 ? rawW : 200,
+                    height: Number.isFinite(rawH) && rawH > 0 ? rawH : 120,
+                    rotation: Number.isFinite(Number((zone as { rotation?: unknown }).rotation)) ? Number((zone as { rotation?: unknown }).rotation) : 0,
+                    shape: ((zone as { shape?: string }).shape === 'rounded-rectangle' || (zone as { shape?: string }).shape === 'circle' ? (zone as { shape?: string }).shape === 'circle' ? 'circle' : 'rectangle' : 'rectangle') as CustomizationPlacementZone['shape'],
+                    cornerRadius: Number.isFinite(Number((zone as { cornerRadius?: unknown }).cornerRadius)) ? Number((zone as { cornerRadius?: unknown }).cornerRadius) : ((zone as { shape?: string }).shape === 'rounded-rectangle' ? 6 : 0),
+                  };
+                })
             : [],
           imageRotation: ((): number => {
             const raw = Number(item.customization_image_rotation);

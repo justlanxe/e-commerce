@@ -77,6 +77,11 @@ export interface Product {
     description?: string;
     svgX: number;
     svgY: number;
+    width?: number;
+    height?: number;
+    rotation?: number;
+    shape?: string;
+    cornerRadius?: number;
   }>;
   customizationImageRotation?: number;
   customizationImageScale?: number;

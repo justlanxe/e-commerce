@@ -340,6 +340,8 @@ const DEFAULT_POSITION: PositionConfig = {
   description: "Center of the product",
   svgX: 400,
   svgY: 350,
+  width: 200,
+  height: 120,
   rotation: 0,
 };
 
@@ -347,18 +349,12 @@ const getProductPositions = (): PositionConfig[] => {
   return [DEFAULT_POSITION];
 };
 
-const getPlacementAnchor = (
-  position: DesignPosition,
-): PositionConfig => {
-  return { ...DEFAULT_POSITION, id: position };
-};
-
 const getDefaultTransform = (
-  position: DesignPosition,
+  pos: { svgX: number; svgY: number; width: number; height: number },
   rotationOffset: number = 0,
 ): ImageTransform => {
-  const pos = getPlacementAnchor(position);
-  return { x: pos.svgX, y: pos.svgY, width: 130, height: 130, rotation: rotationOffset };
+  const size = Math.min(pos.width, pos.height) * 0.65;
+  return { x: pos.svgX, y: pos.svgY, width: Math.round(size), height: Math.round(size), rotation: rotationOffset };
 };
 
 // ---------------------------------------------------------------------------
@@ -695,7 +691,14 @@ interface ProductPreviewProps {
   placementsOverride?: PositionConfig[];
   imageRotationDeg?: number;
   imageScale?: number;
+  productType?: string;
 }
+
+const ADMIN_PRODUCT_LAYOUT: Record<string, { x: number; y: number; width: number; height: number }> = {
+  "chopping-board": { x: 10, y: 0, width: 780, height: 640 },
+  "knife-handle": { x: 200, y: -30, width: 400, height: 720 },
+  "mug-lid": { x: 150, y: 30, width: 500, height: 600 },
+};
 
 const ProductPreview: React.FC<ProductPreviewProps> = ({
   productImageUrl,
@@ -728,26 +731,8 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
   placementsOverride,
   imageRotationDeg = 0,
   imageScale = 1,
+  productType,
 }) => {
-  const basePositions = useMemo(
-    () => {
-      const defaults = getProductPositions();
-      // If admin has defined placements, use only those (don't merge with defaults)
-      if (placementsOverride && placementsOverride.length > 0) {
-        return placementsOverride;
-      }
-      // Otherwise, use defaults
-      return defaults;
-    },
-    [placementsOverride],
-  );
-
-  // Derive active-layer values for drag / zone display
-  const activeLayer = layers[activeLayerIndex] ?? layers[0];
-  const hasOwnDesign = activeLayer?.hasOwnDesign ?? false;
-  const designImageUrl = activeLayer?.designImagePreview ?? null;
-  const imageTransform = activeLayer?.designImageTransform ?? null;
-
   const svgRef = useRef<SVGSVGElement>(null);
   const [isElementDragOver, setIsElementDragOver] = useState(false);
   const [isDraggingText, setIsDraggingText] = useState(false);
@@ -755,35 +740,6 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
   const [imageIntrinsicSize, setImageIntrinsicSize] = useState<
     { width: number; height: number } | null
   >(null);
-
-  // Clear intrinsic size when URL is removed � derived from props, no effect needed.
-  if (!productImageUrl && imageIntrinsicSize !== null) {
-    setImageIntrinsicSize(null);
-  }
-
-  useEffect(() => {
-    if (!productImageUrl) return;
-
-    let cancelled = false;
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      if (cancelled) return;
-      setImageIntrinsicSize({
-        width: img.naturalWidth || img.width,
-        height: img.naturalHeight || img.height,
-      });
-    };
-    img.onerror = () => {
-      if (cancelled) return;
-      setImageIntrinsicSize(null);
-    };
-    img.src = productImageUrl;
-
-    return () => {
-      cancelled = true;
-    };
-  }, [productImageUrl]);
 
   // --- Design bounds: actual fitted image rectangle (for constraining design elements) ---
   const imgLayout = useMemo(() => {
@@ -828,14 +784,90 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
     };
   }, [imageIntrinsicSize, imgLayout]);
 
+  const basePositions = useMemo(
+    () => {
+      const defaults = getProductPositions();
+      const raw = (placementsOverride && placementsOverride.length > 0) ? placementsOverride : defaults;
+
+      if (!productType) return raw;
+
+      // Translate admin SVG coords to editor space using product layout mapping
+      const adminLayout = ADMIN_PRODUCT_LAYOUT[productType] || ADMIN_PRODUCT_LAYOUT["chopping-board"];
+      return raw.map((pos) => {
+        if (adminLayout.width <= 0 || adminLayout.height <= 0) return pos;
+        const relX = (pos.svgX - adminLayout.x) / adminLayout.width;
+        const relY = (pos.svgY - adminLayout.y) / adminLayout.height;
+        return {
+          ...pos,
+          svgX: designBounds.x + relX * designBounds.width,
+          svgY: designBounds.y + relY * designBounds.height,
+        };
+      });
+    },
+    [placementsOverride, productType, designBounds],
+  );
+
+  // Derive active-layer values for drag / zone display
+  const activeLayer = layers[activeLayerIndex] ?? layers[0];
+  const hasOwnDesign = activeLayer?.hasOwnDesign ?? false;
+  const designImageUrl = activeLayer?.designImagePreview ?? null;
+  const imageTransform = activeLayer?.designImageTransform ?? null;
+
+  // Clear intrinsic size when URL is removed � derived from props, no effect needed.
+  if (!productImageUrl && imageIntrinsicSize !== null) {
+    setImageIntrinsicSize(null);
+  }
+
+  useEffect(() => {
+    if (!productImageUrl) return;
+
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      if (cancelled) return;
+      setImageIntrinsicSize({
+        width: img.naturalWidth || img.width,
+        height: img.naturalHeight || img.height,
+      });
+    };
+    img.onerror = () => {
+      if (cancelled) return;
+      setImageIntrinsicSize(null);
+    };
+    img.src = productImageUrl;
+
+    return () => {
+      cancelled = true;
+    };
+  }, [productImageUrl]);
+
+  const getZoneBoundsFromPosition = useCallback(
+    (pos: { svgX: number; svgY: number; width: number; height: number }) => ({
+      x: pos.svgX - pos.width / 2,
+      y: pos.svgY - pos.height / 2,
+      width: pos.width,
+      height: pos.height,
+    }),
+    [],
+  );
+
+  const activeZoneBounds = useMemo(() => {
+    if (!activeLayer) return null;
+    const pos = basePositions.find((p) => p.id === activeLayer.designPosition);
+    if (!pos) return null;
+    return getZoneBoundsFromPosition(pos);
+  }, [activeLayer, basePositions, getZoneBoundsFromPosition]);
+
   const constrainTransformToDesignBounds = useCallback(
-    (transform: ImageTransform): ImageTransform => {
+    (transform: ImageTransform, zoneBounds?: { x: number; y: number; width: number; height: number }): ImageTransform => {
+      const bounds = zoneBounds || designBounds;
       let next = { ...transform };
 
-      if (next.width > designBounds.width || next.height > designBounds.height) {
+      if (next.width > bounds.width || next.height > bounds.height) {
         const scale = Math.min(
-          designBounds.width / Math.max(next.width, 1),
-          designBounds.height / Math.max(next.height, 1),
+          bounds.width / Math.max(next.width, 1),
+          bounds.height / Math.max(next.height, 1),
         );
         next = {
           ...next,
@@ -846,32 +878,33 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
 
       const halfWidth = next.width / 2;
       const halfHeight = next.height / 2;
-      const minX = designBounds.x + halfWidth;
-      const maxX = designBounds.x + designBounds.width - halfWidth;
-      const minY = designBounds.y + halfHeight;
-      const maxY = designBounds.y + designBounds.height - halfHeight;
+      const minX = bounds.x + halfWidth;
+      const maxX = bounds.x + bounds.width - halfWidth;
+      const minY = bounds.y + halfHeight;
+      const maxY = bounds.y + bounds.height - halfHeight;
 
       return {
         ...next,
-        x: minX <= maxX ? Math.min(Math.max(next.x, minX), maxX) : designBounds.x + designBounds.width / 2,
-        y: minY <= maxY ? Math.min(Math.max(next.y, minY), maxY) : designBounds.y + designBounds.height / 2,
+        x: minX <= maxX ? Math.min(Math.max(next.x, minX), maxX) : bounds.x + bounds.width / 2,
+        y: minY <= maxY ? Math.min(Math.max(next.y, minY), maxY) : bounds.y + bounds.height / 2,
       };
     },
     [designBounds],
   );
 
   const constrainTextPosition = useCallback(
-    (x: number, y: number, boxWidth: number, boxHeight: number): { x: number; y: number } => {
+    (x: number, y: number, boxWidth: number, boxHeight: number, zoneBounds?: { x: number; y: number; width: number; height: number }): { x: number; y: number } => {
+      const bounds = zoneBounds || designBounds;
       const halfWidth = boxWidth / 2;
       const halfHeight = boxHeight / 2;
-      const minX = designBounds.x + halfWidth;
-      const maxX = designBounds.x + designBounds.width - halfWidth;
-      const minY = designBounds.y + halfHeight;
-      const maxY = designBounds.y + designBounds.height - halfHeight;
+      const minX = bounds.x + halfWidth;
+      const maxX = bounds.x + bounds.width - halfWidth;
+      const minY = bounds.y + halfHeight;
+      const maxY = bounds.y + bounds.height - halfHeight;
 
       return {
-        x: minX <= maxX ? Math.min(Math.max(x, minX), maxX) : designBounds.x + designBounds.width / 2,
-        y: minY <= maxY ? Math.min(Math.max(y, minY), maxY) : designBounds.y + designBounds.height / 2,
+        x: minX <= maxX ? Math.min(Math.max(x, minX), maxX) : bounds.x + bounds.width / 2,
+        y: minY <= maxY ? Math.min(Math.max(y, minY), maxY) : bounds.y + bounds.height / 2,
       };
     },
     [designBounds],
@@ -933,13 +966,17 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
         const newX = textDragRef.current.origX + dx;
         const newY = textDragRef.current.origY + dy;
         
+        // Look up zone bounds for this layer's design position
+        const layerPos = basePositions.find((p) => p.id === layer.designPosition);
+        const zoneBounds = layerPos ? getZoneBoundsFromPosition(layerPos) : undefined;
+
         // Calculate text box dimensions for constraint
         const boxW = layer.textBoxWidth ?? 220;
         const charsPerLine = Math.max(1, Math.floor(boxW / (layer.fontSize * 0.62)));
         const numLines = Math.max(1, Math.ceil(layer.text.length / charsPerLine));
         const boxH = Math.max(28, Math.round(numLines * layer.fontSize * 1.35 + 10));
         
-        const constrained = constrainTextPosition(newX, newY, boxW, boxH);
+        const constrained = constrainTextPosition(newX, newY, boxW, boxH, zoneBounds);
         onTextDrag(textDragRef.current.layerIndex, constrained.x, constrained.y);
       };
 
@@ -954,6 +991,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
       document.addEventListener("mousemove", handleMouseMove);
       document.addEventListener("mouseup", handleMouseUp);
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [presentationMode, onTextDrag, onLayerSelect, toSVGCoords, layers, constrainTextPosition],
   );
 
@@ -1158,7 +1196,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
           return; // modal dispatched pointerup ? stop updating live state
         }
       }
-      next = constrainTransformToDesignBounds(next);
+      next = constrainTransformToDesignBounds(next, activeZoneBounds ?? undefined);
       latestTransformRef.current = next;
       setLiveTransform(next);
       if (type.startsWith("resize")) {
@@ -1189,10 +1227,10 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
     () =>
       basePositions.map((position) => ({
         ...position,
-        svgX: designBounds.x + designBounds.width / 2,
-        svgY: designBounds.y + designBounds.height / 2,
+        width: position.width || 200,
+        height: position.height || 120,
       })),
-    [basePositions, designBounds],
+    [basePositions],
   );
 
   const renderShape = () => {
@@ -1503,6 +1541,28 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
 
         {renderShape()}
 
+        {/* Placement zone boundary shapes (visual guide for customers) */}
+        {positions.map((zone) => {
+          const zoneRotation = zone.rotation ?? 0;
+          const hw = zone.width / 2;
+          const hh = zone.height / 2;
+          const shape = zone.shape ?? 'rectangle';
+          const cr = zone.cornerRadius ?? 0;
+          const fill = "rgba(37,99,235,0.04)";
+          const stroke = "rgba(37,99,235,0.25)";
+          return (
+            <g key={`zone-${zone.id}`} transform={`translate(${zone.svgX} ${zone.svgY}) rotate(${zoneRotation})`}>
+              {shape === 'circle' ? (
+                <ellipse cx={0} cy={0} rx={hw} ry={hh} fill={fill} stroke={stroke} strokeWidth={1} strokeDasharray="5 4" />
+              ) : (
+                <rect x={-hw} y={-hh} width={zone.width} height={zone.height} rx={cr} ry={cr} fill={fill} stroke={stroke} strokeWidth={1} strokeDasharray="5 4" />
+              )}
+              <text x={0} y={-hh + 14} textAnchor="middle" dominantBaseline="middle" fontSize={10} fontWeight={500} fill="rgba(37,99,235,0.4)" style={{ pointerEvents: "none" }}>
+                {zone.label}
+              </text>
+            </g>
+          );
+        })}
 
         {/* Layer content rendered in true stack order (bottom to top). */}
         {layers.map((layer, idx) => {
@@ -2664,7 +2724,11 @@ const Editor: React.FC = () => {
         description: zone.description ?? "",
         svgX: zone.svgX,
         svgY: zone.svgY,
+        width: zone.width || 200,
+        height: zone.height || 120,
         rotation: zone.rotation ?? 0,
+        shape: zone.shape ?? 'rectangle',
+        cornerRadius: zone.cornerRadius ?? 0,
       })),
       imageRotation: item.imageRotation,
       imageScale: item.imageScale,
@@ -6626,6 +6690,7 @@ const Editor: React.FC = () => {
                     placementsOverride={activeEditorProduct?.placements}
                     imageRotationDeg={activeEditorProduct?.imageRotation ?? 0}
                     imageScale={activeEditorProduct?.imageScale ?? 1}
+                    productType={activeEditorProduct?.productType}
                     layers={visibleLayers}
                     activeLayerIndex={activeVisibleLayerIndex}
                     showFrame={false}

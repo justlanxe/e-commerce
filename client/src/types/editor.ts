@@ -13,7 +13,11 @@ export interface PositionConfig {
   description: string;
   svgX: number;
   svgY: number;
+  width: number;
+  height: number;
   rotation?: number;
+  shape?: string;
+  cornerRadius?: number;
 }
 
 export interface ImageTransform {
