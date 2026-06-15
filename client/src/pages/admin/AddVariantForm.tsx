@@ -997,10 +997,11 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {savedAttributes.map((attr) => (
                     <div key={attr.name}>
-                      <label className="mb-1 block text-xs font-bold text-foreground">
+                      <label htmlFor={`new-variant-${attr.name}`} className="mb-1 block text-xs font-bold text-foreground">
                         {attr.name}
                       </label>
                       <select
+                        id={`new-variant-${attr.name}`}
                         ref={attr.name === savedAttributes[0]?.name ? firstVariantAttributeRef : null}
                         value={newVariantData.attributes?.[attr.name] || ""}
                         onChange={(event) =>
@@ -1063,10 +1064,11 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
                   </div>
 
                   <div className="md:col-span-2">
-                    <label className="block text-xs font-medium text-muted-foreground mb-1">
+                    <label htmlFor="variant-images" className="block text-xs font-medium text-muted-foreground mb-1">
                       Variant Images (Multiple)
                     </label>
                     <input
+                      id="variant-images"
                       type="file"
                       accept="image/*"
                       multiple
@@ -1170,10 +1172,11 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                           {savedAttributes.map((attr) => (
                             <div key={attr.name}>
-                              <label className="mb-1 block text-xs font-bold text-foreground">
+                              <label htmlFor={`edit-variant-${attr.name}`} className="mb-1 block text-xs font-bold text-foreground">
                                 {attr.name}
                               </label>
                               <select
+                                id={`edit-variant-${attr.name}`}
                                 value={editVariantData.attributes?.[attr.name] || ""}
                                 onChange={(event) =>
                                   setEditVariantData((prev) => ({
@@ -1234,10 +1237,11 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
                           </div>
 
                           <div className="md:col-span-2">
-                            <label className="block text-xs font-medium text-muted-foreground mb-1">
+                            <label htmlFor="edit-variant-images" className="block text-xs font-medium text-muted-foreground mb-1">
                               Variant Images (Multiple)
                             </label>
                             <input
+                              id="edit-variant-images"
                               type="file"
                               accept="image/*"
                               multiple

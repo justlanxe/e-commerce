@@ -1513,6 +1513,7 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
             {searchQuery && (
               <button
                 type="button"
+                aria-label="Clear search"
                 onClick={() => { setSearchQuery(""); setSearchDropdownOpen(false); }}
                 className="shrink-0"
               >
