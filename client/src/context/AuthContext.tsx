@@ -15,7 +15,6 @@ import {
   signInWithPhoneNumber,
   onIdTokenChanged,
   // sendEmailVerification, // temporarily disabled
-  sendPasswordResetEmail,
   updateProfile,
   RecaptchaVerifier,
   setPersistence,
@@ -26,12 +25,102 @@ import {
   FacebookAuthProvider,
 } from "firebase/auth";
 import {
-  auth,
+  auth as firebaseAuth,
   googleProvider,
   facebookProvider,
   setupRecaptcha,
 } from "../config/firebase";
+
+const auth = firebaseAuth;
 import { apiService } from "../services/api";
+
+// Guest design storage helpers
+const GUEST_DESIGNS_STORAGE_PREFIX = "guest_designs";
+
+interface GuestDesign {
+  id: string;
+  name: string;
+  productType: string;
+  productId: number | null;
+  payload: Record<string, unknown>;
+  previewUrl: string;
+  thumbnailUrl: string;
+  createdAt: string;
+}
+
+const getAllGuestDesignsFromStorage = (): Array<{ productId: number; designs: GuestDesign[] }> => {
+  const results: Array<{ productId: number; designs: GuestDesign[] }> = [];
+  const prefix = `${GUEST_DESIGNS_STORAGE_PREFIX}:`;
+
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(prefix)) {
+        const productId = Number(key.replace(prefix, ""));
+        if (Number.isFinite(productId)) {
+          const designs = JSON.parse(localStorage.getItem(key) || "[]") as GuestDesign[];
+          results.push({ productId, designs });
+        }
+      }
+    }
+  } catch (error) {
+    console.error("Failed to load guest designs from localStorage:", error);
+  }
+
+  return results;
+};
+
+const clearGuestDesignsFromStorage = (): void => {
+  const prefix = `${GUEST_DESIGNS_STORAGE_PREFIX}:`;
+
+  try {
+    const keysToDelete: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(prefix)) {
+        keysToDelete.push(key);
+      }
+    }
+    keysToDelete.forEach((key) => localStorage.removeItem(key));
+  } catch (error) {
+    console.error("Failed to clear guest designs from localStorage:", error);
+  }
+};
+
+const mergeGuestDesignsToBackend = async (): Promise<void> => {
+  const guestDesignsData = getAllGuestDesignsFromStorage();
+
+  if (guestDesignsData.length === 0) {
+    return;
+  }
+
+  try {
+    for (const { productId, designs } of guestDesignsData) {
+      for (const design of designs) {
+        try {
+          await apiService.designs.create({
+            name: design.name,
+            description: "",
+            product_type: design.productType,
+            product: productId,
+            design_payload: design.payload,
+            preview_url: design.previewUrl,
+            thumbnail_url: design.thumbnailUrl,
+            is_draft: true,
+            is_public: false,
+          });
+        } catch (error) {
+          console.error("Failed to merge guest design:", error);
+        }
+      }
+    }
+
+    // Clear localStorage after successful merge
+    clearGuestDesignsFromStorage();
+  } catch (error) {
+    console.error("Failed to merge guest designs to backend:", error);
+  }
+};
 
 // Types
 interface AuthUser {
@@ -201,20 +290,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // Listen for auth state and token changes
   useEffect(() => {
+    if (!auth) {
+      setLoading(false);
+      setUser(null);
+      return;
+    }
+
     // Use onIdTokenChanged to capture token refreshes
     const unsubscribe = onIdTokenChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
-        // Email verification gate — temporarily disabled
-        // if (isUnverifiedPasswordUser(firebaseUser)) {
-        //   syncedUsers.delete(firebaseUser.uid);
-        //   syncedAdminStatus.delete(firebaseUser.uid);
-        //   syncedEmailByUid.delete(firebaseUser.uid);
-        //   await firebaseSignOut(auth);
-        //   setUser(null);
-        //   setLoading(false);
-        //   return;
-        // }
-
         const { isAdmin, mustChangePw } = await syncUserWithBackend(firebaseUser);
         setUser(formatUser(firebaseUser, isAdmin, mustChangePw));
       } else {
@@ -239,10 +323,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           return;
         }
         // Logout in this tab when another tab logs out
-        firebaseSignOut(auth);
+        firebaseSignOut(auth!);
       } else if (event.data.type === "LOGIN") {
         // Force token refresh when another tab logs in
-        auth.currentUser?.getIdToken(true);
+        auth!.currentUser?.getIdToken(true);
       }
     };
 
@@ -252,13 +336,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, [syncUserWithBackend]);
 
+  const requireAuth = () => {
+    if (!auth || !googleProvider) throw new Error("Firebase is not configured. Set up your .env file.");
+  };
+
+  const requireFacebookAuth = () => {
+    if (!auth || !facebookProvider) throw new Error("Firebase is not configured. Set up your .env file.");
+  };
+
   // Email Sign In
   const signInWithEmail = async (email: string, password: string) => {
     try {
+      requireAuth();
       setError(null);
       setLoading(true);
-      const result = await signInWithEmailAndPassword(auth, email, password);
+      const result = await signInWithEmailAndPassword(auth!, email, password);
       await result.user.reload();
+
+      // Merge guest designs to backend after successful login
+      await mergeGuestDesignsToBackend();
 
       // Email verification gate — temporarily disabled
       // if (isUnverifiedPasswordUser(result.user)) {
@@ -291,15 +387,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     phoneNumber?: string,
   ) => {
     try {
+      requireAuth();
       setError(null);
       setLoading(true);
       const result = await createUserWithEmailAndPassword(
-        auth,
+        auth!,
         email,
         password,
       );
       // Update display name
       await updateProfile(result.user, { displayName });
+
+      // Merge guest designs to backend after successful signup
+      await mergeGuestDesignsToBackend();
 
       // Persist primary phone number in backend profile during signup.
       // Must sync first so the backend creates the user record before we patch it.
@@ -314,7 +414,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
       // Email verification — temporarily disabled
       // await sendEmailVerification(result.user);
-      await firebaseSignOut(auth);
+      await firebaseSignOut(auth!);
       syncedUsers.delete(result.user.uid);
       syncedEmailByUid.delete(result.user.uid);
       setUser(null);
@@ -334,6 +434,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   // Phone verification - Step 1: Send code
   const sendPhoneVerification = async (phoneNumber: string) => {
     try {
+      requireAuth();
       setError(null);
       setPhoneVerificationLoading(true);
       setIsPhoneVerificationSent(false);
@@ -345,7 +446,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         setRecaptchaVerifier(verifier);
       }
 
-      const result = await signInWithPhoneNumber(auth, phoneNumber, verifier);
+      const result = await signInWithPhoneNumber(auth!, phoneNumber, verifier);
       setConfirmationResult(result);
       setIsPhoneVerificationSent(true);
     } catch (err: unknown) {
@@ -392,9 +493,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   // Google Sign In
   const signInWithGoogle = async () => {
     try {
+      requireAuth();
       setError(null);
       setLoading(true);
-      const result = await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(auth!, googleProvider);
+
+      // Merge guest designs to backend after successful login
+      await mergeGuestDesignsToBackend();
 
       // Guard against stale Google-link scenarios after account email changes.
       // If the Google provider identity email no longer matches the Firebase
@@ -411,7 +516,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         firebaseAccountEmail &&
         googleIdentityEmail !== firebaseAccountEmail
       ) {
-        await firebaseSignOut(auth);
+        await firebaseSignOut(auth!);
         syncedUsers.delete(result.user.uid);
         syncedAdminStatus.delete(result.user.uid);
         syncedEmailByUid.delete(result.user.uid);
@@ -436,14 +541,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   // Facebook Sign In
   const signInWithFacebook = async () => {
     try {
+      requireFacebookAuth();
       setError(null);
       setLoading(true);
-      await signInWithPopup(auth, facebookProvider);
+      await signInWithPopup(auth!, facebookProvider);
+
+      // Merge guest designs to backend after successful login
+      await mergeGuestDesignsToBackend();
     } catch (err: unknown) {
       const errorCode = isFirebaseError(err) ? err.code : "unknown";
 
       if (errorCode === "auth/popup-blocked") {
-        await signInWithRedirect(auth, facebookProvider);
+        await signInWithRedirect(auth!, facebookProvider);
         return;
       }
 
@@ -461,10 +570,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             : "";
 
         if (email && pendingCredential) {
-          const existingMethods = await fetchSignInMethodsForEmail(auth, email);
+          const existingMethods = await fetchSignInMethodsForEmail(auth!, email);
 
           if (existingMethods.includes("google.com")) {
-            const googleResult = await signInWithPopup(auth, googleProvider);
+            const googleResult = await signInWithPopup(auth!, googleProvider);
             await linkWithCredential(googleResult.user, pendingCredential);
             return;
           }
@@ -488,28 +597,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   // Set auth persistence (Remember Me)
   const setAuthPersistence = async (rememberMe: boolean) => {
     try {
+      requireAuth();
       const persistence = rememberMe
         ? browserLocalPersistence
         : browserSessionPersistence;
-      await setPersistence(auth, persistence);
+      await setPersistence(auth!, persistence);
     } catch (err: unknown) {
       const errorCode = isFirebaseError(err) ? err.code : "unknown";
       const errorMessage = getFirebaseErrorMessage(errorCode);
-      setError(errorMessage);
-      throw new Error(errorMessage);
+      setError(err instanceof Error ? err.message : errorMessage);
+      throw err instanceof Error ? err : new Error(errorMessage);
     }
   };
 
   // Sign Out
   const signOut = async () => {
     try {
-      setError(null);
+      requireAuth();
       // Broadcast logout to other tabs
       const channel = new BroadcastChannel("auth_channel");
       channel.postMessage({ type: "LOGOUT" });
       channel.close();
 
-      await firebaseSignOut(auth);
+      await firebaseSignOut(auth!);
       setUser(null);
       // Clear synced users so they can re-sync on next login
       syncedUsers.clear();
@@ -522,14 +632,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   };
 
-  // Reset Password
+  // Reset Password — uses backend to send a branded email via Firebase Admin SDK
   const resetPassword = async (email: string) => {
     try {
       setError(null);
-      await sendPasswordResetEmail(auth, email);
+      await apiService.sendPasswordResetEmail(email);
     } catch (err: unknown) {
-      const errorCode = isFirebaseError(err) ? err.code : "unknown";
-      const errorMessage = getFirebaseErrorMessage(errorCode);
+      // Prefer the error message from the backend response body
+      const axiosError = err as { response?: { data?: { error?: string } } };
+      const backendMessage = axiosError?.response?.data?.error;
+      const errorMessage =
+        backendMessage ||
+        (isFirebaseError(err) ? getFirebaseErrorMessage(err.code) : "An error occurred. Please try again.");
       setError(errorMessage);
       throw new Error(errorMessage);
     }

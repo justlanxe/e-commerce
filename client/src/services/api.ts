@@ -33,7 +33,7 @@ const UPLOAD_REQUEST_TIMEOUT_MS = Number(import.meta.env.VITE_UPLOAD_TIMEOUT_MS 
 const UPLOAD_URL_PATTERN = /\/upload-(image|asset)\/?$/;
 const RETRYABLE_STATUS_CODES = new Set([502, 503, 504]);
 const MAX_RETRY_ATTEMPTS = Number(import.meta.env.VITE_API_MAX_RETRIES || 1);
-const MAX_FILE_UPLOAD_BYTES = 5 * 1024 * 1024;
+const MAX_FILE_UPLOAD_BYTES = 25 * 1024 * 1024; // 25MB
 
 type UploadProgressHandler = (progressPercent: number) => void;
 
@@ -41,7 +41,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const validateFileUploadSize = (file: File, limitBytes = MAX_FILE_UPLOAD_BYTES) => {
   if (file.size > limitBytes) {
-    throw new Error("File must be 5MB or smaller.");
+    throw new Error("File must be 25MB or smaller.");
   }
 };
 
@@ -96,12 +96,30 @@ function resolveBackendAssetUrl(value?: string): string {
   const raw = (value || "").trim();
   if (!raw) return "";
 
-  if (
-    raw.startsWith("http://") ||
-    raw.startsWith("https://") ||
-    raw.startsWith("data:") ||
-    raw.startsWith("blob:")
-  ) {
+  if (raw.startsWith("data:") || raw.startsWith("blob:")) {
+    return raw;
+  }
+
+  if (raw.startsWith("http://") || raw.startsWith("https://")) {
+    try {
+      const parsed = new URL(raw);
+      const isLocal =
+        parsed.hostname === "localhost" ||
+        parsed.hostname === "127.0.0.1" ||
+        parsed.hostname === "0.0.0.0" ||
+        parsed.hostname.startsWith("192.168.") ||
+        parsed.hostname.startsWith("10.") ||
+        parsed.hostname.startsWith("172.");
+      if (isLocal && BACKEND_ORIGIN) {
+        const backendParsed = new URL(BACKEND_ORIGIN);
+        parsed.hostname = backendParsed.hostname;
+        parsed.port = backendParsed.port;
+        parsed.protocol = backendParsed.protocol;
+        return optimizeCloudinaryImageUrl(parsed.toString());
+      }
+    } catch {
+      // fall through
+    }
     return optimizeCloudinaryImageUrl(raw);
   }
 
@@ -276,6 +294,7 @@ export interface BackendProduct {
   }>;
   customization_image_rotation?: number;
   customization_image_scale?: number;
+  customization_available_images?: string[];
 }
 
 export interface CustomizationPlacementZone {
@@ -301,6 +320,7 @@ export interface CustomizableProductOption {
   placements: CustomizationPlacementZone[];
   imageRotation: number;
   imageScale: number;
+  customizableImages: string[];
   inStock?: boolean;
   totalStock?: number;
 }
@@ -361,6 +381,7 @@ export interface Product {
   customizationProductType?: string;
   customizationDisplayName?: string;
   customizationSupports3d?: boolean;
+  customizationAvailableImages?: string[];
   totalStock?: number;
   totalSold?: number;
 }
@@ -420,6 +441,9 @@ export function transformProduct(
     customizationProductType: backendProduct.customization_product_type,
     customizationDisplayName: backendProduct.customization_display_name,
     customizationSupports3d: backendProduct.customization_supports_3d,
+    customizationAvailableImages: Array.isArray(backendProduct.customization_available_images)
+      ? backendProduct.customization_available_images.map((url) => resolveBackendAssetUrl(url))
+      : [],
     totalStock:
       "total_stock" in backendProduct ? backendProduct.total_stock : undefined,
     totalSold:
@@ -495,6 +519,9 @@ function transformAdminProduct(
       typeof backendProduct.customization_3d_model_url === "string"
         ? backendProduct.customization_3d_model_url
         : "",
+    customizationAvailableImages: Array.isArray(backendProduct.customization_available_images)
+      ? backendProduct.customization_available_images.map((url: string) => resolveBackendAssetUrl(url))
+      : [],
     customizationPlacements: Array.isArray(backendProduct.customization_placements)
       ? (backendProduct.customization_placements as Array<{
           id?: unknown;
@@ -603,6 +630,19 @@ function transformOrder(order: any): OrderResponse { // eslint-disable-line @typ
     subtotal: parseDecimal(order.subtotal),
     shipping_cost: parseDecimal(order.shipping_cost),
     total: parseDecimal(order.total),
+  };
+}
+
+function transformReview(review: ReviewResponse): ReviewResponse {
+  return {
+    ...review,
+    user_avatar_url: review.user_avatar_url
+      ? resolveBackendAssetUrl(review.user_avatar_url)
+      : review.user_avatar_url,
+    image_url: resolveBackendAssetUrl(review.image_url),
+    image_urls: Array.isArray(review.image_urls)
+      ? review.image_urls.map(resolveBackendAssetUrl)
+      : review.image_urls,
   };
 }
 
@@ -801,6 +841,7 @@ export interface OrderItemResponse {
   is_preorder?: boolean;
   preorder_message?: string;
   preorder_queue_position?: number | null;
+  fulfilled_quantity?: number;
   cogs_unit_snapshot?: number | null;
   cogs_total_snapshot?: number | null;
   cogs_locked_at?: string | null;
@@ -825,6 +866,8 @@ export interface OrderResponse {
   shipping_region: string;
   shipping_postal_code: string;
   shipping_country: string;
+  shipping_latitude: number | null;
+  shipping_longitude: number | null;
   shipping_full_address: string;
   payment_method: string;
   customer_notes: string;
@@ -951,6 +994,12 @@ export interface ReadyMadeEditableField {
   letter_spacing: number;
   max_chars: number;
   required: boolean;
+  /** Width of the text container as a percentage of canvas width (auto-shrink area). */
+  text_container_width_percent?: number;
+  /** Height of the text container as a percentage of canvas height (auto-shrink area). */
+  text_container_height_percent?: number;
+  /** Whether the customer is allowed to change the font for this field. */
+  allow_font_change?: boolean;
 }
 
 export interface ReadyMadeDesignPayload {
@@ -1061,6 +1110,8 @@ export interface UserAddress {
   is_default: boolean;
   notes: string;
   full_address: string;
+  latitude: number | null;
+  longitude: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -1082,47 +1133,9 @@ export interface UserAddressInput {
   barangay_code: string;
   is_default?: boolean;
   notes?: string;
+  latitude?: number | null;
+  longitude?: number | null;
 }
-
-const PRODUCTS_CACHE_TTL_MS = 15_000;
-const CATEGORIES_CACHE_TTL_MS = 60_000;
-
-const productsCache = new Map<
-  string,
-  { expiresAt: number; data: Product[] }
->();
-const productsInFlight = new Map<string, Promise<Product[]>>();
-
-const paginatedProductsCache = new Map<
-  string,
-  { expiresAt: number; data: PaginatedResponse<Product> }
->();
-const paginatedProductsInFlight = new Map<
-  string,
-  Promise<PaginatedResponse<Product>>
->();
-
-let categoriesCache: { expiresAt: number; data: Category[] } | null = null;
-let categoriesInFlight: Promise<Category[]> | null = null;
-
-export const invalidateCategoriesCache = () => {
-  categoriesCache = null;
-  categoriesInFlight = null;
-};
-
-const serializeQueryParams = (
-  params?: Record<string, string | number | undefined>,
-): string => {
-  if (!params) {
-    return "";
-  }
-
-  return Object.entries(params)
-    .filter(([, value]) => value !== undefined && value !== null && value !== "")
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, value]) => `${key}:${String(value)}`)
-    .join("|");
-};
 
 function normalizeStorefrontSettings(data: any): StorefrontSettingsResponse { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   const rawOverrides = data?.trust_stats_overrides ?? {};
@@ -1168,8 +1181,6 @@ function normalizeStorefrontSettings(data: any): StorefrontSettingsResponse { //
 
 // API functions
 export const apiService = {
-  invalidateCategoriesCache,
-
   // Health check
   checkHealth: async () => {
     const response = await api.get("/health/");
@@ -1184,48 +1195,18 @@ export const apiService = {
     ordering?: string;
     search?: string;
   }): Promise<Product[]> => {
-    const key = serializeQueryParams(params);
-    const now = Date.now();
+    const response = await api.get("/products/", { params });
+    const data = response.data;
 
-    const cached = productsCache.get(key);
-    if (cached && cached.expiresAt > now) {
-      return cached.data;
+    let transformed: Product[] = [];
+
+    if (data.results) {
+      transformed = data.results.map(transformProduct);
+    } else if (Array.isArray(data)) {
+      transformed = data.map(transformProduct);
     }
 
-    const inFlight = productsInFlight.get(key);
-    if (inFlight) {
-      return inFlight;
-    }
-
-    const request = (async () => {
-      const response = await api.get("/products/", { params });
-      const data = response.data;
-
-      let transformed: Product[] = [];
-
-      // Handle paginated response
-      if (data.results) {
-        transformed = data.results.map(transformProduct);
-      } else if (Array.isArray(data)) {
-        // Handle non-paginated response (array)
-        transformed = data.map(transformProduct);
-      }
-
-      productsCache.set(key, {
-        data: transformed,
-        expiresAt: Date.now() + PRODUCTS_CACHE_TTL_MS,
-      });
-
-      return transformed;
-    })();
-
-    productsInFlight.set(key, request);
-
-    try {
-      return await request;
-    } finally {
-      productsInFlight.delete(key);
-    }
+    return transformed;
   },
 
   getProductsPaginated: async (params?: {
@@ -1235,57 +1216,24 @@ export const apiService = {
     ordering?: string;
     search?: string;
   }): Promise<PaginatedResponse<Product>> => {
-    const key = serializeQueryParams(params);
-    const now = Date.now();
+    const response = await api.get("/products/", { params });
+    const data = response.data;
 
-    const cached = paginatedProductsCache.get(key);
-    if (cached && cached.expiresAt > now) {
-      return cached.data;
+    if (data.results) {
+      return {
+        count: data.count,
+        next: data.next,
+        previous: data.previous,
+        results: data.results.map(transformProduct),
+      };
     }
 
-    const inFlight = paginatedProductsInFlight.get(key);
-    if (inFlight) {
-      return inFlight;
-    }
-
-    const request = (async () => {
-      const response = await api.get("/products/", { params });
-      const data = response.data;
-
-      let transformed: PaginatedResponse<Product>;
-
-      if (data.results) {
-        transformed = {
-          count: data.count,
-          next: data.next,
-          previous: data.previous,
-          results: data.results.map(transformProduct),
-        };
-      } else {
-        // Fallback for non-paginated response
-        transformed = {
-          count: data.length,
-          next: null,
-          previous: null,
-          results: data.map(transformProduct),
-        };
-      }
-
-      paginatedProductsCache.set(key, {
-        data: transformed,
-        expiresAt: Date.now() + PRODUCTS_CACHE_TTL_MS,
-      });
-
-      return transformed;
-    })();
-
-    paginatedProductsInFlight.set(key, request);
-
-    try {
-      return await request;
-    } finally {
-      paginatedProductsInFlight.delete(key);
-    }
+    return {
+      count: data.length,
+      next: null,
+      previous: null,
+      results: data.map(transformProduct),
+    };
   },
 
   getProductById: async (id: number | string): Promise<Product> => {
@@ -1293,47 +1241,29 @@ export const apiService = {
     return transformProduct(response.data);
   },
 
+  getProductsByIds: async (ids: (number | string)[]): Promise<Product[]> => {
+    if (ids.length === 0) return [];
+    const response = await api.get('/products/batch/', {
+      params: { ids: ids.join(',') },
+    });
+    return (response.data as BackendProduct[]).map(transformProduct);
+  },
+
   // Categories
   getCategories: async (): Promise<Category[]> => {
-    const now = Date.now();
+    const response = await api.get("/categories/");
+    const data = response.data;
+    const categories = Array.isArray(data) ? data : (data.results || []);
+    const sorted = [...categories].sort((a, b) => {
+      const orderDiff = (a.display_order ?? 9999) - (b.display_order ?? 9999);
+      if (orderDiff !== 0) return orderDiff;
+      return a.name.localeCompare(b.name);
+    });
 
-    if (categoriesCache && categoriesCache.expiresAt > now) {
-      return categoriesCache.data;
-    }
-
-    if (categoriesInFlight) {
-      return categoriesInFlight;
-    }
-
-    categoriesInFlight = (async () => {
-      const response = await api.get("/categories/");
-      // Handle both array response and paginated response
-      const data = response.data;
-      const categories = Array.isArray(data) ? data : (data.results || []);
-      const sorted = [...categories].sort((a, b) => {
-        const orderDiff = (a.display_order ?? 9999) - (b.display_order ?? 9999);
-        if (orderDiff !== 0) return orderDiff;
-        return a.name.localeCompare(b.name);
-      });
-
-      const normalized = sorted.map((category) => ({
-        ...category,
-        image_url: resolveBackendAssetUrl(category.image_url),
-      }));
-
-      categoriesCache = {
-        data: normalized,
-        expiresAt: Date.now() + CATEGORIES_CACHE_TTL_MS,
-      };
-
-      return normalized;
-    })();
-
-    try {
-      return await categoriesInFlight;
-    } finally {
-      categoriesInFlight = null;
-    }
+    return sorted.map((category) => ({
+      ...category,
+      image_url: resolveBackendAssetUrl(category.image_url),
+    }));
   },
 
   getStorefrontSettings: async (): Promise<StorefrontSettingsResponse> => {
@@ -1369,7 +1299,9 @@ export const apiService = {
     category?: string;
     product_type?: string;
     supports_3d?: boolean;
-  }): Promise<CustomizableProductOption[]> => {
+    page?: number;
+    page_size?: number;
+  }): Promise<{ results: CustomizableProductOption[]; count: number; next?: number; previous?: number }> => {
     const response = await api.get("/products/customizable/", { params });
     const data = response.data;
     const list: BackendProduct[] = Array.isArray(data)
@@ -1378,7 +1310,7 @@ export const apiService = {
         ? data.results
         : [];
 
-    return list
+    const mapped = list
       .filter((item) => Boolean(item.customization_product_type))
       .map((item) => {
         const mapped = {
@@ -1388,7 +1320,8 @@ export const apiService = {
           productType: (item.customization_product_type || "chopping-board") as
             | "chopping-board"
             | "knife-handle"
-            | "mug-lid",
+            | "mug-lid"
+            | "cheeseboard",
           displayName:
             item.customization_display_name?.trim() || item.name,
           description: item.description || "Personalized product ready for custom engraving.",
@@ -1432,6 +1365,9 @@ export const apiService = {
             if (raw > 2) return 2;
             return raw;
           })(),
+          customizableImages: Array.isArray(item.customization_available_images)
+            ? item.customization_available_images.map((url) => resolveBackendAssetUrl(url))
+            : [],
           inStock: item.in_stock,
           totalStock:
             typeof (item as BackendProductDetail).total_stock === "number"
@@ -1440,6 +1376,22 @@ export const apiService = {
         };
         return mapped;
       });
+
+    // Return paginated response
+    if (data && typeof data === 'object' && 'results' in data && 'count' in data) {
+      return {
+        results: mapped,
+        count: data.count || 0,
+        next: data.next,
+        previous: data.previous,
+      };
+    }
+
+    // Fallback for non-paginated response
+    return {
+      results: mapped,
+      count: mapped.length,
+    };
   },
 
   // Auth - Sync user profile with backend
@@ -1462,6 +1414,12 @@ export const apiService = {
 // Staff password reset request (unauthenticated)
   staffRequestPasswordReset: async (email: string, reason?: string): Promise<{ message: string }> => {
     const response = await api.post("/auth/staff-reset-request/", { email, reason });
+    return response.data;
+  },
+
+// Send branded password reset email via backend
+  sendPasswordResetEmail: async (email: string): Promise<{ message: string }> => {
+    const response = await api.post("/auth/send-password-reset/", { email });
     return response.data;
   },
 
@@ -1604,8 +1562,12 @@ export const apiService = {
   },
 
   // Send email verification
-  verifyEmail: async (): Promise<void> => {
-    await api.post("/auth/verify-email/");
+  verifyEmail: async (targetEmail?: string): Promise<void> => {
+    await api.post("/auth/verify-email/", targetEmail ? { target_email: targetEmail } : {});
+  },
+
+  updateLinkedEmail: async (email: string): Promise<void> => {
+    await api.post("/auth/update-linked-email/", { email });
   },
 
   checkEmailAvailability: async (
@@ -1632,6 +1594,7 @@ export const apiService = {
     productId: number,
     quantity: number = 1,
     variantId?: number,
+    isPreorder?: boolean,
     isPersonalized?: boolean,
     designName?: string,
     designPreviewUrl?: string,
@@ -1641,6 +1604,7 @@ export const apiService = {
       product_id: productId,
       quantity,
       variant_id: variantId,
+      is_preorder: isPreorder ?? false,
       is_personalized: isPersonalized ?? false,
       design_name: designName ?? "",
       design_preview_url: designPreviewUrl ?? "",
@@ -1810,6 +1774,44 @@ export const apiService = {
     await api.delete(`/wishlist/items/${itemId}/remove/`);
   },
 
+  mergeWishlist: async (items: { product_id: number }[]): Promise<WishlistItem[]> => {
+    const response = await api.post("/wishlist/merge/", { items });
+    const result = response.data.items || [];
+    return result.map((item: Record<string, unknown>) => ({
+      id: Number(item.id) || 0,
+      product_id: Number(item.product_id) || 0,
+      product_name: typeof item.product_name === "string" ? item.product_name : "",
+      product_price:
+        typeof item.product_price === "string"
+          ? parseFloat(item.product_price)
+          : typeof item.product_price === "number"
+            ? item.product_price
+            : 0,
+      product_image:
+        typeof item.product_image === "string"
+          ? resolveBackendAssetUrl(item.product_image)
+          : undefined,
+      product_category:
+        typeof item.product_category === "string" ? item.product_category : undefined,
+      product_description:
+        typeof item.product_description === "string" ? item.product_description : undefined,
+      product_in_stock:
+        typeof item.product_in_stock === "boolean" ? item.product_in_stock : undefined,
+      product_total_stock:
+        typeof item.product_total_stock === "number"
+          ? item.product_total_stock
+          : typeof item.product_total_stock === "string"
+            ? parseInt(item.product_total_stock, 10)
+            : undefined,
+      added_at:
+        typeof item.added_at === "string" ? item.added_at : new Date().toISOString(),
+    }));
+  },
+
+  clearWishlist: async (): Promise<void> => {
+    await api.delete("/wishlist/clear/");
+  },
+
   // Admin API functions
   admin: {
     me: async (): Promise<{ role: string; assignedWarehouseIds: string[] }> => {
@@ -1882,178 +1884,8 @@ export const apiService = {
     // Dashboard stats
     getDashboardStats: async (): Promise<DashboardStats> => {
       try {
-        const [productsResponse, ordersResponse, usersResponse] =
-          await Promise.all([
-            api.get("/products/", {
-              params: { page_size: 1000 },
-            }),
-            api.get("/orders/admin/all/"),
-            api.get("/admin/users/"),
-          ]);
-
-        const productData: Array<Record<string, unknown>> = Array.isArray(
-          productsResponse.data?.results,
-        )
-          ? productsResponse.data.results
-          : Array.isArray(productsResponse.data)
-            ? productsResponse.data
-            : [];
-
-        const orderData: Array<Record<string, unknown>> = Array.isArray(
-          ordersResponse.data,
-        )
-          ? ordersResponse.data
-          : [];
-
-        const userData: Array<Record<string, unknown>> = Array.isArray(
-          usersResponse.data,
-        )
-          ? usersResponse.data
-          : [];
-
-        const now = new Date();
-        const currentMonthStart = new Date(
-          now.getFullYear(),
-          now.getMonth(),
-          1,
-        );
-        const nextMonthStart = new Date(
-          now.getFullYear(),
-          now.getMonth() + 1,
-          1,
-        );
-        const previousMonthStart = new Date(
-          now.getFullYear(),
-          now.getMonth() - 1,
-          1,
-        );
-
-        const parseDate = (value: unknown): Date | null => {
-          if (typeof value !== "string") {
-            return null;
-          }
-          const date = new Date(value);
-          return Number.isNaN(date.getTime()) ? null : date;
-        };
-
-        const inRange = (date: Date | null, start: Date, end: Date) => {
-          return Boolean(date && date >= start && date < end);
-        };
-
-        const getGrowthPercentage = (current: number, previous: number) => {
-          if (previous <= 0) {
-            return current > 0 ? 100 : 0;
-          }
-
-          return Number((((current - previous) / previous) * 100).toFixed(1));
-        };
-
-        const completedOrderStatuses = new Set(["delivered"]);
-
-        const completedOrders = orderData.filter((order) =>
-          completedOrderStatuses.has(String(order.status || "").toLowerCase()),
-        );
-
-        const currentMonthCompletedOrders = completedOrders.filter((order) =>
-          inRange(parseDate(order.created_at), currentMonthStart, nextMonthStart),
-        );
-
-        const previousMonthCompletedOrders = completedOrders.filter((order) =>
-          inRange(
-            parseDate(order.created_at),
-            previousMonthStart,
-            currentMonthStart,
-          ),
-        );
-
-        const currentMonthRevenue = currentMonthCompletedOrders.reduce(
-          (sum, order) => sum + parseDecimal(order.total),
-          0,
-        );
-
-        const previousMonthRevenue = previousMonthCompletedOrders.reduce(
-          (sum, order) => sum + parseDecimal(order.total),
-          0,
-        );
-
-        const currentMonthProducts = productData.filter((product) =>
-          inRange(
-            parseDate(
-              product.created_at ||
-                product.createdAt ||
-                product.updated_at ||
-                product.updatedAt,
-            ),
-            currentMonthStart,
-            nextMonthStart,
-          ),
-        ).length;
-
-        const previousMonthProducts = productData.filter((product) =>
-          inRange(
-            parseDate(
-              product.created_at ||
-                product.createdAt ||
-                product.updated_at ||
-                product.updatedAt,
-            ),
-            previousMonthStart,
-            currentMonthStart,
-          ),
-        ).length;
-
-        const currentMonthUsers = userData.filter((user) =>
-          inRange(
-            parseDate(user.createdAt || user.created_at),
-            currentMonthStart,
-            nextMonthStart,
-          ),
-        ).length;
-
-        const previousMonthUsers = userData.filter((user) =>
-          inRange(
-            parseDate(user.createdAt || user.created_at),
-            previousMonthStart,
-            currentMonthStart,
-          ),
-        ).length;
-
-        const activeUsers = userData.filter((user) => {
-          if (typeof user.status === "string") {
-            return user.status.toLowerCase() === "active";
-          }
-
-          if (typeof user.is_active === "boolean") {
-            return user.is_active;
-          }
-
-          return true;
-        }).length;
-
-        const totalRevenue = completedOrders.reduce(
-          (sum, order) => sum + parseDecimal(order.total),
-          0,
-        );
-
-        return {
-          totalProducts: productData.length,
-          totalSales: completedOrders.length,
-          revenue: Number(totalRevenue.toFixed(2)),
-          activeUsers,
-          salesGrowth: getGrowthPercentage(
-            currentMonthCompletedOrders.length,
-            previousMonthCompletedOrders.length,
-          ),
-          revenueGrowth: getGrowthPercentage(
-            Number(currentMonthRevenue.toFixed(2)),
-            Number(previousMonthRevenue.toFixed(2)),
-          ),
-          productsGrowth: getGrowthPercentage(
-            currentMonthProducts,
-            previousMonthProducts,
-          ),
-          usersGrowth: getGrowthPercentage(currentMonthUsers, previousMonthUsers),
-        };
+        const response = await api.get("/admin/dashboard-stats/");
+        return response.data as DashboardStats;
       } catch (error) {
         console.error("Error fetching dashboard stats:", error);
         return {
@@ -2677,7 +2509,7 @@ export const apiService = {
   reviews: {
     getAll: async (): Promise<ReviewResponse[]> => {
       const response = await api.get("/reviews/");
-      return response.data;
+      return (response.data as ReviewResponse[]).map(transformReview);
     },
 
     getByProduct: async (
@@ -2686,12 +2518,12 @@ export const apiService = {
       const response = await api.get("/reviews/", {
         params: { product_id: productId },
       });
-      return response.data;
+      return (response.data as ReviewResponse[]).map(transformReview);
     },
 
     create: async (data: ReviewCreateInput): Promise<ReviewResponse> => {
       const response = await api.post("/reviews/", data);
-      return response.data;
+      return transformReview(response.data as ReviewResponse);
     },
 
     uploadImage: async (file: File): Promise<{ image_url: string }> => {
@@ -2706,7 +2538,7 @@ export const apiService = {
       data: ReviewUpdateInput,
     ): Promise<ReviewResponse> => {
       const response = await api.put(`/reviews/${id}/`, data);
-      return response.data;
+      return transformReview(response.data as ReviewResponse);
     },
 
     delete: async (id: number): Promise<void> => {
@@ -2715,7 +2547,7 @@ export const apiService = {
 
     getMyReviews: async (): Promise<ReviewResponse[]> => {
       const response = await api.get("/reviews/my-reviews/");
-      return response.data;
+      return (response.data as ReviewResponse[]).map(transformReview);
     },
 
     getReviewableItems: async (): Promise<OrderItemResponse[]> => {
@@ -2730,7 +2562,7 @@ export const apiService = {
 
     getTestimonials: async (): Promise<ReviewResponse[]> => {
       const response = await api.get("/reviews/testimonials/");
-      return response.data;
+      return (response.data as ReviewResponse[]).map(transformReview);
     },
   },
 

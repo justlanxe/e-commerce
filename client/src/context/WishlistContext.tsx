@@ -4,11 +4,13 @@ import React, {
   useState,
   useEffect,
   useCallback,
+  useRef,
 } from "react";
 import { useAuth } from "./AuthContext";
 import { apiService } from "../services/api";
+import { useQueryClient } from "@tanstack/react-query";
 
-import type { WishlistItem } from "../services/api";
+import type { Product, WishlistItem } from "../services/api";
 
 interface WishlistContextType {
   wishlistItems: WishlistItem[];
@@ -23,144 +25,73 @@ const WishlistContext = createContext<WishlistContextType | undefined>(
   undefined,
 );
 
+const LOCAL_KEY = "local_wishlist";
+
+const normalizeLocalItem = (it: WishlistItem): WishlistItem => {
+  const rec = it as unknown as Record<string, unknown>;
+  return {
+    ...it,
+    product_price: Number(rec.product_price) || 0,
+    product_description: (rec.product_description as string) || undefined,
+    product_in_stock:
+      typeof rec.product_in_stock === "boolean"
+        ? rec.product_in_stock
+        : undefined,
+    product_total_stock:
+      typeof rec.product_total_stock === "number"
+        ? rec.product_total_stock
+        : undefined,
+  };
+};
+
+const loadLocalWishlist = (): WishlistItem[] => {
+  try {
+    const raw = localStorage.getItem(LOCAL_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return (parsed as WishlistItem[]).map(normalizeLocalItem);
+    }
+    if (parsed && typeof parsed === "object" && Array.isArray(parsed.items)) {
+      return (parsed.items as WishlistItem[]).map(normalizeLocalItem);
+    }
+    return [];
+  } catch {
+    return [];
+  }
+};
+
+const saveLocalWishlist = (items: WishlistItem[]) => {
+  try {
+    localStorage.setItem(LOCAL_KEY, JSON.stringify(items));
+  } catch (e) {
+    console.error("Error saving local wishlist:", e);
+  }
+};
+
 export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const userId = user?.uid || null;
+  const previousUserId = useRef<string | null>(null);
+  const hasMerged = useRef(false);
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
-  // Fetch wishlist from backend or localStorage
-  const LOCAL_KEY = "local_wishlist";
-  const fetchWishlist = useCallback(async () => {
-    if (!userId) {
-      // Load wishlist from localStorage for guest users (normalize older shapes)
-      try {
-        const raw = localStorage.getItem(LOCAL_KEY);
-        if (raw) {
-          const parsedRaw = JSON.parse(raw);
-          // Ensure parsed value is an array
-          if (Array.isArray(parsedRaw)) {
-            const normalized = (parsedRaw as WishlistItem[]).map((it) => {
-              const rec = it as unknown as Record<string, unknown>;
-              return {
-                ...it,
-                product_price: Number(rec.product_price) || 0,
-                product_description: (rec.product_description as string) || undefined,
-                product_in_stock:
-                  typeof rec.product_in_stock === "boolean"
-                    ? rec.product_in_stock
-                    : undefined,
-                product_total_stock:
-                  typeof rec.product_total_stock === "number"
-                    ? rec.product_total_stock
-                    : undefined,
-              };
-            });
-            const itemsNeedingHydration = normalized.filter(
-              (item) =>
-                !item.product_image ||
-                !item.product_description ||
-                Number(item.product_price) <= 0 ||
-                typeof item.product_in_stock !== "boolean" ||
-                typeof item.product_total_stock !== "number",
-            );
-
-            if (itemsNeedingHydration.length > 0) {
-              const hydrated = await Promise.all(
-                normalized.map(async (item) => {
-                  const needsHydration =
-                    !item.product_image ||
-                    !item.product_description ||
-                    Number(item.product_price) <= 0 ||
-                    typeof item.product_in_stock !== "boolean" ||
-                    typeof item.product_total_stock !== "number";
-
-                  if (!needsHydration) {
-                    return item;
-                  }
-
-                  try {
-                    const product = await apiService.getProductById(item.product_id);
-                    return {
-                      ...item,
-                      product_name: item.product_name || product.name,
-                      product_price:
-                        Number(item.product_price) > 0
-                          ? item.product_price
-                          : Number(product.price) || 0,
-                      product_image: item.product_image || product.image || undefined,
-                      product_description:
-                        item.product_description || product.description || undefined,
-                      product_category: item.product_category || product.category || undefined,
-                      product_in_stock: product.inStock,
-                      product_total_stock:
-                        typeof product.totalStock === "number"
-                          ? product.totalStock
-                          : undefined,
-                    };
-                  } catch (hydrateError) {
-                    console.warn(
-                      `Unable to hydrate wishlist product ${item.product_id}`,
-                      hydrateError,
-                    );
-                    return item;
-                  }
-                }),
-              );
-
-              try {
-                localStorage.setItem(LOCAL_KEY, JSON.stringify(hydrated));
-              } catch (storageError) {
-                console.error("Error saving hydrated wishlist:", storageError);
-              }
-
-              setWishlistItems(hydrated);
-            } else {
-              setWishlistItems(normalized);
-            }
-          } else if (
-            parsedRaw &&
-            typeof parsedRaw === "object" &&
-            Array.isArray((parsedRaw as Record<string, unknown>).items)
-          ) {
-            // older shape { items: [...] }
-            const rawItems = (parsedRaw as Record<string, unknown>).items as Record<string, unknown>[];
-            const normalized = rawItems.map((it) => ({
-              ...it,
-              product_price: Number(it.product_price) || 0,
-              product_description: it.product_description || undefined,
-              product_in_stock:
-                typeof it.product_in_stock === "boolean"
-                  ? it.product_in_stock
-                  : undefined,
-              product_total_stock:
-                typeof it.product_total_stock === "number"
-                  ? it.product_total_stock
-                  : undefined,
-            }));
-            setWishlistItems(normalized as WishlistItem[]);
-          } else {
-            // Not an array - reset to empty to avoid rendering errors
-            console.warn("local_wishlist is not an array, resetting");
-            setWishlistItems([]);
-          }
-        } else {
-          setWishlistItems([]);
-        }
-      } catch (err) {
-        console.error("Error reading local wishlist:", err);
-        setWishlistItems([]);
-      }
-      return;
-    }
-
+  const fetchBackendWishlist = useCallback(async () => {
+    if (!userId) return;
     setIsLoading(true);
     setError(null);
     try {
-      const items = await apiService.getWishlist();
+      queryClient.invalidateQueries({ queryKey: ["wishlist"] });
+      const items = await queryClient.fetchQuery({
+        queryKey: ["wishlist"],
+        queryFn: () => apiService.getWishlist(),
+        staleTime: 0,
+      });
       setWishlistItems(items);
     } catch (err) {
       console.error("Error fetching wishlist:", err);
@@ -168,12 +99,128 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [userId]);
+  }, [userId, queryClient]);
 
-  // Load wishlist when user logs in
+  const mergeWishlistOnLogin = useCallback(async () => {
+    if (!userId || hasMerged.current) return;
+
+    const localItems = loadLocalWishlist();
+    if (localItems.length === 0) {
+      await fetchBackendWishlist();
+      hasMerged.current = true;
+      return;
+    }
+
+    setIsLoading(true);
+    setError(null);
+    try {
+      const itemsToMerge = localItems.map((item) => ({
+        product_id: item.product_id,
+      }));
+      const mergedItems = await apiService.mergeWishlist(itemsToMerge);
+      setWishlistItems(mergedItems);
+      localStorage.removeItem(LOCAL_KEY);
+      hasMerged.current = true;
+    } catch (err) {
+      console.error("Failed to merge wishlist:", err);
+      setError("Failed to sync wishlist");
+      setWishlistItems(localItems);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [userId, fetchBackendWishlist]);
+
+  // Load and hydrate guest wishlist from localStorage
+  const loadGuestWishlist = useCallback(async () => {
+    const localItems = loadLocalWishlist();
+    if (localItems.length === 0) {
+      setWishlistItems([]);
+      return;
+    }
+
+    const itemsNeedingHydration = localItems.filter(
+      (item) =>
+        !item.product_image ||
+        !item.product_description ||
+        Number(item.product_price) <= 0 ||
+        typeof item.product_in_stock !== "boolean" ||
+        typeof item.product_total_stock !== "number",
+    );
+
+    if (itemsNeedingHydration.length === 0) {
+      setWishlistItems(localItems);
+      return;
+    }
+
+    const hydrationIds = itemsNeedingHydration.map((item) => item.product_id);
+    let batchProducts: Product[] = [];
+    try {
+      batchProducts = await apiService.getProductsByIds(hydrationIds);
+      for (const p of batchProducts) {
+        queryClient.setQueryData(["product", p.id], p);
+      }
+    } catch (batchError) {
+      console.warn("Unable to batch-hydrate wishlist products", batchError);
+    }
+    const productMap = new Map(batchProducts.map((p) => [Number(p.id), p]));
+
+    const hydrated = localItems.map((item) => {
+      const needsHydration =
+        !item.product_image ||
+        !item.product_description ||
+        Number(item.product_price) <= 0 ||
+        typeof item.product_in_stock !== "boolean" ||
+        typeof item.product_total_stock !== "number";
+
+      if (!needsHydration) return item;
+
+      const product = productMap.get(item.product_id);
+      if (!product) return item;
+
+      return {
+        ...item,
+        product_name: item.product_name || product.name,
+        product_price:
+          Number(item.product_price) > 0
+            ? item.product_price
+            : Number(product.price) || 0,
+        product_image: item.product_image || product.image || undefined,
+        product_description:
+          item.product_description || product.description || undefined,
+        product_category: item.product_category || product.category || undefined,
+        product_in_stock: product.inStock,
+        product_total_stock:
+          typeof product.totalStock === "number"
+            ? product.totalStock
+            : undefined,
+      };
+    });
+
+    saveLocalWishlist(hydrated);
+    setWishlistItems(hydrated);
+  }, [queryClient]);
+
+  // Handle auth state changes (login merge, logout reset, initial load)
   useEffect(() => {
-    fetchWishlist();
-  }, [fetchWishlist]);
+    if (authLoading) return;
+
+    // User just logged in → merge guest items into backend
+    if (userId && !previousUserId.current) {
+      hasMerged.current = false;
+      mergeWishlistOnLogin();
+    }
+    // User just logged out → load local guest wishlist
+    else if (!userId && previousUserId.current) {
+      hasMerged.current = false;
+      loadGuestWishlist();
+    }
+    // Initial load (no user) → load local guest wishlist
+    else if (!userId && !previousUserId.current) {
+      loadGuestWishlist();
+    }
+
+    previousUserId.current = userId;
+  }, [userId, authLoading, mergeWishlistOnLogin, loadGuestWishlist]);
 
   // Add item to wishlist
   const addToWishlist = useCallback(
@@ -185,14 +232,16 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
         try {
           let hydratedProductInfo = { ...productInfo };
 
-          // Ensure guest wishlist entries carry stock flags immediately so UI state
-          // (Add to Cart vs Pre-order) is correct without requiring a page refresh.
           if (
             typeof hydratedProductInfo.product_in_stock !== "boolean" ||
             typeof hydratedProductInfo.product_total_stock !== "number"
           ) {
             try {
-              const product = await apiService.getProductById(productId);
+              const product = await queryClient.fetchQuery({
+                queryKey: ["product", String(productId)],
+                queryFn: () => apiService.getProductById(productId),
+                staleTime: 30_000,
+              });
               hydratedProductInfo = {
                 ...hydratedProductInfo,
                 product_name: hydratedProductInfo.product_name || product.name,
@@ -225,7 +274,6 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
             product_price: Number(hydratedProductInfo?.product_price) || 0,
             product_image: hydratedProductInfo?.product_image || undefined,
             product_category: hydratedProductInfo?.product_category || undefined,
-            // store description if provided
             product_description: hydratedProductInfo?.product_description || undefined,
             product_in_stock: hydratedProductInfo?.product_in_stock,
             product_total_stock: hydratedProductInfo?.product_total_stock,
@@ -235,11 +283,7 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
           setWishlistItems((prev) => {
             if (prev.some((it) => it.product_id === productId)) return prev;
             const updated = [...prev, newItem];
-            try {
-              localStorage.setItem(LOCAL_KEY, JSON.stringify(updated));
-            } catch (e) {
-              console.error("Error saving local wishlist:", e);
-            }
+            saveLocalWishlist(updated);
             return updated;
           });
 
@@ -271,24 +315,19 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
         setIsLoading(false);
       }
     },
-    [userId],
+    [userId, queryClient],
   );
 
   // Remove item from wishlist
   const removeFromWishlist = useCallback(
     async (itemId: number) => {
-      // Guest user: remove from localStorage
       if (!userId) {
         setIsLoading(true);
         setError(null);
         try {
           setWishlistItems((prev) => {
             const updated = prev.filter((item) => item.id !== itemId);
-            try {
-              localStorage.setItem(LOCAL_KEY, JSON.stringify(updated));
-            } catch (e) {
-              console.error("Error saving local wishlist:", e);
-            }
+            saveLocalWishlist(updated);
             return updated;
           });
           return;
@@ -301,7 +340,6 @@ export const WishlistProvider: React.FC<{ children: React.ReactNode }> = ({
         }
       }
 
-      // Authenticated user: call backend
       setIsLoading(true);
       setError(null);
       try {

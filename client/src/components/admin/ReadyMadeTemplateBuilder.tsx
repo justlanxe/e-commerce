@@ -8,6 +8,7 @@ import {
   Image as ImageIcon,
   Italic,
   Loader2,
+  Maximize2,
   Minus,
   Plus,
   Save,
@@ -31,8 +32,18 @@ const DEFAULT_CANVAS_H = 800;
 // Helpers
 // ---------------------------------------------------------------------------
 
+const generateUUID = (): string => {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
+};
+
 const createField = (index: number): ReadyMadeEditableField => ({
-  id: crypto.randomUUID(),
+  id: generateUUID(),
   label: `Field ${index + 1}`,
   placeholder: `Text ${index + 1}`,
   font_family: "Inter",
@@ -46,6 +57,9 @@ const createField = (index: number): ReadyMadeEditableField => ({
   letter_spacing: 0,
   max_chars: 30,
   required: index === 0,
+  text_container_width_percent: 60,
+  text_container_height_percent: 10,
+  allow_font_change: true,
 });
 
 const readFileAsDataUrl = (file: File): Promise<string> =>
@@ -255,6 +269,20 @@ export function ReadyMadeTemplateBuilder({
   );
 
   // ------------------------------------------------------------------
+  // Resize text container on canvas
+  // ------------------------------------------------------------------
+
+  const handleFieldResize = useCallback(
+    (fieldId: string, widthPercent: number, heightPercent: number) => {
+      updateField(fieldId, {
+        text_container_width_percent: widthPercent,
+        text_container_height_percent: heightPercent,
+      });
+    },
+    [updateField],
+  );
+
+  // ------------------------------------------------------------------
   // Save
   // ------------------------------------------------------------------
 
@@ -381,10 +409,11 @@ export function ReadyMadeTemplateBuilder({
                     showPlaceholders
                     onCanvasClick={handleCanvasClick}
                     onFieldDrag={handleFieldDrag}
+                    onFieldResize={handleFieldResize}
                     className="rounded-2xl overflow-hidden"
                   />
                   <p className="px-3 py-2 text-center text-[10px] text-muted-foreground">
-                    Click canvas to place selected field &middot; Drag fields to reposition
+                    Click to place &middot; Drag to move &middot; Resize handles to adjust container
                   </p>
                 </div>
               ) : (
@@ -475,12 +504,14 @@ export function ReadyMadeTemplateBuilder({
               {/* Field list */}
               <div className="space-y-1.5">
                 {fields.map((field) => (
-                  <button
+                  <div
                     key={field.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setSelectedFieldId(field.id)}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedFieldId(field.id); } }}
                     className={[
-                      "flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition",
+                      "flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition cursor-pointer",
                       selectedFieldId === field.id
                         ? "border-zinc-900 bg-zinc-900/5 dark:border-white dark:bg-white/5"
                         : "border-border hover:bg-muted/40",
@@ -501,7 +532,7 @@ export function ReadyMadeTemplateBuilder({
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     )}
-                  </button>
+                  </div>
                 ))}
               </div>
 
@@ -706,6 +737,33 @@ export function ReadyMadeTemplateBuilder({
                       <span className="font-medium text-foreground">Required</span>
                     </label>
                   </div>
+
+                  {/* Text Container (Smart Resize Area) */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <Maximize2 className="h-3 w-3 text-muted-foreground" />
+                      <span className="text-xs font-medium text-foreground">Text Container</span>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground">
+                      Drag the resize handles on the canvas to adjust. Font auto-shrinks to fit.
+                    </p>
+                    <div className="flex items-center gap-2 rounded-lg border border-input bg-muted/30 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                      <span>W: <strong className="text-foreground">{selectedField.text_container_width_percent ?? 60}%</strong></span>
+                      <span className="text-border">|</span>
+                      <span>H: <strong className="text-foreground">{selectedField.text_container_height_percent ?? 10}%</strong></span>
+                    </div>
+                  </div>
+
+                  {/* Allow Font Change */}
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={selectedField.allow_font_change ?? true}
+                      onChange={(e) => updateField(selectedField.id, { allow_font_change: e.target.checked })}
+                      className="h-4 w-4 rounded border-input"
+                    />
+                    <span className="font-medium text-foreground">Allow customer font change</span>
+                  </label>
                 </div>
               )}
             </section>

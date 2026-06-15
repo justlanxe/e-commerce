@@ -1,5 +1,7 @@
-import React, { createContext, useContext, useState, useCallback } from "react";
-import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
+import React, { createContext, useContext, useCallback, useState, useEffect } from "react";
+import { sileo, Toaster } from "sileo";
+import "sileo/styles.css";
+import type { SileoPosition } from "sileo";
 
 export type ToastType = "success" | "error" | "info" | "warning";
 
@@ -12,37 +14,81 @@ export interface Toast {
 
 interface ToastContextType {
   toasts: Toast[];
-  addToast: (message: string, type: ToastType, duration?: number) => void;
+  addToast: (message: string, type: ToastType, duration?: number, description?: string) => void;
   removeToast: (id: string) => void;
 }
 
 const ToastContext = createContext<ToastContextType | undefined>(undefined);
 
+const getPosition = (): SileoPosition => "top-center";
+
+const getFill = (): string =>
+  document.documentElement.classList.contains("dark") ? "#18181b" : "#ffffff";
+
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [isDark, setIsDark] = useState(() =>
+    document.documentElement.classList.contains("dark"),
+  );
 
-  const removeToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((toast) => toast.id !== id));
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      setIsDark(document.documentElement.classList.contains("dark"));
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+    return () => observer.disconnect();
   }, []);
 
   const addToast = useCallback(
-    (message: string, type: ToastType, duration = 3000) => {
-      const id = Math.random().toString(36).substr(2, 9);
-      setToasts((prev) => [...prev, { id, message, type, duration }]);
+    (message: string, type: ToastType, duration = 3000, description?: string) => {
+      const isMobile = window.innerWidth < 1024;
+      const opts = {
+        id: `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        title: message,
+        description: isMobile ? undefined : description,
+        fill: getFill(),
+        duration: duration > 0 ? duration : null,
+        position: getPosition(),
+      };
 
-      if (duration > 0) {
-        setTimeout(() => removeToast(id), duration);
+      switch (type) {
+        case "success":
+          sileo.success(opts);
+          break;
+        case "error":
+          sileo.error(opts);
+          break;
+        case "warning":
+          sileo.warning(opts);
+          break;
+        case "info":
+        default:
+          sileo.info(opts);
+          break;
       }
     },
-    [removeToast],
+    [],
   );
 
+  const removeToast = useCallback((id: string) => {
+    sileo.dismiss(id);
+  }, []);
+
   return (
-    <ToastContext.Provider value={{ toasts, addToast, removeToast }}>
+    <ToastContext.Provider value={{ toasts: [], addToast, removeToast }}>
+      <Toaster
+        theme={isDark ? "light" : "dark"}
+        offset={{
+          top: "84px",
+          right: "calc((100vw - min(100vw, 80rem)) / 2 + 2.5rem)",
+          left: "16px",
+        }}
+      />
       {children}
-      <ToastContainer toasts={toasts} removeToast={removeToast} />
     </ToastContext.Provider>
   );
 };
@@ -54,51 +100,4 @@ export const useToast = () => {
     throw new Error("useToast must be used within ToastProvider");
   }
   return context;
-};
-
-const ToastContainer: React.FC<{
-  toasts: Toast[];
-  removeToast: (id: string) => void;
-}> = ({ toasts, removeToast }) => {
-  return (
-    <div className="fixed bottom-4 right-4 z-[9999] space-y-2 pointer-events-none">
-      {toasts.map((toast) => (
-        <ToastItem key={toast.id} toast={toast} onRemove={removeToast} />
-      ))}
-    </div>
-  );
-};
-
-const ToastItem: React.FC<{
-  toast: Toast;
-  onRemove: (id: string) => void;
-}> = ({ toast, onRemove }) => {
-  const bgColor = {
-    success: "bg-green-500",
-    error: "bg-red-500",
-    warning: "bg-yellow-500",
-    info: "bg-blue-500",
-  }[toast.type];
-
-  const Icon = {
-    success: CheckCircle2,
-    error: AlertCircle,
-    warning: AlertCircle,
-    info: Info,
-  }[toast.type];
-
-  return (
-    <div
-      className={`${bgColor} text-white rounded-lg px-4 py-3 flex items-center gap-3 shadow-lg pointer-events-auto animate-slideInUp`}
-    >
-      <Icon className="w-5 h-5 flex-shrink-0" />
-      <span className="text-sm font-medium flex-1">{toast.message}</span>
-      <button
-        onClick={() => onRemove(toast.id)}
-        className="text-white/80 hover:text-white transition-colors"
-      >
-        <X className="w-4 h-4" />
-      </button>
-    </div>
-  );
 };

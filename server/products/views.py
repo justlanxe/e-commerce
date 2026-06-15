@@ -1,7 +1,10 @@
+import logging
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
+
+logger = logging.getLogger(__name__)
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.views import APIView
 from django.shortcuts import get_object_or_404
@@ -286,10 +289,10 @@ class CategoryViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        max_size = 10 * 1024 * 1024
+        max_size = 25 * 1024 * 1024
         if image.size > max_size:
             return Response(
-                {'error': 'Image must be 10MB or smaller.'},
+                {'error': 'Image must be 25MB or smaller.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -483,7 +486,7 @@ class ProductViewSet(viewsets.ModelViewSet):
         Allow anyone to list/retrieve products.
         Require admin permissions for create/update/delete.
         """
-        if self.action in ['list', 'retrieve', 'customizable']:
+        if self.action in ['list', 'retrieve', 'customizable', 'batch']:
             permission_classes = [AllowAny]
         else:
             permission_classes = [IsAdminUser]
@@ -590,6 +593,22 @@ class ProductViewSet(viewsets.ModelViewSet):
 
         return queryset
 
+    @action(detail=False, methods=['get'], url_path='batch')
+    def batch(self, request):
+        """Return multiple products by IDs (comma-separated). Avoids N+1 queries for cart/wishlist."""
+        ids_param = request.query_params.get('ids', '')
+        if not ids_param:
+            return Response({'error': 'ids parameter is required'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            ids = [int(x.strip()) for x in ids_param.split(',') if x.strip()]
+        except ValueError:
+            return Response({'error': 'ids must be comma-separated integers'}, status=status.HTTP_400_BAD_REQUEST)
+        if not ids:
+            return Response({'error': 'ids parameter is required'}, status=status.HTTP_400_BAD_REQUEST)
+        queryset = self.filter_queryset(self.get_queryset()).filter(pk__in=ids)
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)
+
     @action(detail=False, methods=['post'], url_path='upload-image')
     def upload_image(self, request):
         """Upload a product image and return a public URL."""
@@ -607,10 +626,10 @@ class ProductViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        max_size = 10 * 1024 * 1024
+        max_size = 25 * 1024 * 1024
         if image.size > max_size:
             return Response(
-                {'error': 'Image must be 10MB or smaller.'},
+                {'error': 'Image must be 25MB or smaller.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -647,8 +666,21 @@ class ProductViewSet(viewsets.ModelViewSet):
             value = str(supports_3d).lower() in ['1', 'true', 'yes']
             queryset = queryset.filter(customization_supports_3d=value)
 
-        serializer = ProductListSerializer(queryset.order_by('name'), many=True)
-        return Response(serializer.data)
+        # Pagination
+        from django.core.paginator import Paginator
+        page = int(request.query_params.get('page', 1))
+        page_size = int(request.query_params.get('page_size', 8))
+        
+        paginator = Paginator(queryset.order_by('name'), page_size)
+        page_obj = paginator.get_page(page)
+        
+        serializer = ProductListSerializer(page_obj.object_list, many=True)
+        return Response({
+            'results': serializer.data,
+            'count': paginator.count,
+            'next': page_obj.has_next() and page + 1 or None,
+            'previous': page_obj.has_previous() and page - 1 or None,
+        })
 
     @action(detail=False, methods=['post'], url_path='upload-asset')
     def upload_asset(self, request):
@@ -809,6 +841,86 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
         if product_id:
             queryset = queryset.filter(product_id=product_id)
         return queryset
+
+    def perform_update(self, serializer):
+        old_reserved = serializer.instance.reserved_stock
+        instance = serializer.save()
+        # total available = admin-set stock + previously reserved units (already "held" in stock)
+        total_available = instance.stock_quantity + old_reserved
+        self._fulfill_preorders_fcfs(instance, total_available)
+        instance.refresh_from_db()
+
+    def _fulfill_preorders_fcfs(self, variant, total_available):
+        """Fulfill pending pre-orders FCFS. Reserve leftover stock for the next order in queue."""
+        from orders.models import OrderItem, Order
+        from django.db.models import Q
+        import logging
+        logger = logging.getLogger(__name__)
+
+        pending_preorders = list(
+            OrderItem.objects.select_related('order')
+            .filter(
+                Q(variant=variant) | Q(variant__isnull=True, product=variant.product),
+                is_preorder=True,
+            )
+            .exclude(order__status__in=['cancelled', 'refunded', 'delivered', 'paid', 'processing', 'shipped'])
+            .order_by('preorder_queue_position', 'order__created_at')
+        )
+
+        if not pending_preorders:
+            # No pending pre-orders — release any reservation, make all stock available
+            ProductVariant.objects.filter(id=variant.id).update(
+                stock_quantity=total_available,
+                reserved_stock=0,
+            )
+            logger.info(f"FCFS: No pending pre-orders. Restored {total_available} unit(s) to variant {variant.id}.")
+            return
+
+        available = total_available
+        orders_to_fulfill = set()
+        new_reserved = 0
+
+        for item in pending_preorders:
+            if available <= 0:
+                break
+            if item.quantity <= available:
+                available -= item.quantity
+                orders_to_fulfill.add(item.order_id)
+                # Fully fulfilled - mark all quantity as fulfilled
+                OrderItem.objects.filter(id=item.id).update(fulfilled_quantity=item.quantity)
+                logger.info(
+                    f"FCFS: OrderItem {item.id} (order {item.order.order_number}) "
+                    f"queue #{item.preorder_queue_position} — fulfilled ({item.quantity} units)"
+                )
+            else:
+                # Can't fully fulfill next order — reserve remaining stock for it
+                new_reserved = available
+                available = 0
+                # Partial fulfillment - mark reserved amount as fulfilled
+                OrderItem.objects.filter(id=item.id).update(fulfilled_quantity=new_reserved)
+                logger.info(
+                    f"FCFS: OrderItem {item.id} (order {item.order.order_number}) "
+                    f"queue #{item.preorder_queue_position} — reserving {new_reserved}/{item.quantity} units"
+                )
+                break
+
+        if orders_to_fulfill:
+            Order.objects.filter(id__in=orders_to_fulfill).update(status='paid')
+            logger.info(f"FCFS: Fulfilled {len(orders_to_fulfill)} order(s).")
+
+        # stock_quantity = what's left for normal sale (available after fulfillments and reservation)
+        # reserved_stock = units locked for the next queued order
+        update_kwargs = {
+            'stock_quantity': available,
+            'reserved_stock': new_reserved,
+        }
+        if available <= 0:
+            update_kwargs['is_available'] = False
+            
+        ProductVariant.objects.filter(id=variant.id).update(**update_kwargs)
+        logger.info(
+            f"FCFS: variant {variant.id} → stock_quantity={available}, reserved_stock={new_reserved}"
+        )
 
     @action(detail=False, methods=['post'], url_path='upload-image')
     def upload_image(self, request):
@@ -1509,42 +1621,42 @@ class WishlistViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=['post'], url_path='merge')
     def merge_wishlist(self, request):
         """Merge localStorage wishlist items after login"""
-        wishlist = self.get_wishlist(request.user)
-        serializer = WishlistMergeSerializer(data=request.data)
-        
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        
-        items = serializer.validated_data.get('items', [])
-        
-        with transaction.atomic():
-            for item_data in items:
-                # Support multiple field names from frontend
-                product_id = item_data.get('product_id') or item_data.get('productId') or item_data.get('id')
-                
-                if not product_id:
-                    continue
-                
-                # Convert to int if string
-                try:
-                    product_id = int(product_id)
-                except (ValueError, TypeError):
-                    continue
-                
-                try:
-                    product = Product.objects.get(id=product_id, is_active=True)
-                except Product.DoesNotExist:
-                    continue  # Skip invalid products
-                
-                # Check if item already exists (use get_or_create for simplicity)
-                WishlistItem.objects.get_or_create(
-                    wishlist=wishlist,
-                    product=product
-                )
-        
-        # Return updated wishlist
-        wishlist_serializer = WishlistSerializer(wishlist)
-        return Response(wishlist_serializer.data)
+        try:
+            wishlist = self.get_wishlist(request.user)
+            serializer = WishlistMergeSerializer(data=request.data)
+
+            if not serializer.is_valid():
+                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+            items = serializer.validated_data.get('items', [])
+
+            with transaction.atomic():
+                for item_data in items:
+                    product_id = item_data.get('product_id') or item_data.get('productId') or item_data.get('id')
+
+                    if not product_id:
+                        continue
+
+                    try:
+                        product_id = int(product_id)
+                    except (ValueError, TypeError):
+                        continue
+
+                    try:
+                        product = Product.objects.get(id=product_id, is_active=True)
+                    except Product.DoesNotExist:
+                        continue
+
+                    WishlistItem.objects.get_or_create(
+                        wishlist=wishlist,
+                        product=product
+                    )
+
+            wishlist_serializer = WishlistSerializer(wishlist)
+            return Response(wishlist_serializer.data)
+        except Exception as exc:
+            logger.exception("Wishlist merge failed: %s", exc)
+            return Response({'error': 'Failed to merge wishlist'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class UserAddressViewSet(viewsets.GenericViewSet):

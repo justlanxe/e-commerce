@@ -1,160 +1,118 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   ChevronRight,
+  ChevronLeft,
   Loader2,
   Package,
-  Wrench,
   Star,
-  ChevronDown,
-  Clock,
-  CheckCircle,
-  Truck,
-  XCircle,
-  RotateCcw,
   RefreshCw,
+  Wallet,
+  PackageCheck,
+  Truck,
 } from "lucide-react";
 import OrderDetails from "./OrderDetails";
 import ReviewModal from "./ReviewModal";
 import { apiService } from "../services/api";
-import type { OrderResponse, OrderItemResponse } from "../services/api";
+import type { OrderResponse, OrderItemResponse, Product } from "../services/api";
+import { Link, useNavigate } from "react-router-dom";
 import { useToast } from "../context/ToastContext";
+import { useAuth } from "../context/AuthContext";
+import { useCart } from "../context/CartContext";
+import { useOrders } from "../hooks/useOrders";
 import {
   CUSTOMER_TAB_LABELS,
-  getAdminStatusLabel,
-  getBackendStatusBadgeClass,
   getTabStatusFromBackend,
-  type BackendOrderStatus,
   type CustomerOrderTabStatus,
 } from "../lib/orderStatus";
 
-// Status options for admin testing menu - organized by dashboard tabs
-const statusOptions: Array<{
-  value: BackendOrderStatus;
-  icon: typeof Clock;
-  color: string;
-}> = [
-  {
-    value: "pending",
-    icon: Clock,
-    color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200",
-  },
-  {
-    value: "confirmed",
-    icon: CheckCircle,
-    color: "text-red-600 bg-red-100 dark:bg-red-900/30 hover:bg-red-200",
-  },
-  {
-    value: "paid",
-    icon: CheckCircle,
-    color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200",
-  },
-  {
-    value: "processing",
-    icon: Package,
-    color: "text-blue-600 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200",
-  },
-  {
-    value: "shipped",
-    icon: Truck,
-    color:
-      "text-amber-600 bg-amber-100 dark:bg-amber-900/30 hover:bg-amber-200",
-  },
-  {
-    value: "delivered",
-    icon: CheckCircle,
-    color:
-      "text-green-600 bg-green-100 dark:bg-green-900/30 hover:bg-green-200",
-  },
-  {
-    value: "cancelled",
-    icon: XCircle,
-    color: "text-gray-600 bg-gray-100 dark:bg-gray-900/30 hover:bg-gray-200",
-  },
-  {
-    value: "refunded",
-    icon: RotateCcw,
-    color:
-      "text-purple-600 bg-purple-100 dark:bg-purple-900/30 hover:bg-purple-200",
-  },
-];
 
-export default function OrderTabs() {
+
+export default function OrderTabs({ initialStatus, preorderOnly = false }: { initialStatus?: CustomerOrderTabStatus; preorderOnly?: boolean } = {}) {
+  const { user } = useAuth();
+  const navigate = useNavigate();
   const [activeStatus, setActiveStatus] =
-    useState<CustomerOrderTabStatus>("all");
-  const [selectedOrder, setSelectedOrder] = useState<OrderResponse | null>(
-    null,
-  );
-  const [showOrderDetails, setShowOrderDetails] = useState(false);
-  const [orders, setOrders] = useState<OrderResponse[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reviewingItem, setReviewingItem] = useState<OrderItemResponse | null>(
-    null,
-  );
-  const [updatingStatusOrderId, setUpdatingStatusOrderId] = useState<
-    number | null
-  >(null);
-  const [showStatusMenuOrderId, setShowStatusMenuOrderId] = useState<
-    number | null
-  >(null);
-  const [processingOrderActionId, setProcessingOrderActionId] = useState<
-    number | null
-  >(null);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const { addToast } = useToast();
+    useState<CustomerOrderTabStatus>(initialStatus ?? "to_pay");
+  const [suggestedProducts, setSuggestedProducts] = useState<Product[]>([]);
 
-  // Fetch orders from backend
-  const fetchOrders = useCallback(async (options?: { silent?: boolean }) => {
-    const silent = options?.silent ?? false;
-    if (!silent) {
-      setIsLoading(true);
-    } else {
-      setIsRefreshing(true);
-    }
+  const [isStuck, setIsStuck] = useState(false);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const endSentinelRef = useRef<HTMLDivElement>(null);
 
-    setError(null);
-    try {
-      const data = await apiService.getOrders();
-      setOrders(data);
-    } catch (err) {
-      console.error("Failed to fetch orders:", err);
-      setError("Failed to load orders. Please try again.");
-    } finally {
-      if (!silent) {
-        setIsLoading(false);
-      } else {
-        setIsRefreshing(false);
-      }
+  const tabScrollRef = useRef<HTMLDivElement>(null);
+  const stickyTabScrollRef = useRef<HTMLDivElement>(null);
+  const [showSwipeHint, setShowSwipeHint] = useState(false);
+
+  useEffect(() => {
+    const key = "orders:swipeHintShown";
+    if (!sessionStorage.getItem(key)) {
+      sessionStorage.setItem(key, "1");
+      const show = setTimeout(() => setShowSwipeHint(true), 400);
+      const hide = setTimeout(() => setShowSwipeHint(false), 3200);
+      return () => { clearTimeout(show); clearTimeout(hide); };
     }
   }, []);
 
   useEffect(() => {
-    fetchOrders();
-
-    // Keep order statuses fresh when admins update them.
-    const intervalId = window.setInterval(() => {
-      fetchOrders({ silent: true });
-    }, 15000);
-
-    const handleWindowFocus = () => {
-      fetchOrders({ silent: true });
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        fetchOrders({ silent: true });
+    const scrollActiveIntoView = (container: HTMLDivElement | null) => {
+      if (!container) return;
+      const activeBtn = container.querySelector<HTMLElement>('[data-active="true"]');
+      if (activeBtn) {
+        activeBtn.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
       }
     };
+    scrollActiveIntoView(tabScrollRef.current);
+    scrollActiveIntoView(stickyTabScrollRef.current);
+  }, [activeStatus]);
 
-    window.addEventListener("focus", handleWindowFocus);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
+  const scrollToTabs = useCallback(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return;
+    const top = sentinel.getBoundingClientRect().top + window.scrollY - 73;
+    window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  }, []);
 
-    return () => {
-      window.clearInterval(intervalId);
-      window.removeEventListener("focus", handleWindowFocus);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
+  useEffect(() => {
+    const HEADER_HEIGHT = 73;
+    const checkSticky = () => {
+      const sentinel = sentinelRef.current;
+      const endSentinel = endSentinelRef.current;
+      if (!sentinel) return;
+      const topPast = sentinel.getBoundingClientRect().top < HEADER_HEIGHT;
+      const bottomVisible = endSentinel
+        ? endSentinel.getBoundingClientRect().top > HEADER_HEIGHT
+        : true;
+      setIsStuck(topPast && bottomVisible);
     };
-  }, [fetchOrders]);
+    window.addEventListener("scroll", checkSticky, { passive: true });
+    checkSticky();
+    return () => window.removeEventListener("scroll", checkSticky);
+  }, []);
+  const [seenSet, setSeenSet] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    const uid = user?.uid;
+    if (!uid) return;
+    const raw = window.localStorage.getItem(`orders:seenSignature:${uid}`) || "";
+    setSeenSet(new Set(raw.split("|").filter(Boolean)));
+  }, [user?.uid]);
+  const [selectedOrder, setSelectedOrder] = useState<OrderResponse | null>(
+    null,
+  );
+  const [showOrderDetails, setShowOrderDetails] = useState(false);
+  const [reviewingItem, setReviewingItem] = useState<OrderItemResponse | null>(
+    null,
+  );
+  const [processingOrderActionId, setProcessingOrderActionId] = useState<
+    number | null
+  >(null);
+  const { addToast } = useToast();
+
+  const { data: orders = [], isLoading, error: fetchError, isFetching, refetch } = useOrders();
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => refetch(), 15000);
+    return () => window.clearInterval(intervalId);
+  }, [refetch]);
 
   useEffect(() => {
     if (!selectedOrder) {
@@ -167,6 +125,52 @@ export default function OrderTabs() {
     }
   }, [orders, selectedOrder]);
 
+  useEffect(() => {
+    if (isLoading) return;
+
+    apiService.getProducts({ page_size: 100 }).then((allProducts) => {
+      if (orders.length === 0) {
+        setSuggestedProducts(allProducts.slice(0, 8));
+        return;
+      }
+
+      const productMap = new Map(allProducts.map((p) => [p.id, p]));
+      const orderedIds = new Set(
+        orders.flatMap((o) => o.items.map((i) => String(i.product_id))).filter(Boolean)
+      );
+
+      const categoryCounts: Record<string, number> = {};
+      orders.forEach((order) => {
+        order.items.forEach((item) => {
+          const p = productMap.get(String(item.product_id));
+          if (p?.category) {
+            categoryCounts[p.category] = (categoryCounts[p.category] || 0) + item.quantity;
+          }
+        });
+      });
+
+      const sortedCategories = Object.entries(categoryCounts)
+        .sort((a, b) => b[1] - a[1])
+        .map(([slug]) => slug);
+
+      const suggestions: Product[] = [];
+      for (const slug of sortedCategories) {
+        const fromCategory = allProducts.filter(
+          (p) => p.category === slug && !orderedIds.has(p.id)
+        );
+        suggestions.push(...fromCategory);
+        if (suggestions.length >= 8) break;
+      }
+
+      if (suggestions.length >= 4) {
+        setSuggestedProducts(suggestions.slice(0, 8));
+      } else {
+        const fallback = allProducts.filter((p) => !orderedIds.has(p.id));
+        setSuggestedProducts((fallback.length > 0 ? fallback : allProducts).slice(0, 8));
+      }
+    }).catch(() => {});
+  }, [orders, isLoading]);
+
   const handleViewDetails = (order: OrderResponse) => {
     setSelectedOrder(order);
     setShowOrderDetails(true);
@@ -177,24 +181,8 @@ export default function OrderTabs() {
     setSelectedOrder(null);
   };
 
-  const handleStatusChange = async (orderId: number, newStatus: string) => {
-    setUpdatingStatusOrderId(orderId);
-    setShowStatusMenuOrderId(null);
-    try {
-      await apiService.updateOrderStatus(orderId, newStatus);
-      const statusLabel = getAdminStatusLabel(newStatus);
-      addToast(`Order status updated to ${statusLabel}`, "success");
-      await fetchOrders();
-    } catch (err) {
-      console.error("Failed to update order status:", err);
-      addToast("Failed to update order status", "error");
-    } finally {
-      setUpdatingStatusOrderId(null);
-    }
-  };
-
   const handleReviewSuccess = async () => {
-    await fetchOrders();
+    await refetch();
     setReviewingItem(null);
   };
 
@@ -215,26 +203,12 @@ export default function OrderTabs() {
     }
   };
 
-  const handleRequestReturn = async (order: OrderResponse) => {
-    setProcessingOrderActionId(order.id);
-    try {
-      await apiService.requestOrderReturn(order.id);
-      addToast("Return request submitted. Order moved to Return/Refund.", "success");
-      await fetchOrders();
-    } catch (err) {
-      console.error("Failed to request return:", err);
-      addToast("Unable to submit return request for this order.", "error");
-    } finally {
-      setProcessingOrderActionId(null);
-    }
-  };
-
   const handleConfirmReceived = async (order: OrderResponse) => {
     setProcessingOrderActionId(order.id);
     try {
       await apiService.confirmOrderReceived(order.id);
       addToast("Order marked as received successfully.", "success");
-      await fetchOrders();
+      await refetch();
     } catch (err) {
       console.error("Failed to confirm received order:", err);
       addToast("Unable to confirm this order as received.", "error");
@@ -243,22 +217,82 @@ export default function OrderTabs() {
     }
   };
 
+  const { addToCart } = useCart();
+
+  const handleBuyAgain = async (order: OrderResponse) => {
+    const validItems = order.items.filter((item) => item.product_id !== null);
+    if (validItems.length === 0) {
+      addToast("Products from this order are no longer available.", "error");
+      return;
+    }
+    try {
+      await Promise.all(
+        validItems.map((item) =>
+          addToCart({
+            id: "",
+            productId: item.product_id as number,
+            name: item.product_name,
+            price: item.unit_price,
+            quantity: item.quantity,
+            image: item.product_image,
+            variant: item.variant_info || undefined,
+            isPersonalized: item.is_personalized,
+            designName: item.design_name || undefined,
+            designPreviewUrl: item.design_preview_url || undefined,
+            designPayload: item.design_payload || undefined,
+          }),
+        ),
+      );
+      navigate("/checkout");
+    } catch {
+      addToast("Failed to add items to cart. Please try again.", "error");
+    }
+  };
+
+  const baseOrders = preorderOnly ? orders.filter((o) => o.has_preorder_items) : orders;
+
   const getFilteredOrders = () => {
-    if (activeStatus === "all") return orders;
-    return orders.filter(
+    if (activeStatus === "all") return baseOrders;
+    return baseOrders.filter(
       (order) => getTabStatusFromBackend(order.status) === activeStatus,
     );
   };
 
   const getStatusCount = (status: CustomerOrderTabStatus) => {
-    if (status === "all") return orders.length;
-    return orders.filter((o) => getTabStatusFromBackend(o.status) === status)
+    if (status === "all") return baseOrders.length;
+    return baseOrders.filter((o) => getTabStatusFromBackend(o.status) === status)
       .length;
+  };
+
+  const unseenByTab = useMemo(() => {
+    if (orders.length === 0) return {} as Record<string, number>;
+    const counts: Record<string, number> = {};
+    orders.forEach((order) => {
+      const entry = `${order.id}:${order.status}:${order.created_at || ""}:${order.paid_at || ""}:${order.shipped_at || ""}:${order.delivered_at || ""}`;
+      if (!seenSet.has(entry)) {
+        const tab = getTabStatusFromBackend(order.status);
+        counts[tab] = (counts[tab] || 0) + 1;
+      }
+    });
+    return counts;
+  }, [orders, seenSet]);
+
+  const markTabAsSeen = (status: CustomerOrderTabStatus) => {
+    const uid = user?.uid;
+    if (!uid) return;
+    // Always read fresh from localStorage to avoid overwriting previously seen entries
+    const raw = window.localStorage.getItem(`orders:seenSignature:${uid}`) || "";
+    const newSeenSet = new Set(raw.split("|").filter(Boolean));
+    orders.filter((o) => getTabStatusFromBackend(o.status) === status).forEach((order) => {
+      newSeenSet.add(`${order.id}:${order.status}:${order.created_at || ""}:${order.paid_at || ""}:${order.shipped_at || ""}:${order.delivered_at || ""}`);
+    });
+    setSeenSet(newSeenSet);
+    window.localStorage.setItem(`orders:seenSignature:${uid}`, Array.from(newSeenSet).join("|"));
+    window.dispatchEvent(new Event("orders-notification-updated"));
   };
 
   const filteredOrders = getFilteredOrders();
 
-  // Loading state
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-16 gap-3 text-muted-foreground">
@@ -269,7 +303,7 @@ export default function OrderTabs() {
   }
 
   // Error state
-  if (error) {
+  if (fetchError) {
     return (
       <div className="text-center py-16">
         <div className="size-16 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center mx-auto mb-4">
@@ -278,7 +312,7 @@ export default function OrderTabs() {
         <h3 className="text-lg font-semibold text-foreground mb-2">
           Something went wrong
         </h3>
-        <p className="text-muted-foreground mb-4">{error}</p>
+        <p className="text-muted-foreground mb-4">{fetchError instanceof Error ? fetchError.message : "Failed to load orders."}</p>
         <button
           onClick={() => window.location.reload()}
           className="px-6 py-2 rounded-full bg-primary text-primary-foreground font-medium hover:brightness-95 transition-all"
@@ -289,28 +323,182 @@ export default function OrderTabs() {
     );
   }
 
+  const myPurchasesItems = [
+    { label: "To Pay",     status: "to_pay" as CustomerOrderTabStatus,     icon: Wallet },
+    { label: "To Ship",    status: "to_ship" as CustomerOrderTabStatus,    icon: PackageCheck },
+    { label: "To Receive", status: "to_receive" as CustomerOrderTabStatus, icon: Truck },
+    { label: "To Rate",    status: "completed" as CustomerOrderTabStatus,  icon: Star },
+  ];
+
   return (
     <div className="w-full">
-      {/* Status Tabs */}
-      <div className="border-b border-border mb-6">
+      {/* Shopee-style My Purchases widget — mobile only */}
+      <div className="md:hidden mb-6 rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+          <span className="font-bold text-base text-foreground">My Purchases</span>
+          <button
+            onClick={() => navigate("/purchases")}
+            className="flex items-center gap-1 text-sm text-muted-foreground hover:text-primary transition-colors"
+          >
+            View Purchase History
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="grid grid-cols-4 divide-x divide-border">
+          {myPurchasesItems.map(({ label, status, icon: Icon }) => {
+            const count = getStatusCount(status);
+            const unseen = unseenByTab[status] || 0;
+            return (
+              <button
+                key={status}
+                onClick={() => navigate(`/purchases?status=${status}`)}
+                className="flex flex-col items-center gap-1.5 py-4 hover:bg-primary/5 transition-colors relative"
+              >
+                <div className="relative">
+                  <Icon className="w-7 h-7 text-foreground" strokeWidth={1.5} />
+                  {unseen > 0 ? (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold px-0.5">
+                      {unseen > 9 ? "9+" : unseen}
+                    </span>
+                  ) : count > 0 ? (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-muted text-muted-foreground text-[10px] font-bold px-0.5">
+                      {count > 9 ? "9+" : count}
+                    </span>
+                  ) : null}
+                </div>
+                <span className="text-[11px] text-muted-foreground leading-tight">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* You May Also Like — mobile only (horizontal scroll) */}
+      {suggestedProducts.length > 0 && (
+        <div className="md:hidden mt-5">
+          <div className="flex items-center justify-between mb-3">
+            <span className="font-bold text-base text-foreground">You May Also Like</span>
+            <Link to="/category/all" className="flex items-center gap-1 text-sm text-muted-foreground hover:text-primary transition-colors">
+              See All <ChevronRight className="w-4 h-4" />
+            </Link>
+          </div>
+          <div className="flex gap-3 overflow-x-auto scrollbar-hide pb-2">
+            {suggestedProducts.map((product) => (
+              <Link
+                key={product.id}
+                to={`/product/${product.slug}`}
+                className="flex-shrink-0 w-32 group"
+              >
+                <div className="w-32 h-32 rounded-2xl overflow-hidden bg-muted border border-border group-hover:border-primary/50 transition-all">
+                  {product.image ? (
+                    <img src={product.image} alt={product.name} className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-2xl">📦</div>
+                  )}
+                </div>
+                <p className="mt-1.5 text-xs font-medium text-foreground leading-tight line-clamp-2">{product.name}</p>
+                <p className="text-xs text-primary font-semibold mt-0.5">₱{parseFloat(String(product.price)).toFixed(2)}</p>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Tab list + orders — desktop only; on mobile users go to /purchases */}
+      <div className="hidden md:block">
+      {/* Sentinel — at the TOP of the tab bar to detect when it reaches the header */}
+      <div ref={sentinelRef} className="h-px" />
+
+      {/* Fixed copy shown only when stuck on mobile */}
+      {isStuck && (
+        <div className="fixed top-[72px] left-0 right-0 z-[45] bg-background border-b border-border lg:hidden px-4 md:px-10">
+          <div className="relative">
+          <div ref={stickyTabScrollRef} className="flex overflow-x-auto scrollbar-hide">
+            {(Object.keys(CUSTOMER_TAB_LABELS) as CustomerOrderTabStatus[]).filter((s) => s !== "all").map((status) => {
+              const tabUnseen = unseenByTab[status] || 0;
+              return (
+                <button
+                  key={status}
+                  data-active={activeStatus === status}
+                  onClick={() => { setActiveStatus(status); markTabAsSeen(status); scrollToTabs(); }}
+                  className={`relative flex-shrink-0 px-6 py-3 text-sm font-medium transition-all duration-200 border-b-2 hover:text-primary ${
+                    activeStatus === status
+                      ? "border-primary text-primary bg-primary/5"
+                      : "border-transparent text-muted-foreground hover:border-gray-300"
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    {CUSTOMER_TAB_LABELS[status]}
+                    {tabUnseen > 0 && activeStatus !== status ? (
+                      <span className="px-2 py-0.5 text-xs rounded-full bg-red-500 text-white font-bold">{tabUnseen}</span>
+                    ) : getStatusCount(status) > 0 ? (
+                      <span className={`px-2 py-0.5 text-xs rounded-full ${
+                        activeStatus === status ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                      }`}>{getStatusCount(status)}</span>
+                    ) : null}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {/* Scroll hint gradient */}
+          <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-20 bg-gradient-to-l from-background via-background/80 to-transparent" />
+          </div>
+        </div>
+      )}
+
+      {/* Status Tabs (in-flow, always rendered — invisible when fixed clone is active to prevent dual view) */}
+      <div className={`bg-background border-b border-border mb-6 ${isStuck ? "lg:visible invisible" : ""}`}>
         <div className="flex items-center justify-between gap-3 mb-2">
           <p className="text-xs text-muted-foreground">
-            {isRefreshing ? "Refreshing orders..." : "Orders auto-refresh every 15s"}
+            {isFetching ? "Refreshing orders..." : "Orders auto-refresh every 15s"}
           </p>
           <button
-            onClick={() => fetchOrders({ silent: true })}
+            onClick={() => refetch()}
             className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-border text-xs font-medium text-foreground hover:bg-muted transition-all"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`} />
             Refresh
           </button>
         </div>
 
-        <div className="flex overflow-x-auto scrollbar-hide">
-          {(Object.keys(CUSTOMER_TAB_LABELS) as CustomerOrderTabStatus[]).map((status) => (
+        <div className="relative">
+        {showSwipeHint && (
+          <>
+            <style>{`
+              @keyframes swipeSlide {
+                0%   { transform: translateX(12px); opacity: 0.2; }
+                50%  { transform: translateX(-12px); opacity: 1; }
+                100% { transform: translateX(12px); opacity: 0.2; }
+              }
+              @keyframes hintFadeOut {
+                0%,80% { opacity: 1; }
+                100%   { opacity: 0; }
+              }
+              .swipe-slide { animation: swipeSlide 1s ease-in-out infinite; }
+              .hint-fadeout { animation: hintFadeOut 3.2s ease-in-out forwards; }
+            `}</style>
+            <div className="hint-fadeout pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-background/75 backdrop-blur-[1px] rounded-sm lg:hidden">
+              <div className="flex flex-col items-center gap-1.5">
+                <div className="flex items-center gap-0 text-foreground">
+                  <ChevronLeft className="swipe-slide w-5 h-5" style={{ animationDelay: "0.2s" }} />
+                  <ChevronLeft className="swipe-slide w-5 h-5" style={{ animationDelay: "0.1s" }} />
+                  <ChevronLeft className="swipe-slide w-5 h-5" />
+                  <span className="text-xs font-bold tracking-widest ml-1 uppercase">Swipe</span>
+                </div>
+                <span className="text-2xl swipe-slide" style={{ animationDelay: "0.1s" }}>☜</span>
+              </div>
+            </div>
+          </>
+        )}
+        <div ref={tabScrollRef} className="flex overflow-x-auto scrollbar-hide">
+          {(Object.keys(CUSTOMER_TAB_LABELS) as CustomerOrderTabStatus[]).filter((s) => s !== "all").map((status) => {
+            const tabUnseen = unseenByTab[status] || 0;
+            return (
             <button
               key={status}
-              onClick={() => setActiveStatus(status)}
+              data-active={activeStatus === status}
+              onClick={() => { setActiveStatus(status); markTabAsSeen(status); scrollToTabs(); }}
               className={`relative flex-shrink-0 px-6 py-4 text-sm font-medium transition-all duration-200 border-b-2 hover:text-primary ${
                 activeStatus === status
                   ? "border-primary text-primary bg-primary/5"
@@ -319,7 +507,11 @@ export default function OrderTabs() {
             >
               <span className="flex items-center gap-2">
                 {CUSTOMER_TAB_LABELS[status]}
-                {getStatusCount(status) > 0 && (
+                {tabUnseen > 0 && activeStatus !== status ? (
+                  <span className="px-2 py-0.5 text-xs rounded-full bg-red-500 text-white font-bold">
+                    {tabUnseen}
+                  </span>
+                ) : getStatusCount(status) > 0 ? (
                   <span
                     className={`px-2 py-0.5 text-xs rounded-full ${
                       activeStatus === status
@@ -329,10 +521,13 @@ export default function OrderTabs() {
                   >
                     {getStatusCount(status)}
                   </span>
-                )}
+                ) : null}
               </span>
             </button>
-          ))}
+          )})}
+        </div>
+        {/* Scroll hint gradient */}
+        <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-20 bg-gradient-to-l from-background via-background/80 to-transparent" />
         </div>
       </div>
 
@@ -360,34 +555,44 @@ export default function OrderTabs() {
               (sum, i) => sum + i.quantity,
               0,
             );
-            const preorderUnits = order.items.reduce(
-              (sum, i) => sum + (i.is_preorder ? i.quantity : 0),
-              0,
-            );
-            const inStockUnits = Math.max(totalItems - preorderUnits, 0);
-            const hasPreorderItems = preorderUnits > 0;
             const customDesignCount = order.items.filter(
               (i) => i.design_name || i.design_preview_url,
             ).length;
             const hasUnreviewedItems = order.items.some(
               (i) => !i.has_review && i.product_id !== null,
             );
-            const isUpdatingThisOrder = updatingStatusOrderId === order.id;
-            const showStatusMenuForThis = showStatusMenuOrderId === order.id;
             const isProcessingOrderAction = processingOrderActionId === order.id;
 
-            return (
+              return (
               <div
                 key={order.id}
-                className="bg-card border border-border rounded-2xl p-6 hover:border-primary hover:shadow-lg transition-all group"
+                className="relative bg-card border border-border rounded-2xl p-4 sm:p-6 hover:border-primary hover:shadow-lg transition-all group"
                 style={{
                   animation: `slideInUp 0.4s ease-out ${idx * 0.1}s backwards`,
                 }}
               >
-                <div className="flex flex-col lg:flex-row gap-6">
+                {/* Status indicator at top right */}
+                <div className="absolute top-4 right-4">
+                  <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
+                    tabStatus === 'to_pay' ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400' :
+                    tabStatus === 'to_ship' ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400' :
+                    tabStatus === 'to_receive' ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400' :
+                    tabStatus === 'completed' ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400' :
+                    'bg-gray-100 dark:bg-gray-900/30 text-gray-700 dark:text-gray-400'
+                  }`}>
+                    {tabStatus === 'to_pay' ? 'To Pay' :
+                     tabStatus === 'to_ship' ? 'To Ship' :
+                     tabStatus === 'to_receive' ? 'To Receive' :
+                     tabStatus === 'completed' ? 'Completed' :
+                     order.status.charAt(0).toUpperCase() + order.status.slice(1)}
+                  </span>
+                </div>
+
+                <div className="flex flex-row gap-3 sm:gap-6">
                   {/* Product Image */}
-                  <div className="flex-shrink-0">
-                    <div className="size-20 lg:size-24 rounded-xl overflow-hidden bg-muted">
+                  <div className="flex-shrink-0 flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-1.5">
+                    {/* Main large image */}
+                    <div className="size-20 sm:size-20 lg:size-24 rounded-xl overflow-hidden bg-muted flex-shrink-0">
                       {firstItem?.product_image ? (
                         <img
                           src={firstItem.product_image}
@@ -400,13 +605,32 @@ export default function OrderTabs() {
                         </div>
                       )}
                     </div>
+                    {/* Additional item thumbnails: desktop column only */}
+                    {order.items.length > 1 && (
+                      <div className="hidden sm:flex sm:flex-col gap-1">
+                        {order.items.slice(1, 3).map((item) => (
+                          <div key={item.id} className="size-9 rounded-lg overflow-hidden bg-muted flex-shrink-0 border border-border">
+                            {item.product_image ? (
+                              <img src={item.product_image} alt={item.product_name} className="w-full h-full object-cover" />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-sm">📦</div>
+                            )}
+                          </div>
+                        ))}
+                        {order.items.length > 3 && (
+                          <div className="size-9 rounded-lg bg-muted border border-border flex items-center justify-center text-[10px] font-semibold text-muted-foreground flex-shrink-0">
+                            +{order.items.length - 3}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Order Details */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-4">
+                  <div className="flex-1 min-w-0 pb-10 sm:pb-0">
+                    <div className="flex flex-col gap-1 mb-2 pr-16 sm:pr-0">
                       <div>
-                        <h3 className="font-semibold text-foreground mb-1 truncate">
+                        <h3 className="font-bold text-foreground text-sm sm:text-base mb-1 leading-tight">
                           {firstItem?.product_name || "Order"}
                           {order.items.length > 1 && (
                             <span className="text-muted-foreground font-normal">
@@ -415,220 +639,185 @@ export default function OrderTabs() {
                             </span>
                           )}
                         </h3>
-                        <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
-                          <span>Order {order.order_number}</span>
-                          <span>•</span>
-                          <span>
-                            {new Date(order.created_at).toLocaleDateString(
-                              "en-US",
-                              {
-                                month: "short",
-                                day: "numeric",
-                                year: "numeric",
-                              },
+                        <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+                          <span>{order.order_number}</span>
+                          <div className="flex items-center gap-1.5">
+                            <span>
+                              {new Date(order.created_at).toLocaleDateString(
+                                "en-US",
+                                { month: "short", day: "numeric", year: "numeric" },
+                              )}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span>•</span>
+                            <span>{totalItems} {totalItems === 1 ? "item" : "items"}</span>
+                            {order.items.some((i) => i.is_preorder) && (
+                              <>
+                                <span>•</span>
+                                <span className="text-amber-600 dark:text-amber-400">Pre-order</span>
+                              </>
                             )}
-                          </span>
-                          <span>•</span>
-                          <span>
-                            {totalItems} {totalItems === 1 ? "item" : "items"}
-                          </span>
-                          {order.items.some((i) => i.is_personalized) && (
-                            <>
-                              <span>•</span>
-                              <span className="text-amber-600 dark:text-amber-400">
-                                ✦ Personalized
-                              </span>
-                            </>
-                          )}
-                          {customDesignCount > 0 && (
-                            <>
-                              <span>•</span>
-                              <span className="text-primary">
-                                {customDesignCount} custom design
-                                {customDesignCount > 1 ? "s" : ""}
-                              </span>
-                            </>
-                          )}
-                          {hasPreorderItems && (
-                            <>
-                              <span>•</span>
-                              <span className="text-amber-700 dark:text-amber-300 font-medium">
-                                {preorderUnits} pre-order
-                                {preorderUnits > 1 ? " units" : " unit"}
-                              </span>
-                            </>
-                          )}
+                            {order.items.some((i) => i.is_personalized) && (
+                              <>
+                                <span>•</span>
+                                <span className="text-amber-600 dark:text-amber-400">✦ Personalized</span>
+                              </>
+                            )}
+                            {customDesignCount > 0 && (
+                              <>
+                                <span>•</span>
+                                <span className="text-primary">{customDesignCount} custom design{customDesignCount > 1 ? "s" : ""}</span>
+                              </>
+                            )}
+                          </div>
                         </div>
-                      </div>
-
-                      <div className="flex items-center gap-4">
-                        <span
-                          className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap ${getBackendStatusBadgeClass(
-                            order.status,
-                          )}`}
-                        >
-                          {CUSTOMER_TAB_LABELS[tabStatus]}
-                        </span>
                       </div>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div>
-                        <div className="text-lg font-bold text-foreground">
-                          ₱{parseFloat(String(order.total)).toFixed(2)}
-                        </div>
-                        {hasPreorderItems && (
-                          <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
-                            {inStockUnits > 0
-                              ? `Split fulfillment: ${inStockUnits} in-stock, ${preorderUnits} pre-order`
-                              : `Pre-order only: ${preorderUnits} unit${preorderUnits > 1 ? "s" : ""}`}
-                          </p>
-                        )}
-                      </div>
+                    {/* Price - inline on desktop, absolute on mobile */}
+                    <div className="text-sm sm:text-base font-bold text-foreground mb-2 sm:mb-0 absolute bottom-12 right-4 sm:static">
+                      ₱{parseFloat(String(order.total)).toFixed(2)}
+                    </div>
 
-                      <div className="flex gap-3">
-                        {/* Dev-only Status Change Menu */}
-                        {import.meta.env.DEV && (
-                          <div className="relative">
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setShowStatusMenuOrderId(
-                                  showStatusMenuForThis ? null : order.id,
-                                );
-                              }}
-                              disabled={isUpdatingThisOrder}
-                              className="flex items-center gap-2 px-3 py-2 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-sm font-medium hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-all disabled:opacity-50 whitespace-nowrap"
-                            >
-                              {isUpdatingThisOrder ? (
-                                <>
-                                  <Loader2 className="w-4 h-4 animate-spin" />
-                                  Updating...
-                                </>
-                              ) : (
-                                <>
-                                  <Wrench className="w-4 h-4" />
-                                  <span className="hidden sm:inline">
-                                    Status
-                                  </span>
-                                  <ChevronDown className="w-4 h-4" />
-                                </>
-                              )}
-                            </button>
-
-                            {/* Status Dropdown Menu */}
-                            {showStatusMenuForThis && (
-                              <div className="absolute top-full left-0 mt-2 w-56 bg-card border border-border rounded-xl shadow-xl overflow-hidden z-50 animate-scaleIn">
-                                <div className="p-2 border-b border-border bg-muted/50">
-                                  <p className="text-xs font-medium text-muted-foreground px-2 py-1">
-                                    DEV: Change Status
-                                  </p>
-                                </div>
-                                <div className="max-h-80 overflow-y-auto p-1">
-                                  {statusOptions.map((statusOption) => {
-                                    const Icon = statusOption.icon;
-                                    const isCurrentStatus =
-                                      order.status === statusOption.value;
-                                    return (
-                                      <button
-                                        key={statusOption.value}
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleStatusChange(
-                                            order.id,
-                                            statusOption.value,
-                                          );
-                                        }}
-                                        disabled={isCurrentStatus}
-                                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
-                                          isCurrentStatus
-                                            ? "opacity-50 cursor-not-allowed bg-muted/50"
-                                            : statusOption.color
-                                        }`}
-                                      >
-                                        {statusOption.value === "paid" ? (
-                                          <span className="w-4 h-4 flex items-center justify-center text-xs font-bold">₱</span>
-                                        ) : (
-                                          <Icon className="w-4 h-4" />
-                                        )}
-                                        <span className="flex-1 text-left">
-                                          {getAdminStatusLabel(statusOption.value)}
-                                        </span>
-                                        {isCurrentStatus && (
-                                          <CheckCircle className="w-4 h-4" />
-                                        )}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </div>
+                    <div className="flex items-center justify-between gap-2 mt-2">
+                      {/* Mobile-only thumbnails row */}
+                      <div className="flex sm:hidden flex-row gap-1 flex-shrink-0">
+                        {order.items.length > 1 && order.items.slice(1, 3).map((item) => (
+                          <div key={item.id} className="size-9 rounded-lg overflow-hidden bg-muted flex-shrink-0 border border-border">
+                            {item.product_image ? (
+                              <img src={item.product_image} alt={item.product_name} className="w-full h-full object-cover" />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-sm">📦</div>
                             )}
                           </div>
+                        ))}
+                        {order.items.length > 3 && (
+                          <div className="size-9 rounded-lg bg-muted border border-border flex items-center justify-center text-[10px] font-semibold text-muted-foreground flex-shrink-0">
+                            +{order.items.length - 3}
+                          </div>
                         )}
-
-                        {tabStatus === "to_pay" && (
-                          <button
-                            onClick={() => handlePayNow(order)}
-                            disabled={isProcessingOrderAction}
-                            className="px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:brightness-95 transition-all disabled:opacity-60"
-                          >
-                            {isProcessingOrderAction ? "Processing..." : "Pay Now"}
-                          </button>
-                        )}
-                        {tabStatus === "to_receive" && (
-                          <button
-                            onClick={() => handleConfirmReceived(order)}
-                            disabled={isProcessingOrderAction}
-                            className="px-4 py-2 rounded-full bg-green-600 text-white text-sm font-medium hover:bg-green-700 transition-all disabled:opacity-60"
-                          >
-                            {isProcessingOrderAction ? "Processing..." : "Confirm Received"}
-                          </button>
-                        )}
-                        {tabStatus === "completed" && (
-                          <>
-                            {hasUnreviewedItems && (
-                              <button
-                                onClick={() => {
-                                  const unreviewedItem = order.items.find(
-                                    (i) => !i.has_review && i.product_id !== null,
-                                  );
-                                  if (unreviewedItem) {
-                                    setReviewingItem(unreviewedItem);
-                                  } else {
-                                    addToast(
-                                      "This product is no longer available and cannot be reviewed.",
-                                      "error",
-                                    );
-                                  }
-                                }}
-                                className="flex items-center gap-2 px-4 py-2 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-sm font-medium hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-all"
-                              >
-                                <Star className="w-4 h-4" />
-                                Write Review
-                              </button>
-                            )}
-                            <button className="px-4 py-2 rounded-full border border-border text-foreground text-sm font-medium hover:bg-muted transition-all">
-                              Buy Again
-                            </button>
-                            <button
-                              onClick={() => handleRequestReturn(order)}
-                              disabled={isProcessingOrderAction}
-                              className="px-4 py-2 rounded-full border border-border text-foreground text-sm font-medium hover:bg-muted transition-all disabled:opacity-60"
-                            >
-                              {isProcessingOrderAction ? "Submitting..." : "Request Return"}
-                            </button>
-                          </>
-                        )}
-                        <button
-                          onClick={() => handleViewDetails(order)}
-                          className="flex items-center gap-2 px-4 py-2 rounded-full border border-border text-foreground text-sm font-medium hover:bg-muted transition-all group-hover:border-primary"
-                        >
-                          View Details
-                          <ChevronRight className="w-4 h-4" />
-                        </button>
                       </div>
                     </div>
                   </div>
+                </div>
+
+                {/* Desktop-only absolute positioned buttons in bottom right */}
+                <div className="hidden sm:flex absolute bottom-4 right-4 gap-2">
+                  <button
+                    onClick={() => handleViewDetails(order)}
+                    className="whitespace-nowrap flex items-center gap-1 px-3 py-1.5 rounded-full border border-border text-foreground text-xs sm:text-sm font-medium hover:bg-muted transition-all group-hover:border-primary"
+                  >
+                    Details
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                  {tabStatus === "to_pay" && (
+                    <button
+                      onClick={() => handlePayNow(order)}
+                      disabled={isProcessingOrderAction || order.status === 'confirmed'}
+                      className="px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs sm:text-sm font-medium hover:brightness-95 transition-all disabled:opacity-60 whitespace-nowrap"
+                    >
+                      {isProcessingOrderAction ? "Processing..." : order.status === 'confirmed' ? "Payment Confirmed" : "Pay Now"}
+                    </button>
+                  )}
+                  {tabStatus === "to_receive" && (
+                    <button
+                      onClick={() => handleConfirmReceived(order)}
+                      disabled={isProcessingOrderAction}
+                      className="px-3 py-1.5 rounded-full bg-green-600 text-white text-xs sm:text-sm font-medium hover:bg-green-700 transition-all disabled:opacity-60 whitespace-nowrap"
+                    >
+                      {isProcessingOrderAction ? "Processing..." : "Confirm Received"}
+                    </button>
+                  )}
+                  {tabStatus === "completed" && (
+                    <>
+                      {hasUnreviewedItems && (
+                        <button
+                          onClick={() => {
+                            const unreviewedItem = order.items.find(
+                              (i) => !i.has_review && i.product_id !== null,
+                            );
+                            if (unreviewedItem) {
+                              setReviewingItem(unreviewedItem);
+                            } else {
+                              addToast(
+                                "This product is no longer available and cannot be reviewed.",
+                                "error",
+                              );
+                            }
+                          }}
+                          className="whitespace-nowrap flex items-center gap-1 px-3 py-1.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs sm:text-sm font-medium hover:bg-amber-200 dark:hover:bg-amber-900/50 transition-all"
+                        >
+                          <Star className="w-3.5 h-3.5" />
+                          Feedback
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleBuyAgain(order)}
+                        className="whitespace-nowrap px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs sm:text-sm font-medium hover:brightness-95 transition-all"
+                      >
+                        Buy Again
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                {/* Mobile-only absolute positioned buttons in bottom right */}
+                <div className="flex sm:hidden absolute bottom-4 right-4 gap-2">
+                  <button
+                    onClick={() => handleViewDetails(order)}
+                    className="whitespace-nowrap flex items-center gap-1 px-3 py-1.5 rounded-full border border-border text-foreground text-xs font-medium hover:bg-muted transition-all"
+                  >
+                    Details
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                  {tabStatus === "to_pay" && (
+                    <button
+                      onClick={() => handlePayNow(order)}
+                      disabled={isProcessingOrderAction}
+                      className="px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:brightness-95 transition-all disabled:opacity-60 whitespace-nowrap"
+                    >
+                      {isProcessingOrderAction ? "Processing..." : "Pay Now"}
+                    </button>
+                  )}
+                  {tabStatus === "to_receive" && (
+                    <button
+                      onClick={() => handleConfirmReceived(order)}
+                      disabled={isProcessingOrderAction}
+                      className="px-3 py-1.5 rounded-full bg-green-600 text-white text-xs font-medium hover:bg-green-700 transition-all disabled:opacity-60 whitespace-nowrap"
+                    >
+                      {isProcessingOrderAction ? "Processing..." : "Confirm Received"}
+                    </button>
+                  )}
+                  {tabStatus === "completed" && hasUnreviewedItems && (
+                    <button
+                      onClick={() => {
+                        const unreviewedItem = order.items.find(
+                          (i) => !i.has_review && i.product_id !== null,
+                        );
+                        if (unreviewedItem) {
+                          setReviewingItem(unreviewedItem);
+                        } else {
+                          addToast(
+                            "This product is no longer available and cannot be reviewed.",
+                            "error",
+                          );
+                        }
+                      }}
+                      className="whitespace-nowrap flex items-center gap-1 px-3 py-1.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs font-medium hover:bg-amber-200 transition-all"
+                    >
+                      <Star className="w-3.5 h-3.5" />
+                      Feedback
+                    </button>
+                  )}
+                  {tabStatus === "completed" && (
+                    <button
+                      onClick={() => handleBuyAgain(order)}
+                      className="whitespace-nowrap px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:brightness-95 transition-all"
+                    >
+                      Buy Again
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -642,9 +831,12 @@ export default function OrderTabs() {
           order={selectedOrder}
           isOpen={showOrderDetails}
           onClose={closeOrderDetails}
-          onOrderUpdated={fetchOrders}
+          onOrderUpdated={() => refetch()}
         />
       )}
+
+      {/* Bottom sentinel — when this scrolls above the header the orders section is done */}
+      <div ref={endSentinelRef} className="h-px" />
 
       {/* Review Modal */}
       {reviewingItem && (
@@ -655,6 +847,37 @@ export default function OrderTabs() {
           onSuccess={handleReviewSuccess}
         />
       )}
+      {/* You May Also Like — desktop grid */}
+      {suggestedProducts.length > 0 && (
+        <div className="mt-10 pt-8 border-t border-border">
+          <div className="flex items-center justify-between mb-5">
+            <span className="font-bold text-lg text-foreground">You May Also Like</span>
+            <Link to="/category/all" className="flex items-center gap-1 text-sm text-muted-foreground hover:text-primary transition-colors">
+              See All <ChevronRight className="w-4 h-4" />
+            </Link>
+          </div>
+          <div className="grid grid-cols-4 gap-4">
+            {suggestedProducts.slice(0, 8).map((product) => (
+              <Link
+                key={product.id}
+                to={`/product/${product.slug}`}
+                className="group"
+              >
+                <div className="aspect-square rounded-2xl overflow-hidden bg-muted border border-border group-hover:border-primary/50 group-hover:shadow-md transition-all">
+                  {product.image ? (
+                    <img src={product.image} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-3xl">📦</div>
+                  )}
+                </div>
+                <p className="mt-2 text-sm font-medium text-foreground leading-tight line-clamp-2">{product.name}</p>
+                <p className="text-sm text-primary font-semibold mt-0.5">₱{parseFloat(String(product.price)).toFixed(2)}</p>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+      </div>{/* end hidden md:block */}
     </div>
   );
 }

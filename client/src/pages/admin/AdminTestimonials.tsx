@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import {
   Star,
   Eye,
@@ -10,36 +10,70 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
-import type { Testimonial } from "../../types/admin";
+import {
+  useAdminReviews,
+  useAdminApproveReview,
+  useAdminRejectReview,
+  useAdminDeleteReview,
+  useAdminToggleLandingReview,
+} from "../../hooks/useAdmin";
 import AdminReviewDetailModal from "../../components/admin/AdminReviewDetailModal";
 import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
 import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
 import AdminPagination from "../../components/admin/AdminPagination";
+import type { ReviewResponse } from "../../services/api";
 
-interface AdminTestimonialsProps {
-  testimonials: Testimonial[];
-  onToggleShowOnLanding: (id: string) => void;
-  onApprove: (id: string) => void;
-  onReject: (id: string) => void;
-  onDelete: (id: string) => void;
-}
+export default function AdminTestimonials() {
+  const { data: reviewsData = [] } = useAdminReviews();
+  const reviews = reviewsData as ReviewResponse[];
+  const approveReview = useAdminApproveReview();
+  const rejectReview = useAdminRejectReview();
+  const deleteReview = useAdminDeleteReview();
+  const toggleLandingReview = useAdminToggleLandingReview();
 
-export default function AdminTestimonials({
-  testimonials,
-  onToggleShowOnLanding,
-  onApprove,
-  onReject,
-  onDelete,
-}: AdminTestimonialsProps) {
+  const testimonials = useMemo(() =>
+    reviews.map((r) => ({
+      id: String(r.id),
+      customerName: r.user_display_name,
+      customerEmail: `User #${r.user}`,
+      customerAvatar: r.user_avatar_url || undefined,
+      rating: r.rating,
+      title: r.title || "Customer Review",
+      comment: r.comment,
+      productId: r.product ? String(r.product) : undefined,
+      productName: r.product_name,
+      imageUrl: r.image_url || undefined,
+      imageUrls: Array.isArray(r.image_urls) && r.image_urls.length ? r.image_urls : undefined,
+      isApproved: r.is_approved,
+      showOnLandingPage: Boolean(r.show_on_landing),
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+      status: r.is_approved ? "approved" : "pending",
+    })),
+    [reviews],
+  );
+
   const [searchQuery, setSearchQuery] = useState("");
   const [filterRating, setFilterRating] = useState<string>("all");
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [filterLandingPage, setFilterLandingPage] = useState<string>("all");
   const [currentPage, setCurrentPage] = useState(1);
-  const [viewingTestimonial, setViewingTestimonial] = useState<Testimonial | null>(null);
+  const [viewingTestimonial, setViewingTestimonial] = useState<{
+    customerName: string;
+    customerAvatar?: string;
+    productName?: string;
+    rating: number;
+    title?: string;
+    comment: string;
+    imageUrl?: string;
+    imageUrls?: string[];
+    isApproved: boolean;
+    showOnLandingPage: boolean;
+    createdAt: string;
+    updatedAt: string;
+  } | null>(null);
   const itemsPerPage = 6;
 
-  // Filter testimonials
   const filteredTestimonials = testimonials.filter((testimonial) => {
     const matchesSearch =
       testimonial.customerName
@@ -64,21 +98,15 @@ export default function AdminTestimonials({
     );
   });
 
-  // Pagination
   const totalPages = Math.ceil(filteredTestimonials.length / itemsPerPage);
   const startIndex = (currentPage - 1) * itemsPerPage;
   const endIndex = startIndex + itemsPerPage;
-  const paginatedTestimonials = filteredTestimonials.slice(
-    startIndex,
-    endIndex,
-  );
+  const paginatedTestimonials = filteredTestimonials.slice(startIndex, endIndex);
 
-  // Reset page when filters change
   React.useEffect(() => {
     setCurrentPage(1);
   }, [searchQuery, filterRating, filterStatus, filterLandingPage]);
 
-  // Calculate stats
   const stats = {
     total: testimonials.length,
     pending: testimonials.filter((t) => t.status === "pending").length,
@@ -272,7 +300,7 @@ export default function AdminTestimonials({
 
                       {(testimonial.imageUrls?.length || testimonial.imageUrl) && (
                         <div className="flex items-center gap-2 mt-2">
-                          {(testimonial.imageUrls || (testimonial.imageUrl ? [testimonial.imageUrl] : [])).slice(0, 4).map((url, idx) => (
+                          {(testimonial.imageUrls || (testimonial.imageUrl ? [testimonial.imageUrl] : [])).slice(0, 4).map((url: string, idx: number) => (
                             <div key={idx} className="w-10 h-10 rounded border border-border overflow-hidden bg-muted flex-shrink-0">
                               <img src={url} alt={`Photo ${idx + 1}`} className="w-full h-full object-cover" loading="lazy" />
                             </div>
@@ -320,7 +348,7 @@ export default function AdminTestimonials({
                             size="sm"
                             variant="outline"
                             className="flex-1 lg:flex-none border-green-500 text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20"
-                            onClick={() => onApprove(testimonial.id)}
+                            onClick={() => approveReview.mutate(Number(testimonial.id))}
                           >
                             <Check className="w-4 h-4 mr-1" />
                             Approve
@@ -329,7 +357,7 @@ export default function AdminTestimonials({
                             size="sm"
                             variant="outline"
                             className="flex-1 lg:flex-none border-red-500 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"
-                            onClick={() => onReject(testimonial.id)}
+                            onClick={() => rejectReview.mutate(Number(testimonial.id))}
                           >
                             <X className="w-4 h-4 mr-1" />
                             Reject
@@ -341,7 +369,7 @@ export default function AdminTestimonials({
                           size="sm"
                           variant={testimonial.showOnLandingPage ? "default" : "outline"}
                           className="flex-1 lg:flex-none"
-                          onClick={() => onToggleShowOnLanding(testimonial.id)}
+                          onClick={() => toggleLandingReview.mutate(Number(testimonial.id))}
                         >
                           {testimonial.showOnLandingPage ? (
                             <>
@@ -360,7 +388,11 @@ export default function AdminTestimonials({
                         size="sm"
                         variant="outline"
                         className="flex-1 lg:flex-none border-red-500 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20"
-                        onClick={() => onDelete(testimonial.id)}
+                        onClick={() => {
+                          if (window.confirm("Delete this testimonial?")) {
+                            deleteReview.mutate(Number(testimonial.id));
+                          }
+                        }}
                       >
                         <Trash2 className="w-4 h-4 mr-1" />
                         Delete

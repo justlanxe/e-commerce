@@ -1,5 +1,50 @@
-import { useState, useEffect, useRef } from "react";
-import { X, MapPin, Loader2, ChevronDown } from "lucide-react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { X, MapPin, Loader2, ChevronDown, Navigation } from "lucide-react";
+import { MapContainer, TileLayer, useMap } from "react-leaflet";
+import "leaflet/dist/leaflet.css";
+
+type LatLng = { lat: number; lng: number };
+type FlyTo = LatLng & { zoom?: number };
+
+function FlyToLocation({ flyTo }: { flyTo: FlyTo | null }) {
+  const map = useMap();
+  useEffect(() => {
+    if (!flyTo) return;
+    try {
+      map.flyTo([flyTo.lat, flyTo.lng], flyTo.zoom ?? 17, { duration: 1 });
+    } catch {
+      // map may be unmounting
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flyTo]); // intentionally omit map — it never changes after mount
+  return null;
+}
+
+function MapMoveHandler({ onChange }: { onChange: (pos: LatLng) => void }) {
+  const map = useMap();
+  const onChangeRef = useRef(onChange);
+  
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]); // keep ref up-to-date without re-adding the listener
+
+  useEffect(() => {
+    const handleMoveEnd = () => {
+      try {
+        const center = map.getCenter();
+        onChangeRef.current({ lat: center.lat, lng: center.lng });
+      } catch {
+        // map may be unmounting
+      }
+    };
+    map.on("moveend", handleMoveEnd);
+    return () => {
+      map.off("moveend", handleMoveEnd);
+    };
+  }, [map]); // stable — only re-runs if map instance changes
+  return null;
+}
+
 import {
   getRegions,
   getProvinces,
@@ -94,6 +139,11 @@ export default function AddressModal({
   const [, setLoadingBarangays] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [pinLocation, setPinLocation] = useState<LatLng>({ lat: 14.5995, lng: 120.9842 });
+  const [flyTo, setFlyTo] = useState<FlyTo | null>(null);
+  const [gettingLocation, setGettingLocation] = useState(false);
+  const [pinConfirmed, setPinConfirmed] = useState(false);
+  const [isPinEditable, setIsPinEditable] = useState(false);
 
   const formRef = useRef<HTMLFormElement>(null);
   const phoneInputRef = useRef<HTMLInputElement>(null);
@@ -131,6 +181,21 @@ export default function AddressModal({
         is_default: editingAddress.is_default,
         notes: editingAddress.notes || "",
       });
+
+      // Restore saved pin location (or fall back to geocode)
+      if (editingAddress.latitude != null && editingAddress.longitude != null) {
+        const saved = {
+          lat: Number(editingAddress.latitude),
+          lng: Number(editingAddress.longitude),
+        };
+        setPinLocation(saved);
+        setFlyTo(saved);
+        setPinConfirmed(true);
+      } else {
+        setPinLocation({ lat: 14.5995, lng: 120.9842 });
+        setPinConfirmed(false);
+      }
+      setIsPinEditable(false);
 
       // Load provinces if region code exists
       if (editingAddress.region_code && !isNCR(editingAddress.region_code)) {
@@ -191,9 +256,71 @@ export default function AddressModal({
       setProvinces([]);
       setCities([]);
       setBarangays([]);
+      setPinConfirmed(false);
+      setPinLocation({ lat: 14.5995, lng: 120.9842 });
+      setIsPinEditable(true);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- toE164Phone is a stable pure function with no external deps
   }, [isOpen, editingAddress]);
+
+  const handlePinLocationChange = useCallback((pos: LatLng) => {
+    setPinLocation((prev) => {
+      // If position actually changed by user interaction, uncheck confirmation
+      if (prev.lat !== pos.lat || prev.lng !== pos.lng) {
+        setPinConfirmed(false);
+      }
+      return pos;
+    });
+  }, []);
+
+  // Auto-geocode: fly map whenever region/province/city/barangay/street change
+  useEffect(() => {
+    const { city, barangay, street_address, province, region } = formData;
+    if (!region) return;
+
+    let cancelled = false;
+
+    const timer = setTimeout(async () => {
+      const parts = [street_address, barangay, city, province, region, "Philippines"]
+        .map((s) => s?.trim())
+        .filter(Boolean);
+
+      if (parts.length < 1) return;
+
+      // Use zoom proportional to how specific the address is
+      const zoom = street_address?.trim()
+        ? 17
+        : barangay?.trim()
+        ? 16
+        : city?.trim()
+        ? 14
+        : province?.trim()
+        ? 11
+        : 10;
+
+      try {
+        const query = encodeURIComponent(parts.join(", "));
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?q=${query}&format=json&limit=1&countrycodes=ph`,
+          { headers: { "Accept-Language": "en" } },
+        );
+        const data = (await res.json()) as Array<{ lat: string; lon: string }>;
+        if (!cancelled && data.length > 0) {
+          const loc = { lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon), zoom };
+          setPinLocation({ lat: loc.lat, lng: loc.lng });
+          setFlyTo(loc);
+        }
+      } catch {
+        // silently ignore geocoding failures
+      }
+    }, 800);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData.region, formData.province, formData.city, formData.barangay, formData.street_address]);
 
   // Handle region change
   const handleRegionChange = (regionCode: string) => {
@@ -296,6 +423,7 @@ export default function AddressModal({
     const hasValidationError =
       !formData.recipient_name.trim() ||
       !phoneValue ||
+      !pinConfirmed ||
       !formData.region_code ||
       (provinceRequired && !formData.province_code) ||
       !formData.city_code ||
@@ -328,6 +456,8 @@ export default function AddressModal({
       await onSave({
         ...formData,
         phone: phoneValue,
+        latitude: parseFloat(pinLocation.lat.toFixed(6)),
+        longitude: parseFloat(pinLocation.lng.toFixed(6)),
       });
       setSubmitAttempted(false);
       onClose();
@@ -396,9 +526,9 @@ export default function AddressModal({
           ref={formRef}
           onSubmit={handleSubmit}
           onInvalidCapture={handleInvalidCapture}
-          className="flex-1 overflow-y-auto p-6"
+          className="flex-1 overflow-y-auto p-4 md:p-6"
         >
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="grid grid-cols-2 gap-3 md:gap-5">
             {/* Label */}
             <div className="space-y-1.5">
               <label className="text-sm font-medium text-foreground">
@@ -444,7 +574,7 @@ export default function AddressModal({
             </div>
 
             {/* Phone */}
-            <div className="space-y-1.5 md:col-span-2">
+            <div className="space-y-1.5 col-span-2">
               <label className="text-sm font-medium text-foreground">
                 Phone Number <span className="text-red-500">*</span>
               </label>
@@ -604,7 +734,7 @@ export default function AddressModal({
             </div>
 
             {/* Street Address */}
-            <div className="space-y-1.5 md:col-span-2">
+            <div className="space-y-1.5 col-span-2">
               <label className="text-sm font-medium text-foreground">
                 Street Address <span className="text-red-500">*</span>
               </label>
@@ -622,6 +752,245 @@ export default function AddressModal({
                 }`}
                 required
               />
+            </div>
+
+            {/* Map Pin Picker */}
+            <div className="space-y-2 col-span-2">
+              <div className="flex items-center justify-between">
+                <label className="text-sm font-medium text-foreground flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-red-500" />
+                  Pin Your Location <span className="text-red-500">*</span>
+                </label>
+                {!isPinEditable && (
+                  <button
+                    type="button"
+                    onClick={() => setIsPinEditable(true)}
+                    className="text-sm font-medium text-primary hover:underline flex items-center gap-1"
+                  >
+                    Edit Pin
+                  </button>
+                )}
+              </div>
+              {isPinEditable && (
+                <p className="text-xs text-muted-foreground">Move the map so the pin points to your exact address, then confirm below.</p>
+              )}
+              <div className="relative rounded-xl overflow-hidden border border-border" style={{ height: 240 }}>
+                {!isPinEditable && (
+                  <div className="absolute inset-0 z-[2000] bg-white/10 cursor-not-allowed" title="Click Edit Pin to change location" />
+                )}
+                <MapContainer
+                  center={[pinLocation.lat, pinLocation.lng]}
+                  zoom={15}
+                  style={{ height: "100%", width: "100%" }}
+                  scrollWheelZoom
+                >
+                  <TileLayer
+                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                  />
+                  <FlyToLocation flyTo={flyTo} />
+                  <MapMoveHandler onChange={handlePinLocationChange} />
+                </MapContainer>
+                {/* Use my location button — inside map, bottom right */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGettingLocation(true);
+                    navigator.geolocation.getCurrentPosition(
+                      async (pos) => {
+                        const loc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+                        setPinLocation(loc);
+                        setFlyTo(loc);
+                        try {
+                          const res = await fetch(
+                            `https://nominatim.openstreetmap.org/reverse?lat=${loc.lat}&lon=${loc.lng}&format=json&addressdetails=1`,
+                            { headers: { "Accept-Language": "en" } },
+                          );
+                          const data = (await res.json()) as {
+                            address?: Record<string, string>;
+                          };
+                          const addr = data.address ?? {};
+                          const norm = (s: string) =>
+                            s.toLowerCase().replace(/[^a-z0-9]/g, "");
+                          // Only match when BOTH sides are non-empty
+                          const fuzzy = (a: string, b: string) => {
+                            if (!a || !b) return false;
+                            const na = norm(a), nb = norm(b);
+                            return na.includes(nb) || nb.includes(na);
+                          };
+                          // Scan all Nominatim fields for a match against an item name
+                          const anyFieldMatch = <T extends { name: string }>(
+                            items: T[],
+                          ): T | undefined =>
+                            items.find((item) =>
+                              Object.values(addr).some(
+                                (v) => typeof v === "string" && fuzzy(item.name, v),
+                              ),
+                            );
+
+                          const streetNum = addr.house_number ?? "";
+                          const streetName = addr.road ?? addr.street ?? "";
+                          const street = [streetNum, streetName]
+                            .filter(Boolean)
+                            .join(" ");
+                          const postal = addr.postcode ?? "";
+
+                          // Priority-ordered hints (PH-specific Nominatim fields)
+                          const regionHint = addr.state ?? addr.region ?? "";
+                          const provinceHint =
+                            addr.province ?? addr.county ?? addr.state_district ?? "";
+                          const cityHint =
+                            addr.city ??
+                            addr.city_district ??
+                            addr.municipality ??
+                            addr.town ??
+                            "";
+                          const barangayHint =
+                            addr.village ??
+                            addr.suburb ??
+                            addr.neighbourhood ??
+                            addr.quarter ??
+                            "";
+
+                          // --- Region ---
+                          const allRegions = await getRegions();
+                          const matchedRegion =
+                            allRegions.find((r) => fuzzy(r.name, regionHint)) ??
+                            (regionHint.toLowerCase().includes("metro manila") ||
+                            regionHint.toLowerCase().includes("national capital")
+                              ? allRegions.find((r) =>
+                                  r.name.toLowerCase().includes("capital"),
+                                )
+                              : undefined) ??
+                            anyFieldMatch(allRegions);
+
+                          const updatedData: UserAddressInput = {
+                            ...formData,
+                            street_address: street || formData.street_address,
+                            postal_code: postal || formData.postal_code,
+                            country: "Philippines",
+                          };
+
+                          if (matchedRegion) {
+                            updatedData.region = matchedRegion.name;
+                            updatedData.region_code = matchedRegion.code;
+
+                            // --- Province ---
+                            let allProvinces: import("../services/psgc").PsgcProvince[] = [];
+                            if (!isNCR(matchedRegion.code)) {
+                              setLoadingProvinces(true);
+                              allProvinces = await getProvinces(matchedRegion.code);
+                              setProvinces(allProvinces);
+                              setLoadingProvinces(false);
+                            }
+                            const matchedProvince =
+                              allProvinces.find((p) => fuzzy(p.name, provinceHint)) ??
+                              anyFieldMatch(allProvinces);
+                            updatedData.province = matchedProvince?.name ?? "";
+                            updatedData.province_code = matchedProvince?.code ?? "";
+
+                            // --- City / Municipality ---
+                            let allCities: import("../services/psgc").PsgcCityMunicipality[] = [];
+                            setLoadingCities(true);
+                            if (matchedProvince?.code) {
+                              allCities = await getCitiesMunicipalities(matchedProvince.code);
+                            } else if (isNCR(matchedRegion.code)) {
+                              allCities = await getCitiesByRegion(matchedRegion.code);
+                            }
+                            setCities(allCities);
+                            setLoadingCities(false);
+
+                            const matchedCity =
+                              allCities.find((c) => fuzzy(c.name, cityHint)) ??
+                              anyFieldMatch(allCities);
+                            updatedData.city = matchedCity?.name ?? cityHint;
+                            updatedData.city_code = matchedCity?.code ?? "";
+
+                            // --- Barangay ---
+                            if (matchedCity?.code) {
+                              const allBarangays = await getBarangays(matchedCity.code);
+                              setBarangays(allBarangays);
+                              const matchedBarangay =
+                                allBarangays.find((b) => fuzzy(b.name, barangayHint)) ??
+                                anyFieldMatch(allBarangays);
+                              updatedData.barangay = matchedBarangay?.name ?? barangayHint;
+                              updatedData.barangay_code = matchedBarangay?.code ?? "";
+                            } else {
+                              updatedData.barangay = barangayHint;
+                              updatedData.barangay_code = "";
+                            }
+                          }
+
+                          setFormData(updatedData);
+                          setPinConfirmed(false);
+                        } catch {
+                          // reverse geocoding failed — pin is still moved
+                        }
+                        setGettingLocation(false);
+                      },
+                      () => setGettingLocation(false),
+                    );
+                  }}
+                  disabled={gettingLocation}
+                  className="absolute bottom-3 right-3 z-[1001] w-10 h-10 rounded-xl bg-white shadow-md flex items-center justify-center hover:bg-gray-50 active:scale-95 transition-all disabled:opacity-50"
+                  title="Use my location"
+                >
+                  {gettingLocation
+                    ? <Loader2 className="w-5 h-5 animate-spin text-blue-500" />
+                    : <Navigation className="w-5 h-5 text-blue-500" />}
+                </button>
+                {/* Fixed center pin — always at the map center */}
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none" style={{ zIndex: 1000 }}>
+                  <div className="flex flex-col items-center -translate-y-1/2">
+                    {/* Pulse ring */}
+                    <span className="absolute w-10 h-10 rounded-full bg-red-500/30 animate-ping" />
+                    {/* Pin head */}
+                    <div className="w-8 h-8 rounded-full bg-red-500 border-[3px] border-white shadow-lg flex items-center justify-center relative z-10">
+                      <div className="w-2.5 h-2.5 rounded-full bg-white" />
+                    </div>
+                    {/* Thin stem */}
+                    <div className="w-[2px] h-4 bg-red-500" />
+                    {/* Sharp tip */}
+                    <div
+                      className="w-0 h-0"
+                      style={{
+                        borderLeft: "3px solid transparent",
+                        borderRight: "3px solid transparent",
+                        borderTop: "6px solid rgb(239 68 68)",
+                        marginTop: "-1px",
+                      }}
+                    />
+                    {/* Ground shadow */}
+                    <div className="w-3 h-1 bg-black/20 rounded-full blur-[2px] mt-0.5" />
+                  </div>
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                📍 {pinLocation.lat.toFixed(6)}, {pinLocation.lng.toFixed(6)}
+              </p>
+              {/* Pin confirmation checkbox */}
+              {isPinEditable && (
+                <label className={`flex items-start gap-2.5 cursor-pointer p-3 rounded-xl border transition-colors ${
+                  submitAttempted && !pinConfirmed
+                    ? "border-red-500 bg-red-500/5"
+                    : pinConfirmed
+                    ? "border-green-500 bg-green-500/5"
+                    : "border-border bg-muted/40"
+                }`}>
+                  <input
+                    type="checkbox"
+                    checked={pinConfirmed}
+                    onChange={(e) => setPinConfirmed(e.target.checked)}
+                    className="mt-0.5 size-4 rounded border-gray-300 text-primary focus:ring-primary"
+                  />
+                  <span className="text-sm text-foreground leading-snug">
+                    I confirm the pin is placed at my correct address location.
+                    {submitAttempted && !pinConfirmed && (
+                      <span className="block text-xs text-red-500 mt-0.5">Please confirm your pin location to continue.</span>
+                    )}
+                  </span>
+                </label>
+              )}
             </div>
 
             {/* ZIP Code */}
@@ -647,7 +1016,7 @@ export default function AddressModal({
             </div>
 
             {/* Notes */}
-            <div className="space-y-1.5 md:col-span-2">
+            <div className="space-y-1.5 col-span-2">
               <label className="text-sm font-medium text-foreground">
                 Delivery Notes (Optional)
               </label>
@@ -663,7 +1032,7 @@ export default function AddressModal({
             </div>
 
             {/* Default checkbox */}
-            <div className="space-y-1.5 md:col-span-2">
+            <div className="space-y-1.5 col-span-2">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"

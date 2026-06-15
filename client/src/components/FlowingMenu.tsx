@@ -69,8 +69,19 @@ function MenuItem({
   const marqueeInnerRef = useRef<HTMLDivElement>(null);
   const animationRef = useRef<gsap.core.Tween | null>(null);
   const [repetitions, setRepetitions] = useState(4);
+  const [imageLoaded, setImageLoaded] = useState(false);
 
   const animationDefaults = { duration: 0.6, ease: "expo" };
+
+  // Preload image when component mounts
+  useEffect(() => {
+    if (!image) return;
+
+    const img = new Image();
+    img.src = image;
+    img.onload = () => setImageLoaded(true);
+    img.onerror = () => setImageLoaded(true); // Set as loaded even on error to prevent blocking
+  }, [image]);
 
   const findClosestEdge = (
     mouseX: number,
@@ -100,8 +111,16 @@ function MenuItem({
       const contentWidth = (marqueeContent as HTMLElement).offsetWidth;
       const viewportWidth = window.innerWidth;
 
+      // Guard against invalid values
+      if (!contentWidth || contentWidth <= 0) {
+        setRepetitions(4);
+        return;
+      }
+
       const needed = Math.ceil(viewportWidth / contentWidth) + 2;
-      setRepetitions(Math.max(4, needed));
+      // Ensure the value is finite and reasonable
+      const safeNeeded = isFinite(needed) ? needed : 4;
+      setRepetitions(Math.max(4, Math.min(safeNeeded, 20))); // Cap at 20 to prevent excessive repetitions
     };
 
     calculateRepetitions();
@@ -206,10 +225,12 @@ function MenuItem({
                 style={{ color: marqueeTextColor }}
               >
                 <span>{text}</span>
-                <div
-                  className="marquee__img"
-                  style={{ backgroundImage: `url(${image})` }}
-                />
+                {imageLoaded && (
+                  <div
+                    className="marquee__img"
+                    style={{ backgroundImage: `url(${image})` }}
+                  />
+                )}
               </div>
             ))}
           </div>

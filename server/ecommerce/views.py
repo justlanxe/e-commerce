@@ -17,12 +17,15 @@ from .emails import (
     send_welcome_email,
     send_login_notification_email,
     send_email_change_verification_email,
+    send_password_reset_email,
 )
 from users.models import UserProfile, PasswordResetRequest
 from orders.models import log_activity, AdminNotification
 from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from decimal import Decimal, ROUND_HALF_UP
+from django.db.models import Count, Sum, Q
+from django.utils import timezone as django_tz
 import calendar
 import logging
 import os
@@ -664,7 +667,12 @@ def sync_user_profile(request):
         )
     
     uid = firebase_user.get('uid')
-    email = firebase_user.get('email')
+    primary_email = firebase_user.get('email', '')
+    # If the Firebase token includes a linked Google provider, prefer that email
+    # so that manually-created accounts that later add Google receive emails there.
+    identities = firebase_user.get('firebase', {}).get('identities', {})
+    google_emails = identities.get('google.com', [])
+    email = google_emails[0] if google_emails else primary_email
     phone_number = firebase_user.get('phone_number', '')
     name = firebase_user.get('name', '')
     picture = firebase_user.get('picture', '')
@@ -1043,27 +1051,91 @@ def upload_profile_avatar(request):
 def send_verification_email(request):
     """
     Send Firebase email verification email to the authenticated user.
+    Accepts optional 'target_email' in request body to send to a specific email.
     """
+    from .firebase import get_firebase_app
+    from firebase_admin import auth
+    from .emails import send_verification_email_firebase
+
     firebase_user = getattr(request, 'firebase_user', None)
     if not firebase_user or not firebase_user.get('email'):
         return Response({'error': 'No email address found for this account'}, status=status.HTTP_400_BAD_REQUEST)
-    
-    email = firebase_user['email']
-    
+
+    target_email = request.data.get('target_email') or firebase_user['email']
+
     try:
-        from firebase_admin import auth
-        verification_link = auth.generate_email_verification_link(email)
-        
-        from .emails import send_verification_email_firebase
-        success = send_verification_email_firebase(email, verification_link)
-        
+        get_firebase_app()
+        verification_link = auth.generate_email_verification_link(target_email)
+        success = send_verification_email_firebase(target_email, verification_link)
+
         if success:
-            return Response({'message': 'Verification email sent successfully. Please check your inbox.'})
+            return Response({'message': f'Verification email sent to {target_email}.'})
         else:
             return Response({'error': 'Failed to send verification email. Please try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-            
+
     except Exception as e:
         return Response({'error': f'Failed to generate verification link: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def send_password_reset_link(request):
+    """
+    Generate a Firebase password reset link and send it via a branded email.
+    Public endpoint — does not require authentication.
+    """
+    from .firebase import get_firebase_app
+    from firebase_admin import auth as firebase_auth
+
+    email = str(request.data.get('email', '')).strip().lower()
+    if not email:
+        return Response({'error': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        get_firebase_app()
+        reset_link = firebase_auth.generate_password_reset_link(email)
+    except firebase_auth.EmailNotFoundError:
+        # Don't reveal whether the email exists
+        return Response({'message': 'If that email is registered, a reset link has been sent.'})
+    except Exception as e:
+        err_str = str(e)
+        logger.error(f"Firebase reset link error for {email}: {e}")
+        if 'RESET_PASSWORD_EXCEED_LIMIT' in err_str:
+            return Response(
+                {'error': 'Too many reset attempts. Please wait a few minutes and try again.'},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+        return Response(
+            {'error': 'Could not generate reset link. Please try again later.'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+    success = send_password_reset_email(email, reset_link)
+    if success:
+        return Response({'message': 'Password reset email sent.'})
+    return Response(
+        {'error': 'Failed to send email. Please check your inbox or try again later.'},
+        status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+    )
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def update_linked_provider_email(request):
+    """
+    Update the Django user's email to a linked Google provider email.
+    Called after a successful linkWithPopup on the client side.
+    """
+    new_email = str(request.data.get('email', '')).strip().lower()
+    if not new_email:
+        return Response({'error': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    user = request.user
+    user.email = new_email
+    user.username = new_email
+    user.save(update_fields=['email', 'username'])
+
+    return Response({'message': f'Email updated to {new_email}.'})
 
 
 @api_view(['POST'])
@@ -1505,6 +1577,55 @@ def admin_user_detail(request, user_id):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated, IsAdminUser])
+def admin_dashboard_stats(request):
+    """Aggregated dashboard statistics computed in the database."""
+    from orders.models import Order
+    from products.models import Product
+
+    now = django_tz.now()
+    current_month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    prev_month_start = (current_month_start - timedelta(days=1)).replace(day=1)
+    next_month_start = (current_month_start.replace(month=current_month_start.month % 12 + 1) if current_month_start.month < 12 else current_month_start.replace(year=current_month_start.year + 1, month=1))
+
+    delivered_statuses = ['delivered']
+    completed_q = Q(status__in=delivered_statuses)
+
+    total_products = Product.objects.count()
+    total_products_current = Product.objects.filter(created_at__gte=current_month_start, created_at__lt=next_month_start).count()
+    total_products_prev = Product.objects.filter(created_at__gte=prev_month_start, created_at__lt=current_month_start).count()
+
+    total_orders = Order.objects.filter(completed_q).count()
+    total_orders_current = Order.objects.filter(completed_q, created_at__gte=current_month_start, created_at__lt=next_month_start).count()
+    total_orders_prev = Order.objects.filter(completed_q, created_at__gte=prev_month_start, created_at__lt=current_month_start).count()
+
+    revenue_data = Order.objects.filter(completed_q).aggregate(total=Sum('total'))
+    total_revenue = float(revenue_data['total'] or 0)
+    revenue_current = Order.objects.filter(completed_q, created_at__gte=current_month_start, created_at__lt=next_month_start).aggregate(total=Sum('total'))
+    revenue_prev = Order.objects.filter(completed_q, created_at__gte=prev_month_start, created_at__lt=current_month_start).aggregate(total=Sum('total'))
+    current_revenue = float(revenue_current['total'] or 0)
+    prev_revenue = float(revenue_prev['total'] or 0)
+
+    active_users = User.objects.filter(is_active=True).count()
+    total_users_current = User.objects.filter(date_joined__gte=current_month_start, date_joined__lt=next_month_start).count()
+    total_users_prev = User.objects.filter(date_joined__gte=prev_month_start, date_joined__lt=current_month_start).count()
+
+    def growth(current, previous):
+        if previous <= 0:
+            return 100.0 if current > 0 else 0.0
+        return round((current - previous) / previous * 100, 1)
+
+    return Response({
+        'totalProducts': total_products,
+        'totalSales': total_orders,
+        'revenue': round(total_revenue, 2),
+        'activeUsers': active_users,
+        'salesGrowth': growth(total_orders_current, total_orders_prev),
+        'revenueGrowth': growth(current_revenue, prev_revenue),
+        'productsGrowth': growth(total_products_current, total_products_prev),
+        'usersGrowth': growth(total_users_current, total_users_prev),
+    })
+
+
 def admin_sales_analytics(request):
     from orders.models import Order
 
@@ -1639,31 +1760,6 @@ def admin_sales_analytics(request):
     return Response(response, status=status.HTTP_200_OK)
 
 
-@api_view(['POST'])
-@permission_classes([IsAuthenticated])
-def send_verification_email(request):
-    """
-    Send Firebase email verification email to the authenticated user.
-    """
-    firebase_user = getattr(request, 'firebase_user', None)
-    if not firebase_user or not firebase_user.get('email'):
-        return Response({'error': 'No email address found for this account'}, status=status.HTTP_400_BAD_REQUEST)
-    
-    email = firebase_user['email']
-    
-    try:
-        from firebase_admin import auth
-        verification_link = auth.generate_email_verification_link(email)
-        
-        from .emails import send_verification_email_firebase
-        success = send_verification_email_firebase(email, verification_link)
-        
-        if success:
-            return Response({'message': 'Verification email sent successfully. Please check your inbox.'})
-        else:
-            return Response({'error': 'Failed to send verification email. Please try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-    except Exception as e:
-        return Response({'error': f'Failed to generate verification link: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 

@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
-import { X, Plus, Edit2, Save, Trash2 } from "lucide-react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { X, Plus, Edit2, Save, Trash2, Image as ImageIcon } from "lucide-react";
 import type { Product, ProductFormData } from "../../types/admin";
 import { apiService } from "../../services/api";
 import api from "../../services/api";
@@ -34,6 +34,7 @@ const defaultFormData: ProductFormData = {
   customizationPreviewImageUrl: "",
   customizationSupports3d: false,
   customization3dModelUrl: "",
+  customizationAvailableImages: [],
   totalSold: 0,
 };
 
@@ -46,6 +47,17 @@ export function ProductModal({
 }: ProductModalProps) {
   const [formData, setFormData] = useState<ProductFormData>(defaultFormData);
   const [imageUrls, setImageUrls] = useState<string[]>([""]);
+  const [uploadingProductImages, setUploadingProductImages] = useState(false);
+  const [customizableImages, setCustomizableImages] = useState<string[]>([]);
+  const [changesConfirm, setChangesConfirm] = useState<{
+    data: ProductFormData;
+    stock?: { old: number; new: number };
+    price?: { old: number; new: number };
+  } | null>(null);
+  const originalStockRef = useRef<number>(0);
+  const originalPriceRef = useRef<number>(0);
+  const [priceDisplay, setPriceDisplay] = useState<string>("");
+  const [uploadingCustomizableImages, setUploadingCustomizableImages] = useState(false);
 
   const [categories, setCategories] = useState<
     Array<{ id: number; value: string; label: string }>
@@ -153,6 +165,9 @@ export function ProductModal({
   useEffect(() => {
     if (isOpen) {
       if (product && (mode === "edit" || mode === "view")) {
+        originalStockRef.current = Number(product.stock || 0);
+        originalPriceRef.current = Number(product.price || 0);
+        setPriceDisplay(Number(product.price || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
         setFormData({
           name: String(product.name || ""),
           description: String(product.description || ""),
@@ -169,6 +184,7 @@ export function ProductModal({
           customizationPreviewImageUrl: String(product.customizationPreviewImageUrl || ""),
           customizationSupports3d: Boolean(product.customizationSupports3d),
           customization3dModelUrl: String(product.customization3dModelUrl || ""),
+          customizationAvailableImages: Array.isArray(product.customizationAvailableImages) ? product.customizationAvailableImages : [],
           totalSold: Number(product.totalSold || 0),
         });
         // Set image URLs from existing images or use primary image
@@ -179,6 +195,8 @@ export function ProductModal({
         } else {
           setImageUrls([""]);
         }
+        // Initialize customizable images
+        setCustomizableImages(Array.isArray(product.customizationAvailableImages) ? product.customizationAvailableImages : []);
         // Initialize variant attributes
         const attrs = product.variantAttributes || [];
         setVariantAttributes(
@@ -361,6 +379,22 @@ export function ProductModal({
         category: selectedCategory?.id.toString() || formData.category, // Prefer ID for backend update
         variantAttributes: validAttributes,
       };
+
+      const newStock = Number(updatedFormData.stock ?? 0);
+      const oldStock = originalStockRef.current;
+      const newPrice = Number(updatedFormData.price ?? 0);
+      const oldPrice = originalPriceRef.current;
+      const stockChanged = newStock !== oldStock;
+      const priceChanged = newPrice !== oldPrice;
+      if (mode === "edit" && (stockChanged || priceChanged)) {
+        setChangesConfirm({
+          data: updatedFormData,
+          ...(stockChanged ? { stock: { old: oldStock, new: newStock } } : {}),
+          ...(priceChanged ? { price: { old: oldPrice, new: newPrice } } : {}),
+        });
+        return;
+      }
+
       try {
         await onSave(updatedFormData);
       } catch {
@@ -400,6 +434,50 @@ export function ProductModal({
     }
   };
 
+  const handleUploadProductImages = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+
+    setUploadingProductImages(true);
+    try {
+      const uploadResults = await Promise.allSettled(
+        Array.from(files).map((file) => apiService.uploadProductImage(file))
+      );
+
+      const uploadedUrls = uploadResults
+        .filter((result): result is PromiseFulfilledResult<{ image_url: string }> => result.status === "fulfilled")
+        .map((result) => String(result.value.image_url || "").trim())
+        .filter(Boolean);
+
+      const failedResults = uploadResults.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+
+      if (uploadedUrls.length > 0) {
+        setImageUrls((prev) => {
+          const existingUrls = prev.map((url) => url.trim()).filter(Boolean);
+          const mergedUrls = Array.from(new Set([...existingUrls, ...uploadedUrls]));
+          return mergedUrls.length > 0 ? mergedUrls : [""];
+        });
+        addToast(`${uploadedUrls.length} product image(s) uploaded`, "success");
+      }
+
+      if (failedResults.length > 0) {
+        const errorMessages = new Set(
+          failedResults.map((result) => {
+            if (result.reason instanceof Error) return result.reason.message;
+            if (result.reason?.response?.data?.error) return result.reason.response.data.error;
+            return "Unknown error";
+          })
+        );
+        const uniqueErrors = Array.from(errorMessages).join("; ");
+        addToast(`${failedResults.length} product image(s) failed to upload: ${uniqueErrors}`, "error");
+      }
+    } catch (error) {
+      console.error("Failed to upload product images:", error);
+      addToast("Failed to upload product images", "error");
+    } finally {
+      setUploadingProductImages(false);
+    }
+  };
+
   const handleUploadProductModel = async (file: File) => {
     setUploadingProductModel(true);
     try {
@@ -418,6 +496,46 @@ export function ProductModal({
     } finally {
       setUploadingProductModel(false);
     }
+  };
+
+  const handleUploadCustomizableImages = async (files: FileList) => {
+    setUploadingCustomizableImages(true);
+    try {
+      const uploadResults = await Promise.allSettled(
+        Array.from(files).map((file) => apiService.uploadProductAsset(file, "image"))
+      );
+
+      const uploadedUrls: string[] = [];
+      uploadResults.forEach((result) => {
+        if (result.status === "fulfilled") {
+          const url = result.value.image_url || result.value.asset_url;
+          if (url) uploadedUrls.push(url);
+        }
+      });
+
+      if (uploadedUrls.length > 0) {
+        setCustomizableImages((prev) => [...prev, ...uploadedUrls]);
+        setFormData((prev) => ({
+          ...prev,
+          isCustomizable: true,
+          customizationAvailableImages: [...(prev.customizationAvailableImages || []), ...uploadedUrls],
+        }));
+        addToast(`${uploadedUrls.length} image(s) uploaded`, "success");
+      }
+    } catch (error) {
+      console.error("Failed to upload customizable images:", error);
+      addToast("Failed to upload images", "error");
+    } finally {
+      setUploadingCustomizableImages(false);
+    }
+  };
+
+  const handleRemoveCustomizableImage = (index: number) => {
+    setCustomizableImages((prev) => prev.filter((_, i) => i !== index));
+    setFormData((prev) => ({
+      ...prev,
+      customizationAvailableImages: (prev.customizationAvailableImages || []).filter((_, i) => i !== index),
+    }));
   };
 
   // SKU generation function
@@ -668,16 +786,25 @@ export function ProductModal({
                 Price *
               </label>
               <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                value={formData.price}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    price: parseFloat(e.target.value),
-                  }))
-                }
+                type="text"
+                inputMode="decimal"
+                value={priceDisplay}
+                onChange={(e) => {
+                  const raw = e.target.value.replace(/,/g, "");
+                  setPriceDisplay(e.target.value);
+                  const parsed = parseFloat(raw);
+                  if (!isNaN(parsed)) {
+                    setFormData((prev) => ({ ...prev, price: parsed }));
+                  }
+                }}
+                onBlur={() => {
+                  const raw = priceDisplay.replace(/,/g, "");
+                  const parsed = parseFloat(raw);
+                  if (!isNaN(parsed)) {
+                    setPriceDisplay(parsed.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+                    setFormData((prev) => ({ ...prev, price: parsed }));
+                  }
+                }}
                 className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                 required
                 readOnly={isReadOnly}
@@ -737,6 +864,7 @@ export function ProductModal({
               <input
                 type="number"
                 min="0"
+                onWheel={(e) => e.currentTarget.blur()}
                 value={formData.stock}
                 onChange={(e) =>
                   setFormData((prev) => ({
@@ -796,6 +924,7 @@ export function ProductModal({
               <input
                 type="number"
                 min="0"
+                onWheel={(e) => e.currentTarget.blur()}
                 value={formData.totalSold ?? 0}
                 onChange={(e) =>
                   setFormData((prev) => ({
@@ -819,19 +948,40 @@ export function ProductModal({
                   Product Images
                 </label>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Primary image is used for the product thumbnail. Add as many as needed.
+                  Upload image files or paste URLs. The first image is used for the product thumbnail.
                 </p>
               </div>
               {!isReadOnly && (
-                <button
-                  type="button"
-                  onClick={addImageUrl}
-                  className="px-3 py-2 border border-input rounded-lg text-xs hover:bg-muted transition-colors"
-                >
-                  + Add image
-                </button>
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex cursor-pointer items-center rounded-lg border border-input px-3 py-2 text-xs hover:bg-muted transition-colors">
+                    {uploadingProductImages ? "Uploading..." : "Upload files"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="hidden"
+                      disabled={uploadingProductImages}
+                      onChange={(event) => {
+                        void handleUploadProductImages(event.target.files);
+                        event.currentTarget.value = "";
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={addImageUrl}
+                    className="px-3 py-2 border border-input rounded-lg text-xs hover:bg-muted transition-colors"
+                  >
+                    + Add URL
+                  </button>
+                </div>
               )}
             </div>
+            {uploadingProductImages && (
+              <p className="text-xs text-muted-foreground">
+                Uploading product image files...
+              </p>
+            )}
             <div className="space-y-2">
               {imageUrls.map((url, index) => (
                 <div
@@ -962,6 +1112,69 @@ export function ProductModal({
               <p className="text-xs text-muted-foreground">
                 Upload a model file or paste a direct URL used by the custom editor.
               </p>
+            </div>
+          </div>
+
+          {/* Customizable Pictures */}
+          <div className="rounded-xl border-2 border-border/60 bg-muted/20">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border/40">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold text-foreground">Customizable Pictures</span>
+                <span className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
+                  {customizableImages.length} image{customizableImages.length !== 1 ? "s" : ""}
+                </span>
+              </div>
+              {!isReadOnly && (
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-input bg-background px-3 py-1.5 text-xs hover:bg-muted transition-colors">
+                  {uploadingCustomizableImages ? "Uploading..." : "Upload Images"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    disabled={uploadingCustomizableImages}
+                    onChange={(e) => {
+                      if (e.target.files && e.target.files.length > 0) {
+                        void handleUploadCustomizableImages(e.target.files);
+                      }
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+            <div className="p-4 space-y-3">
+              <p className="text-xs text-muted-foreground">
+                These images will be displayed on the Design Your Own editor canvas as product items (e.g. utensils alongside a chopping board).
+              </p>
+              {customizableImages.length > 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {customizableImages.map((url, index) => (
+                    <div key={index} className="relative group">
+                      <img
+                        src={url}
+                        alt={`Customizable ${index + 1}`}
+                        className="w-full h-24 object-cover rounded-lg border border-border"
+                      />
+                      {!isReadOnly && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveCustomizableImage(index)}
+                          className="absolute top-1.5 right-1.5 size-6 rounded-full bg-white/90 dark:bg-zinc-900/90 text-red-500 shadow-sm opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
+                          title="Remove image"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center py-8 border-2 border-dashed border-border rounded-lg">
+                  <ImageIcon className="h-8 w-8 text-muted-foreground mb-2" />
+                  <p className="text-sm text-muted-foreground">No customizable images yet</p>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1201,6 +1414,7 @@ export function ProductModal({
                                   <input
                                     type="number"
                                     min="0"
+                                    onWheel={(e) => e.currentTarget.blur()}
                                     value={editVariantData.stock_quantity ?? 0}
                                     onChange={(e) =>
                                       setEditVariantData((prev) => ({
@@ -1219,6 +1433,7 @@ export function ProductModal({
                                   <input
                                     type="number"
                                     step="0.01"
+                                    onWheel={(e) => e.currentTarget.blur()}
                                     value={editVariantData.price_adjustment ?? 0}
                                     onChange={(e) =>
                                       setEditVariantData((prev) => ({
@@ -1413,6 +1628,7 @@ export function ProductModal({
                               <input
                                 type="number"
                                 min="0"
+                                onWheel={(e) => e.currentTarget.blur()}
                                 value={newVariantData.stock_quantity ?? 10}
                                 onChange={(e) =>
                                   setNewVariantData((prev) => ({
@@ -1431,6 +1647,7 @@ export function ProductModal({
                               <input
                                 type="number"
                                 step="0.01"
+                                onWheel={(e) => e.currentTarget.blur()}
                                 value={newVariantData.price_adjustment ?? 0}
                                 onChange={(e) =>
                                   setNewVariantData((prev) => ({
@@ -1617,6 +1834,75 @@ export function ProductModal({
           </div>
         </form>
       </div>
+
+      {/* Changes Confirmation Modal */}
+      {changesConfirm && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-sm mx-4 p-6 space-y-5">
+            <h3 className="text-base font-semibold text-foreground">Confirm Changes</h3>
+            <p className="text-sm text-muted-foreground">
+              Are you sure you want to save the following changes for{" "}
+              <span className="font-medium text-foreground">{formData.name}</span>?
+            </p>
+            <div className="space-y-3">
+              {changesConfirm.stock && (
+                <div className="flex items-center justify-center gap-4 bg-muted/50 rounded-xl px-5 py-3">
+                  <div className="text-center">
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Stock</p>
+                    <p className="text-xl font-bold text-foreground">{changesConfirm.stock.old}</p>
+                  </div>
+                  <div className="text-muted-foreground text-lg font-light">→</div>
+                  <div className="text-center">
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">New Stock</p>
+                    <p className={`text-xl font-bold ${changesConfirm.stock.new > changesConfirm.stock.old ? "text-green-600" : "text-red-500"}`}>
+                      {changesConfirm.stock.new}
+                    </p>
+                  </div>
+                </div>
+              )}
+              {changesConfirm.price && (
+                <div className="flex items-center justify-center gap-4 bg-muted/50 rounded-xl px-5 py-3">
+                  <div className="text-center">
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Price</p>
+                    <p className="text-xl font-bold text-foreground">₱{changesConfirm.price.old.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                  </div>
+                  <div className="text-muted-foreground text-lg font-light">→</div>
+                  <div className="text-center">
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">New Price</p>
+                    <p className={`text-xl font-bold ${changesConfirm.price.new > changesConfirm.price.old ? "text-green-600" : "text-red-500"}`}>
+                      ₱{changesConfirm.price.new.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setChangesConfirm(null)}
+                className="flex-1 px-4 py-2 border border-input rounded-lg text-sm font-medium text-foreground hover:bg-muted transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const data = changesConfirm.data;
+                  setChangesConfirm(null);
+                  try {
+                    await onSave(data);
+                  } catch {
+                    addToast("Failed to save product changes", "error");
+                  }
+                }}
+                className="flex-1 px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"
+              >
+                Confirm
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

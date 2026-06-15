@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import {
   MapPin,
-  Calendar,
   User,
   Phone,
   Edit3,
@@ -66,6 +65,7 @@ export default function ProfileInfo() {
     lastName: "",
     phone: "",
   });
+  const [originalProfile, setOriginalProfile] = useState<EditProfileData>({ firstName: "", lastName: "", phone: "" });
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState("");
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -88,7 +88,8 @@ export default function ProfileInfo() {
   const [savedDesigns, setSavedDesigns] = useState(0);
   const [loadingStats, setLoadingStats] = useState(true);
   const profilePhotoUrl = profileData?.photo_url || profileData?.avatar_url;
-  const currentEmail = user?.email || profileData?.user?.email || "";
+  const googleProviderEmail = auth?.currentUser?.providerData.find((p) => p.providerId === "google.com")?.email ?? null;
+  const currentEmail = googleProviderEmail || user?.email || profileData?.user?.email || "";
   const isEmailVerified = Boolean(user?.emailVerified || profileData?.email_verified);
   const profilePhoneNumber = toPhilippineE164Phone(profileData?.phone_number || "");
   const displayName =
@@ -261,11 +262,13 @@ export default function ProfileInfo() {
         phone_number: toPhilippineE164Phone(editingProfile.phone),
       });
       
-      // Update Firebase displayName
-      const firebaseUser = auth.currentUser;
+      // Update Firebase displayName and force auth context refresh
+      const firebaseUser = auth?.currentUser;
       if (firebaseUser) {
         const newDisplayName = `${editingProfile.firstName} ${editingProfile.lastName}`.trim();
         await updateProfile(firebaseUser, { displayName: newDisplayName });
+        await firebaseUser.reload();
+        await firebaseUser.getIdToken(true);
       }
 
       const profile = (await apiService.getUserProfile()) as ProfileResponse;
@@ -312,7 +315,7 @@ export default function ProfileInfo() {
       const downloadURL = uploadResponse.photo_url || uploadResponse.avatar_url || "";
 
       // Update Firebase user
-      const firebaseUser = auth.currentUser;
+      const firebaseUser = auth?.currentUser;
       if (firebaseUser && downloadURL) {
         await updateProfile(firebaseUser, { photoURL: downloadURL });
         // Force auth listeners (e.g., header avatar) to receive fresh profile data.
@@ -372,7 +375,7 @@ const handleEmailInputChange = (value: string) => {
 
 const handleChangeEmailVerification = async () => {
   const normalizedEmail = newEmail.trim().toLowerCase();
-  const firebaseUser = auth.currentUser;
+  const firebaseUser = auth?.currentUser;
 
   if (!firebaseUser) {
     addToast("Please log in again before changing your email.", "error");
@@ -454,76 +457,96 @@ const handleVerifyEmail = async () => {
 
       {/* Profile Header */}
       <div className="space-y-8">
-        <div className="bg-card border border-border rounded-2xl p-8">
-          <div className="flex flex-col sm:flex-row gap-6">
+        <div className="bg-card border border-border rounded-2xl p-4 sm:p-6">
+          <div className="flex items-center gap-4">
             <div className="flex-shrink-0">
-              <Avatar src={(user?.photoURL || profilePhotoUrl) ?? undefined} name={displayName} size="size-24" className="ring-2 shadow-lg group hover:ring-primary/50" />
+              <Avatar src={(user?.photoURL || profilePhotoUrl) ?? undefined} name={displayName} size="size-14 sm:size-20" className="ring-2 shadow-md" />
             </div>
-            <div className="flex-1">
-              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-6">
-                <div className="space-y-1">
-                  <h2 className="text-2xl font-bold text-foreground mb-1">
-                    {displayName}
-                  </h2>
-                  <p className="text-sm text-muted-foreground flex items-center gap-2">
-                    <Mail className="w-4 h-4 flex-shrink-0" />
-                    {currentEmail || 'No email set'}
-                  </p>
-                  <p className="text-sm text-muted-foreground flex items-center gap-2">
-                    <Phone className="w-4 h-4 flex-shrink-0" />
-                    {profilePhoneNumber ? formatPhilippinePhoneDisplay(profilePhoneNumber) : "No primary phone set"}
-                  </p>
-                  <p className="text-sm text-muted-foreground max-w-md">
-                    Hey bro! Manage your profile, update your information.
-                  </p>
-                </div>
-                <button 
-                  onClick={() => {
-                    setEditingProfile({
-                      firstName: profileData?.user?.first_name || user?.displayName?.split(" ")[0] || "",
-                      lastName:
-                        profileData?.user?.last_name ||
-                        user?.displayName?.split(" ").slice(1).join(" ") ||
-                        "",
-                      phone: toPhilippineE164Phone(profileData?.phone_number || ""),
-                    });
-                    setAvatarFile(null);
-                    setAvatarPreview("");
-                    setFirstNameError("");
-                    setLastNameError("");
-                    setPhoneError("");
-                    setShowEmailChangeForm(false);
-                    setNewEmail(currentEmail);
-                    setNewEmailError("");
-                    setShowEditProfileModal(true);
-                  }}
-                  className="inline-flex items-center gap-2 h-11 px-6 rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 hover:scale-105 transition-all active:scale-95"
-                >
-                  <Edit3 className="w-4 h-4" />
-                  Edit Profile
-                </button>
-              </div>
+            <div className="flex-1 min-w-0">
+              <h2 className="text-lg sm:text-2xl font-bold text-foreground leading-tight truncate">
+                {displayName}
+              </h2>
+              <p className="text-xs sm:text-sm text-muted-foreground flex items-center gap-1.5 mt-0.5 truncate">
+                <Mail className="w-3.5 h-3.5 flex-shrink-0" />
+                {currentEmail || 'No email set'}
+              </p>
+              {profilePhoneNumber && (
+                <p className="text-xs sm:text-sm text-muted-foreground flex items-center gap-1.5 mt-0.5">
+                  <Phone className="w-3.5 h-3.5 flex-shrink-0" />
+                  {formatPhilippinePhoneDisplay(profilePhoneNumber)}
+                </p>
+              )}
             </div>
+            <button
+              onClick={() => {
+                const initialProfile = {
+                  firstName: profileData?.user?.first_name || user?.displayName?.split(" ")[0] || "",
+                  lastName: profileData?.user?.last_name || user?.displayName?.split(" ").slice(1).join(" ") || "",
+                  phone: toPhilippineE164Phone(profileData?.phone_number || ""),
+                };
+                setEditingProfile(initialProfile);
+                setOriginalProfile(initialProfile);
+                setAvatarFile(null);
+                setAvatarPreview("");
+                setFirstNameError("");
+                setLastNameError("");
+                setPhoneError("");
+                setShowEmailChangeForm(false);
+                setNewEmail(currentEmail);
+                setNewEmailError("");
+                setShowEditProfileModal(true);
+              }}
+              className="flex-shrink-0 size-9 rounded-full bg-primary/10 hover:bg-primary/20 flex items-center justify-center transition-colors"
+              title="Edit Profile"
+            >
+              <Edit3 className="w-4 h-4 text-primary" />
+            </button>
           </div>
         </div>
 
+        {/* Account Statistics */}
+        <div className="grid grid-cols-3 gap-3 sm:gap-4">
+          {loadingStats ? (
+            <div className="col-span-full flex items-center justify-center py-12">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+            </div>
+          ) : (
+            <>
+              <div className="bg-card border border-border rounded-2xl p-3 sm:p-6 text-center">
+                <div className="text-lg sm:text-2xl font-bold text-primary mb-0.5">{orders.length}</div>
+                <div className="text-[11px] sm:text-sm text-muted-foreground">Total Orders</div>
+              </div>
+              <div className="bg-card border border-border rounded-2xl p-3 sm:p-6 text-center">
+                <div className="text-lg sm:text-2xl font-bold text-primary mb-0.5 truncate">
+                  ₱{orders.reduce((sum: number, order: OrderResponse) => sum + (order.total || 0), 0).toLocaleString()}
+                </div>
+                <div className="text-[11px] sm:text-sm text-muted-foreground">Total Spent</div>
+              </div>
+              <div className="bg-card border border-border rounded-2xl p-3 sm:p-6 text-center">
+                <div className="text-lg sm:text-2xl font-bold text-primary mb-0.5">{savedDesigns}</div>
+                <div className="text-[11px] sm:text-sm text-muted-foreground">Saved Designs</div>
+              </div>
+            </>
+          )}
+        </div>
+
         {/* Address Information */}
-        <div className="bg-card border border-border rounded-2xl p-8">
+        <div className="bg-card border border-border rounded-2xl p-4 sm:p-8">
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-3">
               <div className="size-10 rounded-full bg-primary/10 flex items-center justify-center">
                 <MapPin className="w-5 h-5 text-primary" />
               </div>
-              <h3 className="text-lg font-semibold text-foreground">
+              <h3 className="text-sm sm:text-lg font-semibold text-foreground whitespace-nowrap">
                 Saved Addresses
               </h3>
             </div>
             <button
               onClick={handleAddAddress}
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 hover:scale-105 transition-all active:scale-95 text-sm"
+              className="shrink-0 inline-flex items-center gap-1.5 size-9 sm:h-10 sm:w-auto sm:px-4 sm:gap-2 rounded-full bg-primary text-primary-foreground font-semibold hover:brightness-95 hover:scale-105 transition-all active:scale-95 justify-center text-xs sm:text-sm"
             >
               <Plus className="w-4 h-4" />
-              Add Address
+              <span className="hidden sm:inline">Add</span>
             </button>
           </div>
 
@@ -555,58 +578,49 @@ const handleVerifyEmail = async () => {
               {addresses.map((address) => (
                 <div
                   key={address.id}
-                  className="relative group border border-gray-200 dark:border-gray-700 rounded-xl p-5 hover:border-primary hover:shadow-md transition-all"
+                  className="relative group border border-gray-200 dark:border-gray-700 rounded-xl p-3 sm:p-5 hover:border-primary hover:shadow-md transition-all"
                 >
-                  <div className="flex items-start justify-between gap-3 mb-3">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`px-3 py-1 rounded-full text-xs font-semibold ${getLabelColor(address.label)}`}
-                      >
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${getLabelColor(address.label)}`}>
                         {address.label_display}
                       </span>
                       {address.is_default && (
-                        <span className="px-3 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary">
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-primary/10 text-primary">
                           Default
                         </span>
                       )}
                     </div>
-                    <div className="flex gap-1">
+                    <div className="flex gap-0.5 flex-shrink-0">
                       <button
                         onClick={() => handleEditAddress(address)}
-                        className="size-8 rounded-full hover:bg-primary/10 flex items-center justify-center transition-colors"
+                        className="size-7 rounded-full hover:bg-primary/10 flex items-center justify-center transition-colors"
                         title="Edit address"
                       >
-                        <Edit3 className="w-4 h-4 text-primary" />
+                        <Edit3 className="w-3.5 h-3.5 text-primary" />
                       </button>
                       <button
                         onClick={() => setDeletingAddressId(address.id)}
-                        className="size-8 rounded-full hover:bg-red-50 dark:hover:bg-red-900/10 flex items-center justify-center transition-colors"
+                        className="size-7 rounded-full hover:bg-red-50 dark:hover:bg-red-900/10 flex items-center justify-center transition-colors"
                         title="Delete address"
                       >
-                        <Trash2 className="w-4 h-4 text-red-500" />
+                        <Trash2 className="w-3.5 h-3.5 text-red-500" />
                       </button>
                     </div>
                   </div>
 
-                  <div className="space-y-1">
-                    <p className="font-semibold text-foreground">
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-semibold text-foreground leading-snug">
                       {address.recipient_name}
                     </p>
-                    <p className="text-sm text-muted-foreground">
-                      {address.phone}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {address.street_address}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {address.barangay}, {address.city}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {address.province && `${address.province}, `}
-                      {address.region} {address.postal_code}
+                    <p className="text-xs text-muted-foreground">{address.phone}</p>
+                    <p className="text-xs text-muted-foreground">{address.street_address}</p>
+                    <p className="text-xs text-muted-foreground">{address.barangay}, {address.city}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {address.province && `${address.province}, `}{address.region} {address.postal_code}
                     </p>
                     {address.notes && (
-                      <p className="text-sm text-muted-foreground italic mt-2 pt-2 border-t border-gray-200 dark:border-gray-700">
+                      <p className="text-xs text-muted-foreground italic mt-1.5 pt-1.5 border-t border-gray-200 dark:border-gray-700">
                         Note: {address.notes}
                       </p>
                     )}
@@ -617,84 +631,47 @@ const handleVerifyEmail = async () => {
           )}
         </div>
 
-        {/* Account Details */}
-        <div className="bg-card border border-border rounded-2xl p-8">
-          <h3 className="text-lg font-semibold text-foreground mb-6">
-            Account Details
-          </h3>
-          <div className="space-y-4">
-            {loadingStats ? (
-              <div className="flex items-center justify-center py-12">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-              </div>
-            ) : (
-              <>
-                <div className="flex items-center gap-4 p-4 rounded-xl bg-muted/50">
-                  <div className="size-10 rounded-full bg-primary/10 flex items-center justify-center">
-                    <Calendar className="w-5 h-5 text-primary" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm text-muted-foreground">Member Since</p>
-                    <p className="font-medium text-foreground">
-                      {profileData?.user?.date_joined ? new Date(profileData.user.date_joined).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : 'Joined recently'}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-4 p-4 rounded-xl bg-muted/50">
-                  <div className="size-10 rounded-full bg-primary/10 flex items-center justify-center">
-                    <User className="w-5 h-5 text-primary" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm text-muted-foreground">Account Status</p>
-                    <span className="inline-flex items-center gap-2 font-medium text-green-600">
-                      <span className="w-2 h-2 rounded-full bg-green-600 inline-block"></span>
-                      Active
-                    </span>
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Account Statistics */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {loadingStats ? (
-            <div className="col-span-full flex items-center justify-center py-12">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+        {/* Member Since & Account Status */}
+        <div className="grid grid-cols-2 gap-3">
+          <div className="bg-card border border-border rounded-2xl p-4 flex items-center gap-3">
+            <div className="size-9 rounded-full bg-muted flex items-center justify-center flex-shrink-0">
+              <User className="w-4 h-4 text-foreground" />
             </div>
-          ) : (
-            <>
-              <div className="bg-card border border-border rounded-2xl p-6 text-center">
-                <div className="text-2xl font-bold text-primary mb-1">{orders.length}</div>
-                <div className="text-sm text-muted-foreground">Total Orders</div>
-              </div>
-              <div className="bg-card border border-border rounded-2xl p-6 text-center">
-                <div className="text-2xl font-bold text-primary mb-1">
-                  ₱{orders.reduce((sum: number, order: OrderResponse) => sum + (order.total || 0), 0).toLocaleString()}
-                </div>
-                <div className="text-sm text-muted-foreground">Total Spent</div>
-              </div>
-              <div className="bg-card border border-border rounded-2xl p-6 text-center">
-                <div className="text-2xl font-bold text-primary mb-1">{savedDesigns}</div>
-                <div className="text-sm text-muted-foreground">Saved Designs</div>
-              </div>
-            </>
-          )}
+            <div className="min-w-0">
+              <p className="text-xs text-muted-foreground">Member Since</p>
+              <p className="text-sm font-bold text-foreground truncate">
+                {profileData?.user?.date_joined
+                  ? new Date(profileData.user.date_joined).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
+                  : "—"}
+              </p>
+            </div>
+          </div>
+          <div className="bg-card border border-border rounded-2xl p-4 flex items-center gap-3">
+            <div className="size-9 rounded-full bg-muted flex items-center justify-center flex-shrink-0">
+              <User className="w-4 h-4 text-foreground" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs text-muted-foreground">Account Status</p>
+              <p className="text-sm font-bold text-green-500 flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-green-500 inline-block" />
+                Active
+              </p>
+            </div>
+          </div>
         </div>
 
         {/* Edit Profile Modal */}
         {showEditProfileModal && (
           <div role="dialog" aria-modal="true" aria-labelledby="edit-profile-title" className="fixed inset-0 !m-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-6 sm:p-8">
             <div className="bg-card border border-border rounded-2xl max-w-sm sm:max-w-md lg:max-w-2xl xl:max-w-4xl w-full max-h-[90vh] overflow-y-auto animate-scaleIn">
-              <div className="px-4 sm:px-6 py-6 sm:py-8 border-b border-border">
+              <div className="sticky top-0 z-10 bg-card px-4 sm:px-6 py-5 border-b border-border">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <div className="size-12 rounded-full bg-primary/10 flex items-center justify-center">
                       <User className="w-6 h-6 text-primary" />
                     </div>
                     <h3 id="edit-profile-title" className="text-xl sm:text-2xl font-bold text-foreground">
-                      Edit Profile Information
+                      Edit Profile
                     </h3>
                   </div>
                   <button
@@ -774,10 +751,10 @@ const handleVerifyEmail = async () => {
 
                 {/* Form Fields - Side by Side */}
                 <div className="px-4 sm:px-8">
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-1xl mx-auto">
+                  <div className="grid grid-cols-2 gap-4 max-w-1xl mx-auto">
                     <div>
-                      <label className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-                        <User className="w-4 h-4 text-primary" />
+                      <label className="text-xs sm:text-sm font-semibold text-foreground mb-2 flex items-center gap-1.5">
+                        <User className="w-3.5 h-3.5 text-primary" />
                         First Name
                       </label>
                       <input
@@ -785,8 +762,8 @@ const handleVerifyEmail = async () => {
                         type="text"
                         value={editingProfile.firstName}
                         onChange={(e) => handleProfileInputChange("firstName", e.target.value)}
-                        className="w-full h-14 px-5 py-3 text-base border border-border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm"
-                        placeholder="Enter first name"
+                        className="w-full h-11 sm:h-14 px-3 sm:px-5 py-2 text-sm sm:text-base border border-border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm"
+                        placeholder="First name"
                       />
                       {firstNameError && (
                         <p className="text-sm text-destructive mt-2">{firstNameError}</p>
@@ -794,16 +771,16 @@ const handleVerifyEmail = async () => {
                     </div>
 
                     <div>
-                      <label className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-                        <User className="w-4 h-4 text-primary" />
+                      <label className="text-xs sm:text-sm font-semibold text-foreground mb-2 flex items-center gap-1.5">
+                        <User className="w-3.5 h-3.5 text-primary" />
                         Last Name
                       </label>
                       <input
                         type="text"
                         value={editingProfile.lastName}
                         onChange={(e) => handleProfileInputChange("lastName", e.target.value)}
-                        className="w-full h-14 px-5 py-3 text-base border border-border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm"
-                        placeholder="Enter last name"
+                        className="w-full h-11 sm:h-14 px-3 sm:px-5 py-2 text-sm sm:text-base border border-border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm"
+                        placeholder="Last name"
                       />
                       {lastNameError && (
                         <p className="text-sm text-destructive mt-2">{lastNameError}</p>
@@ -812,15 +789,15 @@ const handleVerifyEmail = async () => {
                   </div>
 
                   <div className="mt-6 max-w-1xl mx-auto">
-                    <label className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-                      <Phone className="w-4 h-4 text-primary" />
+                    <label className="text-xs sm:text-sm font-semibold text-foreground mb-2 flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5 text-primary" />
                       Primary Phone Number
                     </label>
                     <input
                       type="tel"
                       value={formatPhilippinePhoneDisplay(editingProfile.phone)}
                       onChange={(e) => handleProfileInputChange("phone", e.target.value)}
-                      className={`w-full h-14 px-5 py-3 text-base border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:border-transparent transition-all shadow-sm ${
+                      className={`w-full h-11 sm:h-14 px-3 sm:px-5 py-2 text-sm sm:text-base border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:border-transparent transition-all shadow-sm ${
                         phoneError
                           ? "border-red-500 focus:ring-red-500"
                           : "border-border focus:ring-primary"
@@ -849,30 +826,32 @@ const handleVerifyEmail = async () => {
                           disabled
                           readOnly
                         />
-                        {isEmailVerified && (
+                        {(isEmailVerified || !!googleProviderEmail) && (
                           <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-200 text-[11px] font-semibold border border-green-200 dark:border-green-800">
                             <Check className="w-3 h-3" />
                             <span className="hidden sm:inline">Verified</span>
                           </span>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowEmailChangeForm((prev) => {
-                            const next = !prev;
-                            if (next) {
-                              setNewEmail(currentEmail);
-                            }
-                            setNewEmailError("");
-                            return next;
-                          });
-                        }}
-                        className="sm:col-span-1 h-10 text-xs bg-primary text-primary-foreground px-3 py-1 rounded-xl hover:brightness-95 transition-all whitespace-nowrap"
-                        title="Change email"
-                      >
-                        Change
-                      </button>
+                      {!googleProviderEmail && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowEmailChangeForm((prev) => {
+                              const next = !prev;
+                              if (next) {
+                                setNewEmail(currentEmail);
+                              }
+                              setNewEmailError("");
+                              return next;
+                            });
+                          }}
+                          className="sm:col-span-1 h-10 text-xs bg-primary text-primary-foreground px-3 py-1 rounded-xl hover:brightness-95 transition-all whitespace-nowrap"
+                          title="Change email"
+                        >
+                          Change
+                        </button>
+                      )}
                     </div>
 
                     {showEmailChangeForm && (
@@ -922,7 +901,7 @@ const handleVerifyEmail = async () => {
                       </div>
                     )}
 
-                    {currentEmail && !isEmailVerified && (
+                    {!isEmailVerified && !googleProviderEmail && (
                       <div className="mt-3">
                         <button
                           onClick={handleVerifyEmail}
@@ -939,19 +918,23 @@ const handleVerifyEmail = async () => {
               </div>
               
               {/* Modal Footer - Mirrored Buttons */}
-              <div className="px-6 pb-8 border-t border-border mt-10 pt-6">
-                <div className="flex gap-4 justify-center max-w-md mt-10 mx-auto">
+              <div className="sticky bottom-0 z-10 bg-card px-6 pb-6 border-t border-border pt-5">
+                <div className="flex gap-3">
                   <button
                     onClick={() => setShowEditProfileModal(false)}
                     disabled={updatingProfile}
-                    className="flex-1 h-14 rounded-xl border border-border font-semibold text-foreground hover:bg-muted transition-all shadow-sm px-8 -my-10"
+                    className="flex-1 h-11 rounded-xl border border-border text-sm font-semibold text-foreground hover:bg-muted transition-all"
                   >
                     Cancel
                   </button>
                   <button
                     onClick={handleSaveProfile}
-                    disabled={updatingProfile}
-                    className="flex-1 h-14 rounded-xl bg-primary text-primary-foreground font-semibold hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 px-8 shadow-lg -my-10"
+                    disabled={updatingProfile || (
+                      editingProfile.firstName === originalProfile.firstName &&
+                      editingProfile.lastName === originalProfile.lastName &&
+                      editingProfile.phone === originalProfile.phone
+                    )}
+                    className="flex-1 h-11 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 shadow-sm"
                   >
                     {updatingProfile ? (
                       <>
@@ -959,10 +942,7 @@ const handleVerifyEmail = async () => {
                         Saving...
                       </>
                     ) : (
-                      <>
-                        <Check className="w-5 h-5" />
-                        Save Changes
-                      </>
+                      "Save Changes"
                     )}
                   </button>
                 </div>

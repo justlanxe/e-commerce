@@ -1,7 +1,8 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { usePageTitle } from "../../hooks/usePageTitle";
-import { Search, Moon, Sun, MessageCircleQuestion, X, Plus, UserPlus, Star, LayoutGrid, Warehouse, Type, Layers, Quote, Download } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Search, Moon, Sun, MessageCircleQuestion, X, Plus, UserPlus, Star, LayoutGrid, Warehouse, Type, Layers, Download, PackagePlus } from "lucide-react";
 import AdminNotificationsPanel from "../../components/admin/AdminNotificationsPanel";
 import { AdminSidebar } from "../../components/admin/AdminSidebar";
 import { AdminDashboard } from "./AdminDashboard";
@@ -26,24 +27,30 @@ import AdminUserUploadedDesigns from "./AdminUserUploadedDesigns";
 import AdminPersonalizationLayout from "./AdminPersonalizationLayout.tsx";
 import AdminFonts from "./AdminFonts";
 import { apiService } from "../../services/api";
-import api from "../../services/api";
+import { useAdminMe } from "../../hooks/useAdmin";
 import { useAuth } from "../../context/AuthContext";
-import type { AdminOrderResponse, ReviewResponse } from "../../services/api";
+import type { AdminOrderResponse } from "../../services/api";
 import type {
   AdminRole,
-  DashboardStats,
   Product,
-  ProductFormData,
   User,
-  UserFormData,
-  Testimonial,
-  Review,
   RecentlyDeletedProductEntry,
 } from "../../types/admin";
 
 const RECENTLY_DELETED_PRODUCTS_STORAGE_KEY =
   "admin_recently_deleted_products_v1";
 const RECENTLY_DELETED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const EMPTY_PRODUCTS_ARRAY: Product[] = [];
+const EMPTY_ORDERS_ARRAY: AdminOrderResponse[] = [];
+
+const createDeletedEntry = (product: Product): RecentlyDeletedProductEntry => {
+  const now = Date.now();
+  return {
+    product: { ...product, status: "inactive" },
+    deletedAt: new Date(now).toISOString(),
+    purgeAt: new Date(now + RECENTLY_DELETED_RETENTION_MS).toISOString(),
+  };
+};
 
 type GlobalSearchSection = "products" | "orders" | "users" | "customers";
 
@@ -127,38 +134,49 @@ export function AdminLayout() {
   usePageTitle("Admin Dashboard");
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { user: authUser } = useAuth();
-  const [activeSection, setActiveSection] = useState("dashboard");
-  const [currentAdminRole, setCurrentAdminRole] = useState<AdminRole>("admin");
-  const [currentAssignedWarehouseIds, setCurrentAssignedWarehouseIds] =
-    useState<string[]>([]);
-  const [hasResolvedAdminRole, setHasResolvedAdminRole] = useState(false);
-  const [products, setProducts] = useState<Product[]>([]);
+  const { data: adminMe } = useAdminMe();
+  const resolvedAdminInfo = useMemo(() => {
+    if (!authUser?.email) {
+      return { role: "admin" as AdminRole, assignedIds: [] as string[], resolved: true };
+    }
+    if (!adminMe) {
+      return { role: "admin" as AdminRole, assignedIds: [] as string[], resolved: false };
+    }
+    const resolvedRole = adminMe.role as AdminRole | undefined;
+    const VALID_ROLES: AdminRole[] = [
+      "super-admin",
+      "admin",
+      "warehouse-manager",
+      "warehouse-staff",
+      "graphic-designer",
+    ];
+    const normalizedRole: AdminRole =
+      resolvedRole && VALID_ROLES.includes(resolvedRole)
+        ? resolvedRole
+        : "admin";
+    const assignedIds = Array.isArray(adminMe.assignedWarehouseIds)
+      ? adminMe.assignedWarehouseIds.map((id: string | number) => String(id))
+      : [];
+    return { role: normalizedRole, assignedIds, resolved: true };
+  }, [authUser?.email, adminMe]);
+
+  const currentAdminRole = resolvedAdminInfo.role;
+  const currentAssignedWarehouseIds = resolvedAdminInfo.assignedIds;
+  const hasResolvedAdminRole = resolvedAdminInfo.resolved;
   const [recentlyDeletedProducts, setRecentlyDeletedProducts] = useState<
     RecentlyDeletedProductEntry[]
   >(readRecentlyDeletedProducts);
-  const [recentlyDeletedPurgeTick, setRecentlyDeletedPurgeTick] = useState(0);
-  const [users, setUsers] = useState<User[]>([]);
-  const [usersLoading, setUsersLoading] = useState(false);
-  const [usersError, setUsersError] = useState<string | null>(null);
-  const [reviews, setReviews] = useState<Review[]>([]);
-  const [reviewsLoading, setReviewsLoading] = useState(false);
-  const [orders, setOrders] = useState<AdminOrderResponse[]>([]);
-  const [ordersLoading, setOrdersLoading] = useState(false);
-  const [dashboardStats, setDashboardStats] = useState<DashboardStats>({
-    totalProducts: 0,
-    totalSales: 0,
-    revenue: 0,
-    activeUsers: 0,
-    salesGrowth: 0,
-    revenueGrowth: 0,
-    productsGrowth: 0,
-    usersGrowth: 0,
+  const [seenOrderIds, setSeenOrderIds] = useState<Set<number>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem('admin_seen_order_ids') || '[]')); } catch { return new Set(); }
   });
-  const [loading, setLoading] = useState(true);
+  const [seenPreorderIds, setSeenPreorderIds] = useState<Set<number>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem('admin_seen_preorder_ids') || '[]')); } catch { return new Set(); }
+  });
   const [searchQuery, setSearchQuery] = useState("");
   const [isSearchFocused, setIsSearchFocused] = useState(false);
-  const [isGlobalSearchLoading, setIsGlobalSearchLoading] = useState(false);
+  const isGlobalSearchLoading = false;
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [selectedWarehouseContextId, setSelectedWarehouseContextId] =
     useState<string | null>(null);
@@ -171,60 +189,6 @@ export function AdminLayout() {
     return window.matchMedia("(prefers-color-scheme: dark)").matches;
   });
 
-  const mapReviewToAdminReview = (review: ReviewResponse): Review => ({
-    id: review.id.toString(),
-    userId: review.user,
-    userName: review.user_display_name,
-    userAvatarUrl: review.user_avatar_url || undefined,
-    productId: review.product,
-    productName: review.product_name,
-    orderItemId: review.order_item,
-    orderNumber: review.order_number,
-    rating: review.rating as 1 | 2 | 3 | 4 | 5,
-    title: review.title,
-    comment: review.comment,
-    imageUrl: review.image_url,
-    imageUrls: Array.isArray(review.image_urls) ? review.image_urls : [],
-    isApproved: review.is_approved,
-    showOnLanding: Boolean(review.show_on_landing),
-    createdAt: review.created_at,
-    updatedAt: review.updated_at,
-  });
-
-  const testimonials = useMemo<Testimonial[]>(
-    () =>
-      reviews.map((review) => ({
-        id: review.id,
-        customerName: review.userName,
-        customerEmail: `User #${review.userId}`,
-        customerAvatar: review.userAvatarUrl || undefined,
-        rating: review.rating,
-        title: review.title || "Customer Review",
-        comment: review.comment,
-        productId: review.productId ? String(review.productId) : undefined,
-        productName: review.productName,
-        imageUrl: review.imageUrl || undefined,
-        imageUrls: review.imageUrls?.length ? review.imageUrls : undefined,
-        isApproved: review.isApproved,
-        showOnLandingPage: Boolean(review.showOnLanding),
-        createdAt: review.createdAt,
-        updatedAt: review.updatedAt,
-        status: review.isApproved ? "approved" : "pending",
-      })),
-    [reviews],
-  );
-
-  const recentlyDeletedProductIds = useMemo(
-    () => new Set(recentlyDeletedProducts.map((entry) => entry.product.id)),
-    [recentlyDeletedProducts],
-  );
-
-  const visibleProducts = useMemo(
-    () =>
-      products.filter((product) => !recentlyDeletedProductIds.has(product.id)),
-    [products, recentlyDeletedProductIds],
-  );
-
   const normalizedSearchQuery = searchQuery.trim().toLowerCase();
 
   const permissions = useMemo<AdminPermissions>(() => {
@@ -234,6 +198,7 @@ export function AdminLayout() {
           "dashboard",
           "sales-analytics",
           "orders",
+          "preorders",
           "activities",
           "products",
           "add-product",
@@ -276,6 +241,7 @@ export function AdminLayout() {
           "dashboard",
           "sales-analytics",
           "orders",
+          "preorders",
           "activities",
           "products",
           "add-product",
@@ -312,6 +278,7 @@ export function AdminLayout() {
         allowedSections: new Set([
           "dashboard",
           "orders",
+          "preorders",
           "sales-analytics",
           "products",
           "warehouses",
@@ -339,6 +306,7 @@ export function AdminLayout() {
         allowedSections: new Set([
           "dashboard",
           "orders",
+          "preorders",
           "products",
           "warehouses",
           "warehouses-overview",
@@ -382,7 +350,6 @@ export function AdminLayout() {
       };
     }
 
-    // Fallback (should not happen) — minimal access
     return {
       allowedSections: new Set(["dashboard"]),
       defaultSection: "dashboard",
@@ -399,11 +366,38 @@ export function AdminLayout() {
     };
   }, [currentAdminRole]);
 
-  const globalSearchResults = useMemo<GlobalSearchResult[]>(() => {
-    if (!normalizedSearchQuery) {
-      return [];
-    }
+  const activeSection = useMemo(() => {
+    const pathSegment = location.pathname.split("/")[2] || "dashboard";
+    const requestedSection = ["dashboard","sales-analytics","sales-inventory","add-product","add-variant","recently-deleted","activities","products","categories","users","customers","staffs","orders","preorders","warehouses","warehouses-overview","warehouses-operating-flow","warehouses-inventory","warehouses-activity","designs","user-uploaded-designs","personalization-layout","system-fonts","testimonials","reviews","settings"].includes(pathSegment)
+      ? pathSegment : "dashboard";
+    const normalizedRequestedSection =
+      requestedSection === "sales-inventory" ? "sales-analytics"
+      : requestedSection === "warehouses" ? "warehouses-overview"
+      : requestedSection === "users" ? "customers"
+      : requestedSection;
+    return permissions.allowedSections.has(normalizedRequestedSection)
+      ? normalizedRequestedSection
+      : permissions.defaultSection;
+  }, [location.pathname, permissions]);
 
+  // Global search — reads from React Query cache
+  const cachedProducts = queryClient.getQueryData<Product[]>(["admin", "products"]) ?? EMPTY_PRODUCTS_ARRAY;
+  const cachedOrders = queryClient.getQueryData<AdminOrderResponse[]>(["admin", "orders"]) ?? EMPTY_ORDERS_ARRAY;
+  const cachedUsers = !permissions.canAccessUsers
+    ? []
+    : (queryClient.getQueryData(["admin", "users"]) as User[] | undefined) ?? [];
+
+  const recentlyDeletedProductIds = useMemo(
+    () => new Set(recentlyDeletedProducts.map((entry) => entry.product.id)),
+    [recentlyDeletedProducts],
+  );
+
+  const visibleProducts = useMemo(
+    () => cachedProducts.filter((product) => !recentlyDeletedProductIds.has(product.id)),
+    [cachedProducts, recentlyDeletedProductIds],
+  );
+
+  const globalSearchResults: GlobalSearchResult[] = !normalizedSearchQuery ? [] : (() => {
     const productResults = visibleProducts
       .filter((product) =>
         [product.name, product.sku, product.category].some((field) =>
@@ -419,7 +413,7 @@ export function AdminLayout() {
         subtitle: `SKU: ${product.sku}`,
       }));
 
-    const orderResults = orders
+    const orderResults = cachedOrders
       .filter((order) =>
         [
           order.order_number,
@@ -439,7 +433,7 @@ export function AdminLayout() {
       }));
 
     const userResults = permissions.canAccessUsers
-      ? users
+      ? cachedUsers
           .filter((user) =>
             [user.name, user.email].some((field) =>
               matchesPrefix(field, normalizedSearchQuery),
@@ -456,186 +450,38 @@ export function AdminLayout() {
       : [];
 
     return [...productResults, ...orderResults, ...userResults].slice(0, 12);
-  }, [normalizedSearchQuery, visibleProducts, orders, users, permissions.canAccessUsers]);
+  })();
 
-  const filteredProducts = useMemo(() => {
-    if (!normalizedSearchQuery) {
-      return visibleProducts;
-    }
-
-    return visibleProducts.filter((product) =>
-      [product.name, product.sku, product.category].some((field) =>
-        matchesPrefix(field, normalizedSearchQuery),
-      ),
-    );
-  }, [visibleProducts, normalizedSearchQuery]);
-
-  const filteredUsers = useMemo(() => {
-    if (!permissions.canAccessUsers) {
-      return [];
-    }
-
-    if (!normalizedSearchQuery) {
-      return users;
-    }
-
-    return users.filter((user) =>
-      [user.name, user.email].some((field) =>
-        matchesPrefix(field, normalizedSearchQuery),
-      ),
-    );
-  }, [users, normalizedSearchQuery, permissions.canAccessUsers]);
-
-  const filteredOrders = useMemo(() => {
-    if (!normalizedSearchQuery) {
-      return orders;
-    }
-
-    return orders.filter((order) =>
-      [
-        order.order_number,
-        order.user_name,
-        order.user_email,
-        order.shipping_recipient_name,
-        order.shipping_city,
-      ].some((field) => matchesPrefix(field, normalizedSearchQuery)),
-    );
-  }, [orders, normalizedSearchQuery]);
-
-  useEffect(() => {
-    if (!authUser?.email) {
-      setCurrentAdminRole("admin");
-      setHasResolvedAdminRole(true);
-      return;
-    }
-
-    let isCancelled = false;
-
-    const resolveCurrentAdminRole = async () => {
-      setHasResolvedAdminRole(false);
-      try {
-        const me = await apiService.admin.me();
-        const resolvedRole = me.role as AdminRole | undefined;
-        const VALID_ROLES: AdminRole[] = [
-          "super-admin",
-          "admin",
-          "warehouse-manager",
-          "warehouse-staff",
-          "graphic-designer",
-        ];
-        const normalizedRole: AdminRole =
-          resolvedRole && VALID_ROLES.includes(resolvedRole)
-            ? resolvedRole
-            : "admin";
-        const assignedIds = Array.isArray(me.assignedWarehouseIds)
-          ? me.assignedWarehouseIds.map((id: string | number) => String(id))
-          : [];
-
-        if (!isCancelled) {
-          setCurrentAdminRole(normalizedRole);
-          setCurrentAssignedWarehouseIds(assignedIds);
-        }
-      } catch (error) {
-        console.error("Failed to resolve current admin role:", error);
-        if (!isCancelled) {
-          setCurrentAdminRole("admin");
-          setCurrentAssignedWarehouseIds([]);
-        }
-      } finally {
-        if (!isCancelled) {
-          setHasResolvedAdminRole(true);
-        }
-      }
-    };
-
-    void resolveCurrentAdminRole();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [authUser?.email]);
-
-  // Sync URL with activeSection
-  useEffect(() => {
-    const pathSegment = location.pathname.split("/")[2] || "dashboard";
-    const requestedSection = [
-      "dashboard",
-      "sales-analytics",
-      "sales-inventory",
-      "add-product",
-      "add-variant",
-      "recently-deleted",
-      "activities",
-      "products",
-      "categories",
-      "users",
-      "customers",
-      "staffs",
-      "orders",
-      "warehouses",
-      "warehouses-overview",
-      "warehouses-operating-flow",
-      "warehouses-inventory",
-      "warehouses-activity",
-      "designs",
-      "user-uploaded-designs",
-      "personalization-layout",
-      "system-fonts",
-      "testimonials",
-      "reviews",
-      "settings",
-    ].includes(pathSegment)
-      ? pathSegment
-      : "dashboard";
-
-    const normalizedRequestedSection =
-      requestedSection === "sales-inventory"
-        ? "sales-analytics"
-        : requestedSection === "warehouses"
-          ? "warehouses-overview"
-        : requestedSection === "users"
-          ? "customers"
-        : requestedSection;
-
-    const nextSection = permissions.allowedSections.has(normalizedRequestedSection)
-      ? normalizedRequestedSection
-      : permissions.defaultSection;
-
-    setActiveSection(nextSection);
-
-    if (requestedSection === "sales-inventory") {
-      navigate("/admin/sales-analytics", { replace: true });
-      return;
-    }
-
-    if (nextSection !== requestedSection) {
-      if (nextSection === "dashboard") {
-        navigate("/admin", { replace: true });
-      } else {
-        navigate(`/admin/${nextSection}`, { replace: true });
-      }
-    }
-  }, [location.pathname, permissions, navigate, hasResolvedAdminRole]);
-
-  // Personalization layout dirty state tracking
   const [isPersonalizationDirty, setIsPersonalizationDirty] = useState(false);
   const [showUnsavedModal, setShowUnsavedModal] = useState(false);
   const [pendingSectionChange, setPendingSectionChange] = useState<string | null>(null);
 
-  // Navigate when activeSection changes
+  const markOrdersSeen = (sectionId: string) => {
+    if (sectionId === 'orders') {
+      const ids = cachedOrders.filter(o => !o.has_preorder_items).map(o => o.id);
+      const next = new Set([...seenOrderIds, ...ids]);
+      setSeenOrderIds(next);
+      localStorage.setItem('admin_seen_order_ids', JSON.stringify([...next]));
+    } else if (sectionId === 'preorders') {
+      const ids = cachedOrders.filter(o => o.has_preorder_items).map(o => o.id);
+      const next = new Set([...seenPreorderIds, ...ids]);
+      setSeenPreorderIds(next);
+      localStorage.setItem('admin_seen_preorder_ids', JSON.stringify([...next]));
+    }
+  };
+
   const handleSectionChange = (section: string) => {
     const nextSection = permissions.allowedSections.has(section)
       ? section
       : permissions.defaultSection;
 
-    // Block navigation if personalization layout has unsaved changes
     if (activeSection === "personalization-layout" && isPersonalizationDirty && nextSection !== activeSection) {
       setPendingSectionChange(nextSection);
       setShowUnsavedModal(true);
       return;
     }
 
-    setActiveSection(nextSection);
+    markOrdersSeen(nextSection);
     if (nextSection === "dashboard") {
       navigate("/admin");
     } else {
@@ -647,7 +493,6 @@ export function AdminLayout() {
     setShowUnsavedModal(false);
     setIsPersonalizationDirty(false);
     if (pendingSectionChange) {
-      setActiveSection(pendingSectionChange);
       if (pendingSectionChange === "dashboard") {
         navigate("/admin");
       } else {
@@ -657,195 +502,75 @@ export function AdminLayout() {
     }
   };
 
-  // Fetch initial data
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setLoading(true);
-
-        const [productsData, statsData] = await Promise.all([
-          apiService.admin.getAllProducts(),
-          apiService.admin.getDashboardStats(),
-        ]);
-
-        setProducts(productsData);
-        setDashboardStats(statsData);
-      } catch (error) {
-        console.error("Error fetching admin data:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchData();
-  }, []);
-
-  // Fetch reviews
-  const fetchReviews = async () => {
-    try {
-      setReviewsLoading(true);
-      const reviewsData = await apiService.admin.reviews.getAll();
-      const transformedReviews: Review[] = reviewsData.map(mapReviewToAdminReview);
-      setReviews(transformedReviews);
-    } catch (error) {
-      console.error("Error fetching reviews:", error);
-    } finally {
-      setReviewsLoading(false);
+  // Recently deleted products
+  const handleDeleteProduct = async (productId: string) => {
+    if (!permissions.canDeleteProducts) {
+      throw new Error("Only super admins can delete products.");
     }
-  };
 
-  const fetchOrders = async () => {
-    try {
-      setOrdersLoading(true);
-
-      const ordersData = await apiService.admin.orders.getAll();
-      setOrders(ordersData);
-    } catch (error) {
-      console.error("Error fetching orders:", error);
-    } finally {
-      setOrdersLoading(false);
+    const productToDelete = cachedProducts.find((product) => product.id === productId);
+    if (!productToDelete) {
+      throw new Error("Product not found.");
     }
-  };
 
-  const fetchUsers = async () => {
     try {
-      setUsersLoading(true);
-      setUsersError(null);
+      const deletedEntry = createDeletedEntry(productToDelete);
 
-      const usersData = await apiService.admin.users.getAll();
-      setUsers(usersData);
-    } catch (error: unknown) {
-      console.error("Error fetching users:", error);
-      const status =
-        error && typeof error === "object" && "response" in error
-          ? (error as { response?: { status?: number } }).response?.status
-          : undefined;
+      await apiService.admin.updateProduct(productId, {
+        is_active: false,
+      });
 
-      if (status === 401 || status === 403) {
-        setUsersError(
-          "You are signed in, but this account does not have admin permissions to view users.",
+      setRecentlyDeletedProducts((prev) => {
+        const withoutExisting = prev.filter(
+          (entry) => entry.product.id !== productId,
         );
-      } else {
-        setUsersError("Failed to load users. Please try again.");
-      }
-      setUsers([]);
-    } finally {
-      setUsersLoading(false);
-    }
-  };
+        return [deletedEntry, ...withoutExisting];
+      });
 
-  const refreshDashboardStats = async () => {
-    try {
-      const statsData = await apiService.admin.getDashboardStats();
-      setDashboardStats(statsData);
+      queryClient.invalidateQueries({ queryKey: ["admin", "products"] });
     } catch (error) {
-      console.error("Error refreshing dashboard stats:", error);
+      console.error("Error deleting product:", error);
+      throw error;
     }
   };
 
-  // Fetch reviews when navigating to reviews/testimonials section
-  useEffect(() => {
-    if (activeSection === "reviews" || activeSection === "testimonials") {
-      void fetchReviews();
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchReviews is stable, only re-fetch on section change
-  }, [activeSection]);
-
-  useEffect(() => {
-    if (activeSection === "orders" || activeSection === "sales-analytics") {
-      fetchOrders();
-    }
-  }, [activeSection]);
-
-  useEffect(() => {
-    if (activeSection === "customers" || activeSection === "staffs") {
-      if (permissions.canAccessUsers) {
-        void fetchUsers();
-      }
-    }
-  }, [activeSection, permissions.canAccessUsers]);
-
-  useEffect(() => {
-    if (activeSection === "dashboard") {
-      void refreshDashboardStats();
-    }
-  }, [activeSection]);
-
-  useEffect(() => {
-    if (!normalizedSearchQuery) {
-      setIsGlobalSearchLoading(false);
-      return;
+  const handleRestoreDeletedProduct = async (productId: string) => {
+    if (!permissions.canDeleteProducts) {
+      throw new Error("Only super admins can restore deleted products.");
     }
 
-    const shouldFetchUsers =
-      permissions.canAccessUsers &&
-      users.length === 0 &&
-      !usersLoading &&
-      !usersError;
-    const shouldFetchOrders = orders.length === 0 && !ordersLoading;
+    try {
+      await apiService.admin.updateProduct(productId, {
+        is_active: true,
+      });
 
-    if (!shouldFetchUsers && !shouldFetchOrders) {
-      setIsGlobalSearchLoading(false);
-      return;
+      setRecentlyDeletedProducts((prev) =>
+        prev.filter((entry) => entry.product.id !== productId),
+      );
+
+      queryClient.invalidateQueries({ queryKey: ["admin", "products"] });
+    } catch (error) {
+      console.error("Error restoring product:", error);
+      throw error;
+    }
+  };
+
+  const handlePermanentlyDeleteProduct = async (productId: string) => {
+    if (!permissions.canDeleteProducts) {
+      throw new Error("Only super admins can permanently delete products.");
     }
 
-    let isCancelled = false;
-
-    const hydrateGlobalSearchData = async () => {
-      setIsGlobalSearchLoading(true);
-      try {
-        await Promise.all([
-          shouldFetchUsers ? fetchUsers() : Promise.resolve(),
-          shouldFetchOrders ? fetchOrders() : Promise.resolve(),
-        ]);
-      } finally {
-        if (!isCancelled) {
-          setIsGlobalSearchLoading(false);
-        }
-      }
-    };
-
-    void hydrateGlobalSearchData();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [
-    normalizedSearchQuery,
-    users.length,
-    usersLoading,
-    usersError,
-    orders.length,
-    ordersLoading,
-    permissions.canAccessUsers,
-  ]);
-
-  useEffect(() => {
-    const handleDocumentMouseDown = (event: MouseEvent) => {
-      if (
-        globalSearchRef.current &&
-        !globalSearchRef.current.contains(event.target as Node)
-      ) {
-        setIsSearchFocused(false);
-      }
-    };
-
-    document.addEventListener("mousedown", handleDocumentMouseDown);
-    return () => {
-      document.removeEventListener("mousedown", handleDocumentMouseDown);
-    };
-  }, []);
-
-  // Theme management
-  useEffect(() => {
-    if (isDarkMode) {
-      document.documentElement.classList.add("dark");
-      localStorage.setItem("theme", "dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-      localStorage.setItem("theme", "light");
+    try {
+      await apiService.admin.deleteProduct(productId);
+      setRecentlyDeletedProducts((prev) =>
+        prev.filter((entry) => entry.product.id !== productId),
+      );
+      queryClient.invalidateQueries({ queryKey: ["admin", "products"] });
+    } catch (error) {
+      console.error("Error permanently deleting product:", error);
+      throw error;
     }
-  }, [isDarkMode]);
+  };
 
   useEffect(() => {
     try {
@@ -860,64 +585,24 @@ export function AdminLayout() {
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
-      setRecentlyDeletedPurgeTick((tick) => tick + 1);
+      setRecentlyDeletedProducts((prev) => {
+        const now = Date.now();
+        const expired = prev.filter(
+          (entry) => new Date(entry.purgeAt).getTime() <= now,
+        );
+        if (expired.length === 0) return prev;
+        expired.forEach((entry) => {
+          apiService.admin.deleteProduct(entry.product.id).catch((error) => {
+            console.error(`Failed to auto-delete expired product ${entry.product.id}:`, error);
+          });
+        });
+        const expiredIds = new Set(expired.map((e) => e.product.id));
+        return prev.filter((entry) => !expiredIds.has(entry.product.id));
+      });
     }, 60_000);
 
-    return () => {
-      window.clearInterval(intervalId);
-    };
+    return () => window.clearInterval(intervalId);
   }, []);
-
-  useEffect(() => {
-    const now = Date.now();
-    const expiredEntries = recentlyDeletedProducts.filter(
-      (entry) => new Date(entry.purgeAt).getTime() <= now,
-    );
-
-    if (expiredEntries.length === 0) {
-      return;
-    }
-
-    const expiredIds = new Set(expiredEntries.map((entry) => entry.product.id));
-    setRecentlyDeletedProducts((prev) =>
-      prev.filter((entry) => !expiredIds.has(entry.product.id)),
-    );
-    setProducts((prev) => prev.filter((product) => !expiredIds.has(product.id)));
-
-    void (async () => {
-      await Promise.all(
-        expiredEntries.map(async (entry) => {
-          try {
-            await apiService.admin.deleteProduct(entry.product.id);
-          } catch (error) {
-            console.error(
-              `Failed to auto-delete expired product ${entry.product.id}:`,
-              error,
-            );
-          }
-        }),
-      );
-    })();
-  }, [recentlyDeletedProducts, recentlyDeletedPurgeTick]);
-
-  // Refetch products when navigating to product management sections
-  useEffect(() => {
-    if (
-      activeSection === "products" ||
-      activeSection === "add-variant" ||
-      activeSection === "recently-deleted"
-    ) {
-      const refetchProducts = async () => {
-        try {
-          const productsData = await apiService.admin.getAllProducts();
-          setProducts(productsData);
-        } catch (error) {
-          console.error("Error refetching products:", error);
-        }
-      };
-      refetchProducts();
-    }
-  }, [activeSection]);
 
   const handleThemeToggle = () => {
     setIsDarkMode(!isDarkMode);
@@ -925,36 +610,38 @@ export function AdminLayout() {
 
   const [showQuickActions, setShowQuickActions] = useState(false);
 
-  const handleExportData = useCallback(() => {
-    const headers = ["Name", "SKU", "Category", "Price", "Stock", "Status"];
-    const rows = products.map((p) =>
-      [p.name, p.sku, p.category, p.price, p.stock ?? "", p.status].map(
-        (v) => `"${String(v ?? "").replace(/"/g, '""')}"`
-      ).join(",")
-    );
-    const csv = [headers.join(","), ...rows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `products-export-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setShowQuickActions(false);
-  }, [products]);
-
   const qaColor = "bg-muted/50 text-foreground hover:bg-muted dark:bg-muted/30 dark:hover:bg-muted/60";
-  const quickActions = useMemo(() => [
-    { label: "Add Product", icon: Plus, section: "add-product", onClick: undefined as (() => void) | undefined },
-    { label: "Add User", icon: UserPlus, section: "staffs", onClick: undefined as (() => void) | undefined },
-    { label: "Add Element", icon: Layers, section: "designs", onClick: undefined as (() => void) | undefined },
-    { label: "Add Font", icon: Type, section: "system-fonts", onClick: undefined as (() => void) | undefined },
-    { label: "Add Review", icon: Star, section: "reviews", onClick: undefined as (() => void) | undefined },
-    { label: "Add Warehouse", icon: Warehouse, section: "warehouses-overview", onClick: undefined as (() => void) | undefined },
-    { label: "Set Placement", icon: LayoutGrid, section: "personalization-layout", onClick: undefined as (() => void) | undefined },
-    { label: "Set Testimonials", icon: Quote, section: "testimonials", onClick: undefined as (() => void) | undefined },
-    { label: "Export Data", icon: Download, section: "", onClick: handleExportData },
-  ].filter((action) => action.onClick != null || permissions.allowedSections.has(action.section)), [permissions.allowedSections, handleExportData]);
+  const quickActions = useMemo(() => {
+    const exportData = () => {
+      const headers = ["Name", "SKU", "Category", "Price", "Stock", "Status"];
+      const rows = visibleProducts.map((p) =>
+        [p.name, p.sku, p.category, p.price, p.stock ?? "", p.status].map(
+          (v) => `"${String(v ?? "").replace(/"/g, '""')}"`
+        ).join(",")
+      );
+      const csv = [headers.join(","), ...rows].join("\n");
+      const blob = new Blob([csv], { type: "text/csv" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `products-export-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setShowQuickActions(false);
+    };
+
+    return [
+      { label: "Add Product", icon: Plus, section: "add-product", onClick: undefined as (() => void) | undefined },
+      { label: "Add Stock", icon: PackagePlus, section: "products", onClick: undefined as (() => void) | undefined },
+      { label: "Add User", icon: UserPlus, section: "staffs", onClick: undefined as (() => void) | undefined },
+      { label: "Add Element", icon: Layers, section: "designs", onClick: undefined as (() => void) | undefined },
+      { label: "Add Font", icon: Type, section: "system-fonts", onClick: undefined as (() => void) | undefined },
+      { label: "Add Review", icon: Star, section: "reviews", onClick: undefined as (() => void) | undefined },
+      { label: "Add Warehouse", icon: Warehouse, section: "warehouses-overview", onClick: undefined as (() => void) | undefined },
+      { label: "Set Placement", icon: LayoutGrid, section: "personalization-layout", onClick: undefined as (() => void) | undefined },
+      { label: "Export Data", icon: Download, section: "", onClick: exportData },
+    ].filter((action) => action.onClick != null || permissions.allowedSections.has(action.section));
+  }, [permissions.allowedSections, visibleProducts, setShowQuickActions]);
 
   const showSearchDropdown =
     isSearchFocused && normalizedSearchQuery.length > 0;
@@ -976,418 +663,31 @@ export function AdminLayout() {
     }
   };
 
-  // Product management handlers
-  const handleAddProduct = async (productData: ProductFormData) => {
-    try {
-      const parsedCategoryId = Number(productData.category);
-      const categoryId = Number.isFinite(parsedCategoryId) && parsedCategoryId > 0
-        ? parsedCategoryId
-        : undefined;
-      const categorySlug = categoryId ? undefined : productData.category;
-
-      if (!categoryId && !categorySlug) {
-        console.error("Error adding product: category is required");
-        return;
+  useEffect(() => {
+    const handleDocumentMouseDown = (event: MouseEvent) => {
+      if (
+        globalSearchRef.current &&
+        !globalSearchRef.current.contains(event.target as Node)
+      ) {
+        setIsSearchFocused(false);
       }
-
-      const newProduct = await apiService.admin.createProduct({
-        name: productData.name,
-        description: productData.description,
-        category_id: categoryId,
-        category_slug: categorySlug,
-        base_price: productData.price,
-        image_url: productData.image || "",
-        is_active: productData.status === "active",
-        allow_preorder: Boolean(productData.allowPreorder),
-        preorder_message: productData.allowPreorder
-          ? (productData.preorderMessage || "")
-          : "",
-        total_sold: Number(productData.totalSold || 0),
-      });
-      setProducts((prev) => [...prev, newProduct]);
-      // Navigate back to products after successful creation
-      setTimeout(() => {
-        navigate("/admin/products");
-      }, 500);
-    } catch (error) {
-      console.error("Error adding product:", error);
-      throw error;
-    }
-  };
-
-  const handleUpdateProduct = async (
-    productId: string,
-    productData: ProductFormData,
-  ) => {
-    try {
-      const parsedCategoryId = Number(productData.category);
-      const categoryId = Number.isFinite(parsedCategoryId) && parsedCategoryId > 0
-        ? parsedCategoryId
-        : undefined;
-      const categorySlug = categoryId ? undefined : productData.category;
-
-      await apiService.admin.updateProduct(productId, {
-        name: productData.name,
-        description: productData.description,
-        category_id: categoryId,
-        category_slug: categorySlug,
-        base_price: productData.price,
-        image_url: productData.image || "",
-        image_urls: productData.images || [],
-        is_active: productData.status === "active",
-        allow_preorder: Boolean(productData.allowPreorder),
-        preorder_message: productData.allowPreorder
-          ? (productData.preorderMessage || "")
-          : "",
-        variant_attributes: productData.variantAttributes,
-        is_customizable: Boolean(productData.isCustomizable),
-        customization_product_type: productData.customizationProductType || undefined,
-        customization_display_name: productData.customizationDisplayName || "",
-        customization_preview_image_url:
-          productData.customizationPreviewImageUrl || "",
-        customization_supports_3d: Boolean(productData.customizationSupports3d),
-        customization_3d_model_url: productData.customizationSupports3d
-          ? (productData.customization3dModelUrl || "")
-          : "",
-        total_sold: Number(productData.totalSold || 0),
-      });
-
-      const desiredStock = Number(productData.stock);
-      if (Number.isFinite(desiredStock) && desiredStock >= 0) {
-        try {
-          const variantsResponse = await api.get("/variants/", {
-            params: { product: productId },
-          });
-
-          const rawVariantData = variantsResponse.data;
-          const variants = Array.isArray(rawVariantData)
-            ? rawVariantData
-            : Array.isArray(rawVariantData?.results)
-              ? rawVariantData.results
-              : [];
-
-          if (variants.length === 1) {
-            await api.patch(`/variants/${variants[0].id}/`, {
-              stock_quantity: desiredStock,
-              is_available: desiredStock > 0,
-            });
-          } else if (variants.length === 0 && desiredStock > 0) {
-            await api.post("/variants/", {
-              product: Number(productId),
-              attributes: {},
-              stock_quantity: desiredStock,
-              price_adjustment: 0,
-              is_available: desiredStock > 0,
-            });
-          }
-        } catch (stockSyncError) {
-          // Keep product update successful even if stock sync fails.
-          console.warn("Stock sync failed after product update:", stockSyncError);
-        }
-      }
-
-      // Refetch to keep total stock and category display in sync with backend.
-      const refreshedProducts = await apiService.admin.getAllProducts();
-      setProducts(refreshedProducts);
-    } catch (error) {
-      console.error("Error updating product:", error);
-      throw error;
-    }
-  };
-
-  const handleDeleteProduct = async (productId: string) => {
-    if (!permissions.canDeleteProducts) {
-      throw new Error("Only super admins can delete products.");
-    }
-
-    const productToDelete = products.find((product) => product.id === productId);
-    if (!productToDelete) {
-      throw new Error("Product not found.");
-    }
-
-    const now = Date.now();
-    const deletedEntry: RecentlyDeletedProductEntry = {
-      product: {
-        ...productToDelete,
-        status: "inactive",
-      },
-      deletedAt: new Date(now).toISOString(),
-      purgeAt: new Date(now + RECENTLY_DELETED_RETENTION_MS).toISOString(),
     };
 
-    try {
-      await apiService.admin.updateProduct(productId, {
-        is_active: false,
-      });
+    document.addEventListener("mousedown", handleDocumentMouseDown);
+    return () => {
+      document.removeEventListener("mousedown", handleDocumentMouseDown);
+    };
+  }, []);
 
-      setProducts((prev) =>
-        prev.map((product) =>
-          product.id === productId
-            ? { ...product, status: "inactive" }
-            : product,
-        ),
-      );
-      setRecentlyDeletedProducts((prev) => {
-        const withoutExisting = prev.filter(
-          (entry) => entry.product.id !== productId,
-        );
-        return [deletedEntry, ...withoutExisting];
-      });
-    } catch (error) {
-      console.error("Error deleting product:", error);
-      throw error;
+  useEffect(() => {
+    if (isDarkMode) {
+      document.documentElement.classList.add("dark");
+      localStorage.setItem("theme", "dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+      localStorage.setItem("theme", "light");
     }
-  };
-
-  const handleRestoreDeletedProduct = async (productId: string) => {
-    if (!permissions.canDeleteProducts) {
-      throw new Error("Only super admins can restore deleted products.");
-    }
-
-    try {
-      await apiService.admin.updateProduct(productId, {
-        is_active: true,
-      });
-
-      setRecentlyDeletedProducts((prev) =>
-        prev.filter((entry) => entry.product.id !== productId),
-      );
-
-      const refreshedProducts = await apiService.admin.getAllProducts();
-      setProducts(refreshedProducts);
-    } catch (error) {
-      console.error("Error restoring product:", error);
-      throw error;
-    }
-  };
-
-  const handlePermanentlyDeleteProduct = async (productId: string) => {
-    if (!permissions.canDeleteProducts) {
-      throw new Error("Only super admins can permanently delete products.");
-    }
-
-    try {
-      await apiService.admin.deleteProduct(productId);
-      setRecentlyDeletedProducts((prev) =>
-        prev.filter((entry) => entry.product.id !== productId),
-      );
-      setProducts((prev) => prev.filter((product) => product.id !== productId));
-    } catch (error) {
-      console.error("Error permanently deleting product:", error);
-      throw error;
-    }
-  };
-
-  const handleTogglePersonalized = async (
-    productId: string,
-    isPersonalized: boolean,
-  ) => {
-    try {
-      const updatedProduct = await apiService.admin.updateProduct(productId, {
-        is_personalized: isPersonalized,
-      });
-      setProducts((prev) =>
-        prev.map((product) =>
-          product.id === productId ? updatedProduct : product,
-        ),
-      );
-    } catch (error) {
-      console.error("Error toggling personalized status:", error);
-      throw error; // Re-throw to handle in UI
-    }
-  };
-
-  // User management handlers
-  const handleAddUser = (userData: UserFormData) => {
-    if (!permissions.canAddUsers) {
-      return;
-    }
-
-    void (async () => {
-      try {
-        const createdUser = await apiService.admin.users.create(userData);
-        setUsers((prev) => [createdUser, ...prev]);
-      } catch (error) {
-        console.error("Error adding user:", error);
-      }
-    })();
-  };
-
-  const handleUpdateUser = (userId: string, userData: UserFormData) => {
-    if (!permissions.canManageUsers) {
-      return;
-    }
-
-    void (async () => {
-      try {
-        const updatedUser = await apiService.admin.users.update(userId, userData);
-        setUsers((prev) =>
-          prev.map((user) => (user.id === userId ? updatedUser : user)),
-        );
-      } catch (error) {
-        console.error("Error updating user:", error);
-      }
-    })();
-  };
-
-  const handleDeleteUser = (userId: string) => {
-    if (!permissions.canManageUsers) {
-      return;
-    }
-
-    void (async () => {
-      try {
-        await apiService.admin.users.delete(userId);
-        setUsers((prev) => prev.filter((user) => user.id !== userId));
-      } catch (error) {
-        console.error("Error deleting user:", error);
-      }
-    })();
-  };
-
-  // Testimonial management handlers
-  const handleToggleShowOnLanding = async (testimonialId: string) => {
-    try {
-      const updatedReview = await apiService.admin.reviews.toggleLanding(Number(testimonialId));
-      setReviews((prev) =>
-        prev.map((review) =>
-          review.id === testimonialId
-            ? mapReviewToAdminReview(updatedReview)
-            : review,
-        ),
-      );
-    } catch (error) {
-      console.error("Error toggling landing visibility:", error);
-    }
-  };
-
-  const handleApproveTestimonial = async (testimonialId: string) => {
-    try {
-      const updatedReview = await apiService.admin.reviews.approve(Number(testimonialId));
-      setReviews((prev) =>
-        prev.map((review) =>
-          review.id === testimonialId
-            ? mapReviewToAdminReview(updatedReview)
-            : review,
-        ),
-      );
-    } catch (error) {
-      console.error("Error approving testimonial:", error);
-    }
-  };
-
-  const handleRejectTestimonial = async (testimonialId: string) => {
-    try {
-      const updatedReview = await apiService.admin.reviews.reject(Number(testimonialId));
-      setReviews((prev) =>
-        prev.map((review) =>
-          review.id === testimonialId
-            ? mapReviewToAdminReview(updatedReview)
-            : review,
-        ),
-      );
-    } catch (error) {
-      console.error("Error rejecting testimonial:", error);
-    }
-  };
-
-  const handleDeleteTestimonial = (testimonialId: string) => {
-    if (window.confirm("Are you sure you want to delete this testimonial?")) {
-      void (async () => {
-        try {
-          await apiService.admin.reviews.delete(Number(testimonialId));
-          setReviews((prev) => prev.filter((review) => review.id !== testimonialId));
-        } catch (error) {
-          console.error("Error deleting testimonial:", error);
-        }
-      })();
-    }
-  };
-
-  // Review management handlers
-  const handleApproveReview = async (reviewId: string) => {
-    try {
-      const updatedReview = await apiService.admin.reviews.approve(Number(reviewId));
-      setReviews((prev) =>
-        prev.map((review) =>
-          review.id === reviewId
-            ? mapReviewToAdminReview(updatedReview)
-            : review,
-        ),
-      );
-    } catch (error) {
-      console.error("Error approving review:", error);
-    }
-  };
-
-  const handleRejectReview = async (reviewId: string) => {
-    try {
-      const updatedReview = await apiService.admin.reviews.reject(Number(reviewId));
-      setReviews((prev) =>
-        prev.map((review) =>
-          review.id === reviewId
-            ? mapReviewToAdminReview(updatedReview)
-            : review,
-        ),
-      );
-    } catch (error) {
-      console.error("Error rejecting review:", error);
-    }
-  };
-
-  const handleDeleteReview = async (reviewId: string) => {
-    if (window.confirm("Are you sure you want to delete this review?")) {
-      try {
-        await apiService.admin.reviews.delete(Number(reviewId));
-        setReviews((prev) => prev.filter((review) => review.id !== reviewId));
-      } catch (error) {
-        console.error("Error deleting review:", error);
-      }
-    }
-  };
-
-  const handleAddReview = async (data: {
-    rating: number;
-    productName: string;
-    userName: string;
-    title?: string;
-    comment: string;
-    imageUrls?: string[];
-  }) => {
-    try {
-      const newReview = await apiService.admin.reviews.createExternal({
-        rating: data.rating,
-        product_name: data.productName,
-        user_name: data.userName,
-        title: data.title,
-        comment: data.comment,
-        image_urls: data.imageUrls,
-      });
-      const transformedReview = mapReviewToAdminReview(newReview);
-      setReviews((prev) => [transformedReview, ...prev]);
-    } catch (error) {
-      console.error("Error adding review:", error);
-    }
-  };
-
-  const handleUpdateOrderStatus = async (
-    orderId: number,
-    status: string,
-    adminNotes?: string,
-  ) => {
-    try {
-      const updatedOrder = await apiService.admin.orders.updateStatus(orderId, {
-        status,
-        admin_notes: adminNotes,
-      });
-
-      setOrders((prev) =>
-        prev.map((order) => (order.id === orderId ? updatedOrder : order)),
-      );
-    } catch (error) {
-      console.error("Error updating order status:", error);
-    }
-  };
+  }, [isDarkMode]);
 
   const renderContent = () => {
     if (activeSection === "add-product") {
@@ -1406,7 +706,7 @@ export function AdminLayout() {
       );
     }
 
-    if (loading) {
+    if (!hasResolvedAdminRole) {
       return (
         <div className="flex items-center justify-center h-64">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
@@ -1417,7 +717,6 @@ export function AdminLayout() {
     if (!permissions.allowedSections.has(activeSection)) {
       return (
         <AdminDashboard
-          stats={dashboardStats}
           canViewSpendData={permissions.canViewSpendData}
           canAccessUsers={permissions.canAccessUsers}
           canAccessActivities={permissions.canAccessActivities}
@@ -1429,30 +728,20 @@ export function AdminLayout() {
       case "dashboard":
         return (
           <AdminDashboard
-            stats={dashboardStats}
             canViewSpendData={permissions.canViewSpendData}
             canAccessUsers={permissions.canAccessUsers}
             canAccessActivities={permissions.canAccessActivities}
           />
         );
       case "sales-analytics":
-        return (
-          <AdminSalesAnalytics
-            orders={filteredOrders}
-            isOrdersLoading={ordersLoading}
-            onRefreshOrders={fetchOrders}
-          />
-        );
+        return <AdminSalesAnalytics />;
       case "activities":
         return <AdminSystemActivities />;
       case "products":
+        console.log("Rendering products section with:", { filteredProducts, loading });
         return (
           <AdminProducts
-            products={filteredProducts}
-            onAddProduct={handleAddProduct}
-            onUpdateProduct={handleUpdateProduct}
             onDeleteProduct={handleDeleteProduct}
-            onTogglePersonalized={handleTogglePersonalized}
             canDeleteProducts={permissions.canDeleteProducts}
             canEditProducts={permissions.canEditProducts}
           />
@@ -1469,12 +758,9 @@ export function AdminLayout() {
         if (!permissions.canAccessRecentlyDeleted) {
           return (
             <AdminProducts
-              products={filteredProducts}
-              onAddProduct={handleAddProduct}
-              onUpdateProduct={handleUpdateProduct}
               onDeleteProduct={handleDeleteProduct}
-              onTogglePersonalized={handleTogglePersonalized}
               canDeleteProducts={false}
+              canEditProducts={false}
             />
           );
         }
@@ -1492,12 +778,6 @@ export function AdminLayout() {
         return (
           <AdminUsers
             mode="customers"
-            users={filteredUsers}
-            isLoading={usersLoading}
-            errorMessage={usersError}
-            onAddUser={handleAddUser}
-            onUpdateUser={handleUpdateUser}
-            onDeleteUser={handleDeleteUser}
             canManageUsers={permissions.canManageUsers}
             canAddUsers={permissions.canAddUsers}
             canViewSpendData={permissions.canViewSpendData}
@@ -1507,26 +787,15 @@ export function AdminLayout() {
         return (
           <AdminUsers
             mode="staffs"
-            users={filteredUsers}
-            isLoading={usersLoading}
-            errorMessage={usersError}
-            onAddUser={handleAddUser}
-            onUpdateUser={handleUpdateUser}
-            onDeleteUser={handleDeleteUser}
             canManageUsers={permissions.canManageUsers}
             canAddUsers={permissions.canAddUsers}
             canViewSpendData={permissions.canViewSpendData}
           />
         );
       case "orders":
-        return (
-          <AdminOrders
-            orders={filteredOrders}
-            isLoading={ordersLoading}
-            onRefresh={fetchOrders}
-            onUpdateStatus={handleUpdateOrderStatus}
-          />
-        );
+        return <AdminOrders />;
+      case "preorders":
+        return <AdminOrders isPreorder />;
       case "warehouses":
       case "warehouses-overview":
         return (
@@ -1571,27 +840,9 @@ export function AdminLayout() {
       case "system-fonts":
         return <AdminFonts />;
       case "testimonials":
-        return (
-          <AdminTestimonials
-            testimonials={testimonials}
-            onToggleShowOnLanding={handleToggleShowOnLanding}
-            onApprove={handleApproveTestimonial}
-            onReject={handleRejectTestimonial}
-            onDelete={handleDeleteTestimonial}
-          />
-        );
+        return <AdminTestimonials />;
       case "reviews":
-        return (
-          <AdminReviews
-            reviews={reviews}
-            products={products}
-            isLoading={reviewsLoading}
-            onApprove={handleApproveReview}
-            onReject={handleRejectReview}
-            onDelete={handleDeleteReview}
-            onAddReview={handleAddReview}
-          />
-        );
+        return <AdminReviews />;
       case "settings":
         return <AdminSettings />;
       default:
@@ -1601,7 +852,6 @@ export function AdminLayout() {
 
   return (
     <div className="h-screen bg-background overflow-hidden">
-      {/* Sidebar */}
       <AdminSidebar
         activeSection={activeSection}
         onSectionChange={handleSectionChange}
@@ -1611,17 +861,18 @@ export function AdminLayout() {
         }
         allowedSectionIds={Array.from(permissions.allowedSections)}
         adminRole={currentAdminRole}
+        sectionBadges={{
+          orders: cachedOrders.filter(o => !o.has_preorder_items && !seenOrderIds.has(o.id)).length,
+          preorders: cachedOrders.filter(o => o.has_preorder_items && !seenPreorderIds.has(o.id)).length,
+        }}
       />
 
-      {/* Main Content */}
       <div
         className={`flex-1 flex flex-col min-w-0 h-full ${
           isSidebarCollapsed ? "lg:ml-20" : "lg:ml-64"
         }`}
       >
-        {/* Top Bar */}
         <div className="h-16 bg-background border-b border-border/50 flex items-center justify-between px-6">
-          {/* Left side - Search */}
           <div className="flex items-center gap-6">
             <div ref={globalSearchRef} className="relative w-80 z-40">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -1680,9 +931,7 @@ export function AdminLayout() {
             </div>
           </div>
 
-          {/* Right side - Quick Actions, Theme Toggle and Notifications */}
           <div className="flex items-center gap-3">
-            {/* Quick Actions */}
             <button
               onClick={() => setShowQuickActions(true)}
               className="p-2 hover:bg-muted/50 rounded-lg transition-all duration-200 group"
@@ -1691,7 +940,6 @@ export function AdminLayout() {
               <MessageCircleQuestion className="w-5 h-5 text-muted-foreground group-hover:text-foreground transition-colors" />
             </button>
 
-            {/* Theme Toggle */}
             <button
               onClick={handleThemeToggle}
               className="p-2 hover:bg-muted/50 rounded-lg transition-all duration-200 group"
@@ -1706,18 +954,15 @@ export function AdminLayout() {
               )}
             </button>
 
-            {/* Notifications */}
             <AdminNotificationsPanel onNavigate={handleSectionChange} />
           </div>
         </div>
 
-        {/* Content */}
         <main className="flex-1 p-6 overflow-y-auto overflow-x-hidden">
           {renderContent()}
         </main>
       </div>
 
-      {/* Unsaved changes modal */}
       {showUnsavedModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
           <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowUnsavedModal(false)} />
@@ -1746,7 +991,6 @@ export function AdminLayout() {
         </div>
       )}
 
-      {/* Quick Actions Right Drawer */}
       {showQuickActions && (
         <div
           className="fixed inset-0 !m-0 z-50"
@@ -1759,7 +1003,6 @@ export function AdminLayout() {
         }`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
           <div className="flex items-center gap-2">
             <MessageCircleQuestion className="w-5 h-5 text-muted-foreground" />
@@ -1768,12 +1011,12 @@ export function AdminLayout() {
           <button
             onClick={() => setShowQuickActions(false)}
             className="p-1.5 hover:bg-muted rounded-lg transition-colors"
+            aria-label="Close quick actions"
           >
             <X className="w-4 h-4 text-muted-foreground" />
           </button>
         </div>
 
-        {/* Actions list */}
         <div className="flex-1 overflow-y-auto p-4 space-y-2">
           {quickActions.map((action) => {
             const Icon = action.icon;

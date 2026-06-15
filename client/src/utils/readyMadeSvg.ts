@@ -7,6 +7,13 @@ import type { ReadyMadeEditableField, ReadyMadeDesignPayload } from "../services
 export interface ReadyMadeFieldValue {
   id: string;
   value: string;
+  /** Customer font override — if set, overrides the field's default font_family. */
+  font_family_override?: string;
+}
+
+export interface FontDataEntry {
+  name: string;
+  font_data: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -26,8 +33,39 @@ const resolveText = (
   values: ReadyMadeFieldValue[],
 ): string => {
   const match = values.find((v) => v.id === field.id);
-  if (match && match.value.trim()) return match.value;
+  if (match) return match.value;
   return field.placeholder;
+};
+
+const resolveFont = (
+  field: ReadyMadeEditableField,
+  values: ReadyMadeFieldValue[],
+): string => {
+  const match = values.find((v) => v.id === field.id);
+  return match?.font_family_override || field.font_family;
+};
+
+/**
+ * Estimate text width using a simple per-character average and scale font
+ * down until it fits within the container width. Returns the adjusted font size.
+ */
+const autoShrinkFontSize = (
+  text: string,
+  baseFontSize: number,
+  containerWidthPx: number,
+  letterSpacing: number,
+): number => {
+  if (!text || containerWidthPx <= 0) return baseFontSize;
+  const MIN_FONT_SIZE = 8;
+  let fontSize = baseFontSize;
+  // Average character width ≈ 0.6 × fontSize (reasonable estimate for sans-serif)
+  while (fontSize > MIN_FONT_SIZE) {
+    const charWidth = fontSize * 0.6;
+    const totalWidth = text.length * charWidth + (text.length - 1) * Math.abs(letterSpacing);
+    if (totalWidth <= containerWidthPx) break;
+    fontSize -= 1;
+  }
+  return fontSize;
 };
 
 const getFontStack = (fontFamily: string): string => {
@@ -46,6 +84,7 @@ const getFontStack = (fontFamily: string): string => {
 export function buildReadyMadeSvgMarkup(
   payload: ReadyMadeDesignPayload,
   values: ReadyMadeFieldValue[],
+  fontData?: FontDataEntry[],
 ): string {
   const { background_url, width, height, editable_fields } = payload;
 
@@ -59,6 +98,13 @@ export function buildReadyMadeSvgMarkup(
       if (!text) return "";
       const x = (field.x_percent / 100) * width;
       const y = (field.y_percent / 100) * height;
+      const fontFamily = resolveFont(field, values);
+      const containerW = field.text_container_width_percent
+        ? (field.text_container_width_percent / 100) * width
+        : 0;
+      const fontSize = containerW > 0
+        ? autoShrinkFontSize(text, field.font_size, containerW, field.letter_spacing)
+        : field.font_size;
       const letterSpacingAttr = field.letter_spacing
         ? ` letter-spacing="${field.letter_spacing}px"`
         : "";
@@ -67,8 +113,8 @@ export function buildReadyMadeSvgMarkup(
   x="${x}" y="${y}"
   text-anchor="${field.text_anchor}"
   dominant-baseline="middle"
-  font-size="${field.font_size}"
-  font-family="${getFontStack(field.font_family)}"
+  font-size="${fontSize}"
+  font-family="${getFontStack(fontFamily)}"
   font-weight="${field.font_weight}"
   font-style="${field.font_style || "normal"}"
   fill="${escapeXml(field.color || "#000000")}"${letterSpacingAttr}
@@ -77,8 +123,29 @@ export function buildReadyMadeSvgMarkup(
     .filter(Boolean)
     .join("\n");
 
+  // Collect font names used by fields and build @font-face declarations
+  const usedFontNames = new Set(
+    editable_fields
+      .map((f) => f.font_family)
+      .filter((n) => n && n !== "Inter"),
+  );
+
+  let fontFaceBlock = "";
+  if (fontData && usedFontNames.size > 0) {
+    const declarations = fontData
+      .filter((fd) => usedFontNames.has(fd.name) && fd.font_data)
+      .map(
+        (fd) =>
+          `@font-face { font-family: '${fd.name}'; src: url('${fd.font_data}'); }`,
+      );
+    if (declarations.length > 0) {
+      fontFaceBlock = `<defs><style>${declarations.join(" ")}</style></defs>`;
+    }
+  }
+
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
   width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+  ${fontFaceBlock}
   <image href="${escapeXml(background_url)}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet"/>
   ${textElements}
 </svg>`;
@@ -94,6 +161,7 @@ export function renderReadyMadeBlobUrl(
   payload: ReadyMadeDesignPayload,
   values: ReadyMadeFieldValue[],
   prevBlobUrl?: string | null,
+  fontData?: FontDataEntry[],
 ): string {
   if (prevBlobUrl && prevBlobUrl.startsWith("blob:")) {
     try {
@@ -103,7 +171,7 @@ export function renderReadyMadeBlobUrl(
     }
   }
 
-  const svgMarkup = buildReadyMadeSvgMarkup(payload, values);
+  const svgMarkup = buildReadyMadeSvgMarkup(payload, values, fontData);
   const blob = new Blob([svgMarkup], { type: "image/svg+xml" });
   return URL.createObjectURL(blob);
 }

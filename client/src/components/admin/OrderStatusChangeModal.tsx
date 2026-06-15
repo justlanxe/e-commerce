@@ -98,6 +98,8 @@ export default function OrderStatusChangeModal({
     try {
       await onConfirm(newStatus, adminNotes);
       onClose();
+    } catch {
+      // Error is already shown via toast in the parent handler; keep modal open
     } finally {
       setIsSaving(false);
     }

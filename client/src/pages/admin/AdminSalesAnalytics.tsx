@@ -13,19 +13,12 @@ import {
   TrendingUp,
   Zap,
 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "../../components/ui/button";
-import type { AdminOrderResponse } from "../../services/api";
+import { useAdminOrders } from "../../hooks/useAdmin";
 import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
 import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
 import AdminPagination from "../../components/admin/AdminPagination";
-
-// ─── Types ─────────────────────────────────────────────────────────────────────
-
-interface AdminSalesAnalyticsProps {
-  orders: AdminOrderResponse[];
-  isOrdersLoading?: boolean;
-  onRefreshOrders?: () => Promise<void> | void;
-}
 
 type HealthStatus = "healthy" | "watch" | "critical";
 
@@ -174,11 +167,9 @@ const computeHealth = (
 
 const HEALTH_SORT_ORDER: Record<HealthStatus, number> = { critical: 0, watch: 1, healthy: 2 };
 
-export default function AdminSalesAnalytics({
-  orders,
-  isOrdersLoading = false,
-  onRefreshOrders,
-}: AdminSalesAnalyticsProps) {
+export default function AdminSalesAnalytics() {
+  const { data: orders = [], isLoading: isOrdersLoading } = useAdminOrders();
+  const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>("all");
   const [healthFilter, setHealthFilter] = useState<HealthStatus | "">("");
@@ -471,13 +462,9 @@ export default function AdminSalesAnalytics({
   };
 
   const handleRefresh = async () => {
-    if (!onRefreshOrders) return;
-    try {
-      setIsRefreshing(true);
-      await onRefreshOrders();
-    } finally {
-      setIsRefreshing(false);
-    }
+    setIsRefreshing(true);
+    await queryClient.invalidateQueries({ queryKey: ["admin", "orders"] });
+    setIsRefreshing(false);
   };
 
   const toggleExpanded = (name: string) => {

@@ -35,6 +35,10 @@ class UserAddress(models.Model):
     is_default = models.BooleanField(default=False)
     notes = models.TextField(blank=True, default='', help_text="Additional delivery instructions or notes")
     
+    # Map pin coordinates (optional, set by user via map picker)
+    latitude = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
+    
     # Timestamps
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

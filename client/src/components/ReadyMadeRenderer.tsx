@@ -8,6 +8,7 @@ import type { ReadyMadeEditableField } from "../services/api";
 export interface ReadyMadeFieldValue {
   id: string;
   value: string;
+  font_family_override?: string;
 }
 
 interface ReadyMadeRendererProps {
@@ -38,6 +39,8 @@ interface ReadyMadeRendererProps {
   onCanvasClick?: (xPercent: number, yPercent: number) => void;
   /** Callback when admin drags a field to a new position. */
   onFieldDrag?: (fieldId: string, xPercent: number, yPercent: number) => void;
+  /** Callback when admin resizes a field's text container. */
+  onFieldResize?: (fieldId: string, widthPercent: number, heightPercent: number) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -52,6 +55,32 @@ const resolveText = (
   const match = values.find((v) => v.id === field.id);
   if (match && match.value.trim()) return match.value;
   return showPlaceholders ? field.placeholder : "";
+};
+
+const resolveFont = (
+  field: ReadyMadeEditableField,
+  values: ReadyMadeFieldValue[],
+): string => {
+  const match = values.find((v) => v.id === field.id);
+  return match?.font_family_override || field.font_family;
+};
+
+const autoShrinkFontSize = (
+  text: string,
+  baseFontSize: number,
+  containerWidthPx: number,
+  letterSpacing: number,
+): number => {
+  if (!text || containerWidthPx <= 0) return baseFontSize;
+  const MIN_FONT_SIZE = 8;
+  let fontSize = baseFontSize;
+  while (fontSize > MIN_FONT_SIZE) {
+    const charWidth = fontSize * 0.6;
+    const totalWidth = text.length * charWidth + (text.length - 1) * Math.abs(letterSpacing);
+    if (totalWidth <= containerWidthPx) break;
+    fontSize -= 1;
+  }
+  return fontSize;
 };
 
 const getFontStack = (fontFamily: string): string => {
@@ -94,12 +123,24 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
   showPlaceholders = true,
   onCanvasClick,
   onFieldDrag,
+  onFieldResize,
 }) => {
   const svgRef = useRef<SVGSVGElement>(null);
 
   // Drag state
   const [draggingFieldId, setDraggingFieldId] = useState<string | null>(null);
   const dragStartRef = useRef<{ fieldId: string; startX: number; startY: number; origXPct: number; origYPct: number } | null>(null);
+
+  // Resize state
+  const [resizingFieldId, setResizingFieldId] = useState<string | null>(null);
+  const resizeStartRef = useRef<{
+    fieldId: string;
+    startX: number;
+    startY: number;
+    origWPct: number;
+    origHPct: number;
+    handle: string;
+  } | null>(null);
 
   // Sorted fields by y_percent (top-to-bottom rendering order).
   const sortedFields = useMemo(
@@ -172,6 +213,71 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
     [interactive, onFieldDrag, fields, width, height],
   );
 
+  // -- Resize handlers --
+  const handleResizeStart = useCallback(
+    (e: React.MouseEvent, fieldId: string, handle: string) => {
+      if (!interactive || !onFieldResize) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const field = fields.find((f) => f.id === fieldId);
+      if (!field) return;
+      setResizingFieldId(fieldId);
+      resizeStartRef.current = {
+        fieldId,
+        startX: e.clientX,
+        startY: e.clientY,
+        origWPct: field.text_container_width_percent ?? 60,
+        origHPct: field.text_container_height_percent ?? 10,
+        handle,
+      };
+
+      const handleMouseMove = (me: MouseEvent) => {
+        if (!resizeStartRef.current || !svgRef.current) return;
+        const ctm = svgRef.current.getScreenCTM();
+        if (!ctm) return;
+        const scale = ctm.a;
+        const dx = me.clientX - resizeStartRef.current.startX;
+        const dy = me.clientY - resizeStartRef.current.startY;
+        const dxPct = (dx / scale / width) * 100;
+        const dyPct = (dy / scale / height) * 100;
+        const h = resizeStartRef.current.handle;
+
+        let newW = resizeStartRef.current.origWPct;
+        let newH = resizeStartRef.current.origHPct;
+
+        // Horizontal resize (right edge or corners)
+        if (h === "e" || h === "se" || h === "ne") {
+          newW = resizeStartRef.current.origWPct + dxPct * 2; // *2 because container is centered
+        }
+        if (h === "w" || h === "sw" || h === "nw") {
+          newW = resizeStartRef.current.origWPct - dxPct * 2;
+        }
+        // Vertical resize (bottom edge or corners)
+        if (h === "s" || h === "se" || h === "sw") {
+          newH = resizeStartRef.current.origHPct + dyPct * 2;
+        }
+        if (h === "n" || h === "ne" || h === "nw") {
+          newH = resizeStartRef.current.origHPct - dyPct * 2;
+        }
+
+        newW = Math.min(100, Math.max(5, Math.round(newW * 10) / 10));
+        newH = Math.min(100, Math.max(3, Math.round(newH * 10) / 10));
+        onFieldResize(resizeStartRef.current.fieldId, newW, newH);
+      };
+
+      const handleMouseUp = () => {
+        document.removeEventListener("mousemove", handleMouseMove);
+        document.removeEventListener("mouseup", handleMouseUp);
+        resizeStartRef.current = null;
+        requestAnimationFrame(() => setResizingFieldId(null));
+      };
+
+      document.addEventListener("mousemove", handleMouseMove);
+      document.addEventListener("mouseup", handleMouseUp);
+    },
+    [interactive, onFieldResize, fields, width, height],
+  );
+
   return (
     <div className={`relative ${className}`} style={{ aspectRatio: `${width} / ${height}` }}>
       <svg
@@ -203,32 +309,91 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
           const isDragging = draggingFieldId === field.id;
           const x = (field.x_percent / 100) * width;
           const y = (field.y_percent / 100) * height;
+          const fontFamily = resolveFont(field, values);
+          const containerW = field.text_container_width_percent
+            ? (field.text_container_width_percent / 100) * width
+            : 0;
+          const containerH = field.text_container_height_percent
+            ? (field.text_container_height_percent / 100) * height
+            : 0;
+          const fontSize = containerW > 0
+            ? autoShrinkFontSize(text, field.font_size, containerW, field.letter_spacing)
+            : field.font_size;
+
+          // Compute container rect position based on text_anchor
+          const containerRectX =
+            field.text_anchor === "middle"
+              ? x - containerW / 2
+              : field.text_anchor === "end"
+                ? x - containerW
+                : x;
+          const containerRectY = containerH > 0
+            ? y - containerH / 2
+            : y - fontSize * 0.7;
 
           return (
             <g key={field.id}>
-              {/* Interactive zone rectangle (admin builder only) */}
-              {interactive && (
-                <rect
-                  x={x - 80}
-                  y={y - field.font_size * 0.7}
-                  width={160}
-                  height={field.font_size * 1.6}
-                  rx={4}
-                  fill={isSelected ? "rgba(99,102,241,0.08)" : "transparent"}
-                  stroke={
-                    isDragging
-                      ? "rgba(99,102,241,0.9)"
-                      : isSelected
-                        ? "rgba(99,102,241,0.7)"
-                        : "rgba(161,161,170,0.35)"
-                  }
-                  strokeWidth={isSelected || isDragging ? 1.5 : 1}
-                  strokeDasharray={isSelected || isDragging ? "none" : "4 3"}
-                  style={{ cursor: interactive && onFieldDrag ? "grab" : "pointer" }}
-                  onClick={(e) => { e.stopPropagation(); onFieldClick?.(field.id); }}
-                  onMouseDown={(e) => handleDragStart(e, field.id)}
-                />
-              )}
+              {/* Text container bounding box (admin builder only) */}
+              {interactive && (() => {
+                const hasContainer = containerW > 0;
+                const rectX = hasContainer ? containerRectX : x - 80;
+                const rectY = hasContainer ? containerRectY : y - field.font_size * 0.7;
+                const rectW = hasContainer ? containerW : 160;
+                const rectH = hasContainer ? (containerH > 0 ? containerH : fontSize * 1.6) : field.font_size * 1.6;
+                const isResizing = resizingFieldId === field.id;
+                const HANDLE_SIZE = 8;
+
+                return (
+                  <>
+                    <rect
+                      x={rectX}
+                      y={rectY}
+                      width={rectW}
+                      height={rectH}
+                      rx={4}
+                      fill={isSelected ? "rgba(99,102,241,0.08)" : "transparent"}
+                      stroke={
+                        isDragging || isResizing
+                          ? "rgba(99,102,241,0.9)"
+                          : isSelected
+                            ? "rgba(99,102,241,0.7)"
+                            : "rgba(161,161,170,0.35)"
+                      }
+                      strokeWidth={isSelected || isDragging || isResizing ? 1.5 : 1}
+                      strokeDasharray={isSelected || isDragging || isResizing ? "none" : "4 3"}
+                      style={{ cursor: onFieldDrag ? "grab" : "pointer" }}
+                      onClick={(e) => { e.stopPropagation(); onFieldClick?.(field.id); }}
+                      onMouseDown={(e) => handleDragStart(e, field.id)}
+                    />
+
+                    {/* Resize handles — only on selected field */}
+                    {isSelected && onFieldResize && ([
+                      { handle: "nw", cx: rectX, cy: rectY, cursor: "nwse-resize" },
+                      { handle: "ne", cx: rectX + rectW, cy: rectY, cursor: "nesw-resize" },
+                      { handle: "sw", cx: rectX, cy: rectY + rectH, cursor: "nesw-resize" },
+                      { handle: "se", cx: rectX + rectW, cy: rectY + rectH, cursor: "nwse-resize" },
+                      { handle: "n", cx: rectX + rectW / 2, cy: rectY, cursor: "ns-resize" },
+                      { handle: "s", cx: rectX + rectW / 2, cy: rectY + rectH, cursor: "ns-resize" },
+                      { handle: "w", cx: rectX, cy: rectY + rectH / 2, cursor: "ew-resize" },
+                      { handle: "e", cx: rectX + rectW, cy: rectY + rectH / 2, cursor: "ew-resize" },
+                    ].map((h) => (
+                      <rect
+                        key={h.handle}
+                        x={h.cx - HANDLE_SIZE / 2}
+                        y={h.cy - HANDLE_SIZE / 2}
+                        width={HANDLE_SIZE}
+                        height={HANDLE_SIZE}
+                        rx={2}
+                        fill="white"
+                        stroke="rgba(99,102,241,0.9)"
+                        strokeWidth={1.5}
+                        style={{ cursor: h.cursor }}
+                        onMouseDown={(e) => handleResizeStart(e, field.id, h.handle)}
+                      />
+                    )))}
+                  </>
+                );
+              })()}
 
               {text && (
                 <text
@@ -236,8 +401,8 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
                   y={y}
                   textAnchor={field.text_anchor}
                   dominantBaseline="middle"
-                  fontSize={field.font_size}
-                  fontFamily={getFontStack(field.font_family)}
+                  fontSize={fontSize}
+                  fontFamily={getFontStack(fontFamily)}
                   fontWeight={field.font_weight}
                   fontStyle={field.font_style || "normal"}
                   fill={isPlaceholder ? "rgba(161,161,170,0.55)" : (field.color || "#000000")}

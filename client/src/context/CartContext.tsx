@@ -8,10 +8,12 @@ import React, {
 } from "react";
 import { useAuth } from "./AuthContext";
 import { apiService } from "../services/api";
-import type { CartItemResponse, LocalCartItem } from "../services/api";
+import { useQueryClient } from "@tanstack/react-query";
+import type { CartItemResponse, LocalCartItem, Product } from "../services/api";
 
 interface AxiosLikeError {
   response?: { status?: number; data?: Record<string, unknown> };
+  message?: string;
 }
 
 const isAxiosLikeError = (err: unknown): err is AxiosLikeError =>
@@ -242,6 +244,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   const currentUserId = currentUser?.uid || null;
   const hasMerged = useRef(false);
   const previousUserId = useRef<string | null>(null);
+  const queryClient = useQueryClient();
 
   const isItemCheckoutEligible = useCallback((item: CartItem) => {
     if (item.isPreorder) {
@@ -284,7 +287,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     setIsLoading(true);
     setSyncError(null);
     try {
-      const response = await apiService.getCart();
+      queryClient.invalidateQueries({ queryKey: ["cart"] });
+      const response = await queryClient.fetchQuery({
+        queryKey: ["cart"],
+        queryFn: () => apiService.getCart(),
+        staleTime: 0,
+      });
       const transformedItems = ensureUniqueCartItemIds(
         response.items.map(transformBackendCartItem),
       );
@@ -305,7 +313,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       setIsLoading(false);
     }
     return [];
-  }, [currentUserId, loadLocalCart]);
+  }, [currentUserId, loadLocalCart, queryClient]);
 
   // Revalidate guest cart stock against live product/variant data
   const refreshGuestCart = useCallback(async () => {
@@ -316,58 +324,79 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       return;
     }
 
-    const refreshedItems = await Promise.all(
-      localItems.map(async (item) => {
-        try {
-          const product = await apiService.getProductById(String(item.productId));
+    const uniqueIds = [...new Set(localItems.map((item) => item.productId))];
+    let batchProducts: Product[] = [];
+    try {
+      batchProducts = await apiService.getProductsByIds(uniqueIds);
+      for (const p of batchProducts) {
+        queryClient.setQueryData(["product", p.id], p);
+      }
+    } catch {
+      const unavailableItems = localItems.map((item) =>
+        normalizeCartItem({
+          ...item,
+          isAvailable: false,
+          availableStock: 0,
+          isPreorder: false,
+          preorderMessage: undefined,
+        }),
+      );
+      setCartItems(unavailableItems);
+      saveLocalCart(unavailableItems);
+      return;
+    }
 
-          let availableStock: number | undefined =
-            typeof product.totalStock === "number" ? product.totalStock : undefined;
-          let isAvailable = product.inStock;
+    const productMap = new Map(batchProducts.map((p) => [Number(p.id), p]));
 
-          if (item.variantId && product.variants && product.variants.length > 0) {
-            const matchedVariant = product.variants.find((v) => v.id === item.variantId);
-            if (matchedVariant) {
-              availableStock = matchedVariant.stock_quantity;
-              isAvailable =
-                matchedVariant.is_available && matchedVariant.stock_quantity > 0;
-            } else {
-              availableStock = 0;
-              isAvailable = false;
-            }
-          }
+    const refreshedItems = localItems.map((item) => {
+      const product = productMap.get(item.productId);
+      if (!product) {
+        return normalizeCartItem({
+          ...item,
+          isAvailable: false,
+          availableStock: 0,
+          isPreorder: false,
+          preorderMessage: undefined,
+        });
+      }
 
-          const isPreorder =
-            Boolean(product.allowPreorder) &&
-            (typeof availableStock === "number" ? availableStock <= 0 : !isAvailable);
+      let availableStock: number | undefined =
+        typeof product.totalStock === "number" ? product.totalStock : undefined;
+      let isAvailable = product.inStock;
 
-          return normalizeCartItem({
-            ...item,
-            name: product.name || item.name,
-            // Personalized items carry surcharge-inclusive prices — never overwrite with base product price
-            price: item.isPersonalized ? item.price : (product.price ?? item.price),
-            image: product.image || item.image,
-            isAvailable: isAvailable || isPreorder,
-            availableStock,
-            isPreorder,
-            preorderMessage: product.preorderMessage || undefined,
-            quantity: Math.max(1, item.quantity || 1),
-          });
-        } catch {
-          return normalizeCartItem({
-            ...item,
-            isAvailable: false,
-            availableStock: 0,
-            isPreorder: false,
-            preorderMessage: undefined,
-          });
+      if (item.variantId && product.variants && product.variants.length > 0) {
+        const matchedVariant = product.variants.find((v) => v.id === item.variantId);
+        if (matchedVariant) {
+          availableStock = matchedVariant.stock_quantity;
+          isAvailable =
+            matchedVariant.is_available && matchedVariant.stock_quantity > 0;
+        } else {
+          availableStock = 0;
+          isAvailable = false;
         }
-      }),
-    );
+      }
+
+      const isPreorder =
+        Boolean(item.isPreorder) ||
+        (Boolean(product.allowPreorder) &&
+          (typeof availableStock === "number" ? availableStock <= 0 : !isAvailable));
+
+      return normalizeCartItem({
+        ...item,
+        name: product.name || item.name,
+        price: item.isPersonalized ? item.price : (product.price ?? item.price),
+        image: product.image || item.image,
+        isAvailable: isAvailable || isPreorder,
+        availableStock,
+        isPreorder,
+        preorderMessage: product.preorderMessage || undefined,
+        quantity: Math.max(1, item.quantity || 1),
+      });
+    });
 
     setCartItems(refreshedItems);
     saveLocalCart(refreshedItems);
-  }, [loadLocalCart, saveLocalCart]);
+  }, [loadLocalCart, saveLocalCart, queryClient]);
 
   const refreshCart = useCallback(async () => {
     if (currentUserId) {
@@ -401,19 +430,37 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
 
     setIsLoading(true);
     setSyncError(null);
-    try {
-      // Convert to backend format
-      const itemsToMerge: LocalCartItem[] = localItems.map((item) => ({
+    // Convert to backend format
+    const itemsToMerge: LocalCartItem[] = localItems.map((item) => {
+      // Sanitize design_payload to ensure it's serializable
+      let sanitizedPayload: Record<string, unknown> | undefined;
+      if (item.designPayload) {
+        try {
+          // Test serialization and remove any non-serializable values
+          JSON.stringify(item.designPayload);
+          sanitizedPayload = item.designPayload;
+        } catch {
+          console.warn("[CartContext] design_payload not serializable, omitting:", item.designPayload);
+          sanitizedPayload = undefined;
+        }
+      }
+      return {
         product_id: item.productId,
         variant_id: item.variantId,
         quantity: item.quantity,
         is_personalized: item.isPersonalized,
         design_name: item.designName,
         design_preview_url: item.designPreviewUrl,
-        design_payload: item.designPayload,
-      }));
+        design_payload: sanitizedPayload,
+      };
+    });
 
-      const response = await apiService.mergeCart(itemsToMerge);
+    try {
+      const response = await queryClient.fetchQuery({
+        queryKey: ["cart", "merge"],
+        queryFn: () => apiService.mergeCart(itemsToMerge),
+        staleTime: 0,
+      });
       const transformedItems = ensureUniqueCartItemIds(
         response.items.map(transformBackendCartItem),
       );
@@ -423,9 +470,20 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
       localStorage.removeItem(CART_STORAGE_KEY);
       hasMerged.current = true;
     } catch (error: unknown) {
-      console.error("[CartContext] Failed to merge cart:", error);
+      const axiosError = isAxiosLikeError(error);
+      const backendDetail = axiosError && error.response?.data
+        ? JSON.stringify(error.response.data)
+        : "no response data";
+      const errorMessage = axiosError ? (error.message ?? "unknown error") : String(error);
+      const status = axiosError ? error.response?.status : undefined;
+      console.error("[CartContext] Failed to merge cart:", {
+        message: errorMessage,
+        status,
+        backendDetail,
+        itemsToMerge,
+      });
       // Only show sync error for non-auth issues
-      if (!isAxiosLikeError(error) || error.response?.status !== 401) {
+      if (!axiosError || status !== 401) {
         setSyncError("Failed to sync cart");
       }
       // Fallback: keep local cart
@@ -433,7 +491,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [currentUserId, loadLocalCart, fetchBackendCart]);
+  }, [currentUserId, loadLocalCart, fetchBackendCart, queryClient]);
 
   // Handle auth state changes
   useEffect(() => {
@@ -518,6 +576,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
           normalizedItem.productId,
           normalizedItem.quantity,
           normalizedItem.variantId,
+          normalizedItem.isPreorder,
           normalizedItem.isPersonalized,
           normalizedItem.designName,
           normalizedItem.designPreviewUrl,

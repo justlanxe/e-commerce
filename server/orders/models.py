@@ -7,6 +7,108 @@ from decimal import Decimal
 import uuid
 
 
+from decimal import Decimal
+
+def calculate_design_price(payload):
+    if not payload or not isinstance(payload, dict):
+        return Decimal('0.00')
+
+    surcharge = Decimal('0.00')
+    
+    # Check if payload contains pre-calculated surcharges (Editor checkout)
+    if any(k in payload for k in ['oversizeSurcharges', 'multiElementSurcharge', 'elementTextComboSurcharge', 'largeFontSurcharge']):
+        oversize = payload.get('oversizeSurcharges', {})
+        if isinstance(oversize, dict):
+            for v in oversize.values():
+                if isinstance(v, dict):
+                    surcharge += Decimal(str(v.get('amount', 0)))
+                
+        multi = payload.get('multiElementSurcharge')
+        if multi and isinstance(multi, dict):
+            surcharge += Decimal(str(multi.get('amount', 0)))
+            
+        combo = payload.get('elementTextComboSurcharge')
+        if combo and isinstance(combo, dict):
+            surcharge += Decimal(str(combo.get('amount', 0)))
+            
+        large_font = payload.get('largeFontSurcharge')
+        if large_font and isinstance(large_font, dict):
+            surcharge += Decimal(str(large_font.get('amount', 0)))
+            
+        return surcharge
+
+    # Fallback to computing from tabs (Saved Design checkout)
+    tabs = payload.get('tabs', [])
+    if not isinstance(tabs, list) or not tabs:
+        return Decimal('0.00')
+        
+    first_tab = tabs[0]
+    if not isinstance(first_tab, dict):
+        return Decimal('0.00')
+        
+    layers = first_tab.get('layers', [])
+    if not isinstance(layers, list):
+        return Decimal('0.00')
+        
+    oversize_amount = 0
+    for layer in layers:
+        if not isinstance(layer, dict):
+            continue
+        transform = layer.get('designImageTransform', {})
+        if isinstance(transform, dict) and transform.get('width'):
+            cm_w = float(transform.get('width', 0)) * 2.54 / 96
+            if cm_w >= 2.5:
+                if cm_w < 3.5:
+                    oversize_amount += 50
+                elif cm_w < 4.0:
+                    oversize_amount += 70
+                else:
+                    oversize_amount += 100
+
+    element_count = sum(
+        1 for l in layers 
+        if isinstance(l, dict) and l.get('hasOwnDesign') and (
+            l.get('designImageFile') is not None or 
+            bool(l.get('designImagePreview')) or 
+            bool(l.get('elementPresetId'))
+        )
+    )
+    
+    multi_amount = 0
+    if element_count >= 2:
+        if element_count == 2:
+            multi_amount = 50
+        elif element_count == 3:
+            multi_amount = 70
+        else:
+            multi_amount = 100
+            
+    has_element = element_count > 0
+    has_text = any(
+        isinstance(l, dict) and not l.get('hasOwnDesign') and isinstance(l.get('text'), str) and l.get('text').strip()
+        for l in layers
+    )
+    combo_amount = 50 if (has_element and has_text) else 0
+    
+    max_font_size = 0
+    for l in layers:
+        if isinstance(l, dict) and not l.get('hasOwnDesign'):
+            try:
+                fs = float(l.get('fontSize', 0))
+                if fs > max_font_size:
+                    max_font_size = fs
+            except (ValueError, TypeError):
+                pass
+                
+    large_font_amount = 0
+    if max_font_size > 20:
+        if max_font_size <= 30:
+            large_font_amount = 50
+        else:
+            large_font_amount = 70
+            
+    return Decimal(str(oversize_amount + multi_amount + combo_amount + large_font_amount))
+
 class Cart(models.Model):
     """Shopping cart for authenticated users"""
     
@@ -45,6 +147,10 @@ class CartItem(models.Model):
         default=False,
         help_text="Whether the customer chose the personalized option for this item"
     )
+    is_preorder = models.BooleanField(
+        default=False,
+        help_text="Whether this item is a pre-order"
+    )
     design_name = models.CharField(
         max_length=255,
         blank=True,
@@ -80,9 +186,12 @@ class CartItem(models.Model):
     @property
     def unit_price(self):
         """Get unit price (from variant if exists, else base price)"""
-        if self.variant:
-            return self.variant.price
-        return self.product.base_price
+        base_price = self.variant.price if self.variant else self.product.base_price
+        
+        if self.is_personalized and self.design_payload:
+            base_price += calculate_design_price(self.design_payload)
+            
+        return base_price
     
     @property
     def line_total(self):
@@ -109,7 +218,7 @@ class Order(models.Model):
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='orders')
     
     # Order status
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='confirmed')
     
     # Pricing
     subtotal = models.DecimalField(max_digits=10, decimal_places=2)
@@ -132,6 +241,8 @@ class Order(models.Model):
     shipping_region = models.CharField(max_length=200)
     shipping_postal_code = models.CharField(max_length=20)
     shipping_country = models.CharField(max_length=100, default='Philippines')
+    shipping_latitude = models.DecimalField(max_digits=10, decimal_places=6, null=True, blank=True)
+    shipping_longitude = models.DecimalField(max_digits=10, decimal_places=6, null=True, blank=True)
     
     # Payment info
     payment_method = models.CharField(max_length=50, blank=True, default='')
@@ -250,6 +361,10 @@ class OrderItem(models.Model):
         blank=True,
         help_text="FCFS queue position for preorder allocation (1 = next in line)"
     )
+    fulfilled_quantity = models.PositiveIntegerField(
+        default=0,
+        help_text="Quantity of this item that has already been fulfilled from restocks"
+    )
     
     # Pricing snapshot
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
@@ -366,6 +481,7 @@ class AdminNotification(models.Model):
 
     NOTIFICATION_TYPES = [
         ('order_new', 'New Order'),
+        ('preorder_new', 'Pre-Order Placed'),
         ('order_status', 'Order Status Changed'),
         ('order_paid', 'Order Paid'),
         ('order_cancelled', 'Order Cancelled'),

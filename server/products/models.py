@@ -189,7 +189,15 @@ class Product(models.Model):
             "Allowed values: 0.5 to 2.0."
         ),
     )
-    
+    customization_available_images = models.JSONField(
+        default=list,
+        blank=True,
+        help_text=(
+            "List of image URLs pre-loaded in the Design Your Own editor for customers to add to their design. "
+            "Each entry is a URL string."
+        ),
+    )
+
     # Variant attribute definitions (dynamic, admin-defined)
     variant_attributes = models.JSONField(
         default=list,
@@ -366,6 +374,7 @@ class ProductVariant(models.Model):
     
     # Inventory
     stock_quantity = models.IntegerField(default=0, validators=[MinValueValidator(0)])
+    reserved_stock = models.IntegerField(default=0, validators=[MinValueValidator(0)])
     is_available = models.BooleanField(default=True)
     
     # Timestamps

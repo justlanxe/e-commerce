@@ -1,10 +1,18 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import { KeyRound, Clock, ChevronDown } from "lucide-react";
 import { UserTable } from "../../components/admin/UserTable";
 import { UserModal } from "../../components/admin/UserModal";
-import { apiService } from "../../services/api";
 import { Spinner } from "../../components/ui/Loading";
 import AdminActionButton from "../../components/admin/AdminActionButton";
+import {
+  useAdminUsers,
+  useAdminCreateUser,
+  useAdminUpdateUser,
+  useAdminDeleteUser,
+  useAdminPasswordResetRequests,
+  useAdminReviewResetRequest,
+  useAdminResetUserPassword,
+} from "../../hooks/useAdmin";
 import type { User, UserFormData } from "../../types/admin";
 
 interface ResetRequest {
@@ -22,12 +30,6 @@ interface ResetRequest {
 
 interface AdminUsersProps {
   mode: "customers" | "staffs";
-  users: User[];
-  isLoading?: boolean;
-  errorMessage?: string | null;
-  onAddUser: (userData: UserFormData) => void;
-  onUpdateUser: (userId: string, userData: UserFormData) => void;
-  onDeleteUser: (userId: string) => void;
   canManageUsers: boolean;
   canAddUsers?: boolean;
   canViewSpendData?: boolean;
@@ -35,52 +37,32 @@ interface AdminUsersProps {
 
 export function AdminUsers({
   mode,
-  users,
-  isLoading = false,
-  errorMessage = null,
-  onAddUser,
-  onUpdateUser,
-  onDeleteUser,
   canManageUsers,
   canAddUsers = true,
   canViewSpendData = true,
 }: AdminUsersProps) {
+  const { data: resetRequestsData, isLoading: resetLoading } = useAdminPasswordResetRequests("pending");
+  const resetRequests = (resetRequestsData as ResetRequest[] | undefined) ?? [];
+  const reviewResetRequest = useAdminReviewResetRequest();
+  const resetUserPassword = useAdminResetUserPassword();
+
+  const { data: users = [], isLoading, error } = useAdminUsers();
+  const createUser = useAdminCreateUser();
+  const updateUser = useAdminUpdateUser();
+  const deleteUser = useAdminDeleteUser();
+
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"add" | "edit" | "view">("add");
   const [selectedUser, setSelectedUser] = useState<User | undefined>();
-
-  // Password reset requests (staffs mode only)
-  const [resetRequests, setResetRequests] = useState<ResetRequest[]>([]);
-  const [resetLoading, setResetLoading] = useState(false);
   const [resetActionLoading, setResetActionLoading] = useState<number | null>(null);
   const [resetExpanded, setResetExpanded] = useState(true);
-
-  const fetchResetRequests = useCallback(async () => {
-    setResetLoading(true);
-    try {
-      const data = (await apiService.getPasswordResetRequests("pending")) as ResetRequest[];
-      setResetRequests(data);
-    } catch {
-      setResetRequests([]);
-    } finally {
-      setResetLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (mode !== "staffs" || !canManageUsers) return;
-    void fetchResetRequests();
-    const interval = setInterval(() => void fetchResetRequests(), 60_000);
-    return () => clearInterval(interval);
-  }, [mode, canManageUsers, fetchResetRequests]);
 
   const handleResetAction = async (id: number, action: "approve" | "deny") => {
     setResetActionLoading(id);
     try {
-      await apiService.reviewPasswordResetRequest(id, action);
-      await fetchResetRequests();
-    } catch {
-      // silently fail
+      await reviewResetRequest.mutateAsync({ id, action });
+    } catch (error) {
+      console.error("Failed to review reset request:", error);
     } finally {
       setResetActionLoading(null);
     }
@@ -90,7 +72,6 @@ export function AdminUsers({
     if (!canAddUsers) {
       return;
     }
-
     setSelectedUser(undefined);
     setModalMode("add");
     setModalOpen(true);
@@ -100,7 +81,6 @@ export function AdminUsers({
     if (!canManageUsers) {
       return;
     }
-
     setSelectedUser(user);
     setModalMode("edit");
     setModalOpen(true);
@@ -116,17 +96,16 @@ export function AdminUsers({
     if (!canManageUsers) {
       return;
     }
-
     if (window.confirm("Are you sure you want to delete this user?")) {
-      onDeleteUser(userId);
+      deleteUser.mutate(userId);
     }
   };
 
   const handleSaveUser = (userData: UserFormData) => {
     if (modalMode === "add") {
-      onAddUser(userData);
+      createUser.mutate(userData);
     } else if (modalMode === "edit" && selectedUser) {
-      onUpdateUser(selectedUser.id, userData);
+      updateUser.mutate({ id: selectedUser.id, data: userData });
     }
     setModalOpen(false);
   };
@@ -144,7 +123,7 @@ export function AdminUsers({
     )
       return;
     try {
-      await apiService.adminResetUserPassword(Number(user.id));
+      await resetUserPassword.mutateAsync(Number(user.id));
       alert(
         "Password has been reset to OPC1985! The user will be prompted to change it on next login.",
       );
@@ -152,6 +131,8 @@ export function AdminUsers({
       alert("Failed to reset password. Please try again.");
     }
   };
+
+  const errorMessage = error ? "Failed to load users. Please try again." : null;
 
   const resetRequestsBanner =
     mode === "staffs" && canManageUsers && resetRequests.length > 0 ? (
@@ -183,7 +164,7 @@ export function AdminUsers({
                 <Spinner size="sm" />
               </div>
             ) : (
-              resetRequests.map((req) => (
+              resetRequests.map((req: ResetRequest) => (
                 <div
                   key={req.id}
                   className="flex items-center justify-between gap-3 p-3 rounded-lg bg-white dark:bg-card border border-border"

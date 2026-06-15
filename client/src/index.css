@@ -2,6 +2,31 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ── Sileo toast overrides ─────────────────────────────────────── */
+[data-sileo-viewport] {
+  z-index: 9999 !important;
+}
+[data-sileo-description] {
+  text-align: center !important;
+}
+[data-sileo-viewport][data-theme="dark"] [data-sileo-toast][data-state="success"] {
+  --sileo-tone: #16a34a !important;
+}
+[data-sileo-viewport][data-theme="dark"] [data-sileo-toast][data-state="error"] {
+  --sileo-tone: #dc2626 !important;
+}
+[data-sileo-viewport][data-theme="dark"] [data-sileo-toast][data-state="warning"] {
+  --sileo-tone: #d97706 !important;
+}
+[data-sileo-viewport][data-theme="dark"] [data-sileo-toast][data-state="info"] {
+  --sileo-tone: #2563eb !important;
+}
+[data-sileo-toast][data-ready="true"] {
+  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.18))
+          drop-shadow(0 2px 6px rgba(0, 0, 0, 0.10)) !important;
+}
+/* ─────────────────────────────────────────────────────────────── */
+
 :root {
   --background: 0 0% 100%;
   --foreground: 222.2 84% 4.9%;
@@ -60,25 +85,135 @@
 body {
   background-color: hsl(var(--background));
   color: hsl(var(--foreground));
-  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+/* Subtle noise texture overlay — adds depth to flat backgrounds */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0.045;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 256px 256px;
+}
+
+html.dark body::before {
+  opacity: 0.04;
+}
+
+/* Dot grid pattern for alternating sections */
+.bg-dot-grid {
+  background-image: radial-gradient(circle at 1px 1px, hsl(var(--foreground) / 0.12) 1px, transparent 0);
+  background-size: 28px 28px;
+}
+
+.dark .bg-dot-grid {
+  background-image: radial-gradient(circle at 1px 1px, hsl(var(--foreground) / 0.10) 1px, transparent 0);
+}
+
+/* Fine grid for the editor canvas workspace */
+.bg-canvas-dots {
+  background-image:
+    linear-gradient(hsl(var(--foreground) / 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, hsl(var(--foreground) / 0.04) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: center center;
+}
+
+.dark .bg-canvas-dots {
+  background-image:
+    linear-gradient(hsl(var(--foreground) / 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, hsl(var(--foreground) / 0.05) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: center center;
+}
+
+/* Hand tool open/close grip animation */
+@keyframes hand-open-close {
+  0%, 100% {
+    transform: scale(1) translateY(0);
+  }
+  35% {
+    transform: scaleX(0.82) scaleY(0.78) translateY(1.5px) rotate(-4deg);
+  }
+  50% {
+    transform: scaleX(0.72) scaleY(0.68) translateY(2px) rotate(-6deg);
+  }
+  65% {
+    transform: scaleX(0.82) scaleY(0.78) translateY(1.5px) rotate(-4deg);
+  }
+}
+
+.animate-hand-grip {
+  animation: hand-open-close 0.9s ease-in-out infinite;
+  transform-origin: bottom center;
+  display: inline-block;
+}
+
+.hand-grip-closed {
+  transform: scaleX(0.72) scaleY(0.68) translateY(2px) rotate(-6deg);
+  transform-origin: bottom center;
+  display: inline-block;
+}
+
+/* Gradient mesh sections — stays within primary palette */
+.bg-mesh-warm {
+  background: linear-gradient(
+    135deg,
+    hsl(var(--background)) 0%,
+    hsl(var(--primary) / 0.07) 30%,
+    hsl(var(--background)) 55%,
+    hsl(var(--primary) / 0.05) 80%,
+    hsl(var(--background)) 100%
+  );
+}
+
+.dark .bg-mesh-warm {
+  background: linear-gradient(
+    135deg,
+    hsl(var(--background)) 0%,
+    hsl(var(--primary) / 0.04) 30%,
+    hsl(var(--background)) 55%,
+    hsl(var(--primary) / 0.03) 80%,
+    hsl(var(--background)) 100%
+  );
+}
+
+.bg-mesh-cool {
+  background: linear-gradient(
+    160deg,
+    hsl(var(--background)) 0%,
+    hsl(var(--primary) / 0.06) 35%,
+    hsl(var(--background)) 60%,
+    hsl(var(--primary) / 0.045) 85%,
+    hsl(var(--background)) 100%
+  );
+}
+
+.dark .bg-mesh-cool {
+  background: linear-gradient(
+    160deg,
+    hsl(var(--background)) 0%,
+    hsl(var(--primary) / 0.035) 35%,
+    hsl(var(--background)) 60%,
+    hsl(var(--primary) / 0.025) 85%,
+    hsl(var(--background)) 100%
+  );
 }
 
 html {
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 html,
 body,
 #root {
   width: 100%;
-  overflow-x: hidden;
-}
-
-html,
-body,
-#root {
-  width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* Ensure default text in light mode inherits theme color instead of browser defaults */
@@ -162,6 +297,40 @@ body,
   }
 }
 
+@keyframes sheetSlideUp {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.animate-sheet-slide-up {
+  animation: sheetSlideUp 0.32s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+@keyframes modalZoomIn {
+  from {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-quick-add-modal {
+  animation: sheetSlideUp 0.32s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+@media (min-width: 1024px) {
+  .animate-quick-add-modal {
+    animation: modalZoomIn 0.22s cubic-bezier(0.34, 1.2, 0.64, 1) both;
+  }
+}
+
 @keyframes pulseGlow {
   0%,
   100% {
@@ -178,6 +347,15 @@ body,
 
 .animate-slideInUp {
   animation: slideInUp 0.6s ease-out;
+}
+
+.animate-slideInUpStaggered {
+  animation: slideInUp 0.5s ease-out var(--anim-delay, 0s) backwards;
+}
+
+.swatch-btn-color {
+  background-color: var(--swatch-bg);
+  border-color: var(--swatch-border);
 }
 
 .animate-slideInDown {
@@ -203,8 +381,8 @@ body,
 
 .scroll-reveal-section {
   opacity: 0;
-  transform: translateY(34px);
-  transition: opacity 0.7s ease, transform 0.7s ease;
+  transform: translateY(60px);
+  transition: opacity 0.9s cubic-bezier(0.16, 1, 0.3, 1), transform 0.9s cubic-bezier(0.16, 1, 0.3, 1);
   will-change: opacity, transform;
 }
 
@@ -213,10 +391,29 @@ body,
   transform: translateY(0);
 }
 
+/* Variant: painted-background sections stay visible, only content animates */
+.scroll-reveal-section.has-bg {
+  opacity: 1;
+  transform: none;
+  will-change: auto;
+}
+
+.scroll-reveal-section.has-bg > * {
+  opacity: 0;
+  transform: translateY(48px);
+  transition: opacity 0.9s cubic-bezier(0.16, 1, 0.3, 1), transform 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.scroll-reveal-section.has-bg.is-visible > * {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 .how-it-works-section .how-step-card {
   opacity: 0;
-  transform: translateY(24px) scale(0.98);
-  transition: opacity 0.55s ease, transform 0.55s ease;
+  transform: translateY(40px) scale(0.96);
+  transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1), transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
   will-change: opacity, transform;
 }
 
@@ -224,6 +421,50 @@ body,
   opacity: 1;
   transform: translateY(0) scale(1);
 }
+
+/* Gradient fade at section edges — softens dot-grid pattern boundaries */
+.section-fade-top::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 80px;
+  background: linear-gradient(to bottom, hsl(var(--background)), transparent);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.section-fade-bottom::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 80px;
+  background: linear-gradient(to top, hsl(var(--background)), transparent);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Staggered scroll-reveal for child items */
+.scroll-reveal-section .stagger-item {
+  opacity: 0;
+  transform: translateY(36px);
+  transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1), transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.scroll-reveal-section.is-visible .stagger-item {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.scroll-reveal-section.is-visible .stagger-item:nth-child(2) { transition-delay: 120ms; }
+.scroll-reveal-section.is-visible .stagger-item:nth-child(3) { transition-delay: 240ms; }
+.scroll-reveal-section.is-visible .stagger-item:nth-child(4) { transition-delay: 360ms; }
+.scroll-reveal-section.is-visible .stagger-item:nth-child(5) { transition-delay: 480ms; }
+.scroll-reveal-section.is-visible .stagger-item:nth-child(6) { transition-delay: 600ms; }
 
 @keyframes kstLogoPulse {
   0%,
@@ -264,6 +505,7 @@ body,
 }
 
 .scrollbar-modern {
+  scrollbar-width: thin;
 }
 
 .scrollbar-modern::-webkit-scrollbar {
@@ -297,6 +539,19 @@ body,
 
 .dark .scrollbar-modern::-webkit-scrollbar-thumb:hover {
   background: #71717a;
+}
+
+.scroll-fade-x {
+  -webkit-mask-image: linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent);
+  mask-image: linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent);
+}
+
+.snap-x-mandatory {
+  scroll-snap-type: x mandatory;
+}
+
+.snap-start {
+  scroll-snap-align: start;
 }
 
 .font-preview-headlines {
@@ -448,4 +703,35 @@ body,
     font-weight: 600;
     color: #111827;
   }
+}
+
+/* Custom cursors for canvas text handles */
+.cursor-rotate {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='M4 4Q5 12 16 16' stroke='%23222' stroke-width='1.8' stroke-linecap='round' fill='none'/%3E%3Cpath d='M4 4L7.5 5.5M4 4L5.5 7.5' stroke='%23222' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M16 16L12.5 14.5M16 16L14.5 12.5' stroke='%23222' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") 10 10, nwse-resize;
+}
+
+.cursor-rotate-active {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='M4 4Q5 12 16 16' stroke='%23222' stroke-width='1.8' stroke-linecap='round' fill='none'/%3E%3Cpath d='M4 4L7.5 5.5M4 4L5.5 7.5' stroke='%23222' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M16 16L12.5 14.5M16 16L14.5 12.5' stroke='%23222' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") 10 10, nwse-resize !important;
+}
+
+.cursor-move-active {
+  cursor: move !important;
+}
+
+@keyframes underline-expand {
+  from { width: 0; }
+  to   { width: 4.5rem; }
+}
+
+.animate-underline-expand {
+  animation: underline-expand 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes underline-expand-sm {
+  from { width: 0; }
+  to   { width: 1.75rem; }
+}
+
+.animate-underline-expand-sm {
+  animation: underline-expand-sm 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }

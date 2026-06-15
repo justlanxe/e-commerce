@@ -57,12 +57,25 @@ class UserSerializer(serializers.ModelSerializer):
 class CategorySerializer(serializers.ModelSerializer):
     """Serializer for product categories"""
     product_count = serializers.SerializerMethodField()
+    image_url = serializers.SerializerMethodField()
 
     def get_product_count(self, obj):
         """Use DB annotation when available, fall back to model property."""
         if hasattr(obj, '_product_count'):
             return obj._product_count
         return obj.product_count
+
+    def get_image_url(self, obj):
+        if obj.image_url:
+            return obj.image_url
+        product = Product.objects.filter(category=obj, is_active=True).order_by('id').first()
+        if product:
+            primary = ProductImage.objects.filter(product=product, is_primary=True).first()
+            if not primary:
+                primary = ProductImage.objects.filter(product=product).order_by('display_order', 'id').first()
+            if primary:
+                return self.context['request'].build_absolute_uri(primary.url) if self.context.get('request') else primary.url
+        return ''
     
     class Meta:
         model = Category
@@ -100,8 +113,8 @@ class ProductVariantSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProductVariant
         fields = ['id', 'product', 'sku', 'attributes', 'image_url', 'price',
-                  'image_urls', 'price_adjustment', 'stock_quantity', 'is_available', 'is_personalized']
-        read_only_fields = ['id', 'sku', 'is_personalized']
+                  'image_urls', 'price_adjustment', 'stock_quantity', 'reserved_stock', 'is_available', 'is_personalized']
+        read_only_fields = ['id', 'sku', 'is_personalized', 'reserved_stock']
 
     def get_price(self, obj):
         return obj.price
@@ -343,7 +356,7 @@ class ProductListSerializer(serializers.ModelSerializer):
                   'customization_display_name', 'customization_preview_image_url',
                   'customization_supports_3d', 'customization_3d_model_url',
                   'customization_placements', 'customization_image_rotation',
-                  'customization_image_scale',
+                  'customization_image_scale', 'customization_available_images',
                   'created_at', 'updated_at']
         read_only_fields = ['id', 'slug', 'in_stock', 'variant_attributes',
                            'available_attribute_values', 'images', 'variants', 'variant_count',
@@ -389,7 +402,8 @@ class ProductCreateSerializer(serializers.ModelSerializer):
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
                   'customization_3d_model_url', 'customization_placements',
-                  'customization_image_rotation', 'customization_image_scale', 'initial_inventory']
+                  'customization_image_rotation', 'customization_image_scale',
+                  'customization_available_images', 'initial_inventory']
         read_only_fields = ['id', 'slug']
     
     def validate_category_id(self, value):
@@ -625,6 +639,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
     category_id = serializers.IntegerField(source='category.id', read_only=True)
     category_name = serializers.CharField(source='category.name', read_only=True)
     category_slug = serializers.CharField(source='category.slug', read_only=True)
+    customization_available_images = serializers.SerializerMethodField()
 
     def get_in_stock(self, obj):
         if hasattr(obj, '_has_stock'):
@@ -688,6 +703,9 @@ class ProductDetailSerializer(serializers.ModelSerializer):
         ).aggregate(total=Sum('quantity'))['total']
         return total or 0
 
+    def get_customization_available_images(self, obj):
+        return obj.customization_available_images
+
     class Meta:
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'price', 'category_id', 'category_name',
@@ -699,7 +717,8 @@ class ProductDetailSerializer(serializers.ModelSerializer):
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
                   'customization_3d_model_url', 'customization_placements',
-                  'customization_image_rotation', 'customization_image_scale']
+                  'customization_image_rotation', 'customization_image_scale',
+                  'customization_available_images']
         read_only_fields = ['id', 'slug', 'in_stock', 'variant_attributes',
                            'available_attribute_values',
                            'total_stock', 'total_sold', 'created_at', 'updated_at',
@@ -846,6 +865,7 @@ class OrderSerializer(serializers.ModelSerializer):
             'shipping_street_address', 'shipping_barangay',
             'shipping_city', 'shipping_province', 'shipping_region',
             'shipping_postal_code', 'shipping_country',
+            'shipping_latitude', 'shipping_longitude',
             'shipping_full_address',
             'payment_method', 'customer_notes',
             'items',
@@ -955,7 +975,7 @@ class UserAddressSerializer(serializers.ModelSerializer):
             'street_address', 'barangay', 'city', 'province', 'region',
             'postal_code', 'country', 'region_code', 'province_code',
             'city_code', 'barangay_code', 'is_default', 'notes', 'full_address',
-            'created_at', 'updated_at'
+            'latitude', 'longitude', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
@@ -969,7 +989,7 @@ class UserAddressCreateUpdateSerializer(serializers.ModelSerializer):
             'label', 'recipient_name', 'phone', 'street_address',
             'barangay', 'city', 'province', 'region', 'postal_code',
             'country', 'region_code', 'province_code', 'city_code',
-            'barangay_code', 'is_default', 'notes'
+            'barangay_code', 'is_default', 'notes', 'latitude', 'longitude'
         ]
     
     def validate_postal_code(self, value):
