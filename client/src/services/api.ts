@@ -155,7 +155,7 @@ api.interceptors.request.use(
 
     // Skip if Authorization header is already set (e.g., manually passed)
     if (!config.headers.Authorization) {
-      const user = auth.currentUser;
+      const user = auth!.currentUser;
       if (user) {
         try {
           const token = await user.getIdToken();
@@ -175,7 +175,7 @@ api.interceptors.request.use(
 // Token refresh utility
 const refreshToken = async () => {
   try {
-    const user = auth.currentUser;
+    const user = auth!.currentUser;
     if (user) {
       const token = await user.getIdToken(true); // Force refresh
       return token;
@@ -239,7 +239,7 @@ api.interceptors.response.use(
         } else if (!isAdminPreviewActive) {
           // If refresh fails, sign out user
           try {
-            await auth.signOut();
+            await auth!.signOut();
           } catch (signOutError) {
             console.error("Error signing out:", signOutError);
           }
@@ -247,7 +247,7 @@ api.interceptors.response.use(
       } catch {
         if (!isAdminPreviewActive) {
           try {
-            await auth.signOut();
+            await auth!.signOut();
           } catch (signOutError) {
             console.error("Error signing out:", signOutError);
           }

@@ -12,6 +12,7 @@
   "dependencies": {
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.5.0",
+    "@tanstack/react-query": "^5.101.0",
     "@types/three": "^0.182.0",
     "axios": "^1.13.2",
     "ci": "^2.3.0",
@@ -23,16 +24,20 @@
     "gsap": "^3.14.2",
     "html-to-image": "^1.11.11",
     "jspdf": "^2.5.2",
+    "leaflet": "^1.9.4",
     "lucide-react": "^0.562.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "react-leaflet": "^5.0.0",
     "react-router-dom": "^7.11.0",
     "recharts": "^3.7.0",
+    "sileo": "^0.1.5",
     "tailwind-merge": "^3.4.0",
     "three": "^0.182.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@types/leaflet": "^1.9.21",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.5",
     "@types/react-dom": "^19.2.3",

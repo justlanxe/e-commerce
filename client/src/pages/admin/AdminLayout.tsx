@@ -738,7 +738,7 @@ export function AdminLayout() {
       case "activities":
         return <AdminSystemActivities />;
       case "products":
-        console.log("Rendering products section with:", { filteredProducts, loading });
+        console.log("Rendering products section");
         return (
           <AdminProducts
             onDeleteProduct={handleDeleteProduct}
