@@ -42,7 +42,7 @@ export function ProductTable({
   const itemsPerPage = 8;
 
   const categories = Array.from(new Set(products.map((p) => p.category)));
-  const statuses = ["active", "inactive", "out-of-stock"];
+  const statuses = ["active", "inactive", "deleted", "permanently_deleted", "out-of-stock"];
 
   const filteredProducts = products.filter((product) => {
     const matchesSearch =
@@ -96,6 +96,18 @@ export function ProductTable({
         return (
           <span className="px-2 py-1 text-xs font-medium rounded-full bg-red-100 text-red-700 dark:bg-red-900/20 dark:text-red-400">
             Out of Stock
+          </span>
+        );
+      case "deleted":
+        return (
+          <span className="px-2 py-1 text-xs font-medium rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/20 dark:text-amber-400">
+            Deleted
+          </span>
+        );
+      case "permanently_deleted":
+        return (
+          <span className="px-2 py-1 text-xs font-medium rounded-full bg-red-100 text-red-700 dark:bg-red-900/20 dark:text-red-400">
+            Permanently Deleted
           </span>
         );
       default:

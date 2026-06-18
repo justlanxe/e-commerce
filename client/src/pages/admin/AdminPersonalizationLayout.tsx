@@ -40,34 +40,6 @@ const DEFAULT_PLACEMENTS: Record<ProductType, CustomizationPlacementZone[]> = {
       cornerRadius: 6,
     },
   ],
-  "knife-handle": [
-    {
-      id: "design-area",
-      label: "Design Area",
-      description: "Main design/engraving area",
-      svgX: 400,
-      svgY: 548,
-      width: 240,
-      height: 140,
-      rotation: 0,
-      shape: "rectangle",
-      cornerRadius: 6,
-    },
-  ],
-  "mug-lid": [
-    {
-      id: "design-area",
-      label: "Design Area",
-      description: "Main design/engraving area",
-      svgX: 400,
-      svgY: 330,
-      width: 200,
-      height: 120,
-      rotation: 0,
-      shape: "rectangle",
-      cornerRadius: 6,
-    },
-  ],
 };
 
 const ROTATION_OPTIONS = [0, 90, 180, 270] as const;
@@ -78,16 +50,14 @@ const SHAPE_OPTIONS: { value: NonNullable<CustomizationPlacementZone['shape']>; 
 ];
 
 
-// Must match the imgLayout used by WoodProductPreview in Editor.tsx so that
+// Must match the imgLayout used in Editor.tsx so that
 // svgX/svgY coordinates captured here land on the same visual spot in the
 // customer-facing editor.
 const PRODUCT_IMAGE_LAYOUT: Record<
   ProductType,
   { x: number; y: number; width: number; height: number; rotate: number }
 > = {
-  "chopping-board": { x: 10, y: 0, width: 780, height: 640, rotate: 0 },
-  "knife-handle": { x: 200, y: -30, width: 400, height: 720, rotate: 0 },
-  "mug-lid": { x: 150, y: 30, width: 500, height: 600, rotate: 0 },
+  "chopping-board": { x: 80, y: 30, width: 640, height: 580, rotate: 0 },
 };
 
 const clamp = (value: number, min: number, max: number): number =>
@@ -134,6 +104,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
   const [draftRotation, setDraftRotation] = useState<number>(0);
   const [draggingZoneId, setDraggingZoneId] = useState<string | null>(null);
   const [resizingZone, setResizingZone] = useState<{ zoneId: string; handle: 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w' } | null>(null);
+  const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [editingZoneId, setEditingZoneId] = useState<string | null>(null);
@@ -280,6 +251,11 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     );
   }, [products, search]);
 
+  const currentImagePlacements = useMemo(
+    () => draftPlacements.filter((z) => (z.imageIndex ?? 0) === selectedImageIndex),
+    [draftPlacements, selectedImageIndex],
+  );
+
   const isDirty = useMemo(() => {
     if (!activeProduct) return false;
     if ((activeProduct.imageRotation || 0) !== draftRotation) return true;
@@ -411,7 +387,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     const newId = `custom-${Date.now()}`;
     const newZone: CustomizationPlacementZone = {
       id: newId,
-      label: `Custom Zone ${draftPlacements.length + 1}`,
+      label: `Custom Zone ${currentImagePlacements.length + 1}`,
       description: "Custom placement zone",
       svgX: SVG_VIEWBOX_WIDTH / 2,
       svgY: SVG_VIEWBOX_HEIGHT / 2,
@@ -420,9 +396,10 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
       rotation: 0,
       shape: "rectangle",
       cornerRadius: 6,
+      imageIndex: selectedImageIndex,
     };
     setDraftPlacements((prev) => [...prev, newZone]);
-  }, [draftPlacements.length]);
+  }, [currentImagePlacements.length, selectedImageIndex]);
 
   const handleDeletePlacement = useCallback(
     (zoneId: string) => {
@@ -498,6 +475,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
           rotation: zone.rotation ?? 0,
           shape: zone.shape ?? 'rectangle',
           cornerRadius: zone.cornerRadius ?? 0,
+          imageIndex: zone.imageIndex ?? 0,
         })),
         customization_image_rotation: draftRotation,
       };
@@ -570,6 +548,30 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
           </div>
         </div>
 
+        {activeProduct.customizableImages?.length > 1 && (
+          <div className="flex items-center gap-2 px-1">
+            <span className="text-[11px] font-medium text-muted-foreground">Image:</span>
+            <div className="flex gap-1.5">
+              {activeProduct.customizableImages.map((url, i) => (
+                <button
+                  key={`img-select-${i}`}
+                  type="button"
+                  onClick={() => setSelectedImageIndex(i)}
+                  className={[
+                    "relative h-10 w-10 overflow-hidden rounded-lg border-2 transition-all duration-200",
+                    selectedImageIndex === i
+                      ? "border-zinc-900 ring-2 ring-zinc-900/20 dark:border-white dark:ring-white/20"
+                      : "border-border hover:border-zinc-400 opacity-60 hover:opacity-100",
+                  ].join(" ")}
+                  title={`Image ${i + 1}${currentImagePlacements.length > 0 && (i !== selectedImageIndex ? ` (${draftPlacements.filter((z) => (z.imageIndex ?? 0) === i).length} zones)` : "")}`}
+                >
+                  <img src={url} alt={`Image ${i + 1}`} className="h-full w-full object-cover" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="rounded-2xl border border-border bg-background p-4">
           <div className="mb-4">
             <h2 className="text-lg font-semibold text-foreground">
@@ -594,14 +596,14 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
               >
                 <rect x={0} y={0} width={SVG_VIEWBOX_WIDTH} height={SVG_VIEWBOX_HEIGHT} fill="transparent" />
 
-                {activeProduct.previewImageUrl ? (
+                {(activeProduct.customizableImages?.[selectedImageIndex] ?? activeProduct.previewImageUrl) ? (
                   <g transform={`translate(400 330) rotate(${draftRotation}) translate(-400 -330)`}>
                     <image
-                      href={activeProduct.previewImageUrl}
-                      x={PRODUCT_IMAGE_LAYOUT[activeProduct.productType].x}
-                      y={PRODUCT_IMAGE_LAYOUT[activeProduct.productType].y}
-                      width={PRODUCT_IMAGE_LAYOUT[activeProduct.productType].width}
-                      height={PRODUCT_IMAGE_LAYOUT[activeProduct.productType].height}
+                      href={activeProduct.customizableImages?.[selectedImageIndex] ?? activeProduct.previewImageUrl}
+                      x={PRODUCT_IMAGE_LAYOUT["chopping-board"].x}
+                      y={PRODUCT_IMAGE_LAYOUT["chopping-board"].y}
+                      width={PRODUCT_IMAGE_LAYOUT["chopping-board"].width}
+                      height={PRODUCT_IMAGE_LAYOUT["chopping-board"].height}
                       preserveAspectRatio="xMidYMid meet"
                     />
                   </g>
@@ -612,7 +614,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                   </g>
                 )}
 
-                {draftPlacements.map((zone) => {
+                {currentImagePlacements.map((zone) => {
                   const isDragging = zone.id === draggingZoneId;
                   const isResizing = resizingZone?.zoneId === zone.id;
                   const isSelected = zone.id === selectedZoneId;
@@ -758,7 +760,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                     Zones
                   </h3>
                   <span className="text-[10px] font-medium text-muted-foreground bg-muted rounded-full px-1.5 py-0.5">
-                    {draftPlacements.length}
+                    {currentImagePlacements.length}
                   </span>
                 </div>
                 <button
@@ -772,7 +774,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
               </div>
 
               {/* Zone List */}
-              {draftPlacements.length === 0 ? (
+              {currentImagePlacements.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-8 px-4 text-center">
                   <div className="w-10 h-10 rounded-full bg-muted/50 flex items-center justify-center mb-2">
                     <Plus className="h-4 w-4 text-muted-foreground" />
@@ -783,7 +785,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                 </div>
               ) : (
                 <ul className="max-h-[280px] overflow-y-auto divide-y divide-border/40">
-                  {draftPlacements.map((zone, index) => (
+                  {currentImagePlacements.map((zone, index) => (
                     <li
                       key={zone.id}
                       className="group px-3.5 py-3 transition-colors hover:bg-muted/15"

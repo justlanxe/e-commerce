@@ -34,21 +34,21 @@ class Category(models.Model):
         return self.name
     
     def save(self, *args, **kwargs):
-        """Auto-generate slug from name if not provided"""
+        """Auto-generate slug from name if not provided; sync is_active with status"""
         if not self.slug:
             self.slug = slugify(self.name)
-            # Ensure unique slug
             original_slug = self.slug
             counter = 1
-            while Category.objects.filter(slug=self.slug).exclude(pk=self.pk).exists():
+            while Product.objects.filter(slug=self.slug).exclude(pk=self.pk).exists():
                 self.slug = f'{original_slug}-{counter}'
                 counter += 1
+        self.is_active = (self.status == 'active')
         super().save(*args, **kwargs)
     
     @property
     def product_count(self):
         """Get count of active products in this category"""
-        return self.products.filter(is_active=True).count()
+        return self.products.filter(status='active').count()
 
 
 class StorefrontSettings(models.Model):
@@ -98,6 +98,13 @@ class Product(models.Model):
         ('knife-handle', 'Knife Handle'),
         ('mug-lid', 'Mug Lid'),
     ]
+
+    STATUS_CHOICES = [
+        ('active', 'Active'),
+        ('inactive', 'Inactive'),
+        ('deleted', 'Deleted'),
+        ('permanently_deleted', 'Permanently Deleted'),
+    ]
     
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=250, unique=True, blank=True)
@@ -116,6 +123,7 @@ class Product(models.Model):
     image_url = models.URLField(max_length=500, blank=True, default='')
     
     # Stock and availability
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='active', db_index=True)
     is_active = models.BooleanField(default=True)
     is_personalized = models.BooleanField(
         default=False,

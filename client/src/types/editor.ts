@@ -18,6 +18,7 @@ export interface PositionConfig {
   rotation?: number;
   shape?: string;
   cornerRadius?: number;
+  imageIndex?: number;
 }
 
 export interface ImageTransform {

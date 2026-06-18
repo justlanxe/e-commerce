@@ -294,6 +294,9 @@ export interface BackendProduct {
     width?: number;
     height?: number;
     rotation?: number;
+    shape?: string;
+    cornerRadius?: number;
+    imageIndex?: number;
   }>;
   customization_image_rotation?: number;
   customization_image_scale?: number;
@@ -311,6 +314,7 @@ export interface CustomizationPlacementZone {
   rotation?: number;
   shape?: 'rectangle' | 'circle';
   cornerRadius?: number;
+  imageIndex?: number;
 }
 
 export interface CustomizableProductOption {
@@ -501,7 +505,7 @@ function transformAdminProduct(
       resolveBackendAssetUrl(backendProduct.image_url) ||
       (images.length > 0 ? images[0] : ""),
     images: images,
-    status: backendProduct.is_active !== false ? "active" : "inactive",
+    status: backendProduct.status || (backendProduct.is_active !== false ? "active" : "inactive"),
     sku: backendProduct.sku || `PROD-${backendProduct.id}`,
     createdAt: backendProduct.created_at || new Date().toISOString(),
     updatedAt: backendProduct.updated_at || new Date().toISOString(),
@@ -1368,6 +1372,7 @@ export const apiService = {
                     rotation: Number.isFinite(Number((zone as { rotation?: unknown }).rotation)) ? Number((zone as { rotation?: unknown }).rotation) : 0,
                     shape: ((zone as { shape?: string }).shape === 'rounded-rectangle' || (zone as { shape?: string }).shape === 'circle' ? (zone as { shape?: string }).shape === 'circle' ? 'circle' : 'rectangle' : 'rectangle') as CustomizationPlacementZone['shape'],
                     cornerRadius: Number.isFinite(Number((zone as { cornerRadius?: unknown }).cornerRadius)) ? Number((zone as { cornerRadius?: unknown }).cornerRadius) : ((zone as { shape?: string }).shape === 'rounded-rectangle' ? 6 : 0),
+                    imageIndex: Number.isFinite(Number((zone as { imageIndex?: unknown }).imageIndex)) ? Number((zone as { imageIndex?: unknown }).imageIndex) : 0,
                   };
                 })
             : [],
@@ -1898,6 +1903,20 @@ export const apiService = {
 
     deleteProduct: async (id: string): Promise<void> => {
       await api.delete(`/products/${id}/`);
+    },
+
+    getRecentlyDeletedProducts: async (): Promise<AdminProduct[]> => {
+      const response = await api.get("/products/", {
+        params: { page_size: 1000, status: 'deleted' },
+      });
+      const data = response.data;
+      if (data.results) {
+        return data.results.map(transformAdminProduct);
+      }
+      if (Array.isArray(data)) {
+        return data.map(transformAdminProduct);
+      }
+      return [];
     },
 
     // Dashboard stats
