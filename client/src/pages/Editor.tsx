@@ -2031,7 +2031,12 @@ const Editor: React.FC = () => {
   const toolNavTouchStartXRef = useRef<number | null>(null);
 
   // ---- Canvas zoom/pan state ----
-  const [canvasZoom, setCanvasZoom] = useState(1);
+  const [canvasZoom, setCanvasZoom] = useState(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      return 1.45;
+    }
+    return 1;
+  });
   const [canvasPan, setCanvasPan] = useState({ x: 0, y: 0 });
   const [canvasRotation, setCanvasRotation] = useState(0);
   const [isPanning, setIsPanning] = useState(false);
@@ -2379,7 +2384,8 @@ const Editor: React.FC = () => {
 
   // Reset canvas view when product changes to center the image
   useEffect(() => {
-    setCanvasZoom(1);
+    const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
+    setCanvasZoom(isMobile ? 1.45 : 1);
     setCanvasPan({ x: 0, y: 0 });
     setCanvasRotation(0);
   }, [activeEditorProduct?.id]);
@@ -2537,7 +2543,8 @@ const Editor: React.FC = () => {
   }, []);
 
   const handleZoomReset = useCallback(() => {
-    setCanvasZoom(1);
+    const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
+    setCanvasZoom(isMobile ? 1.45 : 1);
     setCanvasPan({ x: 0, y: 0 });
     setCanvasRotation(0);
   }, []);
@@ -6759,7 +6766,7 @@ const Editor: React.FC = () => {
 
                   {/* Floating bottom toolbar for zoom/pan controls */}
                   {!isCanvasPreviewOpen && (
-                    <div className="absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-xl border border-border bg-white px-2.5 py-1.5 shadow-lg dark:bg-zinc-900">
+                    <div className="absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 sm:gap-1.5 rounded-xl border border-border bg-white px-1.5 sm:px-2.5 py-1.5 shadow-lg dark:bg-zinc-900">
                       <button
                         type="button"
                         onClick={() => setPanMode(!panMode)}
@@ -6778,10 +6785,10 @@ const Editor: React.FC = () => {
                         type="button"
                         onClick={handleZoomOut}
                         disabled={canvasZoom <= 0.25}
-                        className="rounded-lg p-2 text-zinc-600 transition-all duration-200 hover:bg-zinc-100 hover:scale-105 disabled:opacity-40 disabled:hover:scale-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                        className="rounded-lg p-1.5 sm:p-2 text-zinc-600 transition-all duration-200 hover:bg-zinc-100 hover:scale-105 disabled:opacity-40 disabled:hover:scale-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
                         title="Zoom out (Ctrl + Scroll)"
                       >
-                        <ZoomOut className="h-4 w-4" />
+                        <ZoomOut className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                       </button>
                       <button
                         type="button"
@@ -6808,39 +6815,39 @@ const Editor: React.FC = () => {
                             icon.style.width = '0';
                           }
                         }}
-                        className="group relative flex items-center justify-center overflow-hidden rounded-lg px-2 py-2 text-zinc-600 transition-all duration-200 dark:text-zinc-400"
+                        className="group relative flex items-center justify-center overflow-hidden rounded-lg px-1.5 sm:px-2 py-1.5 sm:py-2 text-zinc-600 transition-all duration-200 dark:text-zinc-400"
                         title="Reset zoom (R)"
                       >
-                        <span className="min-w-[2.5rem] text-center text-xs font-medium transition-all duration-200">
-                          {Math.round(canvasZoom * 100)}%
+                        <span className="min-w-[2rem] sm:min-w-[2.5rem] text-center text-[10px] sm:text-xs font-medium transition-all duration-200">
+                          {Math.round((typeof window !== "undefined" && window.innerWidth < 768 ? canvasZoom / 1.45 : canvasZoom) * 100)}%
                         </span>
-                        <RotateCcw className="absolute h-4 w-4 opacity-0 transition-all duration-200" style={{ width: 0 }} />
+                        <RotateCcw className="absolute h-3.5 w-3.5 sm:h-4 sm:w-4 opacity-0 transition-all duration-200" style={{ width: 0 }} />
                       </button>
                       <button
                         type="button"
                         onClick={handleZoomIn}
                         disabled={canvasZoom >= 3}
-                        className="rounded-lg p-2 text-zinc-600 transition-all duration-200 hover:bg-zinc-100 hover:scale-105 disabled:opacity-40 disabled:hover:scale-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                        className="rounded-lg p-1.5 sm:p-2 text-zinc-600 transition-all duration-200 hover:bg-zinc-100 hover:scale-105 disabled:opacity-40 disabled:hover:scale-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
                         title="Zoom in (Scroll)"
                       >
-                        <ZoomIn className="h-4 w-4" />
+                        <ZoomIn className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                       </button>
                       <div className="h-5 w-px bg-border" />
                       <button
                         type="button"
                         onClick={handleCanvasRotate}
-                        className="rounded-lg p-2 text-zinc-600 transition-all duration-200 hover:bg-zinc-100 hover:scale-105 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                        className="rounded-lg p-1.5 sm:p-2 text-zinc-600 transition-all duration-200 hover:bg-zinc-100 hover:scale-105 dark:text-zinc-400 dark:hover:bg-zinc-800"
                         title="Rotate canvas"
                       >
-                        <RotateCw className="h-4 w-4" />
+                        <RotateCw className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                       </button>
                       <button
                         type="button"
                         onClick={() => setIsCanvasPreviewOpen(true)}
-                        className="rounded-lg p-2 text-zinc-600 transition-all duration-200 hover:bg-zinc-100 hover:scale-105 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                        className="rounded-lg p-1.5 sm:p-2 text-zinc-600 transition-all duration-200 hover:bg-zinc-100 hover:scale-105 dark:text-zinc-400 dark:hover:bg-zinc-800"
                         title="Preview (P)"
                       >
-                        <Maximize2 className="h-4 w-4" />
+                        <Maximize2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                       </button>
                       <div className="h-5 w-px bg-border" />
                       <button
@@ -7144,7 +7151,7 @@ const Editor: React.FC = () => {
                         type="button"
                         onClick={() => setCanvasImageFilter("current")}
                         className={[
-                          "rounded-full border px-3 py-1.5 text-xs font-medium transition-all",
+                          "rounded-full border px-2.5 py-1.5 sm:px-3 sm:py-1.5 text-xs sm:text-xs font-medium transition-all",
                           canvasImageFilter === "current"
                             ? "border-zinc-900 bg-zinc-900 text-white shadow-[0_2px_6px_rgba(0,0,0,0.25)]"
                             : "border-transparent text-zinc-500 hover:border-zinc-900 hover:text-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-300 dark:hover:text-zinc-100",
@@ -7156,7 +7163,7 @@ const Editor: React.FC = () => {
                         type="button"
                         onClick={() => setCanvasImageFilter("uploaded")}
                         className={[
-                          "rounded-full border px-3 py-1.5 text-xs font-medium transition-all",
+                          "rounded-full border px-2.5 py-1.5 sm:px-3 sm:py-1.5 text-xs sm:text-xs font-medium transition-all",
                           canvasImageFilter === "uploaded"
                             ? "border-zinc-900 bg-zinc-900 text-white shadow-[0_2px_6px_rgba(0,0,0,0.25)]"
                             : "border-transparent text-zinc-500 hover:border-zinc-900 hover:text-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-300 dark:hover:text-zinc-100",
@@ -7167,10 +7174,10 @@ const Editor: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-zinc-900 bg-transparent px-3 text-xs font-medium text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.08)] transition-all hover:bg-black/5 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-white/10"
+                        className="ml-auto inline-flex h-8 sm:h-8 items-center justify-center gap-1.5 sm:gap-1.5 rounded-full border border-zinc-900 bg-transparent px-2.5 sm:px-3 text-xs sm:text-xs font-medium text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.08)] transition-all hover:bg-black/5 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-white/10"
                       >
-                        <Upload className="h-3.5 w-3.5" />
-                        Upload Image
+                        <Upload className="h-4 w-4" />
+                        <span className="hidden sm:inline">Upload Image</span>
                       </button>
                     </>
                   )}
@@ -7188,21 +7195,21 @@ const Editor: React.FC = () => {
 
                 {canvasBottomTool === "text" && (
                   /* -- Text tool layout (Unified for normal and expanded modes) -- */
-                  <div className="flex h-full min-h-0 flex-col">
+                  <div className="flex h-full min-h-0 flex-col gap-2 sm:gap-4">
                     {/* Top Row: Search + Filters */}
-                    <div className="flex w-full shrink-0 gap-4">
-                      <div className="flex w-[296px] shrink-0 flex-col border-r border-zinc-900/10 pr-4 pb-3 dark:border-zinc-300/10">
-                        <div className="flex h-9 w-full items-center rounded-full border border-zinc-900/20 bg-transparent px-3 transition-all focus-within:border-zinc-900/60 focus-within:bg-white focus-within:shadow-[0_3px_12px_rgba(0,0,0,0.14)] dark:border-zinc-300/20 dark:focus-within:border-zinc-300/60 dark:focus-within:bg-zinc-900">
-                          <Search className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+                    <div className="flex w-full shrink-0 flex-col gap-2 sm:flex-row sm:gap-4">
+                      <div className="flex w-full sm:w-[296px] shrink-0 flex-row sm:flex-col gap-2 border-r border-zinc-900/10 pr-0 sm:pr-4 pb-0 sm:pb-3 dark:border-zinc-300/10">
+                        <div className="flex h-8 sm:h-9 flex-1 sm:w-full items-center rounded-full border border-zinc-900/20 bg-transparent px-2.5 sm:px-3 transition-all focus-within:border-zinc-900/60 focus-within:bg-white focus-within:shadow-[0_3px_12px_rgba(0,0,0,0.14)] dark:border-zinc-300/20 dark:focus-within:border-zinc-300/60 dark:focus-within:bg-zinc-900">
+                          <Search className="h-3.5 w-3.5 sm:h-4 sm:w-4 flex-shrink-0 text-muted-foreground" />
                           <input
                             value={fontSearch}
                             onChange={(e) => setFontSearch(e.target.value)}
                             placeholder="Search Fonts"
-                            className="ml-2 w-full border-none bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-0"
+                            className="ml-1.5 sm:ml-2 w-full border-none bg-transparent text-xs sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-0"
                           />
                           {fontSearch.trim() && (
                             <>
-                              <span className="ml-1 flex-shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-[9px] font-semibold text-primary">
+                              <span className="ml-1 flex-shrink-0 rounded-full bg-primary/15 px-1 py-0.5 text-[8px] sm:text-[9px] font-semibold text-primary">
                                 {canvasTextStyleFonts.filter((f) => f.label.toLowerCase().includes(fontSearch.trim().toLowerCase())).length}
                               </span>
                               <button
@@ -7211,20 +7218,37 @@ const Editor: React.FC = () => {
                                 className="ml-1 flex-shrink-0 text-muted-foreground transition-colors hover:text-foreground"
                                 title="Clear search"
                               >
-                                <X className="h-3 w-3" />
+                                <X className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
                               </button>
                             </>
                           )}
                         </div>
+                        {/* Mobile: Add Text Box + Upload Font buttons next to search */}
+                        <div className="flex gap-2 sm:hidden">
+                          <button
+                            type="button"
+                            onClick={addTextBox}
+                            className="flex-1 justify-center items-center gap-1 rounded-full border border-zinc-900 bg-transparent px-3 py-2 text-xs font-medium text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.08)] transition-all hover:bg-black/5 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-white/10"
+                          >
+                            <span>+T</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => fontUploadInputRef.current?.click()}
+                            className="flex-1 justify-center items-center gap-1 rounded-full border border-zinc-900 bg-transparent px-3 py-2 text-xs font-medium text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.08)] transition-all hover:bg-black/5 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-white/10"
+                          >
+                            <Upload className="h-4 w-4" />
+                          </button>
+                        </div>
                       </div>
 
                       {/* Filter row */}
-                      <div className="flex min-w-0 flex-1 items-center gap-2 pb-3">
+                      <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2 pb-0 sm:pb-3 flex-wrap">
                         <button
                           type="button"
                           onClick={() => setCanvasTextFontFilter("all")}
                           className={[
-                            "rounded-full border px-3 py-1.5 text-xs font-medium transition-all",
+                            "rounded-full border px-3 py-1.5 sm:px-3 sm:py-1.5 text-xs sm:text-xs font-medium transition-all",
                             canvasTextFontFilter === "all"
                               ? "border-zinc-900 bg-zinc-900 text-white shadow-[0_2px_6px_rgba(0,0,0,0.25)]"
                               : "border-transparent text-zinc-500 hover:border-zinc-900 hover:text-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-300 dark:hover:text-zinc-100",
@@ -7236,7 +7260,7 @@ const Editor: React.FC = () => {
                           type="button"
                           onClick={() => setCanvasTextFontFilter("downloaded")}
                           className={[
-                            "rounded-full border px-3 py-1.5 text-xs font-medium transition-all",
+                            "rounded-full border px-3 py-1.5 sm:px-3 sm:py-1.5 text-xs sm:text-xs font-medium transition-all",
                             canvasTextFontFilter === "downloaded"
                               ? "border-zinc-900 bg-zinc-900 text-white shadow-[0_2px_6px_rgba(0,0,0,0.25)]"
                               : "border-transparent text-zinc-500 hover:border-zinc-900 hover:text-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-300 dark:hover:text-zinc-100",
@@ -7248,9 +7272,9 @@ const Editor: React.FC = () => {
                     </div>
 
                     {/* Bottom Row: Add Text Box + Font cards */}
-                    <div className="flex h-full min-h-0 gap-4">
+                    <div className="flex h-full min-h-0 flex-col sm:flex-row gap-2 sm:gap-4">
                       {!fontSearch.trim() && (
-                        <div className="flex w-[296px] shrink-0 flex-col gap-3 border-r border-zinc-900/10 pr-4 dark:border-zinc-300/10">
+                        <div className="hidden sm:flex w-full sm:w-[296px] shrink-0 flex-col gap-2 sm:gap-3 border-r border-zinc-900/10 pr-4 pb-3 dark:border-zinc-300/10">
                           <button
                             type="button"
                             onClick={addTextBox}
@@ -7275,10 +7299,10 @@ const Editor: React.FC = () => {
                         <div
                           className={
                             canvasToolMode === "expanded"
-                              ? `grid gap-4 pb-4 overflow-y-auto scrollbar-hide ${
+                              ? `grid gap-3 sm:gap-4 pb-4 overflow-y-auto scrollbar-hide ${
                                   !fontSearch.trim()
                                     ? "grid-cols-1 sm:grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
-                                    : "grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
+                                    : "grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
                                 }`
                               : "flex h-full min-h-0 cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide items-start"
                           }
