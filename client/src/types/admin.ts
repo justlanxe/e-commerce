@@ -60,7 +60,7 @@ export interface Product {
   preorderMessage?: string;
   image: string;
   images?: string[];
-  status: "active" | "inactive" | "out-of-stock";
+  status: "active" | "inactive" | "deleted" | "permanently_deleted" | "out-of-stock";
   sku: string;
   createdAt: string;
   updatedAt: string;
@@ -77,6 +77,11 @@ export interface Product {
     description?: string;
     svgX: number;
     svgY: number;
+    width?: number;
+    height?: number;
+    rotation?: number;
+    shape?: string;
+    cornerRadius?: number;
   }>;
   customizationImageRotation?: number;
   customizationImageScale?: number;

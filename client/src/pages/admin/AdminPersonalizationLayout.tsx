@@ -1,17 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
-  ChevronDown,
-  Eye,
-  Heart,
   Loader2,
-  Moon,
   Pencil,
   Plus,
   RotateCw,
   Save,
   Search,
-  ShoppingBag,
   Redo2,
   Trash2,
   Undo2,
@@ -22,75 +17,47 @@ import api, {
   type CustomizationPlacementZone,
 } from "../../services/api";
 import { useToast } from "../../context/ToastContext";
-import boatLogo from "../../assets/KST LOGO.png";
 
 type ProductType = string;
 
 const SVG_VIEWBOX_WIDTH = 800;
 const SVG_VIEWBOX_HEIGHT = 660;
 
+const DEFAULT_ZONE_SIZE = { width: 200, height: 120 };
+
 const DEFAULT_PLACEMENTS: Record<ProductType, CustomizationPlacementZone[]> = {
   "chopping-board": [
     {
-      id: "lower-left",
-      label: "Lower Left",
-      description: "Bottom-left area",
-      svgX: 250,
-      svgY: 480,
-      rotation: 0,
-    },
-    {
-      id: "lower-right",
-      label: "Lower Right",
-      description: "Bottom-right area",
-      svgX: 550,
-      svgY: 480,
-      rotation: 0,
-    },
-    {
-      id: "center",
-      label: "Center",
-      description: "Center of the board",
-      svgX: 400,
-      svgY: 350,
-      rotation: 0,
-    },
-  ],
-  "knife-handle": [
-    {
-      id: "center",
-      label: "Handle Center",
-      description: "Center area of the handle",
-      svgX: 400,
-      svgY: 548,
-      rotation: 0,
-    },
-  ],
-  "mug-lid": [
-    {
-      id: "center",
-      label: "Center",
-      description: "Center of the lid",
+      id: "design-area",
+      label: "Design Area",
+      description: "Main design/engraving area",
       svgX: 400,
       svgY: 330,
+      width: 300,
+      height: 200,
       rotation: 0,
+      shape: "rectangle",
+      cornerRadius: 6,
     },
   ],
 };
 
 const ROTATION_OPTIONS = [0, 90, 180, 270] as const;
 
+const SHAPE_OPTIONS: { value: NonNullable<CustomizationPlacementZone['shape']>; label: string; icon: string }[] = [
+  { value: 'rectangle', label: 'Rectangle', icon: '▭' },
+  { value: 'circle', label: 'Circle', icon: '○' },
+];
 
-// Must match the imgLayout used by WoodProductPreview in Editor.tsx so that
+
+// Must match the imgLayout used in Editor.tsx so that
 // svgX/svgY coordinates captured here land on the same visual spot in the
 // customer-facing editor.
 const PRODUCT_IMAGE_LAYOUT: Record<
   ProductType,
   { x: number; y: number; width: number; height: number; rotate: number }
 > = {
-  "chopping-board": { x: 10, y: 0, width: 780, height: 640, rotate: 0 },
-  "knife-handle": { x: 200, y: -30, width: 400, height: 720, rotate: 0 },
-  "mug-lid": { x: 150, y: 30, width: 500, height: 600, rotate: 0 },
+  "chopping-board": { x: 80, y: 30, width: 640, height: 580, rotate: 0 },
 };
 
 const clamp = (value: number, min: number, max: number): number =>
@@ -109,7 +76,11 @@ const arePlacementsEqual = (
       x.label !== y.label ||
       Math.round(x.svgX) !== Math.round(y.svgX) ||
       Math.round(x.svgY) !== Math.round(y.svgY) ||
-      (x.rotation ?? 0) !== (y.rotation ?? 0)
+      Math.round(x.width) !== Math.round(y.width) ||
+      Math.round(x.height) !== Math.round(y.height) ||
+      (x.rotation ?? 0) !== (y.rotation ?? 0) ||
+      (x.shape ?? 'rectangle') !== (y.shape ?? 'rectangle') ||
+      (x.cornerRadius ?? 0) !== (y.cornerRadius ?? 0)
     ) {
       return false;
     }
@@ -131,8 +102,9 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     CustomizationPlacementZone[]
   >([]);
   const [draftRotation, setDraftRotation] = useState<number>(0);
-  const [draftScale, setDraftScale] = useState<number>(1);
   const [draggingZoneId, setDraggingZoneId] = useState<string | null>(null);
+  const [resizingZone, setResizingZone] = useState<{ zoneId: string; handle: 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w' } | null>(null);
+  const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [editingZoneId, setEditingZoneId] = useState<string | null>(null);
@@ -144,7 +116,6 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
   type LayoutSnapshot = {
     placements: CustomizationPlacementZone[];
     rotation: number;
-    scale: number;
   };
   const [history, setHistory] = useState<LayoutSnapshot[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
@@ -169,7 +140,6 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     isUndoRedoRef.current = true;
     setDraftPlacements(snapshot.placements.map((z) => ({ ...z })));
     setDraftRotation(snapshot.rotation);
-    setDraftScale(snapshot.scale);
     setHistoryIndex(prevIndex);
     setTimeout(() => { isUndoRedoRef.current = false; }, 0);
   }, [canUndo, historyIndex, history]);
@@ -181,7 +151,6 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     isUndoRedoRef.current = true;
     setDraftPlacements(snapshot.placements.map((z) => ({ ...z })));
     setDraftRotation(snapshot.rotation);
-    setDraftScale(snapshot.scale);
     setHistoryIndex(nextIndex);
     setTimeout(() => { isUndoRedoRef.current = false; }, 0);
   }, [canRedo, historyIndex, history]);
@@ -196,13 +165,12 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
       pushHistory({
         placements: draftPlacements.map((z) => ({ ...z })),
         rotation: draftRotation,
-        scale: draftScale,
       });
     }, 300);
     return () => {
       if (historyTimerRef.current) clearTimeout(historyTimerRef.current);
     };
-  }, [draftPlacements, draftRotation, draftScale, activeId, pushHistory]);
+  }, [draftPlacements, draftRotation, activeId, pushHistory]);
 
   // Ctrl+Z / Ctrl+Shift+Z keyboard shortcuts
   useEffect(() => {
@@ -259,19 +227,16 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     if (!activeProduct) {
       setDraftPlacements([]);
       setDraftRotation(0);
-      setDraftScale(1);
       setHistory([]);
       setHistoryIndex(-1);
       return;
     }
     const initialPlacements = effectiveSavedPlacements.map((zone) => ({ ...zone }));
     const initialRotation = activeProduct.imageRotation || 0;
-    const initialScale = activeProduct.imageScale || 1;
     setDraftPlacements(initialPlacements);
     setDraftRotation(initialRotation);
-    setDraftScale(initialScale);
     // Seed history with initial state
-    setHistory([{ placements: initialPlacements, rotation: initialRotation, scale: initialScale }]);
+    setHistory([{ placements: initialPlacements, rotation: initialRotation }]);
     setHistoryIndex(0);
   }, [activeProduct, effectiveSavedPlacements]);
 
@@ -286,15 +251,18 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     );
   }, [products, search]);
 
+  const currentImagePlacements = useMemo(
+    () => draftPlacements.filter((z) => (z.imageIndex ?? 0) === selectedImageIndex),
+    [draftPlacements, selectedImageIndex],
+  );
+
   const isDirty = useMemo(() => {
     if (!activeProduct) return false;
     if ((activeProduct.imageRotation || 0) !== draftRotation) return true;
-    if ((activeProduct.imageScale || 1) !== draftScale) return true;
     return !arePlacementsEqual(effectiveSavedPlacements, draftPlacements);
   }, [
     activeProduct,
     draftRotation,
-    draftScale,
     effectiveSavedPlacements,
     draftPlacements,
   ]);
@@ -338,25 +306,80 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     [],
   );
 
+  const handleResizePointerDown = useCallback(
+    (zoneId: string, handle: 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w') => (event: React.PointerEvent<SVGElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setResizingZone({ zoneId, handle });
+      (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
+    },
+    [],
+  );
+
   const handlePointerMove = useCallback(
     (event: React.PointerEvent<SVGElement>) => {
-      if (!draggingZoneId) return;
-      const { x, y } = toSVGCoords(event.clientX, event.clientY);
-      const nextX = clamp(x, 30, SVG_VIEWBOX_WIDTH - 30);
-      const nextY = clamp(y, 30, SVG_VIEWBOX_HEIGHT - 30);
-      setDraftPlacements((prev) =>
-        prev.map((zone) =>
-          zone.id === draggingZoneId
-            ? { ...zone, svgX: Math.round(nextX), svgY: Math.round(nextY) }
-            : zone,
-        ),
-      );
+      if (draggingZoneId) {
+        const { x, y } = toSVGCoords(event.clientX, event.clientY);
+        const nextX = clamp(x, 30, SVG_VIEWBOX_WIDTH - 30);
+        const nextY = clamp(y, 30, SVG_VIEWBOX_HEIGHT - 30);
+        setDraftPlacements((prev) =>
+          prev.map((zone) =>
+            zone.id === draggingZoneId
+              ? { ...zone, svgX: Math.round(nextX), svgY: Math.round(nextY) }
+              : zone,
+          ),
+        );
+      } else if (resizingZone) {
+        const { zoneId, handle } = resizingZone;
+        const { x, y } = toSVGCoords(event.clientX, event.clientY);
+        setDraftPlacements((prev) =>
+          prev.map((zone) => {
+            if (zone.id !== zoneId) return zone;
+            const cx = zone.svgX;
+            const cy = zone.svgY;
+            let newW = zone.width;
+            let newH = zone.height;
+            switch (handle) {
+              case 'e':
+                newW = Math.max(40, (x - cx) * 2);
+                break;
+              case 'w':
+                newW = Math.max(40, (cx - x) * 2);
+                break;
+              case 's':
+                newH = Math.max(30, (y - cy) * 2);
+                break;
+              case 'n':
+                newH = Math.max(30, (cy - y) * 2);
+                break;
+              case 'ne':
+                newW = Math.max(40, (x - cx) * 2);
+                newH = Math.max(30, (cy - y) * 2);
+                break;
+              case 'nw':
+                newW = Math.max(40, (cx - x) * 2);
+                newH = Math.max(30, (cy - y) * 2);
+                break;
+              case 'se':
+                newW = Math.max(40, (x - cx) * 2);
+                newH = Math.max(30, (y - cy) * 2);
+                break;
+              case 'sw':
+                newW = Math.max(40, (cx - x) * 2);
+                newH = Math.max(30, (y - cy) * 2);
+                break;
+            }
+            return { ...zone, width: Math.round(newW), height: Math.round(newH) };
+          }),
+        );
+      }
     },
-    [draggingZoneId, toSVGCoords],
+    [draggingZoneId, resizingZone, toSVGCoords],
   );
 
   const handlePointerUp = useCallback(() => {
     setDraggingZoneId(null);
+    setResizingZone(null);
   }, []);
 
 
@@ -364,14 +387,19 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     const newId = `custom-${Date.now()}`;
     const newZone: CustomizationPlacementZone = {
       id: newId,
-      label: `Custom Zone ${draftPlacements.length + 1}`,
+      label: `Custom Zone ${currentImagePlacements.length + 1}`,
       description: "Custom placement zone",
       svgX: SVG_VIEWBOX_WIDTH / 2,
       svgY: SVG_VIEWBOX_HEIGHT / 2,
+      width: DEFAULT_ZONE_SIZE.width,
+      height: DEFAULT_ZONE_SIZE.height,
       rotation: 0,
+      shape: "rectangle",
+      cornerRadius: 6,
+      imageIndex: selectedImageIndex,
     };
     setDraftPlacements((prev) => [...prev, newZone]);
-  }, [draftPlacements.length]);
+  }, [currentImagePlacements.length, selectedImageIndex]);
 
   const handleDeletePlacement = useCallback(
     (zoneId: string) => {
@@ -442,10 +470,14 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
           description: zone.description ?? "",
           svgX: Math.round(zone.svgX),
           svgY: Math.round(zone.svgY),
+          width: Math.round(zone.width),
+          height: Math.round(zone.height),
           rotation: zone.rotation ?? 0,
+          shape: zone.shape ?? 'rectangle',
+          cornerRadius: zone.cornerRadius ?? 0,
+          imageIndex: zone.imageIndex ?? 0,
         })),
         customization_image_rotation: draftRotation,
-        customization_image_scale: draftScale,
       };
       await api.patch(`/products/${activeProduct.id}/`, payload);
       addToast("Product layout saved.", "success");
@@ -461,7 +493,6 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     addToast,
     draftPlacements,
     draftRotation,
-    draftScale,
     fetchProducts,
     isDirty,
     isSaving,
@@ -517,60 +548,42 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
           </div>
         </div>
 
+        {activeProduct.customizableImages?.length > 1 && (
+          <div className="flex items-center gap-2 px-1">
+            <span className="text-[11px] font-medium text-muted-foreground">Image:</span>
+            <div className="flex gap-1.5">
+              {activeProduct.customizableImages.map((url, i) => (
+                <button
+                  key={`img-select-${i}`}
+                  type="button"
+                  onClick={() => setSelectedImageIndex(i)}
+                  className={[
+                    "relative h-10 w-10 overflow-hidden rounded-lg border-2 transition-all duration-200",
+                    selectedImageIndex === i
+                      ? "border-zinc-900 ring-2 ring-zinc-900/20 dark:border-white dark:ring-white/20"
+                      : "border-border hover:border-zinc-400 opacity-60 hover:opacity-100",
+                  ].join(" ")}
+                  title={`Image ${i + 1}${currentImagePlacements.length > 0 && (i !== selectedImageIndex ? ` (${draftPlacements.filter((z) => (z.imageIndex ?? 0) === i).length} zones)` : "")}`}
+                >
+                  <img src={url} alt={`Image ${i + 1}`} className="h-full w-full object-cover" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="rounded-2xl border border-border bg-background p-4">
           <div className="mb-4">
             <h2 className="text-lg font-semibold text-foreground">
               {activeProduct.displayName || activeProduct.name}
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Drag markers to set text placement. Use the tools on the right to configure.
+              Drag zones to position, drag handles to resize design/engraving areas. Use the tools on the right to configure dimensions and rotation.
             </p>
           </div>
 
           <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
-            <div
-              aria-label="Design Your Own page mockup — realtime preview of customer layout"
-              className="relative flex flex-col overflow-hidden rounded-xl bg-background border border-border"
-            >
-              {/* Preview indicator badge */}
-              <div className="flex items-center justify-center gap-1.5 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200/60 dark:border-amber-800/40 px-3 py-1.5">
-                <Eye className="h-3 w-3 text-amber-600 dark:text-amber-400" />
-                <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">Preview Only</span>
-                <span className="text-[10px] text-amber-600/70 dark:text-amber-400/60">— This is how the Design Your Own page will look to customers</span>
-              </div>
-              {/* Faux header — stacked above the canvas, like the real
-                  customer Design Your Own page. */}
-              <div className="flex h-14 shrink-0 items-center gap-4 border-b border-border bg-card px-4">
-                <div className="flex items-center gap-2">
-                  <img src={boatLogo} alt="KST" className="h-7 w-7 shrink-0" />
-                  <span className="hidden text-sm font-bold tracking-tight text-foreground md:inline">
-                    KST Merchandising
-                  </span>
-                </div>
-                <nav className="hidden items-center gap-3 text-xs font-medium text-muted-foreground md:flex">
-                  <span className="flex items-center gap-0.5">
-                    Products <ChevronDown className="h-3 w-3" />
-                  </span>
-                  <span>Design Your Own</span>
-                </nav>
-                <div className="ml-auto flex flex-1 items-center justify-end gap-2">
-                  <div className="hidden h-7 max-w-[180px] flex-1 items-center gap-1.5 rounded-full border border-border bg-muted/40 px-3 text-[11px] text-muted-foreground sm:flex">
-                    <Search className="h-3 w-3" />
-                    <span className="truncate">Search products...</span>
-                  </div>
-                  <Moon className="h-4 w-4 text-muted-foreground" />
-                  <ShoppingBag className="h-4 w-4 text-muted-foreground" />
-                  <Heart className="h-4 w-4 text-muted-foreground" />
-                  <div className="h-6 w-6 rounded-full bg-zinc-300 dark:bg-zinc-700" />
-                </div>
-              </div>
-
-              {/* Gray canvas — matches customer Design Your Own background.
-                  Uses an aspect ratio close to the real customer's visible
-                  canvas area (between header & Font Combinations strip), so
-                  the product image clips at top/bottom at scale 1.00x just
-                  like the real page. */}
-              <div className="relative aspect-[16/9] overflow-hidden bg-zinc-200 dark:bg-zinc-900/35">
+            <div className="relative aspect-[40/33] overflow-hidden rounded-xl bg-zinc-200 dark:bg-zinc-900/35 border border-border">
               <svg
                 ref={svgRef}
                 viewBox={`0 0 ${SVG_VIEWBOX_WIDTH} ${SVG_VIEWBOX_HEIGHT}`}
@@ -581,60 +594,77 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                 onPointerLeave={handlePointerUp}
                 onPointerCancel={handlePointerUp}
               >
-                <rect
-                  x={0}
-                  y={0}
-                  width={SVG_VIEWBOX_WIDTH}
-                  height={SVG_VIEWBOX_HEIGHT}
-                  fill="transparent"
-                />
+                <rect x={0} y={0} width={SVG_VIEWBOX_WIDTH} height={SVG_VIEWBOX_HEIGHT} fill="transparent" />
 
-                {activeProduct.previewImageUrl ? (
-                  <g
-                    transform={`translate(400 330) scale(${draftScale}) rotate(${draftRotation}) translate(-400 -330)`}
-                  >
+                {(activeProduct.customizableImages?.[selectedImageIndex] ?? activeProduct.previewImageUrl) ? (
+                  <g transform={`translate(400 330) rotate(${draftRotation}) translate(-400 -330)`}>
                     <image
-                      href={activeProduct.previewImageUrl}
-                      x={PRODUCT_IMAGE_LAYOUT[activeProduct.productType].x}
-                      y={PRODUCT_IMAGE_LAYOUT[activeProduct.productType].y}
-                      width={PRODUCT_IMAGE_LAYOUT[activeProduct.productType].width}
-                      height={PRODUCT_IMAGE_LAYOUT[activeProduct.productType].height}
+                      href={activeProduct.customizableImages?.[selectedImageIndex] ?? activeProduct.previewImageUrl}
+                      x={PRODUCT_IMAGE_LAYOUT["chopping-board"].x}
+                      y={PRODUCT_IMAGE_LAYOUT["chopping-board"].y}
+                      width={PRODUCT_IMAGE_LAYOUT["chopping-board"].width}
+                      height={PRODUCT_IMAGE_LAYOUT["chopping-board"].height}
                       preserveAspectRatio="xMidYMid meet"
                     />
                   </g>
                 ) : (
                   <g>
-                    <rect
-                      x={120}
-                      y={120}
-                      width={SVG_VIEWBOX_WIDTH - 240}
-                      height={SVG_VIEWBOX_HEIGHT - 240}
-                      rx={24}
-                      fill="#e4e4e7"
-                    />
-                    <text
-                      x={SVG_VIEWBOX_WIDTH / 2}
-                      y={SVG_VIEWBOX_HEIGHT / 2}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      fontSize={24}
-                      fill="#71717a"
-                    >
-                      No preview image
-                    </text>
+                    <rect x={120} y={120} width={SVG_VIEWBOX_WIDTH - 240} height={SVG_VIEWBOX_HEIGHT - 240} rx={24} fill="#e4e4e7" />
+                    <text x={SVG_VIEWBOX_WIDTH / 2} y={SVG_VIEWBOX_HEIGHT / 2} textAnchor="middle" dominantBaseline="middle" fontSize={24} fill="#71717a">No preview image</text>
                   </g>
                 )}
 
-                {draftPlacements.map((zone) => {
+                {currentImagePlacements.map((zone) => {
                   const isDragging = zone.id === draggingZoneId;
+                  const isResizing = resizingZone?.zoneId === zone.id;
                   const isSelected = zone.id === selectedZoneId;
                   const rotation = zone.rotation ?? 0;
+                  const hw = zone.width / 2;
+                  const hh = zone.height / 2;
+                  const handleSize = 10;
+                  const isActive = isDragging || isResizing || isSelected;
+                  const shape = zone.shape ?? 'rectangle';
+                  const cr = zone.cornerRadius ?? 0;
+
+                  const renderZoneShape = () => {
+                    if (shape === 'circle') {
+                      const rx = zone.width / 2;
+                      const ry = zone.height / 2;
+                      return <ellipse cx={0} cy={0} rx={rx} ry={ry} fill={isActive ? "rgba(37,99,235,0.08)" : "rgba(255,255,255,0.06)"} stroke={isSelected ? "#2563eb" : isDragging ? "#0f172a" : "#3f3f46"} strokeWidth={isSelected ? 2.5 : isDragging ? 3 : 1.5} strokeDasharray={isSelected ? "none" : "6 4"} />;
+                    }
+                    return <rect x={-hw} y={-hh} width={zone.width} height={zone.height} rx={cr} ry={cr} fill={isActive ? "rgba(37,99,235,0.08)" : "rgba(255,255,255,0.06)"} stroke={isSelected ? "#2563eb" : isDragging ? "#0f172a" : "#3f3f46"} strokeWidth={isSelected ? 2.5 : isDragging ? 3 : 1.5} strokeDasharray={isSelected ? "none" : "6 4"} />;
+                  };
+
+                  const renderResizeHandles = () => {
+                    if (shape === 'circle') {
+                      return (
+                        <>
+                          <rect x={-hw - handleSize / 2} y={-hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "nwse-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'nw')(e); }} />
+                          <rect x={hw - handleSize / 2} y={-hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "nesw-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'ne')(e); }} />
+                          <rect x={-hw - handleSize / 2} y={hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "nesw-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'sw')(e); }} />
+                          <rect x={hw - handleSize / 2} y={hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "nwse-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'se')(e); }} />
+                        </>
+                      );
+                    }
+                    return (
+                      <>
+                        <rect x={-hw - handleSize / 2} y={-hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "nwse-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'nw')(e); }} />
+                        <rect x={hw - handleSize / 2} y={-hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "nesw-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'ne')(e); }} />
+                        <rect x={-hw - handleSize / 2} y={hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "nesw-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'sw')(e); }} />
+                        <rect x={hw - handleSize / 2} y={hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "nwse-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'se')(e); }} />
+                        <rect x={-handleSize / 2} y={-hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "ns-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'n')(e); }} />
+                        <rect x={-handleSize / 2} y={hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "ns-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 's')(e); }} />
+                        <rect x={hw - handleSize / 2} y={-handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "ew-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'e')(e); }} />
+                        <rect x={-hw - handleSize / 2} y={-handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "ew-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'w')(e); }} />
+                      </>
+                    );
+                  };
+
                   return (
-                    <g key={zone.id} transform={`translate(${zone.svgX} ${zone.svgY})`}>
-                      {/* Main draggable marker (rotates) */}
+                    <g key={zone.id}>
                       <g
-                        transform={`rotate(${rotation})`}
-                        style={{ cursor: isDragging ? "grabbing" : "grab" }}
+                        transform={`translate(${zone.svgX} ${zone.svgY}) rotate(${rotation})`}
+                        style={{ cursor: isDragging ? "grabbing" : isResizing ? "nwse-resize" : "grab" }}
                         tabIndex={0}
                         onPointerDown={(e) => {
                           setSelectedZoneId(zone.id);
@@ -642,127 +672,41 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                         }}
                         onDoubleClick={() => handleRenamePlacement(zone.id)}
                         onKeyDown={(e) => {
-                          if (e.key === "Backspace" || e.key === "Delete") {
-                            e.preventDefault();
-                            handleDeletePlacement(zone.id);
-                            setSelectedZoneId(null);
-                          }
+                          if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); handleDeletePlacement(zone.id); setSelectedZoneId(null); }
                         }}
                         onFocus={() => setSelectedZoneId(zone.id)}
                         onBlur={() => setSelectedZoneId(null)}
                       >
-                        <rect
-                          x={-90}
-                          y={-30}
-                          width={180}
-                          height={60}
-                          rx={10}
-                          ry={10}
-                          fill="rgba(255,255,255,0.92)"
-                          stroke={isSelected ? "#2563eb" : isDragging ? "#0f172a" : "#3f3f46"}
-                          strokeWidth={isSelected ? 2.5 : isDragging ? 3 : 2}
-                          strokeDasharray="6 4"
-                        />
-                        <text
-                          x={0}
-                          y={2}
-                          textAnchor="middle"
-                          dominantBaseline="middle"
-                          fontSize={18}
-                          fontWeight={600}
-                          fill="#18181b"
-                          style={{ pointerEvents: "none" }}
-                        >
+                        {renderZoneShape()}
+
+                        <text x={0} y={-hh + 16} textAnchor="middle" dominantBaseline="middle" fontSize={12} fontWeight={600} fill={isSelected ? "#2563eb" : "#18181b"} style={{ pointerEvents: "none" }}>
                           {zone.label}
                         </text>
-                        {/* Rotation badge (top center, inside rotation) */}
-                        <g>
-                          <rect
-                            x={-18}
-                            y={-48}
-                            width={36}
-                            height={16}
-                            rx={8}
-                            fill="#2563eb"
-                            opacity={rotation !== 0 ? 0.9 : 0.4}
-                          />
-                          <text
-                            x={0}
-                            y={-39}
-                            textAnchor="middle"
-                            dominantBaseline="middle"
-                            fontSize={9}
-                            fontWeight={700}
-                            fill="white"
-                            style={{ pointerEvents: "none" }}
-                          >
-                            {rotation}°
-                          </text>
-                        </g>
-                        {/* Delete button (top-right corner, inside rotation) */}
-                        <g
-                          transform="translate(88 -28)"
-                          style={{ cursor: "pointer" }}
-                          onPointerDown={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            handleDeletePlacement(zone.id);
-                          }}
-                        >
+
+                        <text x={0} y={-hh + 32} textAnchor="middle" dominantBaseline="middle" fontSize={9} fill="#71717a" style={{ pointerEvents: "none" }}>
+                          {zone.width} x {zone.height}
+                        </text>
+
+                        {rotation !== 0 && (
+                          <g transform={`translate(${hw - 20}, ${-hh + 14})`}>
+                            <rect x={-14} y={-8} width={28} height={16} rx={8} fill="#2563eb" opacity={0.9} />
+                            <text x={0} y={1} textAnchor="middle" dominantBaseline="middle" fontSize={9} fontWeight={700} fill="white" style={{ pointerEvents: "none" }}>{rotation} deg</text>
+                          </g>
+                        )}
+
+                        <g transform={`translate(${-hw - 14}, ${-hh - 14})`} style={{ cursor: "pointer" }} onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); handleDeletePlacement(zone.id); }}>
                           <circle r={12} fill="white" stroke="#e5e7eb" strokeWidth={1} />
                           <circle r={10} fill="#ef4444" />
                           <line x1={-3.5} y1={-3.5} x2={3.5} y2={3.5} stroke="white" strokeWidth={2} strokeLinecap="round" />
                           <line x1={3.5} y1={-3.5} x2={-3.5} y2={3.5} stroke="white" strokeWidth={2} strokeLinecap="round" />
                         </g>
+
+                        {isActive && renderResizeHandles()}
                       </g>
                     </g>
                   );
                 })}
               </svg>
-              </div>
-
-              {/* Faux bottom toolbar — stacked below the canvas. */}
-              <div className="border-t border-border bg-card/95 px-4 pt-3 pb-4">
-                <div className="mb-3 flex items-center justify-between gap-3">
-                  <div className="flex h-7 max-w-[140px] flex-1 items-center gap-1.5 rounded-md border border-border bg-background px-2 text-[11px] text-muted-foreground">
-                    <Search className="h-3 w-3" />
-                    <span>Search Fonts</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-border text-[10px] text-muted-foreground">
-                      ‹
-                    </span>
-                    <p className="text-xs font-bold text-foreground">
-                      Font Combinations
-                    </p>
-                    <span className="flex h-5 w-5 items-center justify-center rounded-full border border-border text-[10px] text-muted-foreground">
-                      ›
-                    </span>
-                  </div>
-                  <div className="w-[140px]" aria-hidden />
-                </div>
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
-                  {[
-                    { title: "GOLDEN HOUR", subtitle: "CRAFTED KITCHEN" },
-                    { title: "KITCHEN STUDIO", subtitle: "BATCH 01" },
-                    { title: "THE CRAFT HOUSE", subtitle: "WOOD & STEEL EDIT" },
-                    { title: "COASTAL CLUB", subtitle: "EST. 2026" },
-                    { title: "AUBURN & OAK", subtitle: "KITCHEN COLLECTION" },
-                  ].map((combo) => (
-                    <div
-                      key={combo.title}
-                      className="rounded-md border border-border bg-background px-2 py-2"
-                    >
-                      <p className="text-[10px] font-extrabold leading-tight text-foreground">
-                        {combo.title}
-                      </p>
-                      <p className="mt-0.5 text-[8px] uppercase tracking-wide text-muted-foreground">
-                        {combo.subtitle}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
             </div>
 
             <div className="space-y-3">
@@ -801,28 +745,6 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                       })}
                     </div>
                   </div>
-                  {/* Scale */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Scale</label>
-                      <span className="text-[11px] font-bold tabular-nums text-foreground">
-                        {draftScale.toFixed(2)}x
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0.5"
-                      max="2"
-                      step="0.05"
-                      value={draftScale}
-                      onChange={(e) => setDraftScale(Number(e.target.value))}
-                      className="w-full h-1.5 bg-muted rounded-full appearance-none cursor-pointer accent-primary"
-                    />
-                    <div className="flex justify-between text-[9px] text-muted-foreground/60">
-                      <span>0.5x</span>
-                      <span>2.0x</span>
-                    </div>
-                  </div>
                 </div>
               </div>
 
@@ -838,7 +760,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                     Zones
                   </h3>
                   <span className="text-[10px] font-medium text-muted-foreground bg-muted rounded-full px-1.5 py-0.5">
-                    {draftPlacements.length}
+                    {currentImagePlacements.length}
                   </span>
                 </div>
                 <button
@@ -852,7 +774,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
               </div>
 
               {/* Zone List */}
-              {draftPlacements.length === 0 ? (
+              {currentImagePlacements.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-8 px-4 text-center">
                   <div className="w-10 h-10 rounded-full bg-muted/50 flex items-center justify-center mb-2">
                     <Plus className="h-4 w-4 text-muted-foreground" />
@@ -863,7 +785,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                 </div>
               ) : (
                 <ul className="max-h-[280px] overflow-y-auto divide-y divide-border/40">
-                  {draftPlacements.map((zone, index) => (
+                  {currentImagePlacements.map((zone, index) => (
                     <li
                       key={zone.id}
                       className="group px-3.5 py-3 transition-colors hover:bg-muted/15"
@@ -934,6 +856,97 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                             </div>
                           </div>
                           <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-1 min-w-0 flex-1">
+                              <span className="text-[10px] text-muted-foreground whitespace-nowrap">W:</span>
+                              <input
+                                type="number"
+                                min={40}
+                                max={SVG_VIEWBOX_WIDTH}
+                                value={zone.width}
+                                onChange={(e) => {
+                                  const v = Math.max(40, Number(e.target.value));
+                                  setDraftPlacements((prev) =>
+                                    prev.map((z) =>
+                                      z.id === zone.id ? { ...z, width: v } : z,
+                                    ),
+                                  );
+                                }}
+                                className="w-14 rounded border border-border bg-background px-1.5 py-0.5 text-[11px] font-medium text-foreground text-center [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              />
+                              <span className="text-[10px] text-muted-foreground whitespace-nowrap">H:</span>
+                              <input
+                                type="number"
+                                min={30}
+                                max={SVG_VIEWBOX_HEIGHT}
+                                value={zone.height}
+                                onChange={(e) => {
+                                  const v = Math.max(30, Number(e.target.value));
+                                  setDraftPlacements((prev) =>
+                                    prev.map((z) =>
+                                      z.id === zone.id ? { ...z, height: v } : z,
+                                    ),
+                                  );
+                                }}
+                                className="w-14 rounded border border-border bg-background px-1.5 py-0.5 text-[11px] font-medium text-foreground text-center [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              />
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <div className="flex gap-0.5 flex-1">
+                              {SHAPE_OPTIONS.map((opt) => {
+                                const current = zone.shape ?? 'rectangle';
+                                const isActive = current === opt.value;
+                                return (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    onClick={() =>
+                                      setDraftPlacements((prev) =>
+                                        prev.map((z) =>
+                                          z.id === zone.id ? { ...z, shape: opt.value } : z,
+                                        ),
+                                      )
+                                    }
+                                    className={[
+                                      'flex items-center gap-1 rounded px-1.5 py-1 text-[10px] font-semibold transition-all',
+                                      isActive
+                                        ? 'bg-primary text-primary-foreground shadow-sm'
+                                        : 'text-muted-foreground hover:text-foreground hover:bg-muted',
+                                    ].join(' ')}
+                                    title={opt.label}
+                                  >
+                                    <span className="text-[11px]">{opt.icon}</span>
+                                    <span className="hidden sm:inline">{opt.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                          {(zone.shape ?? 'rectangle') === 'rectangle' && (
+                            <div className="flex items-center gap-2">
+                              <span className="text-[10px] text-muted-foreground whitespace-nowrap">R:</span>
+                              <input
+                                type="range"
+                                min="0"
+                                max={Math.min(zone.width, zone.height) / 2}
+                                step="1"
+                                value={zone.cornerRadius ?? 0}
+                                onChange={(e) => {
+                                  const v = Number(e.target.value);
+                                  setDraftPlacements((prev) =>
+                                    prev.map((z) =>
+                                      z.id === zone.id ? { ...z, cornerRadius: v } : z,
+                                    ),
+                                  );
+                                }}
+                                className="flex-1 h-1 bg-muted rounded-full appearance-none cursor-pointer accent-primary"
+                              />
+                              <span className="text-[10px] font-bold tabular-nums text-muted-foreground min-w-[1.5rem] text-right">
+                                {zone.cornerRadius ?? 0}
+                              </span>
+                            </div>
+                          )}
+                          <div className="flex items-center gap-2">
                             <RotateCw className="h-3 w-3 text-muted-foreground flex-shrink-0" />
                             <input
                               type="range"
@@ -960,7 +973,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
               {/* Panel Footer Tip */}
               <div className="px-3.5 py-2.5 border-t border-border/40 bg-muted/10">
                 <p className="text-[10px] text-muted-foreground leading-relaxed">
-                  Drag markers on the canvas to position zones. Changes appear in the Design Your Own editor after saving.
+                  Drag zones to reposition. Drag corner/edge handles to resize. Changes appear in the Design Your Own editor after saving.
                 </p>
               </div>
             </div>
@@ -1012,7 +1025,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
             Product Layouts
           </h1>
           <p className="text-sm text-muted-foreground">
-            Configure default text placement and product image rotation for the
+            Configure design/engraving areas and product image settings for the
             Design Your Own editor.
           </p>
         </div>
@@ -1084,7 +1097,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                           ].join(" ")}
                         >
                           {hasOverrides
-                            ? `${product.placements.length} custom zones`
+                            ? `${product.placements.length} zone${product.placements.length > 1 ? 's' : ''}`
                             : "Defaults"}
                         </span>
                         {rotation !== 0 && (

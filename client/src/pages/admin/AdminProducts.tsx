@@ -84,6 +84,7 @@ export function AdminProducts({
         category_slug: categorySlug,
         base_price: productData.price,
         image_url: productData.image || "",
+        status: productData.status || "active",
         is_active: productData.status === "active",
         allow_preorder: Boolean(productData.allowPreorder),
         preorder_message: productData.allowPreorder
@@ -106,6 +107,7 @@ export function AdminProducts({
           base_price: productData.price,
           image_url: productData.image || "",
           image_urls: productData.images || [],
+          status: productData.status || "active",
           is_active: productData.status === "active",
           allow_preorder: Boolean(productData.allowPreorder),
           preorder_message: productData.allowPreorder ? (productData.preorderMessage || "") : "",

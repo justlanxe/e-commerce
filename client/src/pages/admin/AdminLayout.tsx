@@ -46,7 +46,7 @@ const EMPTY_ORDERS_ARRAY: AdminOrderResponse[] = [];
 const createDeletedEntry = (product: Product): RecentlyDeletedProductEntry => {
   const now = Date.now();
   return {
-    product: { ...product, status: "inactive" },
+    product: { ...product, status: "deleted" },
     deletedAt: new Date(now).toISOString(),
     purgeAt: new Date(now + RECENTLY_DELETED_RETENTION_MS).toISOString(),
   };
@@ -508,18 +508,12 @@ export function AdminLayout() {
       throw new Error("Only super admins can delete products.");
     }
 
-    const productToDelete = cachedProducts.find((product) => product.id === productId);
-    if (!productToDelete) {
-      throw new Error("Product not found.");
-    }
-
     try {
-      const deletedEntry = createDeletedEntry(productToDelete);
-
-      await apiService.admin.updateProduct(productId, {
-        is_active: false,
+      const updatedProduct = await apiService.admin.updateProduct(productId, {
+        status: "deleted",
       });
 
+      const deletedEntry = createDeletedEntry(updatedProduct);
       setRecentlyDeletedProducts((prev) => {
         const withoutExisting = prev.filter(
           (entry) => entry.product.id !== productId,
@@ -541,7 +535,7 @@ export function AdminLayout() {
 
     try {
       await apiService.admin.updateProduct(productId, {
-        is_active: true,
+        status: "active",
       });
 
       setRecentlyDeletedProducts((prev) =>
@@ -738,7 +732,6 @@ export function AdminLayout() {
       case "activities":
         return <AdminSystemActivities />;
       case "products":
-        console.log("Rendering products section with:", { filteredProducts, loading });
         return (
           <AdminProducts
             onDeleteProduct={handleDeleteProduct}
