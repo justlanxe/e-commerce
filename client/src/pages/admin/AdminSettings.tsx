@@ -17,10 +17,16 @@ import {
   Plus,
   Trash2,
   BarChart2,
+  Home,
+  Sparkles,
+  Calendar,
+  Upload,
+  Layout,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { apiService } from "../../services/api";
 import type { Category as ApiCategory, TrustStatsOverrides } from "../../services/api";
+import { useToast } from "../../context/ToastContext";
 
 type ModalType =
   | "store"
@@ -32,6 +38,8 @@ type ModalType =
   | "hero"
   | "coupons"
   | "landing-stats"
+  | "landing-theme"
+  | "banner-images"
   | null;
 
 interface Coupon {
@@ -97,6 +105,7 @@ interface SettingsData {
 
 export default function AdminSettings() {
   const HERO_CATEGORY_LIMIT = 4;
+  const { addToast } = useToast();
 
   const [activeModal, setActiveModal] = useState<ModalType>(null);
   const [settings, setSettings] = useState<SettingsData>({
@@ -197,6 +206,12 @@ export default function AdminSettings() {
     show_products_created: true,
     happy_customers: "",
   });
+
+  const [bannerImages, setBannerImages] = useState<string[]>([]);
+  const [bannerUploading, setBannerUploading] = useState(false);
+  const [showCropModal, setShowCropModal] = useState(false);
+  const [cropImageIndex, setCropImageIndex] = useState(0);
+  const [cropArea, setCropArea] = useState({ x: 0, y: 0, width: 100, height: 100 });
 
   useEffect(() => {
     let isActive = true;
@@ -358,6 +373,24 @@ export default function AdminSettings() {
     }
   };
 
+  const handleSaveLandingTheme = async (closeOnSuccess = false) => {
+    try {
+      await apiService.admin.storefrontSettings.updateLandingTheme(
+        formData.selectedTheme || null,
+        formData.customBackgroundImage || null,
+      );
+      setSaved(true);
+      addToast("Theme saved successfully", "success", 3000, "Your landing page theme has been updated.");
+      if (closeOnSuccess) {
+        setActiveModal(null);
+      }
+      setTimeout(() => setSaved(false), 3000);
+    } catch (error) {
+      console.error("Failed to save landing theme", error);
+      addToast("Failed to save theme", "error", 3000, "There was an error saving your theme. Please try again.");
+    }
+  };
+
   const settingsGroups = [
     {
       group: "Storefront",
@@ -385,6 +418,22 @@ export default function AdminSettings() {
           icon: BarChart2,
           color: "text-rose-600",
           bgColor: "bg-rose-100 dark:bg-rose-900/20",
+        },
+        {
+          id: "landing-theme",
+          title: "Background Theme",
+          description: "Customize the landing page background and theme settings",
+          icon: Settings,
+          color: "text-violet-600",
+          bgColor: "bg-violet-100 dark:bg-violet-900/20",
+        },
+        {
+          id: "banner-images",
+          title: "Banner Images",
+          description: "Manage announcement banner images for product pages",
+          icon: Layout,
+          color: "text-indigo-600",
+          bgColor: "bg-indigo-100 dark:bg-indigo-900/20",
         },
       ],
     },
@@ -445,8 +494,30 @@ export default function AdminSettings() {
     },
   ];
 
-  const handleOpenModal = (type: ModalType) => {
-    if (type && Object.prototype.hasOwnProperty.call(settings, type)) {
+  const handleOpenModal = async (type: ModalType) => {
+    if (type === "landing-theme") {
+      try {
+        const storefrontSettings = await apiService.admin.storefrontSettings.get();
+        setFormData({
+          selectedTheme: storefrontSettings.landing_theme || null,
+          customBackgroundImage: storefrontSettings.custom_background_image || null,
+        });
+      } catch (error) {
+        console.error("Failed to fetch storefront settings", error);
+        setFormData({
+          selectedTheme: null,
+          customBackgroundImage: null,
+        });
+      }
+    } else if (type === "banner-images") {
+      try {
+        const storefrontSettings = await apiService.admin.storefrontSettings.get();
+        setBannerImages(storefrontSettings.banner_images || []);
+      } catch (error) {
+        console.error("Failed to fetch banner images", error);
+        setBannerImages([]);
+      }
+    } else if (type && Object.prototype.hasOwnProperty.call(settings, type)) {
       const settingsKey = type as keyof SettingsData;
       setFormData({ ...settings[settingsKey] });
     } else {
@@ -1551,9 +1622,441 @@ export default function AdminSettings() {
           </div>
         );
 
+      case "landing-theme":
+        return (
+          <div className="space-y-6">
+            <div className="bg-gradient-to-r from-violet-50 to-purple-50 dark:from-violet-900/20 dark:to-purple-900/20 border border-violet-200 dark:border-violet-800 rounded-xl p-6">
+              <div className="flex items-start gap-3">
+                <Layout className="w-5 h-5 text-violet-600 dark:text-violet-400 mt-0.5" />
+                <div>
+                  <h3 className="font-semibold text-violet-900 dark:text-violet-100 mb-1">
+                    Landing Page Theme
+                  </h3>
+                  <p className="text-sm text-violet-700 dark:text-violet-300">
+                    Select a theme for your landing page background design
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {[
+                {
+                  id: "default",
+                  name: "Default",
+                  description: "Clean design without decorations",
+                  icon: <Home className="w-6 h-6" />,
+                  color: "bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-800/50 dark:to-gray-900/50 border-gray-200 dark:border-gray-700",
+                  textColor: "text-gray-700 dark:text-gray-300",
+                  iconColor: "text-gray-600 dark:text-gray-400",
+                },
+                {
+                  id: "christmas",
+                  name: "Christmas",
+                  description: "Festive snowflakes and decorations",
+                  icon: <Sparkles className="w-6 h-6" />,
+                  color: "bg-gradient-to-br from-red-50 to-rose-100 dark:from-red-900/20 dark:to-rose-900/30 border-red-200 dark:border-red-800",
+                  textColor: "text-red-700 dark:text-red-300",
+                  iconColor: "text-red-600 dark:text-red-400",
+                },
+                {
+                  id: "new-year",
+                  name: "New Year",
+                  description: "Celebration lights and confetti",
+                  icon: <Sparkles className="w-6 h-6" />,
+                  color: "bg-gradient-to-br from-blue-50 to-indigo-100 dark:from-blue-900/20 dark:to-indigo-900/30 border-blue-200 dark:border-blue-800",
+                  textColor: "text-blue-700 dark:text-blue-300",
+                  iconColor: "text-blue-600 dark:text-blue-400",
+                },
+                {
+                  id: "anniversary",
+                  name: "Anniversary",
+                  description: "Special celebration confetti",
+                  icon: <Calendar className="w-6 h-6" />,
+                  color: "bg-gradient-to-br from-amber-50 to-yellow-100 dark:from-amber-900/20 dark:to-yellow-900/30 border-amber-200 dark:border-amber-800",
+                  textColor: "text-amber-700 dark:text-amber-300",
+                  iconColor: "text-amber-600 dark:text-amber-400",
+                },
+                {
+                  id: "custom",
+                  name: "Custom",
+                  description: "Upload your own background",
+                  icon: <Upload className="w-6 h-6" />,
+                  color: "bg-gradient-to-br from-gray-50 to-slate-100 dark:from-gray-800/50 dark:to-slate-900/50 border-gray-200 dark:border-gray-700",
+                  textColor: "text-gray-700 dark:text-gray-300",
+                  iconColor: "text-gray-600 dark:text-gray-400",
+                },
+              ].map((theme) => (
+                <button
+                  key={theme.id}
+                  type="button"
+                  onClick={() => setFormData({ ...formData, selectedTheme: theme.id })}
+                  className={`group relative p-5 rounded-xl border-2 text-left transition-all duration-200 hover:shadow-lg ${
+                    formData.selectedTheme === theme.id
+                      ? `border-primary bg-primary/5 shadow-md ring-2 ring-primary/20`
+                      : `${theme.color} hover:border-primary/50 hover:shadow-md`
+                  }`}
+                >
+                  <div className={`mb-3 p-2 rounded-lg bg-white/50 dark:bg-black/20 ${theme.iconColor}`}>
+                    {theme.icon}
+                  </div>
+                  <h4 className={`font-semibold mb-1 ${theme.textColor}`}>{theme.name}</h4>
+                  <p className="text-xs text-muted-foreground">{theme.description}</p>
+                  {formData.selectedTheme === theme.id && (
+                    <div className="absolute top-3 right-3">
+                      <div className="w-6 h-6 rounded-full bg-primary flex items-center justify-center">
+                        <Check className="w-4 h-4 text-primary-foreground" />
+                      </div>
+                    </div>
+                  )}
+                </button>
+              ))}
+            </div>
+
+            {formData.selectedTheme === "custom" && (
+              <div className="space-y-4 pt-4 border-t border-border">
+                <div>
+                  <label className="block text-sm font-medium text-foreground mb-2">
+                    Upload Custom Background
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        const reader = new FileReader();
+                        reader.onloadend = () => {
+                          setFormData({
+                            ...formData,
+                            customBackgroundImage: reader.result as string,
+                          });
+                        };
+                        reader.readAsDataURL(file);
+                      }
+                    }}
+                  />
+                </div>
+
+                {formData.customBackgroundImage && (
+                  <div className="relative">
+                    <img
+                      src={formData.customBackgroundImage as string}
+                      alt="Custom background preview"
+                      className="w-full h-32 object-cover rounded-lg"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormData({ ...formData, customBackgroundImage: null })
+                      }
+                      className="absolute top-2 right-2 p-1.5 bg-red-500 text-white rounded-full hover:bg-red-600 transition-colors"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+
+      case "banner-images":
+        return (
+          <div className="space-y-6">
+            <div className="bg-gradient-to-r from-indigo-50 to-purple-50 dark:from-indigo-900/20 dark:to-purple-900/20 border border-indigo-200 dark:border-indigo-800 rounded-xl p-6">
+              <div className="flex items-start gap-3">
+                <Layout className="w-5 h-5 text-indigo-600 dark:text-indigo-400 mt-0.5" />
+                <div>
+                  <h3 className="font-semibold text-indigo-900 dark:text-indigo-100 mb-1">
+                    Banner Images
+                  </h3>
+                  <p className="text-sm text-indigo-700 dark:text-indigo-300">
+                    Upload and manage announcement banner images for product pages
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-6">
+              {/* Upload Area */}
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-3">
+                  Upload Banner Image
+                </label>
+                <div
+                  className="border-2 border-dashed border-input rounded-xl p-8 text-center hover:border-primary/50 hover:bg-primary/5 transition-all cursor-pointer"
+                  onClick={() => document.getElementById('banner-upload')?.click()}
+                >
+                  <input
+                    id="banner-upload"
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        setBannerUploading(true);
+                        const reader = new FileReader();
+                        reader.onloadend = () => {
+                          const img = new Image();
+                          img.onload = () => {
+                            const width = img.naturalWidth;
+                            const height = img.naturalHeight;
+                            const aspectRatio = width / height;
+                            const targetAspectRatio = 1920 / 256; // 7.5:1
+                            const tolerance = 0.5; // Allow some tolerance
+                            
+                            if (Math.abs(aspectRatio - targetAspectRatio) > tolerance) {
+                              addToast(
+                                "Invalid image dimensions",
+                                "error",
+                                5000,
+                                `Banner images should have a 7.5:1 aspect ratio (1920x256 pixels). Your image is ${width}x${height} pixels (${aspectRatio.toFixed(2)}:1). Please crop the image to the correct dimensions.`
+                              );
+                              setBannerUploading(false);
+                              return;
+                            }
+                            
+                            setBannerImages([...bannerImages, reader.result as string]);
+                            setBannerUploading(false);
+                            addToast("Image uploaded successfully", "success", 3000, "You can crop the image if needed.");
+                          };
+                          img.onerror = () => {
+                            addToast("Failed to load image", "error", 3000, "Please try uploading a different image.");
+                            setBannerUploading(false);
+                          };
+                          img.src = reader.result as string;
+                        };
+                        reader.readAsDataURL(file);
+                      }
+                    }}
+                    disabled={bannerUploading}
+                  />
+                  <Upload className="w-12 h-12 mx-auto text-muted-foreground mb-3" />
+                  <p className="text-sm text-foreground font-medium mb-1">
+                    {bannerUploading ? "Uploading..." : "Click to upload or drag and drop"}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Recommended: 1920x256 pixels (7.5:1 aspect ratio)
+                  </p>
+                </div>
+              </div>
+
+              {/* Banner Images Grid */}
+              {bannerImages.length > 0 && (
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <h4 className="text-sm font-medium text-foreground">
+                      Uploaded Banners ({bannerImages.length})
+                    </h4>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        if (confirm("Are you sure you want to delete all banner images?")) {
+                          setBannerImages([]);
+                        }
+                      }}
+                      className="text-destructive hover:text-destructive"
+                    >
+                      <Trash2 className="w-4 h-4 mr-2" />
+                      Clear All
+                    </Button>
+                  </div>
+                  
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {bannerImages.map((image, index) => (
+                      <div
+                        key={index}
+                        className="group relative rounded-xl overflow-hidden border border-border hover:border-primary/50 transition-all shadow-sm hover:shadow-md"
+                      >
+                        <div className="aspect-[7.5:1] bg-muted">
+                          <img
+                            src={image}
+                            alt={`Banner ${index + 1}`}
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                        
+                        {/* Overlay with actions */}
+                        <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCropImageIndex(index);
+                              setShowCropModal(true);
+                            }}
+                            className="p-2 bg-white/90 hover:bg-white rounded-lg transition-colors"
+                            title="Crop image"
+                          >
+                            <Edit className="w-5 h-5 text-gray-800" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (confirm("Are you sure you want to delete this banner?")) {
+                                setBannerImages(bannerImages.filter((_, i) => i !== index));
+                              }
+                            }}
+                            className="p-2 bg-red-500 hover:bg-red-600 rounded-lg transition-colors"
+                            title="Delete image"
+                          >
+                            <Trash2 className="w-5 h-5 text-white" />
+                          </button>
+                        </div>
+                        
+                        {/* Badge */}
+                        <div className="absolute top-3 left-3 px-3 py-1 bg-primary text-white text-xs font-medium rounded-full shadow-lg">
+                          #{index + 1}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+
       default:
         return null;
     }
+  };
+
+  const renderCropModal = () => {
+    if (!showCropModal) return null;
+
+    const image = bannerImages[cropImageIndex];
+    if (!image) return null;
+
+    return (
+      <div
+        className="fixed inset-0 !m-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) {
+            setShowCropModal(false);
+          }
+        }}
+      >
+        <div
+          className="bg-card rounded-2xl border border-border shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between p-6 border-b border-border">
+            <div>
+              <h2 className="text-xl font-semibold text-foreground">Crop Banner Image</h2>
+              <p className="text-sm text-muted-foreground">Adjust the crop area for banner {cropImageIndex + 1}</p>
+            </div>
+            <button
+              onClick={() => setShowCropModal(false)}
+              className="size-8 rounded-lg hover:bg-muted transition-colors flex items-center justify-center text-muted-foreground hover:text-foreground"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-6 overflow-y-auto max-h-[calc(90vh-180px)]">
+            <div className="relative w-full bg-muted rounded-lg overflow-hidden">
+              <img
+                src={image}
+                alt={`Banner ${cropImageIndex + 1}`}
+                className="w-full h-auto max-h-[500px] object-contain"
+                ref={(img) => {
+                  if (img) {
+                    // Initialize crop area to match banner aspect ratio (7.5:1)
+                    const imgWidth = img.naturalWidth;
+                    const imgHeight = img.naturalHeight;
+                    const bannerWidth = 1920;
+                    const bannerHeight = 256;
+                    const scale = Math.min(imgWidth / bannerWidth, imgHeight / bannerHeight);
+                    const cropWidth = bannerWidth * scale;
+                    const cropHeight = bannerHeight * scale;
+                    const x = (imgWidth - cropWidth) / 2;
+                    const y = (imgHeight - cropHeight) / 2;
+                    setCropArea({ x, y, width: cropWidth, height: cropHeight });
+                  }
+                }}
+              />
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                <div className="border-2 border-white border-dashed bg-white/20" style={{
+                  width: `${(cropArea.width / 1920) * 100}%`,
+                  height: `${(cropArea.height / 400) * 100}%`,
+                  maxWidth: '100%',
+                  maxHeight: '100%',
+                }} />
+              </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  Width (px)
+                </label>
+                <input
+                  type="number"
+                  value={Math.round(cropArea.width)}
+                  onChange={(e) => setCropArea({ ...cropArea, width: Number(e.target.value) })}
+                  className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-2">
+                  Height (px)
+                </label>
+                <input
+                  type="number"
+                  value={Math.round(cropArea.height)}
+                  onChange={(e) => setCropArea({ ...cropArea, height: Number(e.target.value) })}
+                  className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                />
+              </div>
+            </div>
+
+            <div className="mt-4 p-4 bg-muted rounded-lg">
+              <p className="text-sm text-muted-foreground">
+                <strong>Recommended banner size:</strong> 1920x256 pixels (7.5:1 aspect ratio)<br/>
+                <strong>Mobile:</strong> 192px height<br/>
+                <strong>Desktop:</strong> 256px height
+              </p>
+            </div>
+          </div>
+
+          <div className="flex gap-3 p-6 border-t border-border">
+            <Button
+              variant="outline"
+              onClick={() => setShowCropModal(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                // Apply crop using canvas
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                const img = new Image();
+                img.onload = () => {
+                  canvas.width = cropArea.width;
+                  canvas.height = cropArea.height;
+                  ctx?.drawImage(img, cropArea.x, cropArea.y, cropArea.width, cropArea.height, 0, 0, cropArea.width, cropArea.height);
+                  const croppedDataUrl = canvas.toDataURL('image/jpeg', 0.9);
+                  const newBannerImages = [...bannerImages];
+                  newBannerImages[cropImageIndex] = croppedDataUrl;
+                  setBannerImages(newBannerImages);
+                  setShowCropModal(false);
+                  addToast("Image cropped successfully", "success", 3000, "Banner image has been cropped.");
+                };
+                img.src = image;
+              }}
+            >
+              Apply Crop
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
   };
 
   const renderModal = () => {
@@ -1615,13 +2118,28 @@ export default function AdminSettings() {
             </Button>
             <Button
               className="flex-1"
-              onClick={() => {
+              onClick={async () => {
                 if (isHeroModal) {
                   void handleSaveHeroCategories(true);
                   return;
                 }
                 if (activeModal === "landing-stats") {
                   void handleSaveTrustStats(true);
+                  return;
+                }
+                if (activeModal === "landing-theme") {
+                  void handleSaveLandingTheme(true);
+                  return;
+                }
+                if (activeModal === "banner-images") {
+                  try {
+                    await apiService.admin.storefrontSettings.updateBannerImages(bannerImages);
+                    addToast("Banner images saved successfully", "success", 3000, "Your banner images have been updated.");
+                    setActiveModal(null);
+                  } catch (error) {
+                    console.error("Failed to save banner images", error);
+                    addToast("Failed to save banner images", "error", 3000, "There was an error saving your banner images. Please try again.");
+                  }
                   return;
                 }
                 if (activeModal) {
@@ -1633,7 +2151,9 @@ export default function AdminSettings() {
                   ? heroSettingsLoading || heroSettingsSaving
                   : activeModal === "landing-stats"
                     ? trustStatsLoading || trustStatsSaving
-                    : false
+                    : activeModal === "banner-images"
+                      ? bannerUploading
+                      : false
               }
             >
               <Save className="w-4 h-4 mr-2" />
@@ -1645,6 +2165,10 @@ export default function AdminSettings() {
                   ? trustStatsSaving
                     ? "Saving..."
                     : "Save Stats"
+                  : activeModal === "banner-images"
+                    ? bannerUploading
+                      ? "Saving..."
+                      : "Save Changes"
                   : "Save Changes"}
             </Button>
           </div>
@@ -1722,6 +2246,7 @@ export default function AdminSettings() {
 
       {/* Modal */}
       {renderModal()}
+      {renderCropModal()}
     </div>
   );
 }

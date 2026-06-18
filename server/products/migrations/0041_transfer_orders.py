@@ -95,7 +95,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name='transferorder',
-            constraint=models.CheckConstraint(condition=models.Q(('source_warehouse', models.F('destination_warehouse')), _negated=True), name='transfer_order_source_destination_different'),
+            constraint=models.CheckConstraint(check=models.Q(('source_warehouse', models.F('destination_warehouse')), _negated=True), name='transfer_order_source_destination_different'),
         ),
         migrations.AddIndex(
             model_name='transferorderline',

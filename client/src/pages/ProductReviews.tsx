@@ -306,7 +306,7 @@ const ProductReviews = () => {
                   className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-full border-2 text-sm font-semibold transition-all duration-200 ${
                     withImage
                       ? "bg-primary text-primary-foreground border-primary"
-                      : "border-border text-foreground hover:border-primary hover:text-primary"
+                      : "border-border text-foreground hover:border-priEdit Pinmary hover:text-primary"
                   }`}
                 >
                   <ImageIcon className="size-3.5" />

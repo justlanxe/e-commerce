@@ -72,6 +72,25 @@ class StorefrontSettings(models.Model):
         ),
     )
 
+    landing_theme = models.CharField(
+        max_length=50,
+        blank=True,
+        null=True,
+        help_text="Selected landing page theme: christmas, new-year, anniversary, or custom",
+    )
+
+    custom_background_image = models.TextField(
+        blank=True,
+        null=True,
+        help_text="Base64 encoded custom background image for custom theme",
+    )
+
+    banner_images = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Array of base64 encoded banner images for product pages",
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

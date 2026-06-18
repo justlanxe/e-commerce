@@ -17,7 +17,7 @@ import {
   PaginationPrevious,
 } from "../components/ui/pagination";
 import { useWishlist } from "../context/WishlistContext";
-import { Heart, Clock } from "lucide-react";
+import { Heart, Clock, ChevronLeft, ChevronRight } from "lucide-react";
 import QuickAddSheet from "../components/QuickAddSheet";
 
 const Category: React.FC = () => {
@@ -36,6 +36,10 @@ const Category: React.FC = () => {
   const [addingProductIds] = useState<Set<string>>(new Set());
   const [quickAddProduct, setQuickAddProduct] = useState<Product | null>(null);
   const [totalCount, setTotalCount] = useState(0);
+  const [bannerImages, setBannerImages] = useState<string[]>([]);
+  const [currentBannerIndex, setCurrentBannerIndex] = useState(0);
+  const [isAutoRotating, setIsAutoRotating] = useState(true);
+  const [interactionTimer, setInteractionTimer] = useState<ReturnType<typeof setTimeout> | null>(null);
   const itemsPerPage = 8;
   const selectedCategory = categories.find((cat) => cat.slug === categoryName);
   const getSortFromSearch = () => {
@@ -54,8 +58,57 @@ const Category: React.FC = () => {
       }
     };
 
+    const fetchBannerImages = async () => {
+      try {
+        const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}/storefront-settings/`);
+        const data = await response.json();
+        if (data.banner_images && Array.isArray(data.banner_images)) {
+          setBannerImages(data.banner_images);
+        }
+      } catch (error) {
+        console.error("Error fetching banner images:", error);
+      }
+    };
+
     fetchCategories();
+    fetchBannerImages();
   }, []);
+
+  // Auto-rotate banner
+  useEffect(() => {
+    if (bannerImages.length > 1 && isAutoRotating) {
+      const interval = setInterval(() => {
+        setCurrentBannerIndex((prev) => (prev + 1) % (bannerImages.length + 1));
+      }, 5000);
+      return () => clearInterval(interval);
+    }
+  }, [bannerImages.length, isAutoRotating]);
+
+  // Handle seamless loop
+  useEffect(() => {
+    if (currentBannerIndex === bannerImages.length && bannerImages.length > 0) {
+      setTimeout(() => {
+        setCurrentBannerIndex(0);
+      }, 500); // Wait for transition to complete
+    }
+  }, [currentBannerIndex, bannerImages.length]);
+
+  // Handle user interaction - stop auto-rotation and restart after 5 seconds
+  const handleBannerInteraction = () => {
+    setIsAutoRotating(false);
+    
+    // Clear existing timer
+    if (interactionTimer) {
+      clearTimeout(interactionTimer);
+    }
+    
+    // Start new timer to restart auto-rotation after 5 seconds
+    const timer = setTimeout(() => {
+      setIsAutoRotating(true);
+    }, 5000);
+    
+    setInteractionTimer(timer);
+  };
 
   useEffect(() => {
     setCurrentPage(1);
@@ -215,6 +268,82 @@ const Category: React.FC = () => {
   return (
     <div className="relative flex min-h-screen flex-col w-full min-w-0 overflow-x-hidden">
       <Header activeNav={categoryName} />
+
+      {/* Banner */}
+      {bannerImages.length > 0 ? (
+        <div className="relative w-full h-48 md:h-64 overflow-hidden">
+          <div 
+            className="flex transition-transform duration-500 ease-in-out"
+            style={{ transform: `translateX(-${currentBannerIndex * 100}%)` }}
+          >
+            {[...bannerImages, bannerImages[0]].map((image, index) => (
+              <div
+                key={index}
+                className="w-full h-full flex-shrink-0"
+              >
+                <img
+                  src={image}
+                  alt={`Banner ${index + 1}`}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+            ))}
+          </div>
+          
+          {/* Navigation buttons */}
+          {bannerImages.length > 1 && (
+            <>
+              <button
+                onClick={() => {
+                  handleBannerInteraction();
+                  setCurrentBannerIndex((prev) => (prev - 1 + bannerImages.length) % bannerImages.length);
+                }}
+                className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/80 hover:bg-white flex items-center justify-center shadow-lg transition-all hover:scale-110"
+              >
+                <ChevronLeft className="w-6 h-6 text-gray-800" />
+              </button>
+              <button
+                onClick={() => {
+                  handleBannerInteraction();
+                  setCurrentBannerIndex((prev) => (prev + 1) % bannerImages.length);
+                }}
+                className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/80 hover:bg-white flex items-center justify-center shadow-lg transition-all hover:scale-110"
+              >
+                <ChevronRight className="w-6 h-6 text-gray-800" />
+              </button>
+              
+              {/* Dots indicator */}
+              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-2">
+                {bannerImages.map((_, index) => (
+                  <button
+                    key={index}
+                    onClick={() => {
+                      handleBannerInteraction();
+                      setCurrentBannerIndex(index);
+                    }}
+                    className={`w-2 h-2 rounded-full transition-all ${
+                      index === currentBannerIndex || (currentBannerIndex === bannerImages.length && index === 0) ? 'bg-white w-6' : 'bg-white/50'
+                    }`}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="relative w-full h-48 md:h-64 bg-gradient-to-r from-primary/10 via-primary/5 to-background overflow-hidden">
+          <div className="absolute inset-0 bg-gradient-to-r from-primary/20 to-transparent"></div>
+          <div className="absolute inset-0 flex items-center justify-center">
+            <div className="text-center z-10 px-4">
+              <h1 className="text-3xl md:text-5xl font-bold text-foreground mb-2">{getCategoryTitle()}</h1>
+              <p className="text-base md:text-lg text-muted-foreground">Discover our full collection of customizable products</p>
+            </div>
+          </div>
+          {/* Decorative elements */}
+          <div className="absolute top-4 right-4 w-32 h-32 bg-primary/10 rounded-full blur-3xl"></div>
+          <div className="absolute bottom-4 left-4 w-24 h-24 bg-primary/5 rounded-full blur-2xl"></div>
+        </div>
+      )}
 
       {/* Filters and Products */}
       <main className="w-full min-w-0 max-w-7xl mx-auto px-4 sm:px-6 md:px-10 pt-2 pb-8 md:pt-3 md:pb-12 animate-fadeIn">
