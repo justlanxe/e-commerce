@@ -10,7 +10,12 @@ import {
   Check,
   Camera,
   Mail,
+  Upload,
+  AlertCircle,
 } from "lucide-react";
+import { MapContainer, TileLayer, Marker, Popup } from "react-leaflet";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiService, type UserAddress, type UserAddressInput, type OrderResponse } from "../services/api";
@@ -160,6 +165,27 @@ export default function ProfileInfo() {
 
     return () => window.clearTimeout(timer);
   }, [showEmailChangeForm]);
+
+  // Prevent body scroll when modal is open
+  useEffect(() => {
+    if (showEditProfileModal) {
+      // Store current scroll position
+      const scrollY = window.scrollY;
+      document.body.style.overflow = 'hidden';
+      document.body.style.position = 'fixed';
+      document.body.style.top = `-${scrollY}px`;
+      document.body.style.width = '100%';
+
+      return () => {
+        // Restore scroll position
+        document.body.style.overflow = '';
+        document.body.style.position = '';
+        document.body.style.top = '';
+        document.body.style.width = '';
+        window.scrollTo(0, scrollY);
+      };
+    }
+  }, [showEditProfileModal]);
 
   const fetchAddresses = async () => {
     try {
@@ -496,10 +522,11 @@ const handleVerifyEmail = async () => {
                 setNewEmailError("");
                 setShowEditProfileModal(true);
               }}
-              className="flex-shrink-0 size-9 rounded-full bg-primary/10 hover:bg-primary/20 flex items-center justify-center transition-colors"
+              className="flex-shrink-0 size-9 sm:h-10 sm:w-auto sm:px-4 rounded-full bg-primary/10 hover:bg-primary/20 flex items-center justify-center transition-colors gap-2"
               title="Edit Profile"
             >
               <Edit3 className="w-4 h-4 text-primary" />
+              <span className="hidden sm:inline text-sm font-semibold text-primary">Manage Profile</span>
             </button>
           </div>
         </div>
@@ -609,22 +636,61 @@ const handleVerifyEmail = async () => {
                     </div>
                   </div>
 
-                  <div className="space-y-0.5">
+                  <div className="space-y-1">
                     <p className="text-sm font-semibold text-foreground leading-snug">
                       {address.recipient_name}
                     </p>
-                    <p className="text-xs text-muted-foreground">{address.phone}</p>
-                    <p className="text-xs text-muted-foreground">{address.street_address}</p>
+                    <p className="text-xs text-muted-foreground leading-relaxed">{address.street_address}</p>
                     <p className="text-xs text-muted-foreground">{address.barangay}, {address.city}</p>
                     <p className="text-xs text-muted-foreground">
-                      {address.province && `${address.province}, `}{address.region} {address.postal_code}
+                      {address.province && `${address.province}, `}{address.region}
                     </p>
-                    {address.notes && (
-                      <p className="text-xs text-muted-foreground italic mt-1.5 pt-1.5 border-t border-gray-200 dark:border-gray-700">
-                        Note: {address.notes}
-                      </p>
-                    )}
                   </div>
+                  {/* Mobile map preview */}
+                  {address.latitude && address.longitude && !showAddressModal && (
+                    <div className="lg:hidden mt-2 rounded-lg overflow-hidden border border-gray-200 dark:border-gray-700" style={{ height: 100, zIndex: 0 }}>
+                      <MapContainer
+                        center={[Number(address.latitude), Number(address.longitude)]}
+                        zoom={15}
+                        style={{ height: "100%", width: "100%", zIndex: 0 }}
+                        zoomControl={false}
+                        scrollWheelZoom={false}
+                        dragging={false}
+                      >
+                        <TileLayer
+                          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                        />
+                        <Marker
+                          position={[Number(address.latitude), Number(address.longitude)]}
+                          icon={L.divIcon({
+                            className: "",
+                            html: `
+                              <style>
+                                @keyframes ping {
+                                  75%, 100% {
+                                    transform: scale(2);
+                                    opacity: 0;
+                                  }
+                                }
+                                .pulse-ring {
+                                  animation: ping 1s cubic-bezier(0, 0, 0.2, 1) infinite;
+                                }
+                              </style>
+                              <div style="position: relative; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center;">
+                                <div class="pulse-ring" style="position: absolute; width: 20px; height: 20px; background: rgba(239, 68, 68, 0.3); border-radius: 50%;"></div>
+                                <div style="width: 20px; height: 20px; background: #ef4444; border: 3px solid white; border-radius: 50%; box-shadow: 0 2px 8px rgba(0,0,0,0.4); position: relative; z-index: 1;"></div>
+                              </div>
+                            `,
+                            iconSize: [20, 20],
+                            iconAnchor: [10, 10],
+                          })}
+                        >
+                          <Popup>{address.street_address}</Popup>
+                        </Marker>
+                      </MapContainer>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -662,289 +728,381 @@ const handleVerifyEmail = async () => {
 
         {/* Edit Profile Modal */}
         {showEditProfileModal && (
-          <div role="dialog" aria-modal="true" aria-labelledby="edit-profile-title" className="fixed inset-0 !m-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-6 sm:p-8">
-            <div className="bg-card border border-border rounded-2xl max-w-sm sm:max-w-md lg:max-w-2xl xl:max-w-4xl w-full max-h-[90vh] overflow-y-auto animate-scaleIn">
-              <div className="sticky top-0 z-10 bg-card px-4 sm:px-6 py-5 border-b border-border">
+          <div role="dialog" aria-modal="true" aria-labelledby="edit-profile-title" className="fixed inset-0 !m-0 bg-black/60 backdrop-blur-md flex items-center justify-center z-50 p-4 sm:p-6 lg:p-8">
+            <div className="bg-gradient-to-br from-card to-card/95 border border-border/50 shadow-2xl rounded-3xl max-w-sm sm:max-w-2xl lg:max-w-5xl xl:max-w-6xl w-full max-h-[95vh] overflow-hidden animate-scaleIn">
+              {/* Header */}
+              <div className="sticky top-0 z-20 bg-gradient-to-r from-card via-card/95 to-card border-b border-border/50 px-6 sm:px-8 py-6">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="size-12 rounded-full bg-primary/10 flex items-center justify-center">
-                      <User className="w-6 h-6 text-primary" />
+                  <div className="flex items-center gap-4">
+                    <div className="size-14 rounded-2xl bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center shadow-lg ring-2 ring-primary/20">
+                      <User className="w-7 h-7 text-primary" />
                     </div>
-                    <h3 id="edit-profile-title" className="text-xl sm:text-2xl font-bold text-foreground">
-                      Edit Profile
-                    </h3>
+                    <div>
+                      <h3 id="edit-profile-title" className="text-2xl sm:text-3xl font-bold bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text text-transparent">
+                        Manage Profile
+                      </h3>
+                      <p className="text-sm text-muted-foreground mt-1">Update your personal information</p>
+                    </div>
                   </div>
                   <button
                     onClick={() => setShowEditProfileModal(false)}
                     aria-label="Close edit profile modal"
-                    className="size-12 rounded-full hover:bg-muted flex items-center justify-center transition-colors hover:scale-105"
+                    className="size-12 rounded-2xl hover:bg-muted/50 flex items-center justify-center transition-all hover:scale-110 hover:rotate-90 duration-300"
                   >
                     <X className="w-6 h-6" />
                   </button>
                 </div>
               </div>
               
-              {/* Triangle Layout */}
-              <div className="max-h-[60vh] overflow-y-auto space-y-6 px-4 sm:px-6 pb-6 -mt-2">
-                {/* Centered Avatar - Top */}
-                <div className="flex justify-center">
-                  <div className="flex flex-col items-center gap-4 mt-5 max-w-sm">
-                    <div className="space-y-3">
-                      <div 
-                        className="relative size-28 sm:size-32 lg:size-36 xl:size-40 rounded-full overflow-hidden ring-2 ring-border hover:ring-primary/50 transition-all group cursor-pointer shadow-xl mx-auto" 
-                        onClick={() => avatarInputRef.current?.click()}
-                      >
-                        {avatarPreview ? (
-                          <img src={avatarPreview} alt="Preview" className="size-full object-cover" />
-                        ) : (
-                          <Avatar 
-                            src={(user?.photoURL || profilePhotoUrl) ?? undefined}
-                            name={displayName || profileData?.user?.first_name || 'U'}
-                            size="size-28 sm:size-32 lg:size-36 xl:size-40"
-                          />
-                        )}
-                        <div className="absolute inset-0 bg-gradient-to-br from-primary/0 to-primary/20 opacity-0 group-hover:opacity-100 transition-all flex items-center justify-center z-20">
-                          <Camera className="w-12 h-12 xl:w-16 xl:h-16 text-primary-foreground opacity-80" />
+              {/* Content - Two Column Layout on Desktop */}
+              <div className="overflow-y-auto max-h-[calc(95vh-140px)]">
+                <div className="flex flex-col lg:flex-row gap-0 lg:gap-8 pb-6">
+                  {/* Left Column - Avatar Section */}
+                  <div className="lg:w-1/3 p-6 sm:p-8 bg-gradient-to-b from-muted/30 to-muted/10 lg:border-r border-border/50">
+                    <div className="flex flex-col items-center gap-6">
+                      {/* Avatar */}
+                      <div className="relative group">
+                        <div 
+                          className="relative size-36 sm:size-40 lg:size-48 rounded-3xl overflow-hidden ring-4 ring-border/50 hover:ring-primary/50 transition-all duration-300 cursor-pointer shadow-2xl"
+                          onClick={() => avatarInputRef.current?.click()}
+                        >
+                          {avatarPreview ? (
+                            <img src={avatarPreview} alt="Preview" className="size-full object-cover" />
+                          ) : (
+                            <Avatar 
+                              src={(user?.photoURL || profilePhotoUrl) ?? undefined}
+                              name={displayName || profileData?.user?.first_name || 'U'}
+                              size="size-36 sm:size-40 lg:size-48"
+                            />
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent opacity-100 sm:opacity-0 group-hover:opacity-100 transition-all duration-300 flex items-center justify-center z-20">
+                            <Camera className="w-8 h-8 text-white drop-shadow-lg" />
+                          </div>
                         </div>
+                        <input
+                          ref={avatarInputRef}
+                          type="file"
+                          accept="image/*"
+                          onChange={handleAvatarChange}
+                          className="hidden"
+                        />
                       </div>
-                      <input
-                        ref={avatarInputRef}
-                        type="file"
-                        accept="image/*"
-                        onChange={handleAvatarChange}
-                        className="hidden"
-                      />
+
+                      {/* Avatar Upload Button */}
                       {avatarFile && (
-                        <div className="w-full max-w-sm space-y-2">
+                        <div className="w-full max-w-xs space-y-3">
                           <button
                             onClick={handleUploadAvatar}
                             disabled={uploadingAvatar}
-                            className="w-full h-12 rounded-xl bg-primary text-primary-foreground font-semibold hover:brightness-95 disabled:opacity-50 transition-all flex items-center justify-center gap-2 px-6"
+                            className="w-full h-12 rounded-2xl bg-gradient-to-r from-primary to-primary/90 text-primary-foreground font-semibold hover:brightness-110 disabled:opacity-50 transition-all flex items-center justify-center gap-2 px-6 shadow-lg"
                           >
                             {uploadingAvatar ? (
                               <>
-                                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+                                <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white"></div>
                                 Uploading...
                               </>
                             ) : (
-                              "Upload Avatar"
+                              <>
+                                <Upload className="w-5 h-5" />
+                                Upload Avatar
+                              </>
                             )}
                           </button>
-                          {uploadingAvatar ? (
-                            <div>
+                          {uploadingAvatar && (
+                            <div className="space-y-2">
                               <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
                                 <div
-                                  className="h-full bg-primary transition-all duration-200"
+                                  className="h-full bg-gradient-to-r from-primary to-primary/80 transition-all duration-300"
                                   style={{ width: `${Math.max(avatarUploadProgress, 8)}%` }}
                                 />
                               </div>
-                              <p className="mt-1 text-xs text-muted-foreground text-center">
+                              <p className="text-xs text-muted-foreground text-center">
                                 Uploading avatar... {avatarUploadProgress}%
                               </p>
                             </div>
-                          ) : null}
+                          )}
                         </div>
                       )}
-                    </div>
-                  </div>
-                </div>
 
-                {/* Form Fields - Side by Side */}
-                <div className="px-4 sm:px-8">
-                  <div className="grid grid-cols-2 gap-4 max-w-1xl mx-auto">
-                    <div>
-                      <label className="text-xs sm:text-sm font-semibold text-foreground mb-2 flex items-center gap-1.5">
-                        <User className="w-3.5 h-3.5 text-primary" />
-                        First Name
-                      </label>
-                      <input
-                        autoFocus
-                        type="text"
-                        value={editingProfile.firstName}
-                        onChange={(e) => handleProfileInputChange("firstName", e.target.value)}
-                        className="w-full h-11 sm:h-14 px-3 sm:px-5 py-2 text-sm sm:text-base border border-border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm"
-                        placeholder="First name"
-                      />
-                      {firstNameError && (
-                        <p className="text-sm text-destructive mt-2">{firstNameError}</p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className="text-xs sm:text-sm font-semibold text-foreground mb-2 flex items-center gap-1.5">
-                        <User className="w-3.5 h-3.5 text-primary" />
-                        Last Name
-                      </label>
-                      <input
-                        type="text"
-                        value={editingProfile.lastName}
-                        onChange={(e) => handleProfileInputChange("lastName", e.target.value)}
-                        className="w-full h-11 sm:h-14 px-3 sm:px-5 py-2 text-sm sm:text-base border border-border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm"
-                        placeholder="Last name"
-                      />
-                      {lastNameError && (
-                        <p className="text-sm text-destructive mt-2">{lastNameError}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="mt-6 max-w-1xl mx-auto">
-                    <label className="text-xs sm:text-sm font-semibold text-foreground mb-2 flex items-center gap-1.5">
-                      <Phone className="w-3.5 h-3.5 text-primary" />
-                      Primary Phone Number
-                    </label>
-                    <input
-                      type="tel"
-                      value={formatPhilippinePhoneDisplay(editingProfile.phone)}
-                      onChange={(e) => handleProfileInputChange("phone", e.target.value)}
-                      className={`w-full h-11 sm:h-14 px-3 sm:px-5 py-2 text-sm sm:text-base border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:border-transparent transition-all shadow-sm ${
-                        phoneError
-                          ? "border-red-500 focus:ring-red-500"
-                          : "border-border focus:ring-primary"
-                      }`}
-                      placeholder="+639171234567"
-                      inputMode="tel"
-                      maxLength={PHONE_PH_DISPLAY_MAX_LENGTH}
-                    />
-                    {phoneError && (
-                      <p className="text-sm text-destructive mt-2">{phoneError}</p>
-                    )}
-                  </div>
-                  
-                  {/* Email Display - Full Width Matching Name Fields */}
-                  <div className="col-span-full mt-6 pt-6 border-t border-border max-w-1xl">
-                    <label className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-                      <Mail className="w-4 h-4 text-primary" />
-                      Email
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-5 items-center gap-3 min-h-14">
-                      <div className="sm:col-span-4 relative">
-                        <input
-                          type="email"
-                          value={maskEmail(currentEmail)}
-                          className="h-full px-5 pr-28 py-3 text-base border border-border rounded-xl bg-background text-foreground focus:ring-2 focus:ring-primary focus:border-transparent transition-all shadow-sm w-full"
-                          disabled
-                          readOnly
-                        />
-                        {(isEmailVerified || !!googleProviderEmail) && (
-                          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-200 text-[11px] font-semibold border border-green-200 dark:border-green-800">
-                            <Check className="w-3 h-3" />
-                            <span className="hidden sm:inline">Verified</span>
-                          </span>
-                        )}
+                      {/* Profile Summary Card */}
+                      <div className="w-full max-w-xs bg-card/50 backdrop-blur-sm rounded-2xl p-5 border border-border/50 shadow-lg">
+                        <div className="space-y-4">
+                          <div className="flex items-center gap-3">
+                            <div className="size-10 rounded-xl bg-primary/10 flex items-center justify-center">
+                              <User className="w-5 h-5 text-primary" />
+                            </div>
+                            <div>
+                              <p className="text-xs text-muted-foreground">Display Name</p>
+                              <p className="text-sm font-semibold text-foreground">{displayName}</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <div className="size-10 rounded-xl bg-primary/10 flex items-center justify-center">
+                              <Mail className="w-5 h-5 text-primary" />
+                            </div>
+                            <div>
+                              <p className="text-xs text-muted-foreground">Email</p>
+                              <p className="text-sm font-semibold text-foreground truncate">{currentEmail || 'Not set'}</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <div className="size-10 rounded-xl bg-primary/10 flex items-center justify-center">
+                              <Phone className="w-5 h-5 text-primary" />
+                            </div>
+                            <div>
+                              <p className="text-xs text-muted-foreground">Phone</p>
+                              <p className="text-sm font-semibold text-foreground">{formatPhilippinePhoneDisplay(profilePhoneNumber) || 'Not set'}</p>
+                            </div>
+                          </div>
+                        </div>
                       </div>
-                      {!googleProviderEmail && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowEmailChangeForm((prev) => {
-                              const next = !prev;
-                              if (next) {
-                                setNewEmail(currentEmail);
-                              }
-                              setNewEmailError("");
-                              return next;
-                            });
-                          }}
-                          className="sm:col-span-1 h-10 text-xs bg-primary text-primary-foreground px-3 py-1 rounded-xl hover:brightness-95 transition-all whitespace-nowrap"
-                          title="Change email"
-                        >
-                          Change
-                        </button>
-                      )}
                     </div>
+                  </div>
 
-                    {showEmailChangeForm && (
-                      <div className="mt-4 p-4 rounded-xl border border-border bg-muted/20 space-y-3">
-                        <label className="block text-sm font-medium text-foreground">
-                          New Email Address
+                  {/* Right Column - Form Fields */}
+                  <div className="lg:w-2/3 p-6 sm:p-8 space-y-8">
+                    {/* Personal Information Section */}
+                    <div className="space-y-6">
+                      <div className="flex items-center gap-3 pb-2 border-b border-border/50">
+                        <div className="size-10 rounded-xl bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center">
+                          <User className="w-5 h-5 text-primary" />
+                        </div>
+                        <div>
+                          <h4 className="text-lg font-bold text-foreground">Personal Information</h4>
+                          <p className="text-xs text-muted-foreground">Update your name and contact details</p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                        <div className="space-y-2">
+                          <label className="text-sm font-semibold text-foreground flex items-center gap-2">
+                            <User className="w-4 h-4 text-primary" />
+                            First Name
+                          </label>
+                          <input
+                            autoFocus
+                            type="text"
+                            value={editingProfile.firstName}
+                            onChange={(e) => handleProfileInputChange("firstName", e.target.value)}
+                            className="w-full h-12 px-4 py-3 text-base border border-border/50 rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all shadow-sm hover:border-border"
+                            placeholder="Enter first name"
+                          />
+                          {firstNameError && (
+                            <p className="text-sm text-destructive flex items-center gap-1">
+                              <AlertCircle className="w-4 h-4" />
+                              {firstNameError}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="space-y-2">
+                          <label className="text-sm font-semibold text-foreground flex items-center gap-2">
+                            <User className="w-4 h-4 text-primary" />
+                            Last Name
+                          </label>
+                          <input
+                            type="text"
+                            value={editingProfile.lastName}
+                            onChange={(e) => handleProfileInputChange("lastName", e.target.value)}
+                            className="w-full h-12 px-4 py-3 text-base border border-border/50 rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all shadow-sm hover:border-border"
+                            placeholder="Enter last name"
+                          />
+                          {lastNameError && (
+                            <p className="text-sm text-destructive flex items-center gap-1">
+                              <AlertCircle className="w-4 h-4" />
+                              {lastNameError}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <label className="text-sm font-semibold text-foreground flex items-center gap-2">
+                          <Phone className="w-4 h-4 text-primary" />
+                          Primary Phone Number
                         </label>
                         <input
-                          ref={newEmailInputRef}
-                          type="email"
-                          value={newEmail}
-                          onChange={(e) => handleEmailInputChange(e.target.value)}
-                          placeholder="Enter your new email"
-                          className={`w-full h-12 px-4 rounded-xl border bg-background text-foreground focus:outline-none focus:ring-2 transition-all ${
-                            newEmailError
-                              ? "border-red-500 focus:ring-red-500/30"
-                              : "border-border focus:ring-primary/40"
+                          type="tel"
+                          value={formatPhilippinePhoneDisplay(editingProfile.phone)}
+                          onChange={(e) => handleProfileInputChange("phone", e.target.value)}
+                          className={`w-full h-12 px-4 py-3 text-base border rounded-xl bg-background text-foreground placeholder:text-muted-foreground focus:ring-2 focus:border-primary transition-all shadow-sm hover:border-border/50 ${
+                            phoneError
+                              ? "border-red-500/50 focus:ring-red-500/50 focus:border-red-500"
+                              : "border-border/50 focus:ring-primary/50"
                           }`}
+                          placeholder="+639171234567"
+                          inputMode="tel"
+                          maxLength={PHONE_PH_DISPLAY_MAX_LENGTH}
                         />
-                        {newEmailError && (
-                          <p className="text-sm text-red-500">{newEmailError}</p>
+                        {phoneError && (
+                          <p className="text-sm text-destructive flex items-center gap-1">
+                            <AlertCircle className="w-4 h-4" />
+                            {phoneError}
+                          </p>
                         )}
-                        <p className="text-xs text-muted-foreground">
-                          We will send a verification link to this new email. Your current email will only change after you verify that link.
-                        </p>
-                        <div className="flex flex-col sm:flex-row gap-3 sm:justify-end">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowEmailChangeForm(false);
-                              setNewEmailError("");
-                            }}
-                            className="h-10 px-4 rounded-lg border border-border text-foreground hover:bg-muted transition-all"
-                            disabled={sendingEmailChangeVerification}
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleChangeEmailVerification}
-                            disabled={sendingEmailChangeVerification}
-                            className="h-10 px-4 rounded-lg bg-primary text-primary-foreground hover:brightness-95 disabled:opacity-50 transition-all"
-                          >
-                            {sendingEmailChangeVerification ? "Sending..." : "Send Verification Link"}
-                          </button>
+                      </div>
+                    </div>
+
+                    {/* Email Section */}
+                    <div className="space-y-6 pt-6 border-t border-border/50">
+                      <div className="flex items-center gap-3 pb-2 border-b border-border/50">
+                        <div className="size-10 rounded-xl bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center">
+                          <Mail className="w-5 h-5 text-primary" />
+                        </div>
+                        <div>
+                          <h4 className="text-lg font-bold text-foreground">Email Address</h4>
+                          <p className="text-xs text-muted-foreground">Manage your email and verification status</p>
                         </div>
                       </div>
-                    )}
 
-                    {!isEmailVerified && !googleProviderEmail && (
-                      <div className="mt-3">
+                      <div className="space-y-4">
+                        <label className="text-sm font-semibold text-foreground flex items-center gap-2">
+                          <Mail className="w-4 h-4 text-primary" />
+                          Current Email
+                        </label>
+                        <div className="grid grid-cols-1 sm:grid-cols-5 items-center gap-4">
+                          <div className="sm:col-span-4 relative">
+                            <input
+                              type="email"
+                              value={maskEmail(currentEmail)}
+                              className="w-full h-12 px-4 py-3 text-base border border-border/50 rounded-xl bg-background text-foreground focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all shadow-sm"
+                              disabled
+                              readOnly
+                            />
+                            {(isEmailVerified || !!googleProviderEmail) && (
+                              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-green-100 to-green-50 dark:from-green-900/30 dark:to-green-900/20 text-green-800 dark:text-green-200 text-xs font-semibold border border-green-200 dark:border-green-800 shadow-sm">
+                                <Check className="w-3.5 h-3.5" />
+                                Verified
+                              </span>
+                            )}
+                          </div>
+                          {!googleProviderEmail && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowEmailChangeForm((prev) => {
+                                  const next = !prev;
+                                  if (next) {
+                                    setNewEmail(currentEmail);
+                                  }
+                                  setNewEmailError("");
+                                  return next;
+                                });
+                              }}
+                              className="sm:col-span-1 h-12 text-sm bg-gradient-to-r from-primary to-primary/90 text-primary-foreground px-4 rounded-xl hover:brightness-110 transition-all shadow-md whitespace-nowrap font-semibold"
+                              title="Change email"
+                            >
+                              Change
+                            </button>
+                          )}
+                        </div>
+
+                        {showEmailChangeForm && (
+                          <div className="p-6 rounded-2xl border border-border/50 bg-gradient-to-br from-muted/30 to-muted/10 space-y-4 shadow-sm">
+                            <label className="block text-sm font-semibold text-foreground">
+                              New Email Address
+                            </label>
+                            <input
+                              ref={newEmailInputRef}
+                              type="email"
+                              value={newEmail}
+                              onChange={(e) => handleEmailInputChange(e.target.value)}
+                              placeholder="Enter your new email"
+                              className={`w-full h-12 px-4 rounded-xl border bg-background text-foreground focus:outline-none focus:ring-2 transition-all shadow-sm ${
+                                newEmailError
+                                  ? "border-red-500/50 focus:ring-red-500/50"
+                                  : "border-border/50 focus:ring-primary/50"
+                              }`}
+                            />
+                            {newEmailError && (
+                              <p className="text-sm text-red-500 flex items-center gap-1">
+                                <AlertCircle className="w-4 h-4" />
+                                {newEmailError}
+                              </p>
+                            )}
+                            <p className="text-xs text-muted-foreground leading-relaxed">
+                              We will send a verification link to this new email. Your current email will only change after you verify that link.
+                            </p>
+                            <div className="flex flex-col sm:flex-row gap-3 sm:justify-end pt-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowEmailChangeForm(false);
+                                  setNewEmailError("");
+                                }}
+                                className="h-11 px-6 rounded-xl border border-border/50 text-foreground hover:bg-muted/50 transition-all font-semibold"
+                                disabled={sendingEmailChangeVerification}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleChangeEmailVerification}
+                                disabled={sendingEmailChangeVerification}
+                                className="h-11 px-6 rounded-xl bg-gradient-to-r from-primary to-primary/90 text-primary-foreground hover:brightness-110 disabled:opacity-50 transition-all font-semibold shadow-md"
+                              >
+                                {sendingEmailChangeVerification ? "Sending..." : "Send Verification Link"}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {!isEmailVerified && !googleProviderEmail && (
+                          <div className="flex items-start gap-3 p-4 rounded-2xl bg-gradient-to-r from-orange-50 to-orange-100/50 dark:from-orange-900/20 dark:to-orange-900/10 border border-orange-200/50 dark:border-orange-800/30">
+                            <div className="size-8 rounded-xl bg-orange-100 dark:bg-orange-900/30 flex items-center justify-center flex-shrink-0 mt-0.5">
+                              <Mail className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                            </div>
+                            <div className="flex-1">
+                              <p className="text-sm font-medium text-orange-900 dark:text-orange-200">Email not verified</p>
+                              <p className="text-xs text-orange-700/70 dark:text-orange-300/70 mt-1 mb-3">Verify your email to secure your account</p>
+                              <button
+                                onClick={handleVerifyEmail}
+                                className="px-4 py-2 bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white text-xs font-semibold rounded-xl transition-all shadow-md hover:shadow-lg flex items-center gap-2"
+                                title="Click to verify your email"
+                              >
+                                <Mail className="w-3.5 h-3.5" />
+                                Verify Email
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Action Buttons */}
+                    <div className="pt-6 border-t border-border/50">
+                      <div className="flex gap-4">
                         <button
-                          onClick={handleVerifyEmail}
-                          className="px-3 py-2 bg-orange-100 dark:bg-orange-900/30 hover:bg-orange-200 dark:hover:bg-orange-800 text-orange-800 dark:text-orange-200 text-xs font-medium rounded-xl border border-orange-200 dark:border-orange-800 inline-flex items-center justify-center h-full shadow-sm hover:shadow-md transition-all cursor-pointer"
-                          title="Click to verify your email"
+                          onClick={() => setShowEditProfileModal(false)}
+                          disabled={updatingProfile}
+                          className="flex-1 h-12 rounded-xl border border-border/50 text-sm font-semibold text-foreground hover:bg-muted/50 transition-all"
                         >
-                          <Mail className="w-3 h-3 mr-1" />
-                          Verify Email
+                          Cancel
+                        </button>
+                        <button
+                          onClick={handleSaveProfile}
+                          disabled={updatingProfile || (
+                            editingProfile.firstName === originalProfile.firstName &&
+                            editingProfile.lastName === originalProfile.lastName &&
+                            editingProfile.phone === originalProfile.phone
+                          )}
+                          className="flex-1 h-12 rounded-xl bg-gradient-to-r from-primary to-primary/90 text-primary-foreground text-sm font-semibold hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 shadow-lg hover:shadow-xl"
+                        >
+                          {updatingProfile ? (
+                            <>
+                              <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white"></div>
+                              Saving...
+                            </>
+                          ) : (
+                            <>
+                              <Check className="w-5 h-5" />
+                              Save Changes
+                            </>
+                          )}
                         </button>
                       </div>
-                    )}
+                    </div>
                   </div>
-                </div>
-              </div>
-              
-              {/* Modal Footer - Mirrored Buttons */}
-              <div className="sticky bottom-0 z-10 bg-card px-6 pb-6 border-t border-border pt-5">
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => setShowEditProfileModal(false)}
-                    disabled={updatingProfile}
-                    className="flex-1 h-11 rounded-xl border border-border text-sm font-semibold text-foreground hover:bg-muted transition-all"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={handleSaveProfile}
-                    disabled={updatingProfile || (
-                      editingProfile.firstName === originalProfile.firstName &&
-                      editingProfile.lastName === originalProfile.lastName &&
-                      editingProfile.phone === originalProfile.phone
-                    )}
-                    className="flex-1 h-11 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2 shadow-sm"
-                  >
-                    {updatingProfile ? (
-                      <>
-                        <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white"></div>
-                        Saving...
-                      </>
-                    ) : (
-                      "Save Changes"
-                    )}
-                  </button>
                 </div>
               </div>
             </div>

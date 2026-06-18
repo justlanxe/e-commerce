@@ -126,6 +126,548 @@ const CategoryWatermark: React.FC<{ name: string }> = ({ name }) => {
   );
 };
 
+const ChristmasDecorations: React.FC = () => {
+  // Memoize snowflake data to prevent restarting on carousel navigation
+  const snowflakes = useMemo(() => 
+    [...Array(50)].map((_, i) => ({
+      id: i,
+      left: Math.random() * 100,
+      duration: 5 + Math.random() * 5,
+      delay: Math.random() * 5,
+      size: 8 + Math.random() * 12,
+    })), []);
+
+  return (
+    <>
+      <style>{`
+        @keyframes snowfall {
+          0% {
+            transform: translateY(-10vh) rotate(0deg);
+            opacity: 0.8;
+          }
+          100% {
+            transform: translateY(110vh) rotate(360deg);
+            opacity: 0.8;
+          }
+        }
+      `}</style>
+      
+      {/* Smoothly raining snowflakes */}
+      <div className="fixed inset-0 pointer-events-none z-30 overflow-hidden hidden lg:block">
+        {snowflakes.map((snowflake) => (
+          <div
+            key={snowflake.id}
+            className="absolute text-white opacity-80"
+            style={{
+              left: `${snowflake.left}%`,
+              animation: `snowfall ${snowflake.duration}s linear infinite`,
+              animationDelay: `${snowflake.delay}s`,
+              fontSize: `${snowflake.size}px`,
+            }}
+          >
+            ❄
+          </div>
+        ))}
+      </div>
+
+      {/* Bottom border - pine tree tops with snow */}
+      <div className="fixed bottom-0 left-0 right-0 h-20 md:h-28 z-40 pointer-events-none hidden lg:block">
+        <svg className="w-full h-full" viewBox="0 0 1920 120" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="snowBottomGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" style={{stopColor:'#ffffff',stopOpacity:1}} />
+              <stop offset="100%" style={{stopColor:'#e8f4f8',stopOpacity:0.8}} />
+            </linearGradient>
+            <linearGradient id="boxGradient1" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" style={{stopColor:'#ffffff',stopOpacity:0.4}} />
+              <stop offset="100%" style={{stopColor:'#000000',stopOpacity:0.1}} />
+            </linearGradient>
+            <linearGradient id="boxGradient2" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" style={{stopColor:'#ffffff',stopOpacity:0.4}} />
+              <stop offset="100%" style={{stopColor:'#000000',stopOpacity:0.1}} />
+            </linearGradient>
+            <linearGradient id="boxGradient3" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" style={{stopColor:'#ffffff',stopOpacity:0.4}} />
+              <stop offset="100%" style={{stopColor:'#000000',stopOpacity:0.1}} />
+            </linearGradient>
+            <linearGradient id="hatGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" style={{stopColor:'#ffffff',stopOpacity:0.3}} />
+              <stop offset="100%" style={{stopColor:'#000000',stopOpacity:0.2}} />
+            </linearGradient>
+          </defs>
+          
+          {/* Snowdrifts at base with subtle outline for visibility */}
+          <path d="M0,70 Q240,50 480,70 T960,70 T1440,70 T1920,70 L1920,120 L0,120 Z" fill="url(#snowBottomGradient)" />
+          <path d="M0,70 Q240,50 480,70 T960,70 T1440,70 T1920,70 L1920,120 L0,120 Z" fill="none" stroke="#b0c4de" strokeWidth="1.5" opacity="0.3" />
+          
+          {/* Pine tree tops - bigger on left and right */}
+          <g>
+            {/* Left side - bigger trees */}
+            {/* Tree 1 - detailed pine needles */}
+            <path d="M50,70 L60,50 L55,55 L70,35 L65,40 L80,20 L75,25 L90,10 L85,15 L100,0 L95,5 L110,15 L105,10 L120,20 L115,25 L130,35 L125,40 L140,50 L135,55 L150,70 Z" fill="#1a5c1a" />
+            <path d="M55,65 L65,45 L60,50 L75,30 L70,35 L85,15 L80,20 L95,5 L90,10 L105,20 L100,15 L115,30 L110,35 L125,45 L120,50 L135,65 Z" fill="#2d7a2d" />
+            <path d="M60,60 L70,40 L75,25 L85,10 L95,25 L100,40 L110,60 L100,55 L90,35 L85,20 L75,35 L70,50 L65,55 Z" fill="#3d8a3d" />
+            <circle cx="100" cy="75" r="6" fill="#c0392b" />
+            
+            <path d="M200,70 L210,50 L205,55 L220,35 L215,40 L230,20 L225,25 L240,15 L235,20 L250,25 L245,30 L260,35 L255,40 L270,50 L265,55 L280,70 Z" fill="#1a5c1a" />
+            <path d="M205,65 L215,45 L220,30 L230,15 L240,20 L250,30 L255,45 L265,65 L255,60 L245,40 L240,25 L230,30 L225,45 L220,50 Z" fill="#2d7a2d" />
+            <path d="M210,60 L220,40 L225,25 L235,10 L245,25 L250,40 L260,60 L250,55 L240,35 L235,20 L225,35 L220,50 Z" fill="#3d8a3d" />
+            <circle cx="240" cy="78" r="5" fill="#c0392b" />
+            
+            {/* Middle - smaller trees */}
+            <path d="M400,70 L408,55 L405,58 L415,45 L412,48 L425,30 L422,33 L435,48 L432,45 L442,58 L439,55 L450,70 Z" fill="#1a5c1a" />
+            <path d="M408,65 L415,50 L420,38 L425,28 L430,38 L435,50 L442,65 L435,62 L430,48 L425,38 L420,48 L415,62 Z" fill="#2d7a2d" />
+            <path d="M412,60 L418,45 L422,35 L425,28 L428,35 L432,45 L438,60 L432,57 L428,45 L425,38 L422,45 L418,57 Z" fill="#3d8a3d" />
+            <circle cx="425" cy="75" r="4" fill="#c0392b" />
+            
+            <path d="M550,70 L558,52 L555,55 L565,40 L562,43 L575,25 L572,28 L585,43 L582,40 L592,55 L589,52 L600,70 Z" fill="#1a5c1a" />
+            <path d="M558,65 L565,48 L570,35 L575,23 L580,35 L585,48 L592,65 L585,60 L580,45 L575,35 L570,45 L565,60 Z" fill="#2d7a2d" />
+            <path d="M562,60 L568,43 L572,32 L575,23 L578,32 L582,43 L588,60 L582,55 L578,43 L575,35 L572,43 L568,55 Z" fill="#3d8a3d" />
+            <circle cx="575" cy="78" r="4" fill="#c0392b" />
+            
+            <path d="M700,70 L708,55 L705,58 L715,45 L712,48 L720,35 L717,38 L725,48 L722,45 L732,58 L729,55 L740,70 Z" fill="#1a5c1a" />
+            <path d="M708,65 L715,50 L720,38 L725,28 L730,38 L735,50 L742,65 L735,62 L730,48 L725,38 L720,48 L715,62 Z" fill="#2d7a2d" />
+            <path d="M712,60 L718,45 L722,35 L725,28 L728,35 L732,45 L738,60 L732,57 L728,45 L725,38 L722,45 L718,57 Z" fill="#3d8a3d" />
+            <circle cx="720" cy="75" r="4" fill="#c0392b" />
+            
+            <path d="M850,70 L858,52 L855,55 L865,40 L862,43 L875,25 L872,28 L885,43 L882,40 L892,55 L889,52 L900,70 Z" fill="#1a5c1a" />
+            <path d="M858,65 L865,48 L870,35 L875,23 L880,35 L885,48 L892,65 L885,60 L880,45 L875,35 L870,45 L865,60 Z" fill="#2d7a2d" />
+            <path d="M862,60 L868,43 L872,32 L875,23 L878,32 L882,43 L888,60 L882,55 L878,43 L875,35 L872,43 L868,55 Z" fill="#3d8a3d" />
+            <circle cx="875" cy="78" r="4" fill="#c0392b" />
+            
+            <path d="M1000,70 L1008,55 L1005,58 L1015,45 L1012,48 L1020,35 L1017,38 L1025,48 L1022,45 L1032,58 L1029,55 L1040,70 Z" fill="#1a5c1a" />
+            <path d="M1008,65 L1015,50 L1020,38 L1025,28 L1030,38 L1035,50 L1042,65 L1035,62 L1030,48 L1025,38 L1020,48 L1015,62 Z" fill="#2d7a2d" />
+            <path d="M1012,60 L1018,45 L1022,35 L1025,28 L1028,35 L1032,45 L1038,60 L1032,57 L1028,45 L1025,38 L1022,45 L1018,57 Z" fill="#3d8a3d" />
+            <circle cx="1020" cy="75" r="4" fill="#c0392b" />
+            
+            <path d="M1150,70 L1158,52 L1155,55 L1165,40 L1162,43 L1175,25 L1172,28 L1185,43 L1182,40 L1192,55 L1189,52 L1200,70 Z" fill="#1a5c1a" />
+            <path d="M1158,65 L1165,48 L1170,35 L1175,23 L1180,35 L1185,48 L1192,65 L1185,60 L1180,45 L1175,35 L1170,45 L1165,60 Z" fill="#2d7a2d" />
+            <path d="M1162,60 L1168,43 L1172,32 L1175,23 L1178,32 L1182,43 L1188,60 L1182,55 L1178,43 L1175,35 L1172,43 L1168,55 Z" fill="#3d8a3d" />
+            <circle cx="1175" cy="78" r="4" fill="#c0392b" />
+            
+            <path d="M1300,70 L1308,55 L1305,58 L1315,45 L1312,48 L1320,35 L1317,38 L1325,48 L1322,45 L1332,58 L1329,55 L1340,70 Z" fill="#1a5c1a" />
+            <path d="M1308,65 L1315,50 L1320,38 L1325,28 L1330,38 L1335,50 L1342,65 L1335,62 L1330,48 L1325,38 L1320,48 L1315,62 Z" fill="#2d7a2d" />
+            <path d="M1312,60 L1318,45 L1322,35 L1325,28 L1328,35 L1332,45 L1338,60 L1332,57 L1328,45 L1325,38 L1322,45 L1318,57 Z" fill="#3d8a3d" />
+            <circle cx="1320" cy="75" r="4" fill="#c0392b" />
+            
+            <path d="M1450,70 L1458,52 L1455,55 L1465,40 L1462,43 L1475,25 L1472,28 L1485,43 L1482,40 L1492,55 L1489,52 L1500,70 Z" fill="#1a5c1a" />
+            <path d="M1458,65 L1465,48 L1470,35 L1475,23 L1480,35 L1485,48 L1492,65 L1485,60 L1480,45 L1475,35 L1470,45 L1465,60 Z" fill="#2d7a2d" />
+            <path d="M1462,60 L1468,43 L1472,32 L1475,23 L1478,32 L1482,43 L1488,60 L1482,55 L1478,43 L1475,35 L1472,43 L1468,55 Z" fill="#3d8a3d" />
+            <circle cx="1475" cy="78" r="4" fill="#c0392b" />
+            
+            {/* Right side - bigger trees */}
+            <path d="M1600,70 L1610,50 L1605,55 L1620,35 L1615,40 L1630,20 L1625,25 L1640,10 L1635,15 L1650,25 L1645,30 L1660,35 L1655,40 L1670,50 L1665,55 L1680,70 Z" fill="#1a5c1a" />
+            <path d="M1605,65 L1615,45 L1620,30 L1630,15 L1640,20 L1650,30 L1655,45 L1665,65 L1655,60 L1645,40 L1640,25 L1630,30 L1625,45 L1620,50 Z" fill="#2d7a2d" />
+            <path d="M1610,60 L1620,40 L1625,25 L1635,10 L1645,25 L1650,40 L1660,60 L1650,55 L1640,35 L1635,20 L1625,35 L1620,50 Z" fill="#3d8a3d" />
+            <circle cx="1640" cy="78" r="5" fill="#c0392b" />
+            
+            <path d="M1750,70 L1760,50 L1755,55 L1770,35 L1765,40 L1780,20 L1775,25 L1790,10 L1785,15 L1800,0 L1795,5 L1810,15 L1805,10 L1820,20 L1815,25 L1830,35 L1825,40 L1840,50 L1835,55 L1850,70 Z" fill="#1a5c1a" />
+            <path d="M1755,65 L1765,45 L1770,30 L1780,15 L1790,10 L1800,15 L1810,30 L1815,45 L1825,65 L1815,60 L1805,40 L1800,25 L1790,30 L1785,45 L1780,50 Z" fill="#2d7a2d" />
+            <path d="M1760,60 L1770,40 L1775,25 L1785,10 L1795,25 L1800,40 L1810,60 L1800,55 L1790,35 L1785,20 L1775,35 L1770,50 Z" fill="#3d8a3d" />
+            <circle cx="1800" cy="75" r="6" fill="#c0392b" />
+            
+            {/* Small snowman on right - in front of trees */}
+            <g filter="url(#dropShadow)">
+              {/* Snow accumulation around base */}
+              <ellipse cx="1700" cy="108" rx="28" ry="8" fill="#ffffff" opacity="0.8" />
+              <ellipse cx="1700" cy="106" rx="24" ry="6" fill="#e8f4f8" opacity="0.6" />
+              
+              {/* Body - bottom with snow texture */}
+              <ellipse cx="1700" cy="95" rx="22" ry="18" fill="#ffffff" />
+              <ellipse cx="1700" cy="92" rx="19" ry="15" fill="#f0f8ff" />
+              {/* Snow texture dots */}
+              <circle cx="1690" cy="90" r="1.5" fill="#e6f2ff" />
+              <circle cx="1710" cy="88" r="1" fill="#e6f2ff" />
+              <circle cx="1695" cy="98" r="1.2" fill="#e6f2ff" />
+              <circle cx="1705" cy="96" r="1" fill="#e6f2ff" />
+              
+              {/* Body - middle with snow texture */}
+              <ellipse cx="1700" cy="72" rx="16" ry="13" fill="#ffffff" />
+              <ellipse cx="1700" cy="70" rx="13" ry="10" fill="#f0f8ff" />
+              {/* Snow texture dots */}
+              <circle cx="1693" cy="68" r="1" fill="#e6f2ff" />
+              <circle cx="1707" cy="67" r="0.8" fill="#e6f2ff" />
+              <circle cx="1700" cy="75" r="1" fill="#e6f2ff" />
+              
+              {/* Head with snow texture */}
+              <ellipse cx="1700" cy="52" rx="13" ry="11" fill="#ffffff" />
+              <ellipse cx="1700" cy="50" rx="10" ry="8" fill="#f0f8ff" />
+              {/* Snow texture dots */}
+              <circle cx="1694" cy="48" r="0.8" fill="#e6f2ff" />
+              <circle cx="1706" cy="47" r="0.6" fill="#e6f2ff" />
+              <circle cx="1700" cy="55" r="0.7" fill="#e6f2ff" />
+              
+              {/* Eyes - detailed */}
+              <circle cx="1696" cy="48" r="2.2" fill="#2c3e50" />
+              <circle cx="1704" cy="48" r="2.2" fill="#2c3e50" />
+              <circle cx="1697" cy="47" r="0.9" fill="#ffffff" />
+              <circle cx="1705" cy="47" r="0.9" fill="#ffffff" />
+              <circle cx="1696" cy="49" r="0.4" fill="#000000" />
+              <circle cx="1704" cy="49" r="0.4" fill="#000000" />
+              
+              {/* Carrot nose - 3D */}
+              <polygon points="1700,50 1708,52 1700,55" fill="#e67e22" />
+              <polygon points="1700,50 1704,51 1700,53" fill="#f39c12" />
+              <ellipse cx="1704" cy="52" rx="0.8" ry="0.4" fill="#d35400" />
+              
+              {/* Smile - detailed */}
+              <path d="M1696,56 Q1700,60 1704,56" stroke="#2c3e50" strokeWidth="1.5" fill="none" stroke-linecap="round" />
+              <circle cx="1697" cy="58" r="0.5" fill="#2c3e50" />
+              <circle cx="1703" cy="58" r="0.5" fill="#2c3e50" />
+              
+              {/* Rosy cheeks */}
+              <ellipse cx="1692" cy="53" rx="2" ry="1.2" fill="#ffb6c1" opacity="0.6" />
+              <ellipse cx="1708" cy="53" rx="2" ry="1.2" fill="#ffb6c1" opacity="0.6" />
+              
+              {/* Buttons on body - 3D */}
+              <circle cx="1700" cy="62" r="1.8" fill="#2c3e50" />
+              <circle cx="1700" cy="62" r="1.2" fill="#34495e" />
+              <circle cx="1700" cy="70" r="1.8" fill="#2c3e50" />
+              <circle cx="1700" cy="70" r="1.2" fill="#34495e" />
+              <circle cx="1700" cy="78" r="1.8" fill="#2c3e50" />
+              <circle cx="1700" cy="78" r="1.2" fill="#34495e" />
+              
+              {/* Scarf - detailed with pattern */}
+              <path d="M1690,58 Q1700,55 1710,58" stroke="#e74c3c" strokeWidth="4" fill="none" />
+              <path d="M1690,58 Q1700,55 1710,58" stroke="#c0392b" strokeWidth="2" fill="none" stroke-dasharray="3,2" />
+              <path d="M1710,58 L1715,75 L1706,72 L1710,58" fill="#e74c3c" />
+              <path d="M1710,58 L1715,75 L1706,72 L1710,58" fill="#c0392b" opacity="0.5" />
+              <path d="M1690,58 L1685,75 L1694,72 L1690,58" fill="#e74c3c" />
+              <path d="M1690,58 L1685,75 L1694,72 L1690,58" fill="#c0392b" opacity="0.5" />
+              {/* Scarf fringe */}
+              <path d="M1685,75 L1683,80" stroke="#e74c3c" strokeWidth="2" stroke-linecap="round" />
+              <path d="M1687,76 L1685,81" stroke="#e74c3c" strokeWidth="2" stroke-linecap="round" />
+              <path d="M1689,77 L1687,82" stroke="#e74c3c" strokeWidth="2" stroke-linecap="round" />
+              <path d="M1711,75 L1713,80" stroke="#e74c3c" strokeWidth="2" stroke-linecap="round" />
+              <path d="M1713,76 L1715,81" stroke="#e74c3c" strokeWidth="2" stroke-linecap="round" />
+              <path d="M1715,77 L1717,82" stroke="#e74c3c" strokeWidth="2" stroke-linecap="round" />
+              
+              {/* Hat - detailed top hat */}
+              <rect x="1692" y="38" width="16" height="3" fill="#2c3e50" />
+              <rect x="1692" y="38" width="16" height="3" fill="#34495e" opacity="0.5" />
+              <rect x="1695" y="24" width="10" height="14" fill="#2c3e50" />
+              <rect x="1695" y="24" width="10" height="14" fill="url(#hatGradient)" opacity="0.3" />
+              <rect x="1694" y="21" width="12" height="4" fill="#34495e" />
+              <rect x="1694" y="21" width="12" height="4" fill="#2c3e50" opacity="0.3" />
+              {/* Hat band */}
+              <rect x="1695" y="32" width="10" height="2" fill="#e74c3c" />
+              
+              {/* Arms - detailed stick arms with fingers */}
+              <path d="M1692,68 L1675,60" stroke="#8b4513" strokeWidth="3" stroke-linecap="round" />
+              <path d="M1708,68 L1725,60" stroke="#8b4513" strokeWidth="3" stroke-linecap="round" />
+              {/* Left fingers */}
+              <path d="M1675,60 L1670,55" stroke="#8b4513" strokeWidth="2" stroke-linecap="round" />
+              <path d="M1675,60 L1673,56" stroke="#8b4513" strokeWidth="2" stroke-linecap="round" />
+              <path d="M1675,60 L1676,57" stroke="#8b4513" strokeWidth="2" stroke-linecap="round" />
+              {/* Right fingers */}
+              <path d="M1725,60 L1730,55" stroke="#8b4513" strokeWidth="2" stroke-linecap="round" />
+              <path d="M1725,60 L1727,56" stroke="#8b4513" strokeWidth="2" stroke-linecap="round" />
+              <path d="M1725,60 L1724,57" stroke="#8b4513" strokeWidth="2" stroke-linecap="round" />
+            </g>
+          </g>
+        </svg>
+      </div>
+    </>
+  );
+};
+
+const NewYearDecorations: React.FC = () => {
+  return (
+    <>
+      {/* Top border - 3D curly Christmas lights */}
+      <div className="fixed top-16 left-0 right-0 h-16 md:h-24 z-50 pointer-events-none hidden lg:block">
+        <svg className="w-full h-full" viewBox="0 0 1920 100" preserveAspectRatio="none">
+          <defs>
+            {/* Light bulb gradients for 3D effect */}
+            <radialGradient id="redLight" cx="30%" cy="30%" r="70%">
+              <stop offset="0%" style={{stopColor:'#ff6b6b',stopOpacity:1}} />
+              <stop offset="50%" style={{stopColor:'#e74c3c',stopOpacity:1}} />
+              <stop offset="100%" style={{stopColor:'#c0392b',stopOpacity:1}} />
+            </radialGradient>
+            <radialGradient id="greenLight" cx="30%" cy="30%" r="70%">
+              <stop offset="0%" style={{stopColor:'#58d68d',stopOpacity:1}} />
+              <stop offset="50%" style={{stopColor:'#27ae60',stopOpacity:1}} />
+              <stop offset="100%" style={{stopColor:'#1e8449',stopOpacity:1}} />
+            </radialGradient>
+            <radialGradient id="blueLight" cx="30%" cy="30%" r="70%">
+              <stop offset="0%" style={{stopColor:'#5dade2',stopOpacity:1}} />
+              <stop offset="50%" style={{stopColor:'#3498db',stopOpacity:1}} />
+              <stop offset="100%" style={{stopColor:'#1a5276',stopOpacity:1}} />
+            </radialGradient>
+            <radialGradient id="yellowLight" cx="30%" cy="30%" r="70%">
+              <stop offset="0%" style={{stopColor:'#f4d03f',stopOpacity:1}} />
+              <stop offset="50%" style={{stopColor:'#f1c40f',stopOpacity:1}} />
+              <stop offset="100%" style={{stopColor:'#b7950b',stopOpacity:1}} />
+            </radialGradient>
+            <radialGradient id="purpleLight" cx="30%" cy="30%" r="70%">
+              <stop offset="0%" style={{stopColor:'#bb8fce',stopOpacity:1}} />
+              <stop offset="50%" style={{stopColor:'#9b59b6',stopOpacity:1}} />
+              <stop offset="100%" style={{stopColor:'#6c3483',stopOpacity:1}} />
+            </radialGradient>
+            <radialGradient id="orangeLight" cx="30%" cy="30%" r="70%">
+              <stop offset="0%" style={{stopColor:'#f5b041',stopOpacity:1}} />
+              <stop offset="50%" style={{stopColor:'#e67e22',stopOpacity:1}} />
+              <stop offset="100%" style={{stopColor:'#d35400',stopOpacity:1}} />
+            </radialGradient>
+            
+            {/* Glow effect */}
+            <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+              <feMerge>
+                <feMergeNode in="coloredBlur"/>
+                <feMergeNode in="SourceGraphic"/>
+              </feMerge>
+            </filter>
+            
+            {/* Drop shadow */}
+            <filter id="lightShadow" x="-20%" y="-20%" width="140%" height="140%">
+              <feDropShadow dx="2" dy="3" stdDeviation="2" floodOpacity="0.4"/>
+            </filter>
+          </defs>
+          
+          {/* Curly wire/string */}
+          <path d="M0,50 Q120,30 240,50 T480,50 T720,50 T960,50 T1200,50 T1440,50 T1680,50 T1920,50" stroke="#2c3e50" strokeWidth="4" fill="none" />
+          <path d="M0,52 Q120,32 240,52 T480,52 T720,52 T960,52 T1200,52 T1440,52 T1680,52 T1920,52" stroke="#34495e" strokeWidth="3" fill="none" />
+          
+          {/* Christmas lights along the wire */}
+          <g filter="url(#lightShadow)">
+            {/* Red lights */}
+            <g filter="url(#glow)">
+              <ellipse cx="60" cy="45" rx="12" ry="15" fill="url(#redLight)" />
+              <ellipse cx="60" cy="42" rx="9" ry="11" fill="#ff6b6b" opacity="0.6" />
+              <rect x="54" y="30" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="180" cy="55" rx="12" ry="15" fill="url(#redLight)" />
+              <ellipse cx="180" cy="52" rx="9" ry="11" fill="#ff6b6b" opacity="0.6" />
+              <rect x="174" y="40" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="300" cy="45" rx="12" ry="15" fill="url(#redLight)" />
+              <ellipse cx="300" cy="42" rx="9" ry="11" fill="#ff6b6b" opacity="0.6" />
+              <rect x="294" y="30" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            
+            {/* Green lights */}
+            <g filter="url(#glow)">
+              <ellipse cx="120" cy="55" rx="12" ry="15" fill="url(#greenLight)" />
+              <ellipse cx="120" cy="52" rx="9" ry="11" fill="#58d68d" opacity="0.6" />
+              <rect x="114" y="40" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="240" cy="45" rx="12" ry="15" fill="url(#greenLight)" />
+              <ellipse cx="240" cy="42" rx="9" ry="11" fill="#58d68d" opacity="0.6" />
+              <rect x="234" y="30" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="360" cy="55" rx="12" ry="15" fill="url(#greenLight)" />
+              <ellipse cx="360" cy="52" rx="9" ry="11" fill="#58d68d" opacity="0.6" />
+              <rect x="354" y="40" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            
+            {/* Blue lights */}
+            <g filter="url(#glow)">
+              <ellipse cx="420" cy="45" rx="12" ry="15" fill="url(#blueLight)" />
+              <ellipse cx="420" cy="42" rx="9" ry="11" fill="#5dade2" opacity="0.6" />
+              <rect x="414" y="30" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="540" cy="55" rx="12" ry="15" fill="url(#blueLight)" />
+              <ellipse cx="540" cy="52" rx="9" ry="11" fill="#5dade2" opacity="0.6" />
+              <rect x="534" y="40" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="660" cy="45" rx="12" ry="15" fill="url(#blueLight)" />
+              <ellipse cx="660" cy="42" rx="9" ry="11" fill="#5dade2" opacity="0.6" />
+              <rect x="654" y="30" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            
+            {/* Yellow lights */}
+            <g filter="url(#glow)">
+              <ellipse cx="480" cy="55" rx="12" ry="15" fill="url(#yellowLight)" />
+              <ellipse cx="480" cy="52" rx="9" ry="11" fill="#f4d03f" opacity="0.6" />
+              <rect x="474" y="40" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="600" cy="45" rx="12" ry="15" fill="url(#yellowLight)" />
+              <ellipse cx="600" cy="42" rx="9" ry="11" fill="#f4d03f" opacity="0.6" />
+              <rect x="594" y="30" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="720" cy="55" rx="12" ry="15" fill="url(#yellowLight)" />
+              <ellipse cx="720" cy="52" rx="9" ry="11" fill="#f4d03f" opacity="0.6" />
+              <rect x="714" y="40" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            
+            {/* Purple lights */}
+            <g filter="url(#glow)">
+              <ellipse cx="780" cy="45" rx="12" ry="15" fill="url(#purpleLight)" />
+              <ellipse cx="780" cy="42" rx="9" ry="11" fill="#bb8fce" opacity="0.6" />
+              <rect x="774" y="30" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="900" cy="55" rx="12" ry="15" fill="url(#purpleLight)" />
+              <ellipse cx="900" cy="52" rx="9" ry="11" fill="#bb8fce" opacity="0.6" />
+              <rect x="894" y="40" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="1020" cy="45" rx="12" ry="15" fill="url(#purpleLight)" />
+              <ellipse cx="1020" cy="42" rx="9" ry="11" fill="#bb8fce" opacity="0.6" />
+              <rect x="1014" y="30" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            
+            {/* Orange lights */}
+            <g filter="url(#glow)">
+              <ellipse cx="840" cy="55" rx="12" ry="15" fill="url(#orangeLight)" />
+              <ellipse cx="840" cy="52" rx="9" ry="11" fill="#f5b041" opacity="0.6" />
+              <rect x="834" y="40" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="960" cy="45" rx="12" ry="15" fill="url(#orangeLight)" />
+              <ellipse cx="960" cy="42" rx="9" ry="11" fill="#f5b041" opacity="0.6" />
+              <rect x="954" y="30" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="1080" cy="55" rx="12" ry="15" fill="url(#orangeLight)" />
+              <ellipse cx="1080" cy="52" rx="9" ry="11" fill="#f5b041" opacity="0.6" />
+              <rect x="1074" y="40" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            
+            {/* Continue pattern across the screen */}
+            <g filter="url(#glow)">
+              <ellipse cx="1140" cy="45" rx="12" ry="15" fill="url(#redLight)" />
+              <ellipse cx="1140" cy="42" rx="9" ry="11" fill="#ff6b6b" opacity="0.6" />
+              <rect x="1134" y="30" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="1200" cy="55" rx="12" ry="15" fill="url(#greenLight)" />
+              <ellipse cx="1200" cy="52" rx="9" ry="11" fill="#58d68d" opacity="0.6" />
+              <rect x="1194" y="40" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="1260" cy="45" rx="12" ry="15" fill="url(#blueLight)" />
+              <ellipse cx="1260" cy="42" rx="9" ry="11" fill="#5dade2" opacity="0.6" />
+              <rect x="1254" y="30" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="1320" cy="55" rx="12" ry="15" fill="url(#yellowLight)" />
+              <ellipse cx="1320" cy="52" rx="9" ry="11" fill="#f4d03f" opacity="0.6" />
+              <rect x="1314" y="40" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="1380" cy="45" rx="12" ry="15" fill="url(#purpleLight)" />
+              <ellipse cx="1380" cy="42" rx="9" ry="11" fill="#bb8fce" opacity="0.6" />
+              <rect x="1374" y="30" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="1440" cy="55" rx="12" ry="15" fill="url(#orangeLight)" />
+              <ellipse cx="1440" cy="52" rx="9" ry="11" fill="#f5b041" opacity="0.6" />
+              <rect x="1434" y="40" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="1500" cy="45" rx="12" ry="15" fill="url(#redLight)" />
+              <ellipse cx="1500" cy="42" rx="9" ry="11" fill="#ff6b6b" opacity="0.6" />
+              <rect x="1494" y="30" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="1560" cy="55" rx="12" ry="15" fill="url(#greenLight)" />
+              <ellipse cx="1560" cy="52" rx="9" ry="11" fill="#58d68d" opacity="0.6" />
+              <rect x="1554" y="40" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="1620" cy="45" rx="12" ry="15" fill="url(#blueLight)" />
+              <ellipse cx="1620" cy="42" rx="9" ry="11" fill="#5dade2" opacity="0.6" />
+              <rect x="1614" y="30" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="1680" cy="55" rx="12" ry="15" fill="url(#yellowLight)" />
+              <ellipse cx="1680" cy="52" rx="9" ry="11" fill="#f4d03f" opacity="0.6" />
+              <rect x="1674" y="40" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="1740" cy="45" rx="12" ry="15" fill="url(#purpleLight)" />
+              <ellipse cx="1740" cy="42" rx="9" ry="11" fill="#bb8fce" opacity="0.6" />
+              <rect x="1734" y="30" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="1800" cy="55" rx="12" ry="15" fill="url(#orangeLight)" />
+              <ellipse cx="1800" cy="52" rx="9" ry="11" fill="#f5b041" opacity="0.6" />
+              <rect x="1794" y="40" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+            <g filter="url(#glow)">
+              <ellipse cx="1860" cy="45" rx="12" ry="15" fill="url(#redLight)" />
+              <ellipse cx="1860" cy="42" rx="9" ry="11" fill="#ff6b6b" opacity="0.6" />
+              <rect x="1854" y="30" width="12" height="6" fill="#2c3e50" rx="2" />
+            </g>
+          </g>
+        </svg>
+      </div>
+    </>
+  );
+};
+
+const AnniversaryDecorations: React.FC = () => {
+  const [showConfetti, setShowConfetti] = React.useState(false);
+
+  React.useEffect(() => {
+    // Trigger confetti drop once on mount
+    const timer = setTimeout(() => {
+      setShowConfetti(true);
+    }, 100);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const confetti = React.useMemo(() => 
+    [...Array(50)].map((_, i) => ({
+      id: i,
+      left: Math.random() * 100,
+      delay: Math.random() * 2,
+      duration: 3 + Math.random() * 2,
+      color: ['#ff6b6b', '#4ecdc4', '#ffe66d', '#ff9ff3', '#54a0ff'][Math.floor(Math.random() * 5)],
+      size: 8 + Math.random() * 12,
+      rotation: Math.random() * 360,
+    })), []);
+
+  return (
+    <>
+      <style>{`
+        @keyframes confettiDrop {
+          0% {
+            transform: translateY(-10vh) rotate(0deg);
+            opacity: 1;
+          }
+          100% {
+            transform: translateY(110vh) rotate(720deg);
+            opacity: 0;
+          }
+        }
+      `}</style>
+
+      {/* One-time confetti drop */}
+      {showConfetti && (
+        <div className="fixed inset-0 pointer-events-none z-30 overflow-hidden hidden lg:block">
+          {confetti.map((piece) => (
+            <div
+              key={piece.id}
+              className="absolute"
+              style={{
+                left: `${piece.left}%`,
+                animation: `confettiDrop ${piece.duration}s ease-in forwards`,
+                animationDelay: `${piece.delay}s`,
+                width: `${piece.size}px`,
+                height: `${piece.size}px`,
+                backgroundColor: piece.color,
+                transform: `rotate(${piece.rotation}deg)`,
+                borderRadius: Math.random() > 0.5 ? '50%' : '0',
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  );
+};
+
 
 const Home: React.FC = () => {
   usePageTitle("Home");
@@ -144,6 +686,21 @@ const Home: React.FC = () => {
   const allReviewsQuery = useReviewsAll();
   const customizableQuery = useCustomizableProducts();
   const storefrontSettingsQuery = useStorefrontSettings();
+
+  const [landingTheme, setLandingTheme] = useState<string | null>(null);
+
+  useEffect(() => {
+    const fetchTheme = async () => {
+      try {
+        const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}/storefront-settings/`);
+        const data = await response.json();
+        setLandingTheme(data.landing_theme || null);
+      } catch (error) {
+        console.error('Failed to fetch landing theme:', error);
+      }
+    };
+    fetchTheme();
+  }, []);
 
   const products = useMemo(() => productsQuery.data ?? [], [productsQuery.data]);
   const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data]);
@@ -927,6 +1484,9 @@ const Home: React.FC = () => {
 
   return (
     <div className="relative flex min-h-screen flex-col bg-background">
+      {landingTheme === 'christmas' && <ChristmasDecorations />}
+      {landingTheme === 'new-year' && <NewYearDecorations />}
+      {landingTheme === 'anniversary' && <AnniversaryDecorations />}
       <Header />
 
       {/* Hero Section */}
@@ -937,7 +1497,7 @@ const Home: React.FC = () => {
           <div className="absolute bottom-20 left-10 w-96 h-96 bg-primary/3 rounded-full blur-3xl"></div>
         </div>
 
-        <div className="max-w-7xl mx-auto px-4 md:px-10 py-12 md:py-16 relative z-10 w-full">
+        <div className="max-w-7xl mx-auto px-4 md:px-10 py-4 md:py-6 relative z-10 w-full">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16 items-center"> 
             <div className="space-y-8 animate-slideInLeft">
               <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary/10 border border-primary/20">

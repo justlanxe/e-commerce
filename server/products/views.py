@@ -138,6 +138,9 @@ class StorefrontSettingsView(APIView):
                 'show_average_rating': overrides.get('show_average_rating', True),
                 'show_products_created': overrides.get('show_products_created', True),
             },
+            'landing_theme': settings_obj.landing_theme,
+            'custom_background_image': settings_obj.custom_background_image,
+            'banner_images': settings_obj.banner_images or [],
         }
 
     def get(self, request):
@@ -166,64 +169,114 @@ class StorefrontSettingsView(APIView):
             return Response(self._serialize(settings_obj))
 
         raw_slugs = request.data.get('hero_category_slugs')
-        if not isinstance(raw_slugs, list):
-            return Response(
-                {'hero_category_slugs': 'Expected an array of category slugs.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        cleaned_slugs = []
-        seen = set()
-
-        for raw_slug in raw_slugs:
-            if not isinstance(raw_slug, str):
+        if raw_slugs is not None:
+            if not isinstance(raw_slugs, list):
                 return Response(
-                    {'hero_category_slugs': 'Every slug must be a string.'},
+                    {'hero_category_slugs': 'Expected an array of category slugs.'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-            slug = raw_slug.strip()
-            if not slug or slug in seen:
-                continue
+            cleaned_slugs = []
+            seen = set()
 
-            seen.add(slug)
-            cleaned_slugs.append(slug)
-
-        if len(cleaned_slugs) > self.HERO_CATEGORY_LIMIT:
-            return Response(
-                {
-                    'hero_category_slugs': (
-                        f'Choose at most {self.HERO_CATEGORY_LIMIT} categories.'
+            for raw_slug in raw_slugs:
+                if not isinstance(raw_slug, str):
+                    return Response(
+                        {'hero_category_slugs': 'Every slug must be a string.'},
+                        status=status.HTTP_400_BAD_REQUEST,
                     )
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
 
-        if cleaned_slugs:
-            valid_slugs = set(
-                Category.objects.filter(
-                    is_active=True,
-                    slug__in=cleaned_slugs,
-                ).values_list('slug', flat=True)
-            )
-            invalid_slugs = [slug for slug in cleaned_slugs if slug not in valid_slugs]
+                slug = raw_slug.strip()
+                if not slug or slug in seen:
+                    continue
 
-            if invalid_slugs:
+                seen.add(slug)
+                cleaned_slugs.append(slug)
+
+            if len(cleaned_slugs) > self.HERO_CATEGORY_LIMIT:
                 return Response(
                     {
                         'hero_category_slugs': (
-                            'Some categories are missing or inactive: '
-                            + ', '.join(invalid_slugs)
+                            f'Choose at most {self.HERO_CATEGORY_LIMIT} categories.'
                         )
                     },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-        settings_obj = StorefrontSettings.get_solo()
-        settings_obj.hero_category_slugs = cleaned_slugs
-        settings_obj.save(update_fields=['hero_category_slugs', 'updated_at'])
+            if cleaned_slugs:
+                valid_slugs = set(
+                    Category.objects.filter(
+                        is_active=True,
+                        slug__in=cleaned_slugs,
+                    ).values_list('slug', flat=True)
+                )
+                invalid_slugs = [slug for slug in cleaned_slugs if slug not in valid_slugs]
 
-        return Response(self._serialize(settings_obj))
+                if invalid_slugs:
+                    return Response(
+                        {
+                            'hero_category_slugs': (
+                                'Some categories are missing or inactive: '
+                                + ', '.join(invalid_slugs)
+                            )
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+            settings_obj = StorefrontSettings.get_solo()
+            settings_obj.hero_category_slugs = cleaned_slugs
+            settings_obj.save(update_fields=['hero_category_slugs', 'updated_at'])
+            return Response(self._serialize(settings_obj))
+
+        # Handle landing_theme and custom_background_image
+        landing_theme = request.data.get('landing_theme')
+        custom_background_image = request.data.get('custom_background_image')
+        
+        if landing_theme is not None or custom_background_image is not None:
+            settings_obj = StorefrontSettings.get_solo()
+            
+            if landing_theme is not None:
+                if not isinstance(landing_theme, str):
+                    return Response(
+                        {'landing_theme': 'Expected a string.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                settings_obj.landing_theme = landing_theme if landing_theme else None
+            
+            if custom_background_image is not None:
+                if not isinstance(custom_background_image, str):
+                    return Response(
+                        {'custom_background_image': 'Expected a string.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                settings_obj.custom_background_image = custom_background_image if custom_background_image else None
+            
+            update_fields = ['updated_at']
+            if landing_theme is not None:
+                update_fields.append('landing_theme')
+            if custom_background_image is not None:
+                update_fields.append('custom_background_image')
+            
+            settings_obj.save(update_fields=update_fields)
+            return Response(self._serialize(settings_obj))
+
+        # Handle banner_images
+        banner_images = request.data.get('banner_images')
+        if banner_images is not None:
+            if not isinstance(banner_images, list):
+                return Response(
+                    {'banner_images': 'Expected an array of image URLs.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            settings_obj = StorefrontSettings.get_solo()
+            settings_obj.banner_images = banner_images
+            settings_obj.save(update_fields=['banner_images', 'updated_at'])
+            return Response(self._serialize(settings_obj))
+
+        return Response(
+            {'error': 'No valid fields provided for update.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
 
 class CategoryViewSet(viewsets.ModelViewSet):
