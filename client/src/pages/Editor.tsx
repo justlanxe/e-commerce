@@ -25,6 +25,7 @@ import {
   Save,
   ChevronUp,
   Eye,
+  EyeOff,
   PenLine,
   Layers,
   Hand,
@@ -340,6 +341,8 @@ const DEFAULT_POSITION: PositionConfig = {
   description: "Center of the product",
   svgX: 400,
   svgY: 350,
+  width: 200,
+  height: 120,
   rotation: 0,
 };
 
@@ -347,18 +350,12 @@ const getProductPositions = (): PositionConfig[] => {
   return [DEFAULT_POSITION];
 };
 
-const getPlacementAnchor = (
-  position: DesignPosition,
-): PositionConfig => {
-  return { ...DEFAULT_POSITION, id: position };
-};
-
 const getDefaultTransform = (
-  position: DesignPosition,
+  pos: { svgX: number; svgY: number; width: number; height: number },
   rotationOffset: number = 0,
 ): ImageTransform => {
-  const pos = getPlacementAnchor(position);
-  return { x: pos.svgX, y: pos.svgY, width: 130, height: 130, rotation: rotationOffset };
+  const size = Math.min(pos.width, pos.height) * 0.65;
+  return { x: pos.svgX, y: pos.svgY, width: Math.round(size), height: Math.round(size), rotation: rotationOffset };
 };
 
 // ---------------------------------------------------------------------------
@@ -455,7 +452,7 @@ const loadCanvasImage = (src: string): Promise<HTMLImageElement> => {
 };
 
 const getPreviewImageLayout = () => {
-  return { x: 10, y: 0, width: 780, height: 640, rotate: 0 };
+  return { x: 80, y: 30, width: 640, height: 580, rotate: 0 };
 };
 
 const getContainedPreviewBounds = (
@@ -589,7 +586,7 @@ const generateDesignPreviewDataUrl = async (
       positionedAnchors[0];
     const transform =
       layer.designImageTransform ??
-      getDefaultTransform(layer.designPosition);
+      getDefaultTransform(DEFAULT_POSITION);
     const centerX = transform.x || anchor.svgX;
     const centerY = transform.y || anchor.svgY;
 
@@ -666,6 +663,8 @@ interface ProductPreviewProps {
   canvasRotation?: number;
   onCanvasPointerDown?: () => void;
   onPlacementZoneSelect?: (position: DesignPosition) => void;
+  selectedPlacementZone?: DesignPosition | null;
+  zonesVisible?: boolean;
   onImageTransformChange?: (t: ImageTransform) => void;
   onResizeLive?: (w: number, h: number) => void;
   onResizeEnd?: () => void;
@@ -693,9 +692,12 @@ interface ProductPreviewProps {
   onTextAlignToPage?: (layerIndex: number, align: "left" | "center" | "right" | "top" | "middle" | "bottom") => void;
   onLayerMove?: (layerIndex: number, direction: "front" | "forward" | "backward" | "back") => void;
   placementsOverride?: PositionConfig[];
+  selectedImageIndex?: number;
   imageRotationDeg?: number;
   imageScale?: number;
 }
+
+
 
 const ProductPreview: React.FC<ProductPreviewProps> = ({
   productImageUrl,
@@ -709,6 +711,8 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
   canvasRotation = 0,
   onCanvasPointerDown,
   onPlacementZoneSelect,
+  selectedPlacementZone,
+  zonesVisible = true,
   onImageTransformChange,
   onResizeLive,
   onResizeEnd,
@@ -726,64 +730,18 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
   onTextAlignToPage,
   onLayerMove,
   placementsOverride,
+  selectedImageIndex = 0,
   imageRotationDeg = 0,
   imageScale = 1,
 }) => {
-  const basePositions = useMemo(
-    () => {
-      const defaults = getProductPositions();
-      // If admin has defined placements, use only those (don't merge with defaults)
-      if (placementsOverride && placementsOverride.length > 0) {
-        return placementsOverride;
-      }
-      // Otherwise, use defaults
-      return defaults;
-    },
-    [placementsOverride],
-  );
-
-  // Derive active-layer values for drag / zone display
-  const activeLayer = layers[activeLayerIndex] ?? layers[0];
-  const hasOwnDesign = activeLayer?.hasOwnDesign ?? false;
-  const designImageUrl = activeLayer?.designImagePreview ?? null;
-  const imageTransform = activeLayer?.designImageTransform ?? null;
-
   const svgRef = useRef<SVGSVGElement>(null);
   const [isElementDragOver, setIsElementDragOver] = useState(false);
   const [isDraggingText, setIsDraggingText] = useState(false);
+  const [hoveredZoneId, setHoveredZoneId] = useState<string | null>(null);
   const [inlineEditIndex, setInlineEditIndex] = useState<number | null>(null);
   const [imageIntrinsicSize, setImageIntrinsicSize] = useState<
     { width: number; height: number } | null
   >(null);
-
-  // Clear intrinsic size when URL is removed � derived from props, no effect needed.
-  if (!productImageUrl && imageIntrinsicSize !== null) {
-    setImageIntrinsicSize(null);
-  }
-
-  useEffect(() => {
-    if (!productImageUrl) return;
-
-    let cancelled = false;
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      if (cancelled) return;
-      setImageIntrinsicSize({
-        width: img.naturalWidth || img.width,
-        height: img.naturalHeight || img.height,
-      });
-    };
-    img.onerror = () => {
-      if (cancelled) return;
-      setImageIntrinsicSize(null);
-    };
-    img.src = productImageUrl;
-
-    return () => {
-      cancelled = true;
-    };
-  }, [productImageUrl]);
 
   // --- Design bounds: actual fitted image rectangle (for constraining design elements) ---
   const imgLayout = useMemo(() => {
@@ -828,14 +786,76 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
     };
   }, [imageIntrinsicSize, imgLayout]);
 
+  const basePositions = useMemo(
+    () => {
+      const defaults = getProductPositions();
+      const raw = (placementsOverride && placementsOverride.length > 0) ? placementsOverride : defaults;
+      return raw.filter((z) => (z.imageIndex ?? 0) === selectedImageIndex);
+    },
+    [placementsOverride, selectedImageIndex],
+  );
+
+  // Derive active-layer values for drag / zone display
+  const activeLayer = layers[activeLayerIndex] ?? layers[0];
+  const hasOwnDesign = activeLayer?.hasOwnDesign ?? false;
+  const designImageUrl = activeLayer?.designImagePreview ?? null;
+  const imageTransform = activeLayer?.designImageTransform ?? null;
+
+  // Clear intrinsic size when URL is removed � derived from props, no effect needed.
+  if (!productImageUrl && imageIntrinsicSize !== null) {
+    setImageIntrinsicSize(null);
+  }
+
+  useEffect(() => {
+    if (!productImageUrl) return;
+
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      if (cancelled) return;
+      setImageIntrinsicSize({
+        width: img.naturalWidth || img.width,
+        height: img.naturalHeight || img.height,
+      });
+    };
+    img.onerror = () => {
+      if (cancelled) return;
+      setImageIntrinsicSize(null);
+    };
+    img.src = productImageUrl;
+
+    return () => {
+      cancelled = true;
+    };
+  }, [productImageUrl]);
+
+  const getZoneBoundsFromPosition = useCallback(
+    (pos: { svgX: number; svgY: number; width: number; height: number }) => ({
+      x: pos.svgX - pos.width / 2,
+      y: pos.svgY - pos.height / 2,
+      width: pos.width,
+      height: pos.height,
+    }),
+    [],
+  );
+
+  const activeZoneBounds = useMemo(() => {
+    if (!activeLayer) return null;
+    const pos = basePositions.find((p) => p.id === activeLayer.designPosition);
+    if (!pos) return null;
+    return getZoneBoundsFromPosition(pos);
+  }, [activeLayer, basePositions, getZoneBoundsFromPosition]);
+
   const constrainTransformToDesignBounds = useCallback(
-    (transform: ImageTransform): ImageTransform => {
+    (transform: ImageTransform, zoneBounds?: { x: number; y: number; width: number; height: number }): ImageTransform => {
+      const bounds = zoneBounds || designBounds;
       let next = { ...transform };
 
-      if (next.width > designBounds.width || next.height > designBounds.height) {
+      if (next.width > bounds.width || next.height > bounds.height) {
         const scale = Math.min(
-          designBounds.width / Math.max(next.width, 1),
-          designBounds.height / Math.max(next.height, 1),
+          bounds.width / Math.max(next.width, 1),
+          bounds.height / Math.max(next.height, 1),
         );
         next = {
           ...next,
@@ -846,32 +866,33 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
 
       const halfWidth = next.width / 2;
       const halfHeight = next.height / 2;
-      const minX = designBounds.x + halfWidth;
-      const maxX = designBounds.x + designBounds.width - halfWidth;
-      const minY = designBounds.y + halfHeight;
-      const maxY = designBounds.y + designBounds.height - halfHeight;
+      const minX = bounds.x + halfWidth;
+      const maxX = bounds.x + bounds.width - halfWidth;
+      const minY = bounds.y + halfHeight;
+      const maxY = bounds.y + bounds.height - halfHeight;
 
       return {
         ...next,
-        x: minX <= maxX ? Math.min(Math.max(next.x, minX), maxX) : designBounds.x + designBounds.width / 2,
-        y: minY <= maxY ? Math.min(Math.max(next.y, minY), maxY) : designBounds.y + designBounds.height / 2,
+        x: minX <= maxX ? Math.min(Math.max(next.x, minX), maxX) : bounds.x + bounds.width / 2,
+        y: minY <= maxY ? Math.min(Math.max(next.y, minY), maxY) : bounds.y + bounds.height / 2,
       };
     },
     [designBounds],
   );
 
   const constrainTextPosition = useCallback(
-    (x: number, y: number, boxWidth: number, boxHeight: number): { x: number; y: number } => {
+    (x: number, y: number, boxWidth: number, boxHeight: number, zoneBounds?: { x: number; y: number; width: number; height: number }): { x: number; y: number } => {
+      const bounds = zoneBounds || designBounds;
       const halfWidth = boxWidth / 2;
       const halfHeight = boxHeight / 2;
-      const minX = designBounds.x + halfWidth;
-      const maxX = designBounds.x + designBounds.width - halfWidth;
-      const minY = designBounds.y + halfHeight;
-      const maxY = designBounds.y + designBounds.height - halfHeight;
+      const minX = bounds.x + halfWidth;
+      const maxX = bounds.x + bounds.width - halfWidth;
+      const minY = bounds.y + halfHeight;
+      const maxY = bounds.y + bounds.height - halfHeight;
 
       return {
-        x: minX <= maxX ? Math.min(Math.max(x, minX), maxX) : designBounds.x + designBounds.width / 2,
-        y: minY <= maxY ? Math.min(Math.max(y, minY), maxY) : designBounds.y + designBounds.height / 2,
+        x: minX <= maxX ? Math.min(Math.max(x, minX), maxX) : bounds.x + bounds.width / 2,
+        y: minY <= maxY ? Math.min(Math.max(y, minY), maxY) : bounds.y + bounds.height / 2,
       };
     },
     [designBounds],
@@ -933,13 +954,17 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
         const newX = textDragRef.current.origX + dx;
         const newY = textDragRef.current.origY + dy;
         
+        // Look up zone bounds for this layer's design position
+        const layerPos = basePositions.find((p) => p.id === layer.designPosition);
+        const zoneBounds = layerPos ? getZoneBoundsFromPosition(layerPos) : undefined;
+
         // Calculate text box dimensions for constraint
         const boxW = layer.textBoxWidth ?? 220;
         const charsPerLine = Math.max(1, Math.floor(boxW / (layer.fontSize * 0.62)));
         const numLines = Math.max(1, Math.ceil(layer.text.length / charsPerLine));
         const boxH = Math.max(28, Math.round(numLines * layer.fontSize * 1.35 + 10));
         
-        const constrained = constrainTextPosition(newX, newY, boxW, boxH);
+        const constrained = constrainTextPosition(newX, newY, boxW, boxH, zoneBounds);
         onTextDrag(textDragRef.current.layerIndex, constrained.x, constrained.y);
       };
 
@@ -954,6 +979,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
       document.addEventListener("mousemove", handleMouseMove);
       document.addEventListener("mouseup", handleMouseUp);
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [presentationMode, onTextDrag, onLayerSelect, toSVGCoords, layers, constrainTextPosition],
   );
 
@@ -1158,7 +1184,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
           return; // modal dispatched pointerup ? stop updating live state
         }
       }
-      next = constrainTransformToDesignBounds(next);
+      next = constrainTransformToDesignBounds(next, activeZoneBounds ?? undefined);
       latestTransformRef.current = next;
       setLiveTransform(next);
       if (type.startsWith("resize")) {
@@ -1189,10 +1215,10 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
     () =>
       basePositions.map((position) => ({
         ...position,
-        svgX: designBounds.x + designBounds.width / 2,
-        svgY: designBounds.y + designBounds.height / 2,
+        width: position.width || 200,
+        height: position.height || 120,
       })),
-    [basePositions, designBounds],
+    [basePositions],
   );
 
   const renderShape = () => {
@@ -1282,7 +1308,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
 
   // --- Render transform handles ---
   const renderTransformOverlay = () => {
-    if (!showActiveDesignOverlay || !currentTransform || !hasOwnDesign || !designImageUrl) return null;
+    if (presentationMode || !showActiveDesignOverlay || !currentTransform || !hasOwnDesign || !designImageUrl) return null;
     const t = currentTransform;
     const hw = t.width / 2;
     const hh = t.height / 2;
@@ -1503,6 +1529,46 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
 
         {renderShape()}
 
+        {/* Placement zone boundary shapes (visual guide for customers) */}
+        {!presentationMode && zonesVisible && positions.map((zone) => {
+          const zoneRotation = zone.rotation ?? 0;
+          const hw = zone.width / 2;
+          const hh = zone.height / 2;
+          const shape = zone.shape ?? 'rectangle';
+          const cr = zone.cornerRadius ?? 0;
+          const isSelected = selectedPlacementZone === zone.id;
+          const isHovered = hoveredZoneId === zone.id;
+          const fill = isSelected
+            ? "rgba(255,255,255,0.15)"
+            : isHovered
+            ? "rgba(255,255,255,0.10)"
+            : "rgba(255,255,255,0.04)";
+          const stroke = isSelected
+            ? "#ffffff"
+            : isHovered
+            ? "rgba(255,255,255,0.7)"
+            : "rgba(255,255,255,0.25)";
+          const strokeWidth = isSelected ? 2 : isHovered ? 1.5 : 1;
+          const strokeDash = isSelected ? "none" : "5 4";
+          const labelFill = isSelected ? "#ffffff" : "rgba(255,255,255,0.8)";
+          return (
+            <g key={`zone-${zone.id}`} transform={`translate(${zone.svgX} ${zone.svgY}) rotate(${zoneRotation})`}
+              onMouseEnter={() => setHoveredZoneId(zone.id)}
+              onMouseLeave={() => setHoveredZoneId(null)}
+              style={{ cursor: "pointer" }}
+              onClick={(e) => { e.stopPropagation(); onPlacementZoneSelect?.(zone.id); }}
+            >
+              {shape === 'circle' ? (
+                <ellipse cx={0} cy={0} rx={hw} ry={hh} fill={fill} stroke={stroke} strokeWidth={strokeWidth} strokeDasharray={strokeDash} />
+              ) : (
+                <rect x={-hw} y={-hh} width={zone.width} height={zone.height} rx={cr} ry={cr} fill={fill} stroke={stroke} strokeWidth={strokeWidth} strokeDasharray={strokeDash} />
+              )}
+              <text x={0} y={-hh + 16} textAnchor="middle" dominantBaseline="middle" fontSize={12} fontWeight={600} fill={labelFill} style={{ pointerEvents: "none" }}>
+                {zone.label}
+              </text>
+            </g>
+          );
+        })}
 
         {/* Layer content rendered in true stack order (bottom to top). */}
         {layers.map((layer, idx) => {
@@ -2016,12 +2082,14 @@ const Editor: React.FC = () => {
   const [isCanvasActionMenuOpen, setIsCanvasActionMenuOpen] = useState(false);
   const [isCanvasStyleMenuOpen, setIsCanvasStyleMenuOpen] = useState(false);
   const [isMobilePlacementInputOpen, setIsMobilePlacementInputOpen] = useState(false);
+  const [zonesVisible, setZonesVisible] = useState(true);
   const [isEditorBottomSheetOpen, setIsEditorBottomSheetOpen] = useState(false);
   const [editorSubView, seteditorSubView] = useState<"none" | "shortcuts" | "checkout">("none");
   const [canvasBottomTool, setCanvasBottomTool] = useState<CanvasBottomTool>("templates");
   const [canvasToolMode, setCanvasToolMode] = useState<"collapsed" | "normal" | "expanded">("normal");
   const toolNavCenterIndexRef = useRef(0);
   const [showCanvasDesignOverlay, setShowCanvasDesignOverlay] = useState(true);
+  const [selectedPlacementZone, setSelectedPlacementZone] = useState<DesignPosition | null>(null);
   const [canvasElementSearch, setCanvasElementSearch] = useState("");
   const [canvasTemplateSearch, setCanvasTemplateSearch] = useState("");
   const canvasActionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -2233,7 +2301,8 @@ const Editor: React.FC = () => {
 
       const images = activeEditorProduct?.customizableImages ?? [];
       const productType = activeEditorProduct?.productType ?? "";
-      const firstPlacementId = (activeEditorProduct?.placements?.[0]?.id ?? "center") as DesignPosition;
+      const currentImagePlacements3 = (activeEditorProduct?.placements ?? []).filter((z) => (z.imageIndex ?? 0) === 0);
+      const firstPlacementId = (currentImagePlacements3[0]?.id ?? "center") as DesignPosition;
       if (images.length > 1) {
         setTabs(images.map((_, i) => {
           const tab = createNewTab(`Item ${i + 1}`, productType);
@@ -2377,6 +2446,17 @@ const Editor: React.FC = () => {
     };
   }, [editorImageIntrinsicSize]);
 
+  // Translate a zone position (by id) from admin SVG space into editor designBounds space.
+  // Uses the same formula as basePositions in ProductPreview.
+  const toEditorZonePos = useCallback(
+    (positionId: DesignPosition): { svgX: number; svgY: number; width: number; height: number } => {
+      const placements = activeEditorProduct?.placements ?? getProductPositions();
+      const zonePos = placements.find((p) => p.id === positionId) ?? DEFAULT_POSITION;
+      return { svgX: zonePos.svgX, svgY: zonePos.svgY, width: zonePos.width, height: zonePos.height };
+    },
+    [activeEditorProduct],
+  );
+
   // Reset canvas view when product changes to center the image
   useEffect(() => {
     setCanvasZoom(1);
@@ -2510,7 +2590,7 @@ const Editor: React.FC = () => {
               designPosition: nextPosition,
               textPosition: { x: DEFAULT_POSITION.svgX, y: DEFAULT_POSITION.svgY },
               designImageTransform: hasImage
-                ? getDefaultTransform(nextPosition)
+                ? getDefaultTransform(DEFAULT_POSITION)
                 : null,
             };
           });
@@ -2664,7 +2744,12 @@ const Editor: React.FC = () => {
         description: zone.description ?? "",
         svgX: zone.svgX,
         svgY: zone.svgY,
+        width: zone.width || 200,
+        height: zone.height || 120,
         rotation: zone.rotation ?? 0,
+        shape: zone.shape ?? 'rectangle',
+        cornerRadius: zone.cornerRadius ?? 0,
+        imageIndex: zone.imageIndex ?? 0,
       })),
       imageRotation: item.imageRotation,
       imageScale: item.imageScale,
@@ -3212,6 +3297,7 @@ const Editor: React.FC = () => {
 
       const applySelection = () => {
         setPlacementForActiveLayerGroup(position);
+        setSelectedPlacementZone(positionId);
         selectCanvasTool("text");
         if (typeof window !== "undefined" && window.innerWidth < 640) {
           setIsMobilePlacementInputOpen(true);
@@ -3244,7 +3330,7 @@ const Editor: React.FC = () => {
       applySelection();
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeTabIndex, setPlacementForActiveLayerGroup, shapePositions, showMultiPlacementModal, tabs],
+    [activeTabIndex, setPlacementForActiveLayerGroup, shapePositions, showMultiPlacementModal, tabs, setSelectedPlacementZone],
   );
 
   const showMultiElementModal = useCallback((onConfirm: () => void, onCancel: () => void) => {
@@ -3360,12 +3446,13 @@ const Editor: React.FC = () => {
                 let layerIdx = tab.activeLayerIndex;
                 const currentLayer = newLayers[layerIdx];
 
+                const pickPosition = (fallback: DesignPosition): DesignPosition =>
+                  dropPosition ?? selectedPlacementZone ?? fallback;
+
                 if (!currentLayer) {
-                  const fallbackPosition =
-                    (dropPosition ??
-                      (activeEditorProduct?.placements?.[0]?.id ?? getProductPositions()[0]?.id) as
-                      | DesignPosition
-                      | undefined) ?? "center";
+                  const fallbackPosition = pickPosition(
+                    (activeEditorProduct?.placements?.filter(z => (z.imageIndex ?? 0) === selectedCustomizableImageIndex)?.[0]?.id ?? getProductPositions()[0]?.id) as DesignPosition | undefined ?? "center",
+                  );
                   newLayers.push(createNewLayer(fallbackPosition, -canvasRotation));
                   layerIdx = newLayers.length - 1;
                 } else {
@@ -3377,7 +3464,7 @@ const Editor: React.FC = () => {
 
                   if (shouldCreateLayer) {
                     newLayers.push(
-                      createNewLayer(dropPosition ?? currentLayer.designPosition, -canvasRotation),
+                      createNewLayer(pickPosition(currentLayer.designPosition), -canvasRotation),
                     );
                     layerIdx = newLayers.length - 1;
                   }
@@ -3385,7 +3472,7 @@ const Editor: React.FC = () => {
 
                 const targetLayer = newLayers[layerIdx];
                 if (!targetLayer || targetLayer.isLocked) return tab;
-                const targetPosition = dropPosition ?? targetLayer.designPosition;
+                const targetPosition = pickPosition(targetLayer.designPosition);
 
                 newLayers[layerIdx] = {
                   ...targetLayer,
@@ -3398,7 +3485,7 @@ const Editor: React.FC = () => {
                   designImageFile: svgFile,
                   designImagePreview: previewUrl,
                   designImageTransform: getDefaultTransform(
-                    targetPosition,
+                    toEditorZonePos(targetPosition),
                     -canvasRotation
                   ),
                 };
@@ -3464,7 +3551,10 @@ const Editor: React.FC = () => {
       showMultiElementModal,
       showElementTextComboModal,
       activeEditorProduct?.placements,
+      selectedCustomizableImageIndex,
       canvasRotation,
+      toEditorZonePos,
+      selectedPlacementZone,
     ],
   );
 
@@ -3501,7 +3591,8 @@ const Editor: React.FC = () => {
 
           if (!currentLayer) {
             const fallbackPosition =
-              ((activeEditorProduct?.placements?.[0]?.id ?? getProductPositions()[0]?.id) as
+              (selectedPlacementZone ??
+                (activeEditorProduct?.placements?.filter(z => (z.imageIndex ?? 0) === selectedCustomizableImageIndex)?.[0]?.id ?? getProductPositions()[0]?.id) as
                 | DesignPosition
                 | undefined) ?? "center";
             newLayers.push(createNewLayer(fallbackPosition, -canvasRotation));
@@ -3514,7 +3605,7 @@ const Editor: React.FC = () => {
               currentLayer.text.trim().length > 0;
 
             if (shouldCreateLayer) {
-              newLayers.push(createNewLayer(currentLayer.designPosition, -canvasRotation));
+              newLayers.push(createNewLayer(selectedPlacementZone ?? currentLayer.designPosition, -canvasRotation));
               layerIdx = newLayers.length - 1;
             }
           }
@@ -3531,7 +3622,7 @@ const Editor: React.FC = () => {
             designImageFile: null,
             designImagePreview: blobUrl,
             designImageTransform: getDefaultTransform(
-              targetLayer.designPosition,
+              toEditorZonePos(targetLayer.designPosition),
               -canvasRotation
             ),
             readyMadeTemplateId: template.id,
@@ -3552,7 +3643,7 @@ const Editor: React.FC = () => {
       setCanvasBottomTool("templates");
       setReadyMadeSubPage("edit");
     },
-    [activeTabIndex, addToast, systemFonts, activeEditorProduct?.placements, canvasRotation],
+    [activeTabIndex, addToast, systemFonts, activeEditorProduct?.placements, canvasRotation, toEditorZonePos, selectedPlacementZone, selectedCustomizableImageIndex],
   );
 
   const updateReadyMadeFieldValue = useCallback(
@@ -3679,7 +3770,8 @@ const Editor: React.FC = () => {
           const currentLayer = newLayers[layerIdx];
 
           if (!currentLayer) {
-            const fallbackPosition = dropPosition ?? ((activeEditorProduct?.placements?.[0]?.id ?? getProductPositions()[0]?.id) as DesignPosition | undefined) ?? "center";
+            const fallbackPosition = dropPosition ?? selectedPlacementZone ?? 
+((activeEditorProduct?.placements?.filter(z => (z.imageIndex ?? 0) === selectedCustomizableImageIndex)?.[0]?.id ?? getProductPositions()[0]?.id) as DesignPosition | undefined) ?? "center";
             newLayers.push(createNewLayer(fallbackPosition, -canvasRotation));
             layerIdx = newLayers.length - 1;
           } else {
@@ -3690,7 +3782,7 @@ const Editor: React.FC = () => {
               currentLayer.text.trim().length > 0;
 
             if (shouldCreateLayer) {
-              const targetPosition = dropPosition ?? currentLayer.designPosition;
+              const targetPosition = dropPosition ?? selectedPlacementZone ?? currentLayer.designPosition;
               newLayers.push(createNewLayer(targetPosition, -canvasRotation));
               layerIdx = newLayers.length - 1;
             }
@@ -3698,15 +3790,17 @@ const Editor: React.FC = () => {
 
           const targetLayer = newLayers[layerIdx];
           if (!targetLayer || targetLayer.isLocked) return tab;
+          const uploadPosition = dropPosition ?? selectedPlacementZone ?? targetLayer.designPosition;
 
           newLayers[layerIdx] = {
             ...targetLayer,
+            designPosition: uploadPosition,
             hasOwnDesign: true,
             designImageSource: "upload" as const,
             elementPresetId: null,
             designImageFile: null,
             designImagePreview: imageUrl,
-            designImageTransform: getDefaultTransform(targetLayer.designPosition, -canvasRotation),
+            designImageTransform: getDefaultTransform(toEditorZonePos(uploadPosition), -canvasRotation),
           };
 
           return {
@@ -3718,7 +3812,7 @@ const Editor: React.FC = () => {
       );
       setShowCanvasDesignOverlay(true);
     },
-    [activeTabIndex, activeEditorProduct?.placements, canvasRotation],
+    [activeTabIndex, activeEditorProduct?.placements, canvasRotation, toEditorZonePos, selectedPlacementZone, selectedCustomizableImageIndex],
   );
 
   const handleUploadedImageDragStart = useCallback(
@@ -3763,8 +3857,8 @@ const Editor: React.FC = () => {
   );
 
   const addTextBox = useCallback(() => {
-    const positions = activeEditorProduct?.placements ?? getProductPositions();
-    const pos = positions[0] ?? DEFAULT_POSITION;
+    const placements = (activeEditorProduct?.placements ?? getProductPositions()).filter((z) => (z.imageIndex ?? 0) === selectedCustomizableImageIndex);
+    const pos = (selectedPlacementZone ? placements.find(p => p.id === selectedPlacementZone) : null) ?? placements[0] ?? DEFAULT_POSITION;
     const newLayer: DesignLayer = {
       ...createNewLayer(pos.id as DesignPosition, -canvasRotation),
       text: "Your text",
@@ -3779,7 +3873,7 @@ const Editor: React.FC = () => {
     );
     setShowCanvasDesignOverlay(true);
     setCanvasBottomTool("text");
-  }, [activeTabIndex, activeEditorProduct, canvasRotation]);
+  }, [activeTabIndex, activeEditorProduct, canvasRotation, selectedPlacementZone, selectedCustomizableImageIndex]);
 
   const applyFontChoice = useCallback(
     (fontValue: string) => {
@@ -4181,7 +4275,9 @@ const Editor: React.FC = () => {
             URL.revokeObjectURL(layer.designImagePreview);
           const newLayers = tab.layers.filter((_, li) => li !== layerIndex);
           // If all layers removed, seed a fresh empty layer
-          const finalLayers = newLayers.length > 0 ? newLayers : [createNewLayer()];
+          const currentImagePlacements = (activeEditorProduct?.placements ?? []).filter((z) => (z.imageIndex ?? 0) === selectedCustomizableImageIndex);
+          const firstZoneId = (currentImagePlacements[0]?.id ?? getProductPositions()[0]?.id ?? "center") as DesignPosition;
+          const finalLayers = newLayers.length > 0 ? newLayers : [createNewLayer(firstZoneId)];
           const newActiveLayer = Math.min(
             tab.activeLayerIndex,
             finalLayers.length - 1,
@@ -4195,7 +4291,7 @@ const Editor: React.FC = () => {
       );
       if (fileInputRef.current) fileInputRef.current.value = "";
     },
-    [activeTabIndex],
+    [activeTabIndex, activeEditorProduct?.placements, selectedCustomizableImageIndex],
   );
 
   const updateLayerAtIndex = useCallback(
@@ -4415,7 +4511,8 @@ const Editor: React.FC = () => {
 
             if (!currentLayer) {
               const fallbackPosition =
-                ((activeEditorProduct?.placements?.[0]?.id ?? getProductPositions()[0]?.id) as
+                (selectedPlacementZone ??
+                  (activeEditorProduct?.placements?.filter(z => (z.imageIndex ?? 0) === selectedCustomizableImageIndex)?.[0]?.id ?? getProductPositions()[0]?.id) as
                   | DesignPosition
                   | undefined) ?? "center";
               newLayers.push(createNewLayer(fallbackPosition, -canvasRotation));
@@ -4428,23 +4525,25 @@ const Editor: React.FC = () => {
                 currentLayer.text.trim().length > 0;
 
               if (shouldCreateLayer) {
-                newLayers.push(createNewLayer(currentLayer.designPosition, -canvasRotation));
+                newLayers.push(createNewLayer(selectedPlacementZone ?? currentLayer.designPosition, -canvasRotation));
                 layerIdx = newLayers.length - 1;
               }
             }
 
             const targetLayer = newLayers[layerIdx];
             if (!targetLayer || targetLayer.isLocked) return tab;
+            const uploadPosition = selectedPlacementZone ?? targetLayer.designPosition;
 
             newLayers[layerIdx] = {
               ...targetLayer,
+              designPosition: uploadPosition,
               hasOwnDesign: true,
               designImageSource: "upload" as const,
               elementPresetId: null,
               designImageFile: file,
               designImagePreview: url,
               designImageTransform: getDefaultTransform(
-                targetLayer.designPosition,
+                toEditorZonePos(uploadPosition),
                 -canvasRotation
               ),
             };
@@ -4487,7 +4586,7 @@ const Editor: React.FC = () => {
         applyUpload();
       }
     },
-    [activeTabIndex, tabs, showMultiElementModal, showElementTextComboModal, activeEditorProduct?.placements, canvasRotation],
+    [activeTabIndex, tabs, showMultiElementModal, showElementTextComboModal, activeEditorProduct?.placements, canvasRotation, toEditorZonePos, selectedPlacementZone, selectedCustomizableImageIndex],
   );
 
   const handleImageUploadFiles = useCallback(
@@ -4508,26 +4607,38 @@ const Editor: React.FC = () => {
       prev.map((tab, i) => {
         if (i !== activeTabIndex) return tab;
         const layerIdx = tab.activeLayerIndex;
-        const newLayers = tab.layers.map((layer, li) => {
-          if (li !== layerIdx) return layer;
-          if (layer.isLocked) return layer;
-          if (layer.designImagePreview) {
-            URL.revokeObjectURL(layer.designImagePreview);
-          }
-          return {
-            ...layer,
-            hasOwnDesign: false,
-            designImageFile: null,
-            designImagePreview: null,
-            designImageTransform: null,
-            designImageSource: null,
-            elementPresetId: null,
-            readyMadeTemplateId: null,
-            readyMadePayload: null,
-            readyMadeValues: null,
-          };
-        });
-        return { ...tab, layers: newLayers };
+        const layer = tab.layers[layerIdx];
+        if (!layer || layer.isLocked) return tab;
+        if (layer.designImagePreview) {
+          URL.revokeObjectURL(layer.designImagePreview);
+        }
+        // If the layer has text content, only clear the design (keep text).
+        // If no text (design-only layer like SVG element), remove entirely so
+        // re-add gets a fresh layer id (fixes invisible-on-re-add bug).
+        if (layer.text.trim().length > 0) {
+          const newLayers = tab.layers.map((l, li) => {
+            if (li !== layerIdx) return l;
+            return {
+              ...l,
+              hasOwnDesign: false,
+              designImageFile: null,
+              designImagePreview: null,
+              designImageTransform: null,
+              designImageSource: null,
+              elementPresetId: null,
+              readyMadeTemplateId: null,
+              readyMadePayload: null,
+              readyMadeValues: null,
+            };
+          });
+          return { ...tab, layers: newLayers };
+        }
+        const newLayers = tab.layers.filter((_, li) => li !== layerIdx);
+          const currentImagePlacements2 = (activeEditorProduct?.placements ?? []).filter((z) => (z.imageIndex ?? 0) === selectedCustomizableImageIndex);
+          const firstZoneId = (currentImagePlacements2[0]?.id ?? getProductPositions()[0]?.id ?? "center") as DesignPosition;
+        const finalLayers = newLayers.length > 0 ? newLayers : [createNewLayer(firstZoneId)];
+        const newActiveIndex = Math.min(layerIdx, finalLayers.length - 1);
+        return { ...tab, layers: finalLayers, activeLayerIndex: newActiveIndex };
       }),
     );
     setReadyMadeSubPage("pick");
@@ -4541,7 +4652,7 @@ const Editor: React.FC = () => {
       (l) => l.hasOwnDesign && (l.designImageFile !== null || Boolean(l.designImagePreview) || Boolean(l.elementPresetId)),
     ).length ?? 1) - 1;
     setMultiElementSurcharge(getMultiElementSurcharge(remainingCount));
-  }, [activeTabIndex, tabs]);
+  }, [activeTabIndex, tabs, activeEditorProduct?.placements, selectedCustomizableImageIndex]);
 
   const handleSelectUploadedImageLayer = useCallback(
     (layerIndex: number) => {
@@ -6624,6 +6735,7 @@ const Editor: React.FC = () => {
                       canvasZoom={isCanvasPreviewOpen ? 1 : canvasZoom}
                       canvasRotation={isCanvasPreviewOpen ? 0 : canvasRotation}
                     placementsOverride={activeEditorProduct?.placements}
+                    selectedImageIndex={selectedCustomizableImageIndex}
                     imageRotationDeg={activeEditorProduct?.imageRotation ?? 0}
                     imageScale={activeEditorProduct?.imageScale ?? 1}
                     layers={visibleLayers}
@@ -6637,6 +6749,8 @@ const Editor: React.FC = () => {
                     resizeCapPx={oversizeAccepted ? MAX_SIZE_CM * 96 / 2.54 : OVERSIZE_TRIGGER_CM * 96 / 2.54}
                     onResizePastCap={handleResizePastCap}
                     onCanvasPointerDown={() => { setShowCanvasDesignOverlay(false); setReadyMadeSubPage("pick"); }}
+                    selectedPlacementZone={selectedPlacementZone}
+                    zonesVisible={zonesVisible}
                     onPlacementZoneSelect={handleCanvasPlacementZoneSelect}
                     onLayerSelect={(idx) => {
                       const selected = visibleLayers[idx];
@@ -6841,6 +6955,19 @@ const Editor: React.FC = () => {
                         title="Preview (P)"
                       >
                         <Maximize2 className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setZonesVisible((v) => !v)}
+                        className={[
+                          "rounded-lg p-2 transition-all duration-200",
+                          zonesVisible
+                            ? "text-zinc-600 hover:bg-zinc-100 hover:scale-105 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                            : "text-zinc-400 hover:bg-zinc-100 hover:scale-105 dark:text-zinc-500 dark:hover:bg-zinc-800",
+                        ].join(" ")}
+                        title={zonesVisible ? "Hide zone guides" : "Show zone guides"}
+                      >
+                        {zonesVisible ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
                       </button>
                       <div className="h-5 w-px bg-border" />
                       <button

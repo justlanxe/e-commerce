@@ -145,6 +145,7 @@ MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
 # CORS settings
+<<<<<<< HEAD
 CORS_ALLOWED_ORIGINS = config(
     'CORS_ALLOWED_ORIGINS',
     default='http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174',
@@ -156,6 +157,31 @@ CSRF_TRUSTED_ORIGINS = config(
     default='http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174',
     cast=Csv(),
 )
+=======
+CORS_ALLOWED_ORIGINS = [
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'http://localhost:5174',
+    'http://127.0.0.1:5174',
+    'http://192.168.3.103:5173',
+    'http://192.168.3.103:5174',
+    'http://192.168.3.160:5173',
+    'http://192.168.3.160:5174',
+    'http://192.168.3.88:5173',
+    'http://192.168.3.88:5174',
+    'http://192.168.3.124:5173',
+    'http://192.168.3.124:5174',
+    'http://192.168.3.92:5173',
+    'http://192.168.3.92:5174',
+    'http://192.168.3.82:5173',
+    'http://192.168.3.82:5174',
+    'http://192.168.3.184:5173',
+    'http://192.168.3.184:5174',
+    'http://192.168.3.140:5173',
+    'http://192.168.3.69:5173',
+    'http://192.168.3.232:5173'
+]
+>>>>>>> wip/product-layout-feature
 
 CORS_ALLOW_CREDENTIALS = True
 

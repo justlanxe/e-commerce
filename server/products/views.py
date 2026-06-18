@@ -93,7 +93,7 @@ class StorefrontSettingsView(APIView):
     @staticmethod
     def _compute_total_products():
         """Count all active products in the catalog."""
-        return Product.objects.filter(is_active=True).count()
+        return Product.objects.filter(status='active').count()
 
     @staticmethod
     def _compute_average_rating():
@@ -250,7 +250,7 @@ class CategoryViewSet(viewsets.ModelViewSet):
         queryset = queryset.annotate(
             _product_count=Count(
                 'products',
-                filter=Q(products__is_active=True),
+                filter=Q(products__status='active'),
             ),
         )
         return queryset
@@ -400,7 +400,7 @@ class CategoryViewSet(viewsets.ModelViewSet):
         category = self.get_object()
         products = category.products.select_related('category').prefetch_related('variants', 'images')
         if not (request.user and request.user.is_staff):
-            products = products.filter(is_active=True)
+            products = products.filter(status='active')
 
         paginator = ProductPagination()
         page = paginator.paginate_queryset(products, request)
@@ -493,23 +493,27 @@ class ProductViewSet(viewsets.ModelViewSet):
         return [permission() for permission in permission_classes]
     
     def get_object(self):
-        """Get product by slug or pk"""
-        lookup_value = self.kwargs.get(self.lookup_field)
-        queryset = self.filter_queryset(self.get_queryset())
+        """Get product by slug or pk.
         
-        # Try slug first
+        Write operations (update, destroy) bypass the status filter
+        so deleted/inactive products can still be modified.
+        """
+        lookup_value = self.kwargs.get(self.lookup_field)
+        if self.action in ('update', 'partial_update', 'destroy'):
+            queryset = Product.objects.all()
+        else:
+            queryset = self.filter_queryset(self.get_queryset())
+        
         try:
             obj = get_object_or_404(queryset, slug=lookup_value)
             self.check_object_permissions(self.request, obj)
             return obj
         except:
-            # Fall back to pk for backward compatibility
             try:
                 obj = get_object_or_404(queryset, pk=lookup_value)
                 self.check_object_permissions(self.request, obj)
                 return obj
             except:
-                # Let the default error handling take over
                 return super().get_object()
     
     def get_serializer_class(self):
@@ -543,8 +547,14 @@ class ProductViewSet(viewsets.ModelViewSet):
             and self.request.user.is_staff
             and self.request.query_params.get('include_inactive') in ('1', 'true')
         )
-        if not show_inactive:
-            queryset = queryset.filter(is_active=True)
+        if show_inactive:
+            queryset = queryset.filter(status__in=['active', 'inactive'])
+        else:
+            queryset = queryset.filter(status='active')
+
+        status_filter = self.request.query_params.get('status')
+        if status_filter:
+            queryset = queryset.filter(status=status_filter)
 
         category = self.request.query_params.get('category', None)
         if category:
@@ -648,7 +658,7 @@ class ProductViewSet(viewsets.ModelViewSet):
         """Return active products enabled for customization editor."""
         queryset = (
             Product.objects
-            .filter(is_active=True, is_customizable=True)
+            .filter(status='active', is_customizable=True)
             .select_related('category')
             .prefetch_related('variants', 'images')
         )
@@ -797,11 +807,12 @@ class ProductViewSet(viewsets.ModelViewSet):
         product = self.get_object()
         product_name = product.name
         product_id = str(product.id)
-        self.perform_destroy(product)
+        product.status = 'permanently_deleted'
+        product.save(update_fields=['status', 'is_active', 'updated_at'])
         log_activity(
             activity_type='product',
             action='deleted',
-            message=f"Product \"{product_name}\" deleted",
+            message=f"Product \"{product_name}\" permanently deleted",
             user=request.user,
             status='warning',
             target_type='Product',
@@ -1643,7 +1654,7 @@ class WishlistViewSet(viewsets.GenericViewSet):
                         continue
 
                     try:
-                        product = Product.objects.get(id=product_id, is_active=True)
+                        product = Product.objects.get(id=product_id, status='active')
                     except Product.DoesNotExist:
                         continue
 
