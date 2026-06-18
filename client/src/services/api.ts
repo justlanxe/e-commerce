@@ -155,7 +155,7 @@ api.interceptors.request.use(
 
     // Skip if Authorization header is already set (e.g., manually passed)
     if (!config.headers.Authorization) {
-      const user = auth.currentUser;
+      const user = auth?.currentUser;
       if (user) {
         try {
           const token = await user.getIdToken();
@@ -175,7 +175,7 @@ api.interceptors.request.use(
 // Token refresh utility
 const refreshToken = async () => {
   try {
-    const user = auth.currentUser;
+    const user = auth?.currentUser;
     if (user) {
       const token = await user.getIdToken(true); // Force refresh
       return token;
@@ -239,7 +239,7 @@ api.interceptors.response.use(
         } else if (!isAdminPreviewActive) {
           // If refresh fails, sign out user
           try {
-            await auth.signOut();
+            await auth?.signOut();
           } catch (signOutError) {
             console.error("Error signing out:", signOutError);
           }
@@ -247,7 +247,7 @@ api.interceptors.response.use(
       } catch {
         if (!isAdminPreviewActive) {
           try {
-            await auth.signOut();
+            await auth?.signOut();
           } catch (signOutError) {
             console.error("Error signing out:", signOutError);
           }
@@ -798,6 +798,9 @@ export interface StorefrontSettingsResponse {
   total_products: number;
   average_rating: number;
   trust_stats_overrides: TrustStatsOverrides;
+  landing_theme: string | null;
+  custom_background_image: string | null;
+  banner_images: string[];
 }
 
 // Cart types
@@ -1191,6 +1194,9 @@ function normalizeStorefrontSettings(data: any): StorefrontSettingsResponse { //
       show_average_rating: rawOverrides.show_average_rating !== false,
       show_products_created: rawOverrides.show_products_created !== false,
     },
+    landing_theme: typeof data?.landing_theme === "string" ? data.landing_theme : null,
+    custom_background_image: typeof data?.custom_background_image === "string" ? data.custom_background_image : null,
+    banner_images: Array.isArray(data?.banner_images) ? data.banner_images : [],
   };
 }
 
@@ -1863,6 +1869,26 @@ export const apiService = {
       ): Promise<StorefrontSettingsResponse> => {
         const response = await api.patch("/storefront-settings/", {
           trust_stats_overrides: overrides,
+        });
+        return normalizeStorefrontSettings(response.data);
+      },
+
+      updateLandingTheme: async (
+        landingTheme: string | null,
+        customBackgroundImage: string | null,
+      ): Promise<StorefrontSettingsResponse> => {
+        const response = await api.patch("/storefront-settings/", {
+          landing_theme: landingTheme,
+          custom_background_image: customBackgroundImage,
+        });
+        return normalizeStorefrontSettings(response.data);
+      },
+
+      updateBannerImages: async (
+        bannerImages: string[],
+      ): Promise<StorefrontSettingsResponse> => {
+        const response = await api.patch("/storefront-settings/", {
+          banner_images: bannerImages,
         });
         return normalizeStorefrontSettings(response.data);
       },
