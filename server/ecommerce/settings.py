@@ -34,7 +34,7 @@ if not DEBUG and (not SECRET_KEY or SECRET_KEY.startswith('django-insecure-dev-o
 
 ALLOWED_HOSTS = config(
     'ALLOWED_HOSTS',
-    default='localhost,127.0.0.1,192.168.3.103,192.168.3.160,192.168.3.88,192.168.3.124,192.168.3.92,192.168.3.82,192.168.3.184,192.168.3.140,192.168.3.90,192.168.3.51,192.168.3.69,192.168.192.101',
+    default='localhost,127.0.0.1',
     cast=Csv(),
 )
 
@@ -159,8 +159,7 @@ CSRF_TRUSTED_ORIGINS = config(
 
 CORS_ALLOW_CREDENTIALS = True
 
-# Security settings for production behind Render's proxy
-SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+# Production security flags
 SECURE_SSL_REDIRECT = config('SECURE_SSL_REDIRECT', default=not DEBUG, cast=bool)
 SESSION_COOKIE_SECURE = config('SESSION_COOKIE_SECURE', default=not DEBUG, cast=bool)
 CSRF_COOKIE_SECURE = config('CSRF_COOKIE_SECURE', default=not DEBUG, cast=bool)
