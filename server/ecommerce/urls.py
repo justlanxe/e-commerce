@@ -92,5 +92,5 @@ urlpatterns = [
     path('product/', views.product, name='product'),
 ]
 
-# Serve media files in all environments (DEV: Django, PROD: WhiteNoise / proxy)
-urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT, show_indexes=False)
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

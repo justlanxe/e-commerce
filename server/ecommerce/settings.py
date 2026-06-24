@@ -29,7 +29,7 @@ DEBUG = True
 
 ALLOWED_HOSTS = config(
     'ALLOWED_HOSTS',
-    default='localhost,127.0.0.1,192.168.3.103,192.168.3.160,192.168.3.88,192.168.3.124,192.168.3.92,192.168.3.82,192.168.3.184,192.168.3.140,192.168.3.90,192.168.3.51,192.168.3.69,192.168.192.101',
+    default='localhost,127.0.0.1,192.168.3.103,192.168.3.160,192.168.3.88,192.168.3.124,192.168.3.92,192.168.3.82,192.168.3.184,192.168.3.140,192.168.3.90,192.168.3.51,192.168.3.69,192.168.3.161',
     cast=Csv(),
 )
 
@@ -157,26 +157,10 @@ CORS_ALLOWED_ORIGINS = [
     'http://192.168.3.140:5173',
     'http://192.168.3.69:5173',
     'http://192.168.3.51:5173',
-    'http://192.168.192.101:5173',
-    
+    'http://192.168.3.161:5173'
 ]
 
 CORS_ALLOW_CREDENTIALS = True
-
-CSRF_TRUSTED_ORIGINS = config(
-    'CSRF_TRUSTED_ORIGINS',
-    default='http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174',
-    cast=Csv(),
-)
-
-# Security settings for production behind Render's proxy
-SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-SECURE_SSL_REDIRECT = config('SECURE_SSL_REDIRECT', default=False, cast=bool)
-SESSION_COOKIE_SECURE = config('SESSION_COOKIE_SECURE', default=False, cast=bool)
-CSRF_COOKIE_SECURE = config('CSRF_COOKIE_SECURE', default=False, cast=bool)
-SECURE_HSTS_SECONDS = config('SECURE_HSTS_SECONDS', default=0, cast=int)
-SECURE_HSTS_INCLUDE_SUBDOMAINS = config('SECURE_HSTS_INCLUDE_SUBDOMAINS', default=False, cast=bool)
-SECURE_HSTS_PRELOAD = config('SECURE_HSTS_PRELOAD', default=False, cast=bool)
 
 # REST Framework settings
 REST_FRAMEWORK = {
