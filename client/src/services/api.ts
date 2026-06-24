@@ -541,6 +541,8 @@ function transformAdminProduct(
           svgX?: unknown;
           svgY?: unknown;
           rotation?: unknown;
+          width?: unknown;
+          height?: unknown;
         }>)
           .filter(
             (entry) =>
