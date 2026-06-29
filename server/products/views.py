@@ -804,9 +804,36 @@ class ProductViewSet(viewsets.ModelViewSet):
             )
 
         safe_name = slugify(original_name.rsplit('.', 1)[0]) or f'product-{asset_type}'
-        filename = f"{folder}/{uuid.uuid4().hex}-{safe_name}.{extension or fallback_extension}"
-        saved_path = default_storage.save(filename, uploaded_file)
-        asset_url = request.build_absolute_uri(default_storage.url(saved_path))
+        public_id = f"{folder}/{uuid.uuid4().hex}-{safe_name}"
+
+        if asset_type == 'image':
+            try:
+                cloud_name = config("CLOUDINARY_CLOUD_NAME", default="").strip()
+                api_key = config("CLOUDINARY_API_KEY", default="").strip()
+                api_secret = config("CLOUDINARY_API_SECRET", default="").strip()
+                has_url = bool(config("CLOUDINARY_URL", default="").strip())
+                if has_url:
+                    cloudinary.config(secure=True)
+                elif cloud_name and api_key and api_secret:
+                    cloudinary.config(cloud_name=cloud_name, api_key=api_key, api_secret=api_secret, secure=True)
+                else:
+                    raise RuntimeError("Cloudinary not configured")
+
+                result = cloudinary.uploader.upload(uploaded_file, public_id=public_id, overwrite=True, resource_type="image")
+                asset_url = result.get("secure_url", "")
+                if not asset_url:
+                    raise RuntimeError("Cloudinary returned no URL")
+            except Exception:
+                asset_url = None
+
+            if not asset_url:
+                filename = f"{public_id}.{extension or fallback_extension}"
+                saved_path = default_storage.save(filename, uploaded_file)
+                asset_url = request.build_absolute_uri(default_storage.url(saved_path))
+        else:
+            filename = f"{public_id}.{extension or fallback_extension}"
+            saved_path = default_storage.save(filename, uploaded_file)
+            asset_url = request.build_absolute_uri(default_storage.url(saved_path))
 
         response_data = {
             'asset_url': asset_url,
