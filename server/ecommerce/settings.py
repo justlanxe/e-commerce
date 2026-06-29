@@ -159,6 +159,11 @@ CSRF_TRUSTED_ORIGINS = config(
 
 CORS_ALLOW_CREDENTIALS = True
 
+# Tell Django to trust the X-Forwarded-Proto header set by Render's proxy
+# so request.build_absolute_uri() generates https:// URLs and SECURE_*
+# settings work correctly behind the proxy.
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
 # Production security flags
 SECURE_SSL_REDIRECT = config('SECURE_SSL_REDIRECT', default=not DEBUG, cast=bool)
 SESSION_COOKIE_SECURE = config('SESSION_COOKIE_SECURE', default=not DEBUG, cast=bool)
