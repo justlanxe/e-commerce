@@ -1,6 +1,9 @@
 import os
 import uuid
 
+import cloudinary
+import cloudinary.uploader
+from decouple import config
 from django.core.files.storage import default_storage
 from django.core.exceptions import ValidationError
 from rest_framework import viewsets, status
@@ -241,10 +244,31 @@ class ReviewViewSet(viewsets.GenericViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        extension = os.path.splitext(image.name)[1].lower() or '.jpg'
-        file_name = f"reviews/{request.user.id}/{uuid.uuid4().hex}{extension}"
-        saved_path = default_storage.save(file_name, image)
-        image_url = request.build_absolute_uri(default_storage.url(saved_path))
+        extension = (os.path.splitext(image.name)[1].lower() or '.jpg').lstrip('.')
+        public_id = f"reviews/{request.user.id}/{uuid.uuid4().hex}"
+
+        image_url = None
+        try:
+            cloud_name = config("CLOUDINARY_CLOUD_NAME", default="").strip()
+            api_key = config("CLOUDINARY_API_KEY", default="").strip()
+            api_secret = config("CLOUDINARY_API_SECRET", default="").strip()
+            has_url = bool(config("CLOUDINARY_URL", default="").strip())
+            if has_url:
+                cloudinary.config(secure=True)
+            elif cloud_name and api_key and api_secret:
+                cloudinary.config(cloud_name=cloud_name, api_key=api_key, api_secret=api_secret, secure=True)
+            else:
+                raise RuntimeError("Cloudinary not configured")
+
+            result = cloudinary.uploader.upload(image, public_id=public_id, overwrite=True, resource_type="image")
+            image_url = result.get("secure_url", "")
+        except Exception:
+            pass
+
+        if not image_url:
+            file_name = f"{public_id}.{extension}"
+            saved_path = default_storage.save(file_name, image)
+            image_url = request.build_absolute_uri(default_storage.url(saved_path))
 
         return Response({'image_url': image_url}, status=status.HTTP_201_CREATED)
 
