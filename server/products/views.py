@@ -59,6 +59,26 @@ from ecommerce.serializers import (
 )
 
 
+def _upload_to_cloudinary(file_obj, public_id, resource_type="image"):
+    """Upload a file to Cloudinary. Returns the secure URL or None on failure."""
+    try:
+        cloud_name = config("CLOUDINARY_CLOUD_NAME", default="").strip()
+        api_key = config("CLOUDINARY_API_KEY", default="").strip()
+        api_secret = config("CLOUDINARY_API_SECRET", default="").strip()
+        has_url = bool(config("CLOUDINARY_URL", default="").strip())
+        if has_url:
+            cloudinary.config(secure=True)
+        elif cloud_name and api_key and api_secret:
+            cloudinary.config(cloud_name=cloud_name, api_key=api_key, api_secret=api_secret, secure=True)
+        else:
+            return None
+
+        result = cloudinary.uploader.upload(file_obj, public_id=public_id, overwrite=True, resource_type=resource_type)
+        return result.get("secure_url", "") or None
+    except Exception:
+        return None
+
+
 class ProductPagination(PageNumberPagination):
     page_size = 12
     page_size_query_param = 'page_size'
@@ -699,10 +719,13 @@ class ProductViewSet(viewsets.ModelViewSet):
         original_name = getattr(image, 'name', 'product-image')
         safe_name = slugify(original_name.rsplit('.', 1)[0]) or 'product-image'
         extension = original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else 'jpg'
-        filename = f"products/{uuid.uuid4().hex}-{safe_name}.{extension}"
+        public_id = f"products/{uuid.uuid4().hex}-{safe_name}"
 
-        saved_path = default_storage.save(filename, image)
-        image_url = request.build_absolute_uri(default_storage.url(saved_path))
+        image_url = _upload_to_cloudinary(image, public_id)
+        if not image_url:
+            filename = f"{public_id}.{extension}"
+            saved_path = default_storage.save(filename, image)
+            image_url = request.build_absolute_uri(default_storage.url(saved_path))
 
         return Response({'image_url': image_url}, status=status.HTTP_201_CREATED)
 
@@ -807,25 +830,7 @@ class ProductViewSet(viewsets.ModelViewSet):
         public_id = f"{folder}/{uuid.uuid4().hex}-{safe_name}"
 
         if asset_type == 'image':
-            try:
-                cloud_name = config("CLOUDINARY_CLOUD_NAME", default="").strip()
-                api_key = config("CLOUDINARY_API_KEY", default="").strip()
-                api_secret = config("CLOUDINARY_API_SECRET", default="").strip()
-                has_url = bool(config("CLOUDINARY_URL", default="").strip())
-                if has_url:
-                    cloudinary.config(secure=True)
-                elif cloud_name and api_key and api_secret:
-                    cloudinary.config(cloud_name=cloud_name, api_key=api_key, api_secret=api_secret, secure=True)
-                else:
-                    raise RuntimeError("Cloudinary not configured")
-
-                result = cloudinary.uploader.upload(uploaded_file, public_id=public_id, overwrite=True, resource_type="image")
-                asset_url = result.get("secure_url", "")
-                if not asset_url:
-                    raise RuntimeError("Cloudinary returned no URL")
-            except Exception:
-                asset_url = None
-
+            asset_url = _upload_to_cloudinary(uploaded_file, public_id)
             if not asset_url:
                 filename = f"{public_id}.{extension or fallback_extension}"
                 saved_path = default_storage.save(filename, uploaded_file)
@@ -1033,10 +1038,13 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
         original_name = getattr(image, 'name', 'variant-image')
         safe_name = slugify(original_name.rsplit('.', 1)[0]) or 'variant-image'
         extension = original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else 'jpg'
-        filename = f"variants/{uuid.uuid4().hex}-{safe_name}.{extension}"
+        public_id = f"variants/{uuid.uuid4().hex}-{safe_name}"
 
-        saved_path = default_storage.save(filename, image)
-        image_url = request.build_absolute_uri(default_storage.url(saved_path))
+        image_url = _upload_to_cloudinary(image, public_id)
+        if not image_url:
+            filename = f"{public_id}.{extension}"
+            saved_path = default_storage.save(filename, image)
+            image_url = request.build_absolute_uri(default_storage.url(saved_path))
 
         return Response({'image_url': image_url}, status=status.HTTP_201_CREATED)
 

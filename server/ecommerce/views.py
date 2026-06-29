@@ -7,6 +7,9 @@ from django.conf import settings
 from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
 from django.core import signing
+import cloudinary
+import cloudinary.uploader
+from decouple import config
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -1026,15 +1029,32 @@ def upload_profile_avatar(request):
         },
     )
 
-    file_ext = os.path.splitext(avatar.name)[1].lower() or '.jpg'
-    file_name = f"avatars/{user.id}_{uuid.uuid4().hex}{file_ext}"
-    saved_path = default_storage.save(file_name, ContentFile(avatar.read()))
-    avatar_url = request.build_absolute_uri(f"{settings.MEDIA_URL}{saved_path}")
+    file_ext = (os.path.splitext(avatar.name)[1].lower() or '.jpg').lstrip('.')
+    public_id = f"avatars/{user.id}_{uuid.uuid4().hex}"
 
-    if profile.photo_url.startswith(request.build_absolute_uri(settings.MEDIA_URL)):
-        old_path = profile.photo_url.replace(request.build_absolute_uri(settings.MEDIA_URL), '', 1)
-        if old_path and default_storage.exists(old_path):
-            default_storage.delete(old_path)
+    avatar_url = None
+    try:
+        cloud_name = config("CLOUDINARY_CLOUD_NAME", default="").strip()
+        api_key = config("CLOUDINARY_API_KEY", default="").strip()
+        api_secret = config("CLOUDINARY_API_SECRET", default="").strip()
+        has_url = bool(config("CLOUDINARY_URL", default="").strip())
+        if has_url:
+            cloudinary.config(secure=True)
+        elif cloud_name and api_key and api_secret:
+            cloudinary.config(cloud_name=cloud_name, api_key=api_key, api_secret=api_secret, secure=True)
+        else:
+            raise RuntimeError("Cloudinary not configured")
+
+        result = cloudinary.uploader.upload(avatar, public_id=public_id, overwrite=True, resource_type="image")
+        avatar_url = result.get("secure_url", "")
+    except Exception:
+        pass
+
+    if not avatar_url:
+        avatar.seek(0)
+        file_name = f"{public_id}.{file_ext}"
+        saved_path = default_storage.save(file_name, ContentFile(avatar.read()))
+        avatar_url = request.build_absolute_uri(f"{settings.MEDIA_URL}{saved_path}")
 
     profile.photo_url = avatar_url
     profile.save(update_fields=['photo_url', 'updated_at'])
