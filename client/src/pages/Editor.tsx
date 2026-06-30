@@ -2040,9 +2040,45 @@ const Editor: React.FC = () => {
   const shouldStartInCanvas = initialProductId !== null || Boolean(designId);
 
   // ---- Tab-based state ----
-  const [tabs, setTabs] = useState<DesignTab[]>(() => [
+  const [tabs, dispatchTabs] = useState<DesignTab[]>(() => [
     createNewTab("Design 1", initialProductType),
   ]);
+  const tabsHistoryRef = useRef<DesignTab[][]>([]);
+  const tabsFutureRef = useRef<DesignTab[][]>([]);
+
+  const setTabs = useCallback(
+    (action: React.SetStateAction<DesignTab[]>) => {
+      dispatchTabs((prev) => {
+        tabsHistoryRef.current.push(JSON.parse(JSON.stringify(prev, (k, v) =>
+          k === "designImageFile" ? null : v,
+        )));
+        if (tabsHistoryRef.current.length > 50) tabsHistoryRef.current.shift();
+        tabsFutureRef.current = [];
+        return typeof action === "function" ? (action as (prev: DesignTab[]) => DesignTab[])(prev) : action;
+      });
+    },
+    [],
+  );
+
+  const undo = useCallback(() => {
+    if (tabsHistoryRef.current.length === 0) return;
+    dispatchTabs((prev) => {
+      tabsFutureRef.current.push(JSON.parse(JSON.stringify(prev, (k, v) =>
+        k === "designImageFile" ? null : v,
+      )));
+      return tabsHistoryRef.current.pop()!;
+    });
+  }, []);
+
+  const redo = useCallback(() => {
+    if (tabsFutureRef.current.length === 0) return;
+    dispatchTabs((prev) => {
+      tabsHistoryRef.current.push(JSON.parse(JSON.stringify(prev, (k, v) =>
+        k === "designImageFile" ? null : v,
+      )));
+      return tabsFutureRef.current.pop()!;
+    });
+  }, []);
   const [editorProducts, setEditorProducts] = useState<EditorProductOption[]>([]);
   const [editorProductsCurrentPage, setEditorProductsCurrentPage] = useState(1);
   const [editorProductsTotalCount, setEditorProductsTotalCount] = useState(0);
@@ -4630,7 +4666,7 @@ const Editor: React.FC = () => {
         // If the layer has text content, only clear the design (keep text).
         // If no text (design-only layer like SVG element), remove entirely so
         // re-add gets a fresh layer id (fixes invisible-on-re-add bug).
-        if (layer.text.trim().length > 0) {
+        if (layer.text.trim().length > 0 && (layer.hasOwnDesign || layer.designImagePreview || layer.elementPresetId || layer.readyMadeTemplateId)) {
           const newLayers = tab.layers.map((l, li) => {
             if (li !== layerIdx) return l;
             return {
@@ -4756,9 +4792,12 @@ const Editor: React.FC = () => {
       const currentLayer = activeTab.layers[activeTab.activeLayerIndex];
       if (!currentLayer || currentLayer.isLocked) return;
 
-      const canRemoveGraphic =
-        currentLayer.hasOwnDesign || Boolean(currentLayer.designImagePreview);
-      if (!canRemoveGraphic) return;
+      const hasNoLayerContent =
+        !currentLayer.hasOwnDesign &&
+        currentLayer.text.trim() === "" &&
+        !currentLayer.designImagePreview &&
+        !currentLayer.readyMadeTemplateId;
+      if (hasNoLayerContent) return;
 
       event.preventDefault();
       removeActiveLayerDesign();
@@ -4770,6 +4809,30 @@ const Editor: React.FC = () => {
     window.addEventListener("keydown", onDeleteShortcut);
     return () => window.removeEventListener("keydown", onDeleteShortcut);
   }, [activeTab.activeLayerIndex, activeTab.layers, removeActiveLayerDesign]);
+
+  useEffect(() => {
+    const onUndoRedo = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tagName = target?.tagName?.toLowerCase();
+      const isTypingContext =
+        tagName === "input" ||
+        tagName === "textarea" ||
+        Boolean(target?.closest("[contenteditable='true']"));
+      if (!event.ctrlKey && !event.metaKey) return;
+      if (isTypingContext) return;
+
+      if (event.key === "z") {
+        event.preventDefault();
+        undo();
+      } else if (event.key === "y") {
+        event.preventDefault();
+        redo();
+      }
+    };
+
+    window.addEventListener("keydown", onUndoRedo);
+    return () => window.removeEventListener("keydown", onUndoRedo);
+  }, [undo, redo]);
 
   useEffect(() => {
     if (!layerContextMenu) return;
