@@ -5,6 +5,7 @@ import { Package, Trash2, Warehouse as WarehouseIcon } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
+import { ProgressBar } from "../../components/ui/ProgressBar";
 import { useToast } from "../../context/ToastContext";
 import api, { apiService } from "../../services/api";
 import type { Warehouse, AdminRole } from "../../types/admin";
@@ -65,6 +66,7 @@ const AddProductForm = ({
 
   const [imageUrls, setImageUrls] = useState<string[]>([""]);
   const [uploadingImages, setUploadingImages] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [deleteImageIndex, setDeleteImageIndex] = useState<number | null>(null);
   const isCategorySelected = Boolean(formData.category);
 
@@ -226,10 +228,13 @@ const AddProductForm = ({
     }
 
     setUploadingImages(true);
+    setUploadProgress(0);
     try {
       const uploadResults = await Promise.allSettled(
         files.map(async (file) => {
-          const response = await apiService.uploadProductImage(file);
+          const response = await apiService.uploadProductImage(file, (progress) =>
+            setUploadProgress(progress)
+          );
           return String(response.image_url || "").trim();
         }),
       );
@@ -723,6 +728,14 @@ const AddProductForm = ({
                 </div>
               </div>
             ))}
+            {uploadingImages && (
+              <div className="px-2">
+                <ProgressBar progress={uploadProgress} showLabel={false} />
+                <p className="text-xs text-muted-foreground text-center mt-1">
+                  Uploading images... {uploadProgress}%
+                </p>
+              </div>
+            )}
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
                 Add Image creates a new image entry. Paste a link instantly or upload files per entry.
