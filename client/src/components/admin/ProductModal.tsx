@@ -4,6 +4,7 @@ import type { Product, ProductFormData } from "../../types/admin";
 import { apiService } from "../../services/api";
 import api from "../../services/api";
 import { useToast } from "../../context/ToastContext";
+import { ProgressBar } from "../ui/ProgressBar";
 
 interface VariantAttribute {
   name: string;
@@ -48,6 +49,7 @@ export function ProductModal({
   const [formData, setFormData] = useState<ProductFormData>(defaultFormData);
   const [imageUrls, setImageUrls] = useState<string[]>([""]);
   const [uploadingProductImages, setUploadingProductImages] = useState(false);
+  const [productImagesUploadProgress, setProductImagesUploadProgress] = useState(0);
   const [customizableImages, setCustomizableImages] = useState<string[]>([]);
   const [changesConfirm, setChangesConfirm] = useState<{
     data: ProductFormData;
@@ -58,6 +60,7 @@ export function ProductModal({
   const originalPriceRef = useRef<number>(0);
   const [priceDisplay, setPriceDisplay] = useState<string>("");
   const [uploadingCustomizableImages, setUploadingCustomizableImages] = useState(false);
+  const [customizableImagesUploadProgress, setCustomizableImagesUploadProgress] = useState(0);
 
   const [categories, setCategories] = useState<
     Array<{ id: number; value: string; label: string }>
@@ -108,6 +111,7 @@ export function ProductModal({
 
   const [savingVariant, setSavingVariant] = useState(false);
   const [uploadingProductModel, setUploadingProductModel] = useState(false);
+  const [modelUploadProgress, setModelUploadProgress] = useState(0);
 
   // Variant attribute editing state
   const [variantAttributes, setVariantAttributes] = useState<VariantAttribute[]>([]);
@@ -438,9 +442,14 @@ export function ProductModal({
     if (!files || files.length === 0) return;
 
     setUploadingProductImages(true);
+    setProductImagesUploadProgress(0);
     try {
       const uploadResults = await Promise.allSettled(
-        Array.from(files).map((file) => apiService.uploadProductImage(file))
+        Array.from(files).map((file) =>
+          apiService.uploadProductImage(file, (progress) =>
+            setProductImagesUploadProgress(progress)
+          )
+        )
       );
 
       const uploadedUrls = uploadResults
@@ -480,8 +489,11 @@ export function ProductModal({
 
   const handleUploadProductModel = async (file: File) => {
     setUploadingProductModel(true);
+    setModelUploadProgress(0);
     try {
-      const response = await apiService.uploadProductAsset(file, "model");
+      const response = await apiService.uploadProductAsset(file, "model", (progress) =>
+        setModelUploadProgress(progress)
+      );
       const nextUrl = response.model_url || response.asset_url;
       setFormData((prev) => ({
         ...prev,
@@ -500,9 +512,14 @@ export function ProductModal({
 
   const handleUploadCustomizableImages = async (files: FileList) => {
     setUploadingCustomizableImages(true);
+    setCustomizableImagesUploadProgress(0);
     try {
       const uploadResults = await Promise.allSettled(
-        Array.from(files).map((file) => apiService.uploadProductAsset(file, "image"))
+        Array.from(files).map((file) =>
+          apiService.uploadProductAsset(file, "image", (progress) =>
+            setCustomizableImagesUploadProgress(progress)
+          )
+        )
       );
 
       const uploadedUrls: string[] = [];
@@ -978,9 +995,12 @@ export function ProductModal({
               )}
             </div>
             {uploadingProductImages && (
-              <p className="text-xs text-muted-foreground">
-                Uploading product image files...
-              </p>
+              <div className="space-y-1">
+                <ProgressBar progress={productImagesUploadProgress} showLabel={false} />
+                <p className="text-xs text-muted-foreground">
+                  Uploading product image files... {productImagesUploadProgress}%
+                </p>
+              </div>
             )}
             <div className="space-y-2">
               {imageUrls.map((url, index) => (
@@ -1098,6 +1118,9 @@ export function ProductModal({
                     />
                   </label>
                 )}
+                {uploadingProductModel && (
+                  <ProgressBar progress={modelUploadProgress} className="mt-2" />
+                )}
               </div>
               <input
                 type="url"
@@ -1143,6 +1166,14 @@ export function ProductModal({
                 </label>
               )}
             </div>
+            {uploadingCustomizableImages && (
+              <div className="px-4 pt-0 pb-2">
+                <ProgressBar progress={customizableImagesUploadProgress} showLabel={false} />
+                <p className="text-xs text-muted-foreground text-center mt-1">
+                  Uploading customizable images... {customizableImagesUploadProgress}%
+                </p>
+              </div>
+            )}
             <div className="p-4 space-y-3">
               <p className="text-xs text-muted-foreground">
                 These images will be displayed on the Design Your Own editor canvas as product items (e.g. utensils alongside a chopping board).
