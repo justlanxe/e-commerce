@@ -10,6 +10,7 @@ import {
   EyeOff,
   Link2,
   Check,
+  Loader2,
 } from "lucide-react";
 import type { User as UserType, UserFormData, Warehouse } from "../../types/admin";
 import { apiService } from "../../services/api";
@@ -109,7 +110,7 @@ function StaffLoginCopyBox() {
 interface UserModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (userData: UserFormData) => void;
+  onSave: (userData: UserFormData) => void | Promise<void>;
   user?: UserType;
   mode: "add" | "edit" | "view";
 }
@@ -173,7 +174,10 @@ const inputCls =
 
 export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProps) {
   const [formData, setFormData] = useState<UserFormData>(buildFormData(user));
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [phoneError, setPhoneError] = useState("");
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [warehousesLoading, setWarehousesLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -242,18 +246,46 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
   }, [isWarehouseManager, warehousesLoading, warehouses]);
 
   /* ---- Submit ---- */
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const normalizedPhone = toPhilippineE164Phone(formData.phoneNumber || "");
+    setApiError(null);
+    setFieldErrors({});
+    setPhoneError("");
 
+    if (mode === "view") return;
+
+    // Validate fields
+    const errors: Record<string, string> = {};
+    if (!formData.name.trim()) errors.name = "Name is required";
+    if (!formData.email.trim()) errors.email = "Email is required";
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim()))
+      errors.email = "Invalid email format";
+    if (!formData.role) errors.role = "Role is required";
+    if (mode === "add" && !formData.password?.trim()) errors.password = "Password is required";
+
+    const normalizedPhone = toPhilippineE164Phone(formData.phoneNumber || "");
     if (normalizedPhone && !isValidPhilippineE164Phone(normalizedPhone)) {
       setPhoneError(PHONE_PH_ERROR);
+      if (!errors.phone) errors.phone = PHONE_PH_ERROR;
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
       return;
     }
 
-    if (mode !== "view") {
-      onSave({ ...formData, phoneNumber: normalizedPhone });
+    setSaving(true);
+    try {
+      await onSave({ ...formData, phoneNumber: normalizedPhone });
       onClose();
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message :
+        (err as Record<string, unknown>)?.message ? String((err as Record<string, unknown>).message) :
+        "Failed to save user";
+      setApiError(msg);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -286,6 +318,12 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
 
         <form onSubmit={handleSubmit} className="p-6 space-y-8">
 
+          {apiError ? (
+            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-destructive text-sm">
+              {apiError}
+            </div>
+          ) : null}
+
           {/* ============================================================ */}
           {/*  SECTION 1 — Identity                                        */}
           {/* ============================================================ */}
@@ -303,6 +341,7 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
                   type="text"
                   value={formData.name}
                   onChange={(e) => {
+                    setFieldErrors((prev) => ({ ...prev, name: "" }));
                     const newName = e.target.value;
                     setFormData((prev) => ({
                       ...prev,
@@ -315,6 +354,9 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
                   required
                   readOnly={isReadOnly}
                 />
+                {fieldErrors.name && (
+                  <p className="mt-1 text-xs text-destructive">{fieldErrors.name}</p>
+                )}
               </div>
 
               {/* Email */}
@@ -325,12 +367,18 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
                 <input
                   type="email"
                   value={formData.email}
-                  onChange={(e) => set("email", e.target.value)}
+                  onChange={(e) => {
+                    setFieldErrors((prev) => ({ ...prev, email: "" }));
+                    set("email", e.target.value);
+                  }}
                   className={inputCls}
                   placeholder={mode === "add" ? `first.last@${COMPANY_DOMAIN}` : "user@example.com"}
                   required
                   readOnly={isReadOnly}
                 />
+                {fieldErrors.email && (
+                  <p className="mt-1 text-xs text-destructive">{fieldErrors.email}</p>
+                )}
               </div>
 
               {/* Phone Number — edit/view only, customers only */}
@@ -390,11 +438,11 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
                 <select
                   value={formData.role}
                   onChange={(e) => {
+                    setFieldErrors((prev) => ({ ...prev, role: "" }));
                     const newRole = e.target.value as UserType["role"];
                     setFormData((prev) => ({
                       ...prev,
                       role: newRole,
-                      // warehouse-manager auto-assigns via useEffect; warehouse-staff starts fresh (pick 1)
                       assignedWarehouseIds:
                         newRole === "warehouse-manager"
                           ? prev.assignedWarehouseIds
@@ -404,12 +452,16 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
                   className={inputCls}
                   disabled={isReadOnly}
                 >
+                  <option value="">Select a role</option>
                   {(mode === "add" ? STAFF_ROLES : ALL_ROLES).map((r) => (
                     <option key={r} value={r}>
                       {ROLE_LABELS[r] || r}
                     </option>
                   ))}
                 </select>
+                {fieldErrors.role && (
+                  <p className="mt-1 text-xs text-destructive">{fieldErrors.role}</p>
+                )}
                 {!isReadOnly && (
                   <p className="mt-1 text-xs text-muted-foreground">
                     {formData.role === "customer" && "Regular shopper account."}
@@ -519,7 +571,10 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
                   <input
                     type={showPassword ? "text" : "password"}
                     value={formData.temporaryPassword || ""}
-                    onChange={(e) => set("temporaryPassword", e.target.value)}
+                    onChange={(e) => {
+                      setFieldErrors((prev) => ({ ...prev, password: "" }));
+                      set("temporaryPassword", e.target.value);
+                    }}
                     className={`${inputCls} pr-10`}
                     placeholder="Enter password"
                     required
@@ -534,6 +589,9 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
+                {fieldErrors.password && (
+                  <p className="mt-1 text-xs text-destructive">{fieldErrors.password}</p>
+                )}
               </div>
 
               {/* Staff login URL — copy to share with new staff */}
@@ -620,9 +678,11 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
             {!isReadOnly && (
               <button
                 type="submit"
-                className="px-5 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
+                disabled={saving}
+                className="px-5 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium disabled:opacity-50 inline-flex items-center gap-2"
               >
-                {mode === "add" ? "Create Account" : "Save Changes"}
+                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                {saving ? "Saving..." : mode === "add" ? "Create Account" : "Save Changes"}
               </button>
             )}
           </div>

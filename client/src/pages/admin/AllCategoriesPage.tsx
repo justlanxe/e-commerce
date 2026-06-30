@@ -136,8 +136,14 @@ const AllCategoriesPage = () => {
 
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
     setError(null);
+
+    if (!formData.name.trim()) {
+      setError("Category name is required");
+      return;
+    }
+
+    setSubmitting(true);
 
     try {
       const response = await api.post("/categories/", formData);
@@ -195,8 +201,14 @@ const AllCategoriesPage = () => {
     e.preventDefault();
     if (!selectedCategory) return;
 
-    setSubmitting(true);
     setError(null);
+
+    if (!formData.name.trim()) {
+      setError("Category name is required");
+      return;
+    }
+
+    setSubmitting(true);
 
     try {
       const response = await api.patch(

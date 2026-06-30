@@ -424,42 +424,35 @@ const AddProductForm = ({
     } catch (err: unknown) {
       console.error("Error creating product:", err);
       let errorMessage = "Failed to create product";
+      const errorObj = err as Record<string, unknown>;
+      const response = errorObj.response as
+        | Record<string, unknown>
+        | undefined;
 
-      // Handle validation errors thrown earlier
-      if (err instanceof Error) {
+      if (response?.data) {
+        const data = response.data as Record<string, unknown>;
+        if (typeof data === "string") {
+          errorMessage = data;
+        } else if ("detail" in data) {
+          errorMessage = String(data.detail);
+        } else if ("error" in data) {
+          errorMessage = String(data.error);
+        } else {
+          const errors = Object.entries(data)
+            .map(([key, value]: [string, unknown]) => {
+              if (Array.isArray(value)) {
+                return `${key}: ${value.join(", ")}`;
+              }
+              return `${key}: ${value}`;
+            })
+            .join("; ");
+          errorMessage = errors || errorMessage;
+        }
+      } else if ((errorObj.code as string | undefined) === "ECONNABORTED") {
+        errorMessage =
+          "Request timed out. Check backend server responsiveness and try again.";
+      } else if (err instanceof Error) {
         errorMessage = err.message;
-      } else if (err && typeof err === "object") {
-        const errorObj = err as Record<string, unknown>;
-        if ((errorObj.code as string | undefined) === "ECONNABORTED") {
-          errorMessage =
-            "Request timed out. Check backend server responsiveness and try again.";
-        }
-        const response = errorObj.response as
-          | Record<string, unknown>
-          | undefined;
-        if (response?.data) {
-          const data = response.data as Record<string, unknown>;
-          if (typeof data === "string") {
-            errorMessage = data;
-          } else if ("detail" in data) {
-            errorMessage = String(data.detail);
-          } else if ("error" in data) {
-            errorMessage = String(data.error);
-          } else {
-            // Show field-specific errors
-            const errors = Object.entries(data)
-              .map(([key, value]: [string, unknown]) => {
-                if (Array.isArray(value)) {
-                  return `${key}: ${value.join(", ")}`;
-                }
-                return `${key}: ${value}`;
-              })
-              .join("; ");
-            errorMessage = errors || errorMessage;
-          }
-        } else if ("message" in errorObj) {
-          errorMessage = String(errorObj.message);
-        }
       }
       setError(errorMessage);
     } finally {
