@@ -19,7 +19,6 @@
     "ci": "^2.3.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "fabric": "^6.0.0",
     "firebase": "^12.8.0",
     "gl-matrix": "^3.4.4",
     "gsap": "^3.14.2",
