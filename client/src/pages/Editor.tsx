@@ -2702,9 +2702,12 @@ const Editor: React.FC = () => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (editorStage !== "canvas") return;
       
-      // Ignore if user is typing in an input/textarea
+      // Ignore if user is typing in an input/textarea/contenteditable
       const target = e.target as HTMLElement;
-      if (target.tagName === "INPUT" || target.tagName === "TEXTAREA") return;
+      const tagName = target.tagName.toLowerCase();
+      if (tagName === "input" || tagName === "textarea" || target.closest("[contenteditable='true']")) {
+        return;
+      }
 
       if (e.code === "Space" && !e.repeat) {
         e.preventDefault();
