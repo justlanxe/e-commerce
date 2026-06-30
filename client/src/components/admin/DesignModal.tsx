@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { X, Upload, Image as ImageIcon } from "lucide-react";
+import { X, Upload, Image as ImageIcon, Loader2 } from "lucide-react";
 import type { Design, DesignFormData } from "../../types/admin";
 
 interface DesignModalProps {
@@ -26,6 +26,8 @@ export function DesignModal({
 }: DesignModalProps) {
   const [formData, setFormData] = useState<DesignFormData>(defaultFormData);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [prevSyncKey, setPrevSyncKey] = useState("");
 
@@ -54,10 +56,27 @@ export function DesignModal({
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (mode !== "view") {
-      onSave(formData);
+    setError(null);
+    if (mode === "view") return;
+
+    if (!formData.name.trim()) {
+      setError("Design name is required");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await onSave(formData);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message :
+        (err as Record<string, unknown>)?.message ? String((err as Record<string, unknown>).message) :
+        "Failed to save design";
+      setError(msg);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -102,6 +121,11 @@ export function DesignModal({
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="p-6 space-y-6">
+          {error ? (
+            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-destructive text-sm">
+              {error}
+            </div>
+          ) : null}
           {/* Design Name */}
           <div>
             <label className="block text-sm font-medium text-foreground mb-2">
@@ -275,8 +299,10 @@ export function DesignModal({
             {mode !== "view" && (
               <button
                 type="submit"
-                className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
+                disabled={saving}
+                className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 inline-flex items-center gap-2"
               >
+                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                 {mode === "add" ? "Add Design" : "Save Changes"}
               </button>
             )}

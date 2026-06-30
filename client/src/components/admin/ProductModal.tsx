@@ -61,6 +61,8 @@ export function ProductModal({
   const [priceDisplay, setPriceDisplay] = useState<string>("");
   const [uploadingCustomizableImages, setUploadingCustomizableImages] = useState(false);
   const [customizableImagesUploadProgress, setCustomizableImagesUploadProgress] = useState(0);
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [apiError, setApiError] = useState<string | null>(null);
 
   const [categories, setCategories] = useState<
     Array<{ id: number; value: string; label: string }>
@@ -362,47 +364,77 @@ export function ProductModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (mode !== "view") {
-      if (formData.customizationSupports3d && !String(formData.customization3dModelUrl || "").trim()) {
-        addToast("Provide a 3D model URL when 3D preview is enabled.", "error");
-        return;
-      }
+    setFormErrors({});
+    setApiError(null);
+    if (mode === "view") return;
 
-      // Filter out empty image URLs and set in formData
-      const validImageUrls = imageUrls.filter((url) => url.trim() !== "");
-      // Find the selected category to get its ID
-      const selectedCategory = resolveCategoryOption(formData.category);
-      // Prepare variant attributes for save
-      const validAttributes = variantAttributes
-        .filter((attr) => attr.name.trim() && attr.values.length > 0)
-        .map((attr) => ({ name: attr.name, values: attr.values }));
-      const updatedFormData = {
-        ...formData,
-        images: validImageUrls,
-        image: validImageUrls[0] || "",
-        category: selectedCategory?.id.toString() || formData.category, // Prefer ID for backend update
-        variantAttributes: validAttributes,
-      };
+    // Validate required fields
+    const errors: Record<string, string> = {};
+    if (!formData.name.trim()) errors.name = "Product name is required";
+    if (!formData.description.trim()) errors.description = "Description is required";
+    if (!formData.category) errors.category = "Category is required";
+    if (Number(formData.price) <= 0) errors.price = "Price must be greater than 0";
+    if (formData.customizationSupports3d && !String(formData.customization3dModelUrl || "").trim()) {
+      errors.customization3dModelUrl = "Provide a 3D model URL when 3D preview is enabled.";
+    }
 
-      const newStock = Number(updatedFormData.stock ?? 0);
-      const oldStock = originalStockRef.current;
-      const newPrice = Number(updatedFormData.price ?? 0);
-      const oldPrice = originalPriceRef.current;
-      const stockChanged = newStock !== oldStock;
-      const priceChanged = newPrice !== oldPrice;
-      if (mode === "edit" && (stockChanged || priceChanged)) {
-        setChangesConfirm({
-          data: updatedFormData,
-          ...(stockChanged ? { stock: { old: oldStock, new: newStock } } : {}),
-          ...(priceChanged ? { price: { old: oldPrice, new: newPrice } } : {}),
-        });
-        return;
-      }
+    if (Object.keys(errors).length > 0) {
+      setFormErrors(errors);
+      return;
+    }
 
-      try {
-        await onSave(updatedFormData);
-      } catch {
-        addToast("Failed to save product changes", "error");
+    // Filter out empty image URLs and set in formData
+    const validImageUrls = imageUrls.filter((url) => url.trim() !== "");
+    const selectedCategory = resolveCategoryOption(formData.category);
+    const validAttributes = variantAttributes
+      .filter((attr) => attr.name.trim() && attr.values.length > 0)
+      .map((attr) => ({ name: attr.name, values: attr.values }));
+    const updatedFormData = {
+      ...formData,
+      images: validImageUrls,
+      image: validImageUrls[0] || "",
+      category: selectedCategory?.id.toString() || formData.category,
+      variantAttributes: validAttributes,
+    };
+
+    const newStock = Number(updatedFormData.stock ?? 0);
+    const oldStock = originalStockRef.current;
+    const newPrice = Number(updatedFormData.price ?? 0);
+    const oldPrice = originalPriceRef.current;
+    const stockChanged = newStock !== oldStock;
+    const priceChanged = newPrice !== oldPrice;
+    if (mode === "edit" && (stockChanged || priceChanged)) {
+      setChangesConfirm({
+        data: updatedFormData,
+        ...(stockChanged ? { stock: { old: oldStock, new: newStock } } : {}),
+        ...(priceChanged ? { price: { old: oldPrice, new: newPrice } } : {}),
+      });
+      return;
+    }
+
+    try {
+      await onSave(updatedFormData);
+    } catch (err: unknown) {
+      const errObj = err as Record<string, unknown>;
+      const response = errObj.response as Record<string, unknown> | undefined;
+      if (response?.data) {
+        const data = response.data as Record<string, unknown>;
+        if (typeof data === "string") {
+          setApiError(data);
+        } else if ("detail" in data) {
+          setApiError(String(data.detail));
+        } else if ("error" in data) {
+          setApiError(String(data.error));
+        } else {
+          const fieldErrs = Object.entries(data)
+            .map(([key, value]) =>
+              Array.isArray(value) ? `${key}: ${value.join(", ")}` : `${key}: ${value}`,
+            )
+            .join("; ");
+          setApiError(fieldErrs || "Failed to save product changes");
+        }
+      } else {
+        setApiError(err instanceof Error ? err.message : "Failed to save product changes");
       }
     }
   };
@@ -735,6 +767,11 @@ export function ProductModal({
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="p-6 space-y-6">
+          {apiError ? (
+            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-destructive text-sm">
+              {apiError}
+            </div>
+          ) : null}
           {/* Basic Information */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -744,13 +781,17 @@ export function ProductModal({
               <input
                 type="text"
                 value={formData.name}
-                onChange={(e) =>
-                  setFormData((prev) => ({ ...prev, name: e.target.value }))
-                }
+                onChange={(e) => {
+                  setFormErrors((prev) => ({ ...prev, name: "" }));
+                  setFormData((prev) => ({ ...prev, name: e.target.value }));
+                }}
                 className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                 required
                 readOnly={isReadOnly}
               />
+              {formErrors.name && (
+                <p className="mt-1 text-xs text-destructive">{formErrors.name}</p>
+              )}
             </div>
 
             <div>
@@ -784,17 +825,21 @@ export function ProductModal({
             </label>
             <textarea
               value={formData.description}
-              onChange={(e) =>
+              onChange={(e) => {
+                setFormErrors((prev) => ({ ...prev, description: "" }));
                 setFormData((prev) => ({
                   ...prev,
                   description: e.target.value,
-                }))
-              }
+                }));
+              }}
               rows={4}
               className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
               required
               readOnly={isReadOnly}
             />
+            {formErrors.description && (
+              <p className="mt-1 text-xs text-destructive">{formErrors.description}</p>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -827,6 +872,9 @@ export function ProductModal({
                 readOnly={isReadOnly}
                 placeholder="29.99"
               />
+              {formErrors.price && (
+                <p className="mt-1 text-xs text-destructive">{formErrors.price}</p>
+              )}
             </div>
 
             <div>
@@ -841,6 +889,7 @@ export function ProductModal({
                 <select
                   value={formData.category}
                   onChange={(e) => {
+                    setFormErrors((prev) => ({ ...prev, category: "" }));
                     const newCategory = e.target.value;
                     const newSKU =
                       mode === "add" && newCategory
@@ -863,6 +912,9 @@ export function ProductModal({
                     </option>
                   ))}
                 </select>
+              )}
+              {formErrors.category && (
+                <p className="mt-1 text-xs text-destructive">{formErrors.category}</p>
               )}
             </div>
 

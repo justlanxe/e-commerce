@@ -101,11 +101,11 @@ export function AdminUsers({
     }
   };
 
-  const handleSaveUser = (userData: UserFormData) => {
+  const handleSaveUser = async (userData: UserFormData) => {
     if (modalMode === "add") {
-      createUser.mutate(userData);
+      await createUser.mutateAsync(userData);
     } else if (modalMode === "edit" && selectedUser) {
-      updateUser.mutate({ id: selectedUser.id, data: userData });
+      await updateUser.mutateAsync({ id: selectedUser.id, data: userData });
     }
     setModalOpen(false);
   };

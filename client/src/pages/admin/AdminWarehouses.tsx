@@ -1174,9 +1174,10 @@ export default function AdminWarehouses({
     } catch (createError: unknown) {
       console.error("Failed to create warehouse:", createError);
       const maybeErrors = (createError as { response?: { data?: Record<string, unknown> } })?.response?.data;
-      window.alert(
+      addToast(
         (typeof maybeErrors?.error === "string" ? maybeErrors.error : "") ||
           "Failed to create warehouse. Please check the form and try again.",
+        "error",
       );
     } finally {
       setIsSubmitting(false);
@@ -1800,7 +1801,7 @@ export default function AdminWarehouses({
       setIsFlowEditing(false);
     } catch (flowSaveError) {
       console.error("Failed to save warehouse flow order:", flowSaveError);
-      window.alert("Failed to save warehouse flow order. Please try again.");
+      addToast("Failed to save warehouse flow order. Please try again.", "error");
     } finally {
       setIsFlowOrderSaving(false);
     }
@@ -2162,7 +2163,7 @@ export default function AdminWarehouses({
     } catch (editError: unknown) {
       console.error("Failed to update inventory item:", editError);
       const msg = (editError as { response?: { data?: { error?: string } } })?.response?.data?.error;
-      window.alert(msg || "Failed to update inventory item.");
+      addToast(msg || "Failed to update inventory item.", "error");
     }
   };
 
@@ -2172,8 +2173,9 @@ export default function AdminWarehouses({
     }
 
     if (movementType === "restock" && !isSelectedWarehouseSupplyHub) {
-      window.alert(
+      addToast(
         `Receipts can only be posted to the Supply Hub warehouse (${supplyHubWarehouse?.name || "Mightee Mart"}).`,
+        "error",
       );
       return;
     }
@@ -2186,7 +2188,7 @@ export default function AdminWarehouses({
       if (movementType === "restock") {
         const unitCost = movementCost.trim() === "" ? undefined : parseFloat(movementCost);
         if (quantity <= 0) {
-          window.alert("Purchase quantity must be greater than zero.");
+          addToast("Purchase quantity must be greater than zero.", "error");
           return;
         }
 
@@ -2197,7 +2199,7 @@ export default function AdminWarehouses({
         });
       } else {
         if (quantity < 0) {
-          window.alert("Adjusted quantity cannot be negative.");
+          addToast("Adjusted quantity cannot be negative.", "error");
           return;
         }
 
@@ -2216,7 +2218,10 @@ export default function AdminWarehouses({
       setActionNotes("");
     } catch (actionError: unknown) {
       console.error("Failed to save movement:", actionError);
-      window.alert((actionError as { response?: { data?: { error?: string } } })?.response?.data?.error || "Failed to save movement.");
+      addToast(
+        (actionError as { response?: { data?: { error?: string } } })?.response?.data?.error || "Failed to save movement.",
+        "error",
+      );
     } finally {
       setIsActionSubmitting(false);
     }
@@ -2236,31 +2241,33 @@ export default function AdminWarehouses({
     }
 
     if (!isSelectedWarehouseSupplyHub) {
-      window.alert(
+      addToast(
         `Transfers can only be created from the Supply Hub warehouse (${supplyHubWarehouse?.name || "Mightee Mart"}).`,
+        "error",
       );
       return;
     }
 
     const quantity = parseInt(transferQuantity || "0", 10);
     if (!transferDestinationWarehouseId) {
-      window.alert("Select a destination warehouse.");
+      addToast("Select a destination warehouse.", "error");
       return;
     }
 
     if (transferDestinationWarehouseId === selectedWarehouse.id) {
-      window.alert("Source and destination warehouse must be different.");
+      addToast("Source and destination warehouse must be different.", "error");
       return;
     }
 
     if (quantity <= 0) {
-      window.alert("Transfer quantity must be greater than zero.");
+      addToast("Transfer quantity must be greater than zero.", "error");
       return;
     }
 
     if (quantity > selectedInventory.availableQuantity) {
-      window.alert(
+      addToast(
         `Transfer quantity exceeds available stock (${selectedInventory.availableQuantity}).`,
+        "error",
       );
       return;
     }
@@ -2292,9 +2299,10 @@ export default function AdminWarehouses({
       setTransferNotes("");
     } catch (transferError: unknown) {
       console.error("Failed to create product movement:", transferError);
-      window.alert(
+      addToast(
         (transferError as { response?: { data?: { error?: string } } })?.response?.data?.error ||
           "Failed to create product movement.",
+        "error",
       );
     } finally {
       setIsTransferSubmitting(false);
@@ -2331,7 +2339,7 @@ export default function AdminWarehouses({
           }));
 
         if (receivableLines.length === 0) {
-          window.alert("No outstanding shipped quantity to receive.");
+          addToast("No outstanding shipped quantity to receive.", "error");
           return;
         }
 
@@ -2348,9 +2356,10 @@ export default function AdminWarehouses({
       await refreshWorkspaceData();
     } catch (transferActionError: unknown) {
       console.error("Failed to run product movement action:", transferActionError);
-      window.alert(
+      addToast(
         (transferActionError as { response?: { data?: { error?: string } } })?.response?.data?.error ||
           "Failed to run product movement action.",
+        "error",
       );
     } finally {
       setIsTransferSubmitting(false);
