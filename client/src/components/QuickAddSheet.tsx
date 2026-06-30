@@ -228,6 +228,11 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tagName = target?.tagName?.toLowerCase();
+      if (tagName === "input" || tagName === "textarea" || target?.closest("[contenteditable='true']")) {
+        return;
+      }
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);

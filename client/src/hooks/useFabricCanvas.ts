@@ -464,6 +464,11 @@ export const useFabricCanvas = (
 
     // Add keyboard shortcuts for undo/redo
     const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tagName = target?.tagName?.toLowerCase();
+      if (tagName === "input" || tagName === "textarea" || target?.closest("[contenteditable='true']")) {
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key === "z") {
         e.preventDefault();
         if (e.shiftKey) {
@@ -633,6 +638,7 @@ export const useFabricCanvas = (
     }
 
     return () => {
+      window.removeEventListener("keydown", handleKeyDown);
       instance.off("object:moving", handleMove);
       instance.off("object:scaling", handleScaleOrRotate);
       instance.off("object:rotating", handleScaleOrRotate);
