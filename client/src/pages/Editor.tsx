@@ -2218,6 +2218,11 @@ const Editor: React.FC = () => {
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tagName = target?.tagName?.toLowerCase();
+      if (tagName === "input" || tagName === "textarea" || target?.closest("[contenteditable='true']")) {
+        return;
+      }
       const key = event.key.toLowerCase();
       const isPrintShortcut = (event.ctrlKey || event.metaKey) && key === "p";
       const isPrintScreen = event.key === "PrintScreen";
@@ -5969,6 +5974,11 @@ const Editor: React.FC = () => {
     if (editorStage !== "canvas") return;
 
     const onSaveShortcut = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tagName = target?.tagName?.toLowerCase();
+      if (tagName === "input" || tagName === "textarea" || target?.closest("[contenteditable='true']")) {
+        return;
+      }
       if (!(event.ctrlKey || event.metaKey)) return;
       if (event.key.toLowerCase() !== "s") return;
 
