@@ -339,7 +339,6 @@ export function AdminDashboard({
     const today = new Date();
     const year = today.getFullYear();
     const month = today.getMonth();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
     const currentDay = today.getDate();
 
     const dayKeys: string[] = [];
