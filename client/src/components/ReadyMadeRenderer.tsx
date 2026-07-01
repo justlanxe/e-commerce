@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReadyMadeEditableField } from "../services/api";
 
 // ---------------------------------------------------------------------------
@@ -41,6 +41,13 @@ interface ReadyMadeRendererProps {
   onFieldDrag?: (fieldId: string, xPercent: number, yPercent: number) => void;
   /** Callback when admin resizes a field's text container. */
   onFieldResize?: (fieldId: string, widthPercent: number, heightPercent: number) => void;
+  /** Image position in canvas (percentage). Defaults to center/90%. */
+  imageX?: number;
+  imageY?: number;
+  imageWidth?: number;
+  imageHeight?: number;
+  /** Callback when admin resizes the artwork image. */
+  onImageResize?: (x: number, y: number, w: number, h: number) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -124,7 +131,21 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
   onCanvasClick,
   onFieldDrag,
   onFieldResize,
+  imageX: imgX = 50,
+  imageY: imgY = 50,
+  imageWidth: imgW = 90,
+  imageHeight: imgH = 90,
+  onImageResize,
 }) => {
+  const [dragImg, setDragImg] = useState(false);
+  const [selectedImage, setSelectedImage] = useState(false);
+
+  // When a field is selected from outside (e.g. right panel), deselect the image
+  useEffect(() => {
+    if (selectedFieldId) setSelectedImage(false);
+  }, [selectedFieldId]);
+
+  const imgDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number; origW: number; origH: number; handle: string } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
 
   // Drag state
@@ -148,19 +169,17 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
     [fields],
   );
 
-  // -- Click on empty canvas area to place selected field --
+  // -- Click on empty canvas deselects everything --
   const handleCanvasClick = useCallback(
     (e: React.MouseEvent<SVGSVGElement>) => {
-      if (!interactive || !onCanvasClick || !svgRef.current) return;
-      // Don't handle if we just finished dragging
-      if (draggingFieldId) return;
-      // Only handle clicks directly on the SVG or the background image
+      if (!interactive) return;
       const target = e.target as SVGElement;
-      if (target.tagName !== "svg" && target.tagName !== "image") return;
-      const pos = eventToSvgPercent(e, svgRef.current, width, height);
-      if (pos) onCanvasClick(pos.xPercent, pos.yPercent);
+      if (target.tagName === "svg") {
+        onFieldClick?.("");
+        setSelectedImage(false);
+      }
     },
-    [interactive, onCanvasClick, width, height, draggingFieldId],
+    [interactive, onFieldClick],
   );
 
   // -- Drag handlers --
@@ -284,21 +303,130 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
         ref={svgRef}
         viewBox={`0 0 ${width} ${height}`}
         className="h-full w-full"
-        style={{ display: "block", cursor: interactive ? "crosshair" : "default" }}
+        style={{ display: "block", cursor: "default" }}
         onClick={handleCanvasClick}
       >
         {/* Background artwork */}
-        {backgroundUrl && (
-          <image
-            href={backgroundUrl}
-            x={0}
-            y={0}
-            width={width}
-            height={height}
-            preserveAspectRatio="xMidYMid meet"
-            style={{ opacity: 1 }}
-          />
-        )}
+        {backgroundUrl && (() => {
+          const imgXPx = (imgX / 100) * width;
+          const imgYPx = (imgY / 100) * height;
+          const imgWPx = (imgW / 100) * width;
+          const imgHPx = (imgH / 100) * height;
+          const hw = imgWPx / 2;
+          const hh = imgHPx / 2;
+          const hs = 10;
+
+          return (
+            <g>
+              <image
+                href={backgroundUrl}
+                x={imgXPx - imgWPx / 2}
+                y={imgYPx - imgHPx / 2}
+                width={imgWPx}
+                height={imgHPx}
+                preserveAspectRatio="xMidYMid meet"
+                style={{ opacity: 1, cursor: interactive ? (selectedImage ? "grab" : "pointer") : "default" }}
+                onClick={interactive ? (e) => { e.stopPropagation(); onFieldClick?.(""); setSelectedImage(true); } : undefined}
+                onMouseDown={interactive && onImageResize ? (e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  setDragImg(true);
+                  imgDragRef.current = { startX: e.clientX, startY: e.clientY, origX: imgX, origY: imgY, origW: imgW, origH: imgH, handle: "move" };
+                  const onMove = (me: MouseEvent) => {
+                    if (!imgDragRef.current || !svgRef.current) return;
+                    const ctm = svgRef.current.getScreenCTM();
+                    if (!ctm) return;
+                    const scale = ctm.a;
+                    const dx = ((me.clientX - imgDragRef.current.startX) / scale / width) * 100;
+                    const dy = ((me.clientY - imgDragRef.current.startY) / scale / height) * 100;
+                    onImageResize(
+                      Math.round((imgDragRef.current.origX + dx) * 10) / 10,
+                      Math.round((imgDragRef.current.origY + dy) * 10) / 10,
+                      imgDragRef.current.origW,
+                      imgDragRef.current.origH,
+                    );
+                  };
+                  const onUp = () => {
+                    document.removeEventListener("mousemove", onMove);
+                    document.removeEventListener("mouseup", onUp);
+                    setDragImg(false);
+                    imgDragRef.current = null;
+                  };
+                  document.addEventListener("mousemove", onMove);
+                  document.addEventListener("mouseup", onUp);
+                } : undefined}
+              />
+              {interactive && selectedImage && onImageResize && (
+                <>
+                  {/* Selection outline */}
+                  <rect
+                    x={imgXPx - imgWPx / 2}
+                    y={imgYPx - imgHPx / 2}
+                    width={imgWPx}
+                    height={imgHPx}
+                    rx={4}
+                    fill="rgba(99,102,241,0.06)"
+                    stroke="rgba(99,102,241,0.7)"
+                    strokeWidth={1.5}
+                    pointerEvents="none"
+                  />
+                  {/* Resize handles */}
+                  {[
+                    { handle: "nw", cx: imgXPx - hw, cy: imgYPx - hh, cursor: "nwse-resize" },
+                    { handle: "ne", cx: imgXPx + hw, cy: imgYPx - hh, cursor: "nesw-resize" },
+                    { handle: "sw", cx: imgXPx - hw, cy: imgYPx + hh, cursor: "nesw-resize" },
+                    { handle: "se", cx: imgXPx + hw, cy: imgYPx + hh, cursor: "nwse-resize" },
+                  ].map((h) => (
+                    <rect
+                      key={h.handle}
+                      x={h.cx - hs / 2}
+                      y={h.cy - hs / 2}
+                      width={hs}
+                      height={hs}
+                      rx={2}
+                      fill="white"
+                      stroke="rgba(99,102,241,0.9)"
+                      strokeWidth={1.5}
+                      style={{ cursor: h.cursor }}
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        setDragImg(true);
+                        imgDragRef.current = { startX: e.clientX, startY: e.clientY, origX: imgX, origY: imgY, origW: imgW, origH: imgH, handle: h.handle };
+                        const onMove = (me: MouseEvent) => {
+                          if (!imgDragRef.current || !svgRef.current) return;
+                          const ctm = svgRef.current.getScreenCTM();
+                          if (!ctm) return;
+                          const scale = ctm.a;
+                          const dx = ((me.clientX - imgDragRef.current.startX) / scale / width) * 100;
+                          const dy = ((me.clientY - imgDragRef.current.startY) / scale / height) * 100;
+                          let nx = imgDragRef.current.origX;
+                          let ny = imgDragRef.current.origY;
+                          let nw = imgDragRef.current.origW;
+                          let nh = imgDragRef.current.origH;
+                          const hnd = imgDragRef.current.handle;
+                          if (hnd.includes("e")) { nw = Math.max(10, imgDragRef.current.origW + dx * 2); nx = imgDragRef.current.origX + dx; }
+                          if (hnd.includes("w")) { nw = Math.max(10, imgDragRef.current.origW - dx * 2); nx = imgDragRef.current.origX - dx; }
+                          if (hnd.includes("s")) { nh = Math.max(10, imgDragRef.current.origH + dy * 2); ny = imgDragRef.current.origY + dy; }
+                          if (hnd.includes("n")) { nh = Math.max(10, imgDragRef.current.origH - dy * 2); ny = imgDragRef.current.origY - dy; }
+                          onImageResize(Math.round(nx * 10) / 10, Math.round(ny * 10) / 10, Math.round(nw * 10) / 10, Math.round(nh * 10) / 10);
+                        };
+                        const onUp = () => {
+                          document.removeEventListener("mousemove", onMove);
+                          document.removeEventListener("mouseup", onUp);
+                          setDragImg(false);
+                          imgDragRef.current = null;
+                        };
+                        document.addEventListener("mousemove", onMove);
+                        document.addEventListener("mouseup", onUp);
+                      }}
+                    />
+                  ))}
+                </>
+              )}
+            </g>
+          );
+        })()}
 
         {/* Editable text fields */}
         {sortedFields.map((field) => {
@@ -361,8 +489,8 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
                       }
                       strokeWidth={isSelected || isDragging || isResizing ? 1.5 : 1}
                       strokeDasharray={isSelected || isDragging || isResizing ? "none" : "4 3"}
-                      style={{ cursor: onFieldDrag ? "grab" : "pointer" }}
-                      onClick={(e) => { e.stopPropagation(); onFieldClick?.(field.id); }}
+                      style={{ cursor: isSelected && onFieldDrag ? "grab" : "pointer" }}
+                      onClick={(e) => { e.stopPropagation(); onFieldClick?.(field.id); setSelectedImage(false); }}
                       onMouseDown={(e) => handleDragStart(e, field.id)}
                     />
 
@@ -408,11 +536,11 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
                   fill={isPlaceholder ? "rgba(161,161,170,0.55)" : (field.color || "#000000")}
                   letterSpacing={field.letter_spacing ? `${field.letter_spacing}px` : undefined}
                   style={{
-                    cursor: interactive && onFieldDrag ? "grab" : interactive ? "pointer" : "default",
+                    cursor: interactive && isSelected && onFieldDrag ? "grab" : interactive ? "pointer" : "default",
                     userSelect: "none",
                     pointerEvents: interactive ? "auto" : "none",
                   }}
-                  onClick={interactive ? (e) => { e.stopPropagation(); onFieldClick?.(field.id); } : undefined}
+                  onClick={interactive ? (e) => { e.stopPropagation(); onFieldClick?.(field.id); setSelectedImage(false); } : undefined}
                   onMouseDown={interactive ? (e) => handleDragStart(e, field.id) : undefined}
                 >
                   {text}
