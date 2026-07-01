@@ -1,0 +1,43 @@
+{
+    "generated_at":  "2026-07-01T17:52:38.4416746+08:00",
+    "source":  "local",
+    "categories":  {
+                       "wine-cases-tools":  {
+                                                "url":  "/media/seed-categories/wine-cases-tools/wine-tools-chess-set02.png"
+                                            },
+                       "drinkware":  {
+                                         "url":  "/media/seed-categories/drinkware/white-mugs_02.png"
+                                     },
+                       "bottle-openers-corkscrews":  {
+                                                         "url":  "/media/seed-categories/bottle-openers-corkscrews/corkscrew-bottle-opener_2.png"
+                                                     },
+                       "kitchen-accessories":  {
+                                                   "url":  "/media/seed-categories/kitchen-accessories/6-knives-set.png"
+                                               },
+                       "bags-and-carry":  {
+                                              "url":  "/media/seed-categories/bags-and-carry/46x37x22_cm-tote-bag.png"
+                                          },
+                       "whiskey-gift-sets":  {
+                                                 "url":  "/media/seed-categories/whiskey-gift-sets/single-glass-whiskey-square-box_02.png"
+                                             },
+                       "wood-slate-crafts":  {
+                                                 "url":  "/media/seed-categories/wood-slate-crafts/10x10-slate-coardter.png"
+                                             },
+                       "mugs":  {
+                                    "url":  "/media/seed-categories/mugs/480ml-mug.png"
+                                },
+                       "chopping-boards":  {
+                                               "url":  "/media/seed-categories/chopping-boards/chopping-board-with-utencils.png"
+                                           },
+                       "essential-oil-storage":  {
+                                                     "url":  "/media/seed-categories/essential-oil-storage/6-slots-oil-box_03.png"
+                                                 },
+                       "cheese-boards-tools":  {
+                                                   "url":  "/media/seed-categories/cheese-boards-tools/cheese-board-with-3-ceramics_1.png"
+                                               },
+                       "home-storage":  {
+                                            "url":  "/media/seed-categories/home-storage/6-slots-oil-box_02.png"
+                                        }
+                   },
+    "version":  1
+}
