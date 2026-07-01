@@ -222,7 +222,7 @@ export function SalesChart({ data, showRevenueData = true }: SalesChartProps) {
             Sales Analytics
           </h3>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            Track your monthly sales performance and revenue trends
+            Track your sales performance for the current month
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
