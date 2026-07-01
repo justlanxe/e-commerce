@@ -158,9 +158,13 @@ class StorefrontSettingsView(APIView):
                 'show_average_rating': overrides.get('show_average_rating', True),
                 'show_products_created': overrides.get('show_products_created', True),
             },
-            'landing_theme': settings_obj.landing_theme,
+            'landing_theme': settings_obj.get_active_theme(),
             'custom_background_image': settings_obj.custom_background_image,
             'banner_images': settings_obj.banner_images or [],
+            'christmas_theme_date': settings_obj.christmas_theme_date,
+            'new_year_theme_date': settings_obj.new_year_theme_date,
+            'anniversary_theme_date': settings_obj.anniversary_theme_date,
+            'custom_theme_date': settings_obj.custom_theme_date,
         }
 
     def get(self, request):
@@ -291,6 +295,37 @@ class StorefrontSettingsView(APIView):
             settings_obj = StorefrontSettings.get_solo()
             settings_obj.banner_images = banner_images
             settings_obj.save(update_fields=['banner_images', 'updated_at'])
+            return Response(self._serialize(settings_obj))
+
+        # Handle theme date fields
+        theme_dates = {
+            'christmas_theme_date': request.data.get('christmas_theme_date'),
+            'new_year_theme_date': request.data.get('new_year_theme_date'),
+            'anniversary_theme_date': request.data.get('anniversary_theme_date'),
+            'custom_theme_date': request.data.get('custom_theme_date'),
+        }
+        
+        if any(theme_dates.values()):
+            settings_obj = StorefrontSettings.get_solo()
+            update_fields = ['updated_at']
+            
+            for field_name, value in theme_dates.items():
+                if value is not None:
+                    if value == '':
+                        setattr(settings_obj, field_name, None)
+                    else:
+                        try:
+                            from datetime import datetime
+                            parsed_date = datetime.strptime(value, '%Y-%m-%d').date()
+                            setattr(settings_obj, field_name, parsed_date)
+                            update_fields.append(field_name)
+                        except ValueError:
+                            return Response(
+                                {field_name: 'Expected a date in YYYY-MM-DD format.'},
+                                status=status.HTTP_400_BAD_REQUEST,
+                            )
+            
+            settings_obj.save(update_fields=update_fields)
             return Response(self._serialize(settings_obj))
 
         return Response(

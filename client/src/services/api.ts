@@ -127,7 +127,7 @@ function resolveBackendAssetUrl(value?: string): string {
   return BACKEND_ORIGIN ? `${BACKEND_ORIGIN}${normalizedPath}` : normalizedPath;
 }
 
-const api = axios.create({
+export const api = axios.create({
   baseURL: API_BASE_URL,
   timeout: DEFAULT_API_TIMEOUT_MS,
   headers: {
@@ -803,6 +803,10 @@ export interface StorefrontSettingsResponse {
   landing_theme: string | null;
   custom_background_image: string | null;
   banner_images: string[];
+  christmas_theme_date: string | null;
+  new_year_theme_date: string | null;
+  anniversary_theme_date: string | null;
+  custom_theme_date: string | null;
 }
 
 // Cart types
@@ -1199,6 +1203,10 @@ function normalizeStorefrontSettings(data: any): StorefrontSettingsResponse { //
     landing_theme: typeof data?.landing_theme === "string" ? data.landing_theme : null,
     custom_background_image: typeof data?.custom_background_image === "string" ? data.custom_background_image : null,
     banner_images: Array.isArray(data?.banner_images) ? data.banner_images : [],
+    christmas_theme_date: typeof data?.christmas_theme_date === "string" ? data.christmas_theme_date : null,
+    new_year_theme_date: typeof data?.new_year_theme_date === "string" ? data.new_year_theme_date : null,
+    anniversary_theme_date: typeof data?.anniversary_theme_date === "string" ? data.anniversary_theme_date : null,
+    custom_theme_date: typeof data?.custom_theme_date === "string" ? data.custom_theme_date : null,
   };
 }
 

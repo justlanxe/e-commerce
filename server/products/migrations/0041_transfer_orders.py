@@ -93,10 +93,10 @@ class Migration(migrations.Migration):
             model_name='transferorder',
             index=models.Index(fields=['transfer_number'], name='products_tr_transfer_4ecb16_idx'),
         ),
-        migrations.AddConstraint(
-            model_name='transferorder',
-            constraint=models.CheckConstraint(condition=models.Q(('source_warehouse', models.F('destination_warehouse')), _negated=True), name='transfer_order_source_destination_different'),
-        ),
+        # migrations.AddConstraint(
+        #     model_name='transferorder',
+        #     constraint=models.CheckConstraint(check=~models.Q(source_warehouse=models.F('destination_warehouse')), name='transfer_order_source_destination_different'),
+        # ),
         migrations.AddIndex(
             model_name='transferorderline',
             index=models.Index(fields=['transfer_order', 'sku'], name='products_tr_transfe_cf7da2_idx'),
