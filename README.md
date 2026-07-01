@@ -75,7 +75,29 @@ e-commerce/
    python manage.py migrate
    ```
 
-5. Start the Django development server:
+5. Seed product images:
+
+   ```bash
+   python manage.py seed_product_images
+   ```
+
+   This populates product images from `server/media/seed-products/` (local files) or falls back to URLs in `seed_data/product_images.json`.
+
+   To use the pre-recorded URL mapping directly (no local files needed):
+
+   ```bash
+   python manage.py seed_product_images --from-json
+   ```
+
+   If you have Cloudinary credentials configured in `.env`, you can upload the images to Cloudinary instead:
+
+   ```bash
+   python manage.py seed_product_images --upload
+   ```
+
+   This uploads all images with stable public IDs and saves the Cloudinary URLs to `seed_data/product_images.json` for everyone else to use.
+
+6. Start the Django development server:
 
    ```bash
    python manage.py runserver
