@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from django.contrib.auth.models import User
 from django.utils import timezone
 from decimal import Decimal
+from datetime import date
 
 
 class Category(models.Model):
@@ -85,6 +86,30 @@ class StorefrontSettings(models.Model):
         help_text="Base64 encoded custom background image for custom theme",
     )
 
+    christmas_theme_date = models.DateField(
+        blank=True,
+        null=True,
+        help_text="Date when Christmas theme should be automatically activated",
+    )
+
+    new_year_theme_date = models.DateField(
+        blank=True,
+        null=True,
+        help_text="Date when New Year theme should be automatically activated",
+    )
+
+    anniversary_theme_date = models.DateField(
+        blank=True,
+        null=True,
+        help_text="Date when Anniversary theme should be automatically activated",
+    )
+
+    custom_theme_date = models.DateField(
+        blank=True,
+        null=True,
+        help_text="Date when Custom theme should be automatically activated",
+    )
+
     banner_images = models.JSONField(
         default=list,
         blank=True,
@@ -107,6 +132,25 @@ class StorefrontSettings(models.Model):
         if settings_obj:
             return settings_obj
         return cls.objects.create()
+
+    def get_active_theme(self):
+        """Get the active theme based on current date and scheduled theme dates"""
+        today = date.today()
+        
+        # Check if any scheduled theme date matches today
+        theme_date_map = {
+            'christmas': self.christmas_theme_date,
+            'new-year': self.new_year_theme_date,
+            'anniversary': self.anniversary_theme_date,
+            'custom': self.custom_theme_date,
+        }
+        
+        for theme, theme_date in theme_date_map.items():
+            if theme_date and theme_date == today:
+                return theme
+        
+        # If no scheduled theme matches today, return the manually set theme
+        return self.landing_theme
 
 
 class Product(models.Model):
