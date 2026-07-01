@@ -1610,9 +1610,9 @@ def admin_dashboard_stats(request):
     delivered_statuses = ['delivered']
     completed_q = Q(status__in=delivered_statuses)
 
-    total_products = Product.objects.count()
-    total_products_current = Product.objects.filter(created_at__gte=current_month_start, created_at__lt=next_month_start).count()
-    total_products_prev = Product.objects.filter(created_at__gte=prev_month_start, created_at__lt=current_month_start).count()
+    total_products = Product.objects.filter(is_active=True).count()
+    total_products_current = Product.objects.filter(is_active=True, created_at__gte=current_month_start, created_at__lt=next_month_start).count()
+    total_products_prev = Product.objects.filter(is_active=True, created_at__gte=prev_month_start, created_at__lt=current_month_start).count()
 
     total_orders = Order.objects.filter(completed_q).count()
     total_orders_current = Order.objects.filter(completed_q, created_at__gte=current_month_start, created_at__lt=next_month_start).count()

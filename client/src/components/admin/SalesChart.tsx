@@ -119,8 +119,6 @@ export function SalesChart({ data, showRevenueData = true }: SalesChartProps) {
     return () => resizeObserver.disconnect();
   }, []);
 
-  const isMonthlyData = data.length > 0 && /^\d{4}-\d{2}$/.test(data[0].date);
-
   const parseDateKey = (value: string) => {
     const monthMatch = /^(\d{4})-(\d{2})$/.exec(value);
     if (monthMatch) {
@@ -139,50 +137,15 @@ export function SalesChart({ data, showRevenueData = true }: SalesChartProps) {
     .filter((item) => !Number.isNaN(parseDateKey(item.date).getTime()))
     .sort((a, b) => parseDateKey(a.date).getTime() - parseDateKey(b.date).getTime());
 
-  const firstDate = chartData.length ? parseDateKey(chartData[0].date) : null;
-  const lastDate = chartData.length
-    ? parseDateKey(chartData[chartData.length - 1].date)
-    : null;
-  const dateRangeInDays =
-    firstDate && lastDate
-      ? Math.max(
-          1,
-          Math.round(
-            (lastDate.getTime() - firstDate.getTime()) / (1000 * 60 * 60 * 24),
-          ),
-        )
-      : 1;
-
   const formatXAxisTick = (value: string) => {
-    if (isMonthlyData) {
-      const parts = value.split("-");
-      const d = new Date(Number(parts[0]), Number(parts[1]) - 1, 1);
-      return d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
-    }
-
     const parsed = parseDateKey(value);
     if (Number.isNaN(parsed.getTime())) {
       return value;
     }
 
-    if (dateRangeInDays <= 7) {
-      return parsed.toLocaleDateString("en-US", { weekday: "short" });
-    }
-
-    if (dateRangeInDays <= 45) {
-      return parsed.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-      });
-    }
-
-    if (dateRangeInDays <= 370) {
-      return parsed.toLocaleDateString("en-US", { month: "short" });
-    }
-
     return parsed.toLocaleDateString("en-US", {
       month: "short",
-      year: "2-digit",
+      day: "numeric",
     });
   };
 
