@@ -2498,9 +2498,10 @@ export const apiService = {
         const response = await api.get("/activities/recent/", {
           params: limit ? { limit } : {},
         });
-        return Array.isArray(response.data)
+        const activities = Array.isArray(response.data)
           ? response.data.map(transformRecentActivity)
           : [];
+        return limit ? activities.slice(0, limit) : activities;
       },
     },
 

@@ -1356,7 +1356,12 @@ class ActivityViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=False, methods=['get'], url_path='recent')
     def recent(self, request):
         """Get recent activities (last 50)"""
-        activities = Activity.objects.all()[:50]
+        limit = request.query_params.get('limit', 50)
+        try:
+            limit = int(limit)
+        except (ValueError, TypeError):
+            limit = 50
+        activities = Activity.objects.all()[:limit]
         serializer = self.get_serializer(activities, many=True)
         return Response(serializer.data)
 
