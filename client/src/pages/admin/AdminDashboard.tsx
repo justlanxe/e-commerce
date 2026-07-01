@@ -347,53 +347,44 @@ export function AdminDashboard({
 
   const topCategoryInsights = productsByCategory.slice(0, 3);
 
-  const getDailySalesData = (days: number): SalesData[] => {
-    const safeDays = Math.max(1, days);
+  const getMonthlySalesData = (months: number): SalesData[] => {
+    const safeMonths = Math.max(1, months);
     const today = new Date();
-    const start = new Date(today);
-    start.setDate(today.getDate() - (safeDays - 1));
-    start.setHours(0, 0, 0, 0);
+    const monthKeys: string[] = [];
 
-    const dayKeys = Array.from({ length: safeDays }, (_, index) => {
-      const day = new Date(start);
-      day.setDate(start.getDate() + index);
-      return toLocalDateKey(day);
-    });
+    for (let i = safeMonths - 1; i >= 0; i--) {
+      const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, "0");
+      monthKeys.push(`${year}-${month}`);
+    }
 
-    const dayMap = new Map<string, { sales: number; revenue: number }>();
-    dayKeys.forEach((key) => {
-      dayMap.set(key, { sales: 0, revenue: 0 });
+    const monthMap = new Map<string, { sales: number; revenue: number }>();
+    monthKeys.forEach((key) => {
+      monthMap.set(key, { sales: 0, revenue: 0 });
     });
 
     completedOrders.forEach((order) => {
       const orderDate = new Date(order.created_at);
-      if (Number.isNaN(orderDate.getTime())) {
-        return;
-      }
+      if (Number.isNaN(orderDate.getTime())) return;
 
-      const key = toLocalDateKey(orderDate);
-      const existing = dayMap.get(key);
-      if (!existing) {
-        return;
-      }
+      const key = `${orderDate.getFullYear()}-${String(orderDate.getMonth() + 1).padStart(2, "0")}`;
+      const existing = monthMap.get(key);
+      if (!existing) return;
 
-      dayMap.set(key, {
+      monthMap.set(key, {
         sales: existing.sales + 1,
         revenue: Number((existing.revenue + order.total).toFixed(2)),
       });
     });
 
-    return dayKeys.map((key) => {
-      const entry = dayMap.get(key) || { sales: 0, revenue: 0 };
-      return {
-        date: key,
-        sales: entry.sales,
-        revenue: entry.revenue,
-      };
+    return monthKeys.map((key) => {
+      const entry = monthMap.get(key) || { sales: 0, revenue: 0 };
+      return { date: key, sales: entry.sales, revenue: entry.revenue };
     });
   };
 
-  const liveSalesData = getDailySalesData(14);
+  const liveSalesData = getMonthlySalesData(12);
 
   const orderStatusInsights = Object.entries(
     modalOrders.reduce<Record<string, number>>((acc, order) => {

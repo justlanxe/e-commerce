@@ -21,6 +21,12 @@ interface TooltipProps {
   showRevenueData?: boolean;
 }
 
+const currencyFormatter = new Intl.NumberFormat("en-PH", {
+  style: "currency",
+  currency: "PHP",
+  maximumFractionDigits: 2,
+});
+
 const CustomTooltip = ({
   active,
   payload,
@@ -31,14 +37,23 @@ const CustomTooltip = ({
     const salesPoint = payload.find((item) => item.dataKey === "sales");
     const revenuePoint = payload.find((item) => item.dataKey === "revenue");
 
+    const formatLabel = (value: string) => {
+      const parts = value.split("-");
+      if (parts.length === 2) {
+        const d = new Date(Number(parts[0]), Number(parts[1]) - 1, 1);
+        return d.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+      }
+      return new Date(value).toLocaleDateString("en-US", {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+      });
+    };
+
     return (
       <div className="bg-card/95 backdrop-blur-md border border-border/50 rounded-xl shadow-xl p-4">
         <p className="text-sm font-semibold text-foreground mb-3">
-          {new Date(label).toLocaleDateString("en-US", {
-            weekday: "short",
-            month: "short",
-            day: "numeric",
-          })}
+          {formatLabel(label)}
         </p>
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-4">
@@ -63,11 +78,9 @@ const CustomTooltip = ({
                 </span>
               </div>
               <span className="text-sm font-bold text-green-600">
-                ${
-                  typeof revenuePoint?.value === "number"
-                    ? revenuePoint.value.toLocaleString()
-                    : 0
-                }
+                {typeof revenuePoint?.value === "number"
+                  ? currencyFormatter.format(revenuePoint.value)
+                  : currencyFormatter.format(0)}
               </span>
             </div>
           ) : null}
@@ -106,13 +119,17 @@ export function SalesChart({ data, showRevenueData = true }: SalesChartProps) {
     return () => resizeObserver.disconnect();
   }, []);
 
+  const isMonthlyData = data.length > 0 && /^\d{4}-\d{2}$/.test(data[0].date);
+
   const parseDateKey = (value: string) => {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-    if (match) {
-      const year = Number(match[1]);
-      const month = Number(match[2]);
-      const day = Number(match[3]);
-      return new Date(year, month - 1, day);
+    const monthMatch = /^(\d{4})-(\d{2})$/.exec(value);
+    if (monthMatch) {
+      return new Date(Number(monthMatch[1]), Number(monthMatch[2]) - 1, 1);
+    }
+
+    const dayMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (dayMatch) {
+      return new Date(Number(dayMatch[1]), Number(dayMatch[2]) - 1, Number(dayMatch[3]));
     }
 
     return new Date(value);
@@ -137,6 +154,12 @@ export function SalesChart({ data, showRevenueData = true }: SalesChartProps) {
       : 1;
 
   const formatXAxisTick = (value: string) => {
+    if (isMonthlyData) {
+      const parts = value.split("-");
+      const d = new Date(Number(parts[0]), Number(parts[1]) - 1, 1);
+      return d.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
+    }
+
     const parsed = parseDateKey(value);
     if (Number.isNaN(parsed.getTime())) {
       return value;
@@ -168,6 +191,10 @@ export function SalesChart({ data, showRevenueData = true }: SalesChartProps) {
     maximumFractionDigits: 1,
   });
 
+  const phpCompactFormatter = (value: number) => {
+    return `₱${compactNumberFormatter.format(value)}`;
+  };
+
   const targetTickCount =
     chartSize.width > 0
       ? chartSize.width < 520
@@ -195,7 +222,7 @@ export function SalesChart({ data, showRevenueData = true }: SalesChartProps) {
             Sales Analytics
           </h3>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            Track your daily sales performance and revenue trends
+            Track your monthly sales performance and revenue trends
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -267,7 +294,7 @@ export function SalesChart({ data, showRevenueData = true }: SalesChartProps) {
               axisLine={false}
               tickLine={false}
               domain={[0, "dataMax + 100"]}
-              tickFormatter={(value: number) => `$${compactNumberFormatter.format(value)}`}
+              tickFormatter={(value: number) => phpCompactFormatter(value)}
               width={52}
               hide={hideRevenueAxis || !showRevenueData}
             />
