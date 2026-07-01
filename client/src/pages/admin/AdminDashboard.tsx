@@ -133,18 +133,6 @@ export function AdminDashboard({
     return date.toISOString().slice(0, 10);
   };
 
-  const toLocalDateKey = (value: Date | string) => {
-    const date = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(date.getTime())) {
-      return "";
-    }
-
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const day = String(date.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  };
-
   const monthName = (date: Date) =>
     date.toLocaleDateString("en-US", { month: "long" });
 
