@@ -1,0 +1,324 @@
+{
+    "generated_at":  "2026-07-01T16:59:26.4531085+08:00",
+    "source":  "local",
+    "products":  {
+                     "burlap-tote-bag":  {
+                                             "primary_index":  0,
+                                             "urls":  [
+                                                          "/media/seed-products/burlap-tote-bag/01.png",
+                                                          "/media/seed-products/burlap-tote-bag/02.png"
+                                                      ]
+                                         },
+                     "beauty-care-set":  {
+                                             "primary_index":  0,
+                                             "urls":  [
+                                                          "/media/seed-products/beauty-care-set/01.png",
+                                                          "/media/seed-products/beauty-care-set/02.png",
+                                                          "/media/seed-products/beauty-care-set/03.png",
+                                                          "/media/seed-products/beauty-care-set/04.png",
+                                                          "/media/seed-products/beauty-care-set/05.jpg"
+                                                      ]
+                                         },
+                     "essential-oil-case-3-slots":  {
+                                                        "primary_index":  0,
+                                                        "urls":  [
+                                                                     "/media/seed-products/essential-oil-case-3-slots/01.png",
+                                                                     "/media/seed-products/essential-oil-case-3-slots/02.png",
+                                                                     "/media/seed-products/essential-oil-case-3-slots/03.jpg",
+                                                                     "/media/seed-products/essential-oil-case-3-slots/04.jpg",
+                                                                     "/media/seed-products/essential-oil-case-3-slots/05.jpg"
+                                                                 ]
+                                                    },
+                     "slate-coaster-10x10":  {
+                                                 "primary_index":  0,
+                                                 "urls":  [
+                                                              "/media/seed-products/slate-coaster-10x10/01.png"
+                                                          ]
+                                             },
+                     "rotating-mirror":  {
+                                             "primary_index":  0,
+                                             "urls":  [
+                                                          "/media/seed-products/rotating-mirror/01.png",
+                                                          "/media/seed-products/rotating-mirror/02.png",
+                                                          "/media/seed-products/rotating-mirror/03.jpg",
+                                                          "/media/seed-products/rotating-mirror/04.jpg"
+                                                      ]
+                                         },
+                     "single-glass-whiskey-no-slate":  {
+                                                           "primary_index":  0,
+                                                           "urls":  [
+                                                                        "/media/seed-products/single-glass-whiskey-no-slate/01.png",
+                                                                        "/media/seed-products/single-glass-whiskey-no-slate/02.png",
+                                                                        "/media/seed-products/single-glass-whiskey-no-slate/03.png",
+                                                                        "/media/seed-products/single-glass-whiskey-no-slate/04.png",
+                                                                        "/media/seed-products/single-glass-whiskey-no-slate/05.png"
+                                                                    ]
+                                                       },
+                     "cheese-knives-set-6pcs":  {
+                                                    "primary_index":  0,
+                                                    "urls":  [
+                                                                 "/media/seed-products/cheese-knives-set-6pcs/01.png",
+                                                                 "/media/seed-products/cheese-knives-set-6pcs/02.png"
+                                                             ]
+                                                },
+                     "bullet-crate-whiskey-set":  {
+                                                      "primary_index":  0,
+                                                      "urls":  [
+                                                                   "/media/seed-products/bullet-crate-whiskey-set/01.png",
+                                                                   "/media/seed-products/bullet-crate-whiskey-set/02.png",
+                                                                   "/media/seed-products/bullet-crate-whiskey-set/03.png",
+                                                                   "/media/seed-products/bullet-crate-whiskey-set/04.png",
+                                                                   "/media/seed-products/bullet-crate-whiskey-set/05.png"
+                                                               ]
+                                                  },
+                     "single-glass-whiskey-with-slate":  {
+                                                             "primary_index":  0,
+                                                             "urls":  [
+                                                                          "/media/seed-products/single-glass-whiskey-with-slate/01.png",
+                                                                          "/media/seed-products/single-glass-whiskey-with-slate/02.png",
+                                                                          "/media/seed-products/single-glass-whiskey-with-slate/03.png",
+                                                                          "/media/seed-products/single-glass-whiskey-with-slate/04.png",
+                                                                          "/media/seed-products/single-glass-whiskey-with-slate/05.png"
+                                                                      ]
+                                                         },
+                     "pinewood-slice":  {
+                                            "primary_index":  0,
+                                            "urls":  [
+                                                         "/media/seed-products/pinewood-slice/01.jpg",
+                                                         "/media/seed-products/pinewood-slice/02.jpg",
+                                                         "/media/seed-products/pinewood-slice/03.jpg",
+                                                         "/media/seed-products/pinewood-slice/04.jpg",
+                                                         "/media/seed-products/pinewood-slice/05.jpg"
+                                                     ]
+                                        },
+                     "burlap-storage-bag":  {
+                                                "primary_index":  0,
+                                                "urls":  [
+                                                             "/media/seed-products/burlap-storage-bag/01.png"
+                                                         ]
+                                            },
+                     "decanter-set":  {
+                                          "primary_index":  0,
+                                          "urls":  [
+                                                       "/media/seed-products/decanter-set/01.png",
+                                                       "/media/seed-products/decanter-set/02.png",
+                                                       "/media/seed-products/decanter-set/03.png",
+                                                       "/media/seed-products/decanter-set/04.png",
+                                                       "/media/seed-products/decanter-set/05.png"
+                                                   ]
+                                      },
+                     "ceramic-mugs-with-bamboo-coaster-lid":  {
+                                                                  "primary_index":  0,
+                                                                  "urls":  [
+                                                                               "/media/seed-products/ceramic-mugs-with-bamboo-coaster-lid/01.png",
+                                                                               "/media/seed-products/ceramic-mugs-with-bamboo-coaster-lid/02.png",
+                                                                               "/media/seed-products/ceramic-mugs-with-bamboo-coaster-lid/03.png",
+                                                                               "/media/seed-products/ceramic-mugs-with-bamboo-coaster-lid/04.png",
+                                                                               "/media/seed-products/ceramic-mugs-with-bamboo-coaster-lid/05.png"
+                                                                           ]
+                                                              },
+                     "wine-case-double":  {
+                                              "primary_index":  0,
+                                              "urls":  [
+                                                           "/media/seed-products/wine-case-double/01.png",
+                                                           "/media/seed-products/wine-case-double/02.png",
+                                                           "/media/seed-products/wine-case-double/03.png",
+                                                           "/media/seed-products/wine-case-double/04.png",
+                                                           "/media/seed-products/wine-case-double/05.jpg"
+                                                       ]
+                                          },
+                     "ceramic-mug-480ml-bamboo-lid":  {
+                                                          "primary_index":  0,
+                                                          "urls":  [
+                                                                       "/media/seed-products/ceramic-mug-480ml-bamboo-lid/01.png"
+                                                                   ]
+                                                      },
+                     "bread-box":  {
+                                       "primary_index":  0,
+                                       "urls":  [
+                                                    "/media/seed-products/bread-box/01.png",
+                                                    "/media/seed-products/bread-box/02.png",
+                                                    "/media/seed-products/bread-box/03.png"
+                                                ]
+                                   },
+                     "round-bottle-opener":  {
+                                                 "primary_index":  0,
+                                                 "urls":  [
+                                                              "/media/seed-products/round-bottle-opener/01.png",
+                                                              "/media/seed-products/round-bottle-opener/02.png",
+                                                              "/media/seed-products/round-bottle-opener/03.jpg",
+                                                              "/media/seed-products/round-bottle-opener/04.jpg",
+                                                              "/media/seed-products/round-bottle-opener/05.jpg"
+                                                          ]
+                                             },
+                     "round-cheeseboard-with-6-knives":  {
+                                                             "primary_index":  0,
+                                                             "urls":  [
+                                                                          "/media/seed-products/round-cheeseboard-with-6-knives/01.png",
+                                                                          "/media/seed-products/round-cheeseboard-with-6-knives/02.png"
+                                                                      ]
+                                                         },
+                     "round-cheeseboard-25cm":  {
+                                                    "primary_index":  0,
+                                                    "urls":  [
+                                                                 "/media/seed-products/round-cheeseboard-25cm/01.png",
+                                                                 "/media/seed-products/round-cheeseboard-25cm/02.png",
+                                                                 "/media/seed-products/round-cheeseboard-25cm/03.png",
+                                                                 "/media/seed-products/round-cheeseboard-25cm/04.jpg",
+                                                                 "/media/seed-products/round-cheeseboard-25cm/05.jpg"
+                                                             ]
+                                                },
+                     "rectangular-cheeseboard-with-wine-opener":  {
+                                                                      "primary_index":  0,
+                                                                      "urls":  [
+                                                                                   "/media/seed-products/rectangular-cheeseboard-with-wine-opener/01.png",
+                                                                                   "/media/seed-products/rectangular-cheeseboard-with-wine-opener/02.png",
+                                                                                   "/media/seed-products/rectangular-cheeseboard-with-wine-opener/03.png",
+                                                                                   "/media/seed-products/rectangular-cheeseboard-with-wine-opener/04.png",
+                                                                                   "/media/seed-products/rectangular-cheeseboard-with-wine-opener/05.png"
+                                                                               ]
+                                                                  },
+                     "shot-glass-set":  {
+                                            "primary_index":  0,
+                                            "urls":  [
+                                                         "/media/seed-products/shot-glass-set/01.png",
+                                                         "/media/seed-products/shot-glass-set/02.png",
+                                                         "/media/seed-products/shot-glass-set/03.png",
+                                                         "/media/seed-products/shot-glass-set/04.jpg",
+                                                         "/media/seed-products/shot-glass-set/05.jpg"
+                                                     ]
+                                        },
+                     "kst-mug":  {
+                                     "primary_index":  0,
+                                     "urls":  [
+                                                  "/media/seed-products/kst-mug/01.png"
+                                              ]
+                                 },
+                     "utensils-add-ons":  {
+                                              "primary_index":  0,
+                                              "urls":  [
+                                                           "/media/seed-products/utensils-add-ons/01.png",
+                                                           "/media/seed-products/utensils-add-ons/02.png"
+                                                       ]
+                                          },
+                     "wine-tools-chess-set":  {
+                                                  "primary_index":  0,
+                                                  "urls":  [
+                                                               "/media/seed-products/wine-tools-chess-set/01.png",
+                                                               "/media/seed-products/wine-tools-chess-set/02.png",
+                                                               "/media/seed-products/wine-tools-chess-set/03.png",
+                                                               "/media/seed-products/wine-tools-chess-set/04.png",
+                                                               "/media/seed-products/wine-tools-chess-set/05.png"
+                                                           ]
+                                              },
+                     "white-ceramic-containers":  {
+                                                      "primary_index":  0,
+                                                      "urls":  [
+                                                                   "/media/seed-products/white-ceramic-containers/01.png",
+                                                                   "/media/seed-products/white-ceramic-containers/02.png",
+                                                                   "/media/seed-products/white-ceramic-containers/03.png",
+                                                                   "/media/seed-products/white-ceramic-containers/04.png",
+                                                                   "/media/seed-products/white-ceramic-containers/05.png"
+                                                               ]
+                                                  },
+                     "wine-case-single":  {
+                                              "primary_index":  0,
+                                              "urls":  [
+                                                           "/media/seed-products/wine-case-single/01.png",
+                                                           "/media/seed-products/wine-case-single/02.png",
+                                                           "/media/seed-products/wine-case-single/03.png",
+                                                           "/media/seed-products/wine-case-single/04.jpg",
+                                                           "/media/seed-products/wine-case-single/05.jpg"
+                                                       ]
+                                          },
+                     "double-glass-whiskey-set-mountain":  {
+                                                               "primary_index":  0,
+                                                               "urls":  [
+                                                                            "/media/seed-products/double-glass-whiskey-set-mountain/01.png",
+                                                                            "/media/seed-products/double-glass-whiskey-set-mountain/02.png",
+                                                                            "/media/seed-products/double-glass-whiskey-set-mountain/03.png",
+                                                                            "/media/seed-products/double-glass-whiskey-set-mountain/04.jpg",
+                                                                            "/media/seed-products/double-glass-whiskey-set-mountain/05.jpg"
+                                                                        ]
+                                                           },
+                     "essential-oil-case-6-slots":  {
+                                                        "primary_index":  0,
+                                                        "urls":  [
+                                                                     "/media/seed-products/essential-oil-case-6-slots/01.png",
+                                                                     "/media/seed-products/essential-oil-case-6-slots/02.png",
+                                                                     "/media/seed-products/essential-oil-case-6-slots/03.png",
+                                                                     "/media/seed-products/essential-oil-case-6-slots/04.png",
+                                                                     "/media/seed-products/essential-oil-case-6-slots/05.jpg"
+                                                                 ]
+                                                    },
+                     "chopping-board-classic":  {
+                                                    "primary_index":  0,
+                                                    "urls":  [
+                                                                 "/media/seed-products/chopping-board-classic/01.png"
+                                                             ]
+                                                },
+                     "oval-bottle-opener":  {
+                                                "primary_index":  0,
+                                                "urls":  [
+                                                             "/media/seed-products/oval-bottle-opener/01.png",
+                                                             "/media/seed-products/oval-bottle-opener/02.png"
+                                                         ]
+                                            },
+                     "slate-tray-different-shapes":  {
+                                                         "primary_index":  0,
+                                                         "urls":  [
+                                                                      "/media/seed-products/slate-tray-different-shapes/01.png",
+                                                                      "/media/seed-products/slate-tray-different-shapes/02.png",
+                                                                      "/media/seed-products/slate-tray-different-shapes/03.png",
+                                                                      "/media/seed-products/slate-tray-different-shapes/04.png",
+                                                                      "/media/seed-products/slate-tray-different-shapes/05.png"
+                                                                  ]
+                                                     },
+                     "bamboo-tumbler":  {
+                                            "primary_index":  0,
+                                            "urls":  [
+                                                         "/media/seed-products/bamboo-tumbler/01.png",
+                                                         "/media/seed-products/bamboo-tumbler/02.png",
+                                                         "/media/seed-products/bamboo-tumbler/03.png"
+                                                     ]
+                                        },
+                     "corkscrew-bottle-opener":  {
+                                                     "primary_index":  0,
+                                                     "urls":  [
+                                                                  "/media/seed-products/corkscrew-bottle-opener/01.png",
+                                                                  "/media/seed-products/corkscrew-bottle-opener/02.png"
+                                                              ]
+                                                 },
+                     "round-cheese-board-with-3-ceramic-bowls":  {
+                                                                     "primary_index":  0,
+                                                                     "urls":  [
+                                                                                  "/media/seed-products/round-cheese-board-with-3-ceramic-bowls/01.png",
+                                                                                  "/media/seed-products/round-cheese-board-with-3-ceramic-bowls/02.png",
+                                                                                  "/media/seed-products/round-cheese-board-with-3-ceramic-bowls/03.png",
+                                                                                  "/media/seed-products/round-cheese-board-with-3-ceramic-bowls/04.png",
+                                                                                  "/media/seed-products/round-cheese-board-with-3-ceramic-bowls/05.jpg"
+                                                                              ]
+                                                                 },
+                     "single-glass-whiskey-square-box":  {
+                                                             "primary_index":  0,
+                                                             "urls":  [
+                                                                          "/media/seed-products/single-glass-whiskey-square-box/01.png",
+                                                                          "/media/seed-products/single-glass-whiskey-square-box/02.png",
+                                                                          "/media/seed-products/single-glass-whiskey-square-box/03.png",
+                                                                          "/media/seed-products/single-glass-whiskey-square-box/04.png",
+                                                                          "/media/seed-products/single-glass-whiskey-square-box/05.jpg"
+                                                                      ]
+                                                         },
+                     "mini-cheese-board":  {
+                                               "primary_index":  0,
+                                               "urls":  [
+                                                            "/media/seed-products/mini-cheese-board/01.png",
+                                                            "/media/seed-products/mini-cheese-board/02.png",
+                                                            "/media/seed-products/mini-cheese-board/03.png",
+                                                            "/media/seed-products/mini-cheese-board/04.jpg",
+                                                            "/media/seed-products/mini-cheese-board/05.jpg"
+                                                        ]
+                                           }
+                 },
+    "version":  1
+}
