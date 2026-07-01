@@ -261,7 +261,7 @@ export function UserModal({ isOpen, onClose, onSave, user, mode }: UserModalProp
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim()))
       errors.email = "Invalid email format";
     if (!formData.role) errors.role = "Role is required";
-    if (mode === "add" && !formData.password?.trim()) errors.password = "Password is required";
+    if (mode === "add" && !formData.temporaryPassword?.trim()) errors.password = "Password is required";
 
     const normalizedPhone = toPhilippineE164Phone(formData.phoneNumber || "");
     if (normalizedPhone && !isValidPhilippineE164Phone(normalizedPhone)) {
