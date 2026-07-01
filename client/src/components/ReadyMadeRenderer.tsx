@@ -533,7 +533,7 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
                   fontFamily={getFontStack(fontFamily)}
                   fontWeight={field.font_weight}
                   fontStyle={field.font_style || "normal"}
-                  fill={isPlaceholder ? "rgba(161,161,170,0.55)" : (field.color || "#000000")}
+                  fill={isPlaceholder ? "#000000" : (field.color || "#000000")}
                   letterSpacing={field.letter_spacing ? `${field.letter_spacing}px` : undefined}
                   style={{
                     cursor: interactive && isSelected && onFieldDrag ? "grab" : interactive ? "pointer" : "default",

@@ -8,7 +8,6 @@ import {
   Image as ImageIcon,
   Italic,
   Loader2,
-  Maximize2,
   Minus,
   Plus,
   Redo2,
@@ -730,11 +729,20 @@ export function ReadyMadeTemplateBuilder({
                         onChange={(e) => void handleFontUpload(e.target.files?.[0] ?? null)}
                         className="hidden"
                       />
+                      <label className="flex items-center gap-1.5 shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={displayField.allow_font_change ?? true}
+                          onChange={(e) => updateField(displayField.id, { allow_font_change: e.target.checked })}
+                          className="h-4 w-4 rounded border-input"
+                        />
+                        <span className="text-xs font-medium text-foreground whitespace-nowrap">Allow change</span>
+                      </label>
                     </div>
                   </div>
 
-                  {/* Size + Style — two labeled columns */}
-                  <div className="grid grid-cols-2 gap-3">
+                  {/* Size / Style / Align / Spacing — responsive: 4-col on md, 2-col otherwise */}
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                     <div className="space-y-1.5">
                       <span className="text-xs font-medium text-foreground">Size</span>
                       <div className="flex items-center rounded-lg border border-input bg-background">
@@ -751,7 +759,7 @@ export function ReadyMadeTemplateBuilder({
                           max={200}
                           value={displayField.font_size}
                           onChange={(e) => updateField(displayField.id, { font_size: Math.max(8, Number(e.target.value) || 16) })}
-                          className="h-8 w-full min-w-0 flex-1 border-x border-input bg-transparent text-center text-sm outline-none"
+                          className="h-8 w-full min-w-0 flex-1 border-x border-input bg-transparent text-center text-sm outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-moz-appearance]:textfield"
                         />
                         <button
                           type="button"
@@ -793,13 +801,9 @@ export function ReadyMadeTemplateBuilder({
                         </button>
                       </div>
                     </div>
-                  </div>
-
-                  {/* Align + Spacing — side by side */}
-                  <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <span className="text-xs font-medium text-foreground">Align</span>
-                      <div className="flex rounded-lg border border-input bg-background p-0.5">
+                      <div className="flex h-8 items-stretch rounded-lg border border-input bg-background p-0.5">
                         {([
                           { value: "end" as const, Icon: AlignLeft },
                           { value: "middle" as const, Icon: AlignCenter },
@@ -810,18 +814,17 @@ export function ReadyMadeTemplateBuilder({
                             type="button"
                             onClick={() => updateField(displayField.id, { text_anchor: o.value })}
                             className={[
-                              "flex-1 inline-flex items-center justify-center rounded-md py-1 transition",
+                              "flex-1 inline-flex items-center justify-center rounded-md transition",
                               displayField.text_anchor === o.value
                                 ? "bg-zinc-900 text-white shadow-sm dark:bg-white dark:text-zinc-900"
                                 : "text-muted-foreground hover:text-foreground",
                             ].join(" ")}
                           >
-                            <o.Icon className="h-3.5 w-3.5" />
+                            <o.Icon className="h-4 w-4" />
                           </button>
                         ))}
                       </div>
                     </div>
-
                     <div className="space-y-1.5">
                       <span className="text-xs font-medium text-foreground">Spacing</span>
                       <div className="flex items-center rounded-lg border border-input bg-background">
@@ -839,7 +842,7 @@ export function ReadyMadeTemplateBuilder({
                           step={0.5}
                           value={displayField.letter_spacing}
                           onChange={(e) => updateField(displayField.id, { letter_spacing: Number(e.target.value) || 0 })}
-                          className="h-8 w-full min-w-0 flex-1 border-x border-input bg-transparent text-center text-sm outline-none"
+                          className="h-8 w-full min-w-0 flex-1 border-x border-input bg-transparent text-center text-sm outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-moz-appearance]:textfield"
                         />
                         <button
                           type="button"
@@ -854,14 +857,15 @@ export function ReadyMadeTemplateBuilder({
 
                   <div className="grid grid-cols-2 gap-2">
                     <label className="space-y-1 text-sm">
-                      <span className="text-xs font-medium text-foreground">Max Chars</span>
+                      <span className="text-xs font-medium text-foreground">Maximum Characters</span>
                       <input
                         type="number"
                         min={1}
                         max={200}
+                        disabled={!displayField.required}
                         value={displayField.max_chars}
                         onChange={(e) => updateField(displayField.id, { max_chars: Math.max(1, Number(e.target.value) || 30) })}
-                        className="w-full rounded-lg border border-input bg-background px-2 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                        className="w-full rounded-lg border border-input bg-background px-2 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
                       />
                     </label>
                     <label className="flex items-end gap-2 pb-1 text-sm">
@@ -874,33 +878,6 @@ export function ReadyMadeTemplateBuilder({
                       <span className="font-medium text-foreground">Required</span>
                     </label>
                   </div>
-
-                  {/* Text Container (Smart Resize Area) */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <Maximize2 className="h-3 w-3 text-muted-foreground" />
-                      <span className="text-xs font-medium text-foreground">Text Container</span>
-                    </div>
-                    <p className="text-[10px] text-muted-foreground">
-                      Drag the resize handles on the canvas to adjust. Font auto-shrinks to fit.
-                    </p>
-                    <div className="flex items-center gap-2 rounded-lg border border-input bg-muted/30 px-2.5 py-1.5 text-[11px] text-muted-foreground">
-                      <span>W: <strong className="text-foreground">{displayField.text_container_width_percent ?? 60}%</strong></span>
-                      <span className="text-border">|</span>
-                      <span>H: <strong className="text-foreground">{displayField.text_container_height_percent ?? 10}%</strong></span>
-                    </div>
-                  </div>
-
-                  {/* Allow Font Change */}
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={displayField.allow_font_change ?? true}
-                      onChange={(e) => updateField(displayField.id, { allow_font_change: e.target.checked })}
-                      className="h-4 w-4 rounded border-input"
-                    />
-                    <span className="font-medium text-foreground">Allow customer font change</span>
-                  </label>
                 </div>
               )}
             </section>
