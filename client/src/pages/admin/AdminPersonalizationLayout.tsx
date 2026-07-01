@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  GripVertical,
   Loader2,
-  Pencil,
   Plus,
-  RotateCw,
+  RefreshCw,
   Save,
-  Search,
   Redo2,
   Trash2,
   Undo2,
 } from "lucide-react";
+import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
+import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
 import api, {
   apiService,
   type CustomizableProductOption,
@@ -97,6 +98,10 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
   const [products, setProducts] = useState<CustomizableProductOption[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [search, setSearch] = useState("");
+  const [zoneFilter, setZoneFilter] = useState<"all" | "has-zones" | "defaults">("all");
+  const [categories, setCategories] = useState<{ slug: string; name: string }[]>([]);
+  const [activeCategory, setActiveCategory] = useState("all");
+  const categoryTabsRef = useRef<HTMLDivElement>(null);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [draftPlacements, setDraftPlacements] = useState<
     CustomizationPlacementZone[]
@@ -107,8 +112,6 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [editingZoneId, setEditingZoneId] = useState<string | null>(null);
-  const [editingLabel, setEditingLabel] = useState("");
 
   const svgRef = useRef<SVGSVGElement | null>(null);
 
@@ -175,7 +178,6 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
   // Ctrl+Z / Ctrl+Shift+Z keyboard shortcuts
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (editingZoneId) return;
       if ((e.metaKey || e.ctrlKey) && e.key === "z") {
         e.preventDefault();
         if (e.shiftKey) {
@@ -187,7 +189,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [handleUndo, handleRedo, editingZoneId]);
+  }, [handleUndo, handleRedo]);
 
   const fetchProducts = useCallback(async () => {
     setIsLoading(true);
@@ -205,6 +207,32 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
   useEffect(() => {
     void fetchProducts();
   }, [fetchProducts]);
+
+  useEffect(() => {
+    const fetchCategories = async () => {
+      try {
+        const data = await apiService.getCategories();
+        const arr = Array.isArray(data) ? data : [];
+        setCategories(arr.map((c) => ({ slug: c.slug, name: c.name })));
+      } catch {
+        // silently fail
+      }
+    };
+    void fetchCategories();
+  }, []);
+
+  // Intercept wheel on category tabs to scroll horizontally
+  useEffect(() => {
+    const el = categoryTabsRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
 
   const activeProduct = useMemo(
     () => (Array.isArray(products) ? products.find((item) => item.id === activeId) : null) ?? null,
@@ -243,13 +271,31 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
   const filteredProducts = useMemo(() => {
     if (!Array.isArray(products)) return [];
     const q = search.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter((item) =>
-      [item.name, item.displayName, item.categorySlug, item.productType]
+    return products.filter((item) => {
+      const matchesSearch = !q || [item.name, item.displayName, item.categorySlug, item.productType]
         .filter(Boolean)
-        .some((value) => value.toLowerCase().includes(q)),
-    );
-  }, [products, search]);
+        .some((value) => value.toLowerCase().includes(q));
+      const matchesZone = zoneFilter === "all" ||
+        (zoneFilter === "has-zones" ? item.placements.length > 0 : item.placements.length === 0);
+      const matchesCategory = activeCategory === "all" || item.categorySlug === activeCategory;
+      return matchesSearch && matchesZone && matchesCategory;
+    });
+  }, [products, search, zoneFilter, activeCategory]);
+
+  const filterRows: FilterRow[] = useMemo(() => [
+    {
+      key: "zones",
+      label: "Customization",
+      options: [
+        { value: "all", label: "All" },
+        { value: "has-zones", label: "Has Design Areas" },
+        { value: "defaults", label: "Defaults Only" },
+      ],
+      value: zoneFilter,
+      onChange: (v: string) => setZoneFilter(v as "all" | "has-zones" | "defaults"),
+      resetValue: "all",
+    },
+  ], [zoneFilter]);
 
   const currentImagePlacements = useMemo(
     () => draftPlacements.filter((z) => (z.imageIndex ?? 0) === selectedImageIndex),
@@ -387,8 +433,8 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     const newId = `custom-${Date.now()}`;
     const newZone: CustomizationPlacementZone = {
       id: newId,
-      label: `Custom Zone ${currentImagePlacements.length + 1}`,
-      description: "Custom placement zone",
+      label: `Design Area ${currentImagePlacements.length + 1}`,
+      description: "Custom design area",
       svgX: SVG_VIEWBOX_WIDTH / 2,
       svgY: SVG_VIEWBOX_HEIGHT / 2,
       width: DEFAULT_ZONE_SIZE.width,
@@ -410,8 +456,10 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
 
   // Global keyboard listener: Backspace/Delete removes selected zone
   useEffect(() => {
-    if (!selectedZoneId || editingZoneId) return;
+    if (!selectedZoneId) return;
     const handler = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement).tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.key === "Backspace" || e.key === "Delete") {
         e.preventDefault();
         handleDeletePlacement(selectedZoneId);
@@ -420,33 +468,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [selectedZoneId, editingZoneId, handleDeletePlacement]);
-
-  const handleRenamePlacement = useCallback(
-    (zoneId: string) => {
-      const zone = draftPlacements.find((z) => z.id === zoneId);
-      if (!zone) return;
-      setEditingZoneId(zoneId);
-      setEditingLabel(zone.label);
-    },
-    [draftPlacements],
-  );
-
-  const handleSaveInlineEdit = useCallback(() => {
-    if (!editingZoneId || !editingLabel.trim()) return;
-    setDraftPlacements((prev) =>
-      prev.map((z) =>
-        z.id === editingZoneId ? { ...z, label: editingLabel.trim() } : z,
-      ),
-    );
-    setEditingZoneId(null);
-    setEditingLabel("");
-  }, [editingZoneId, editingLabel]);
-
-  const handleCancelInlineEdit = useCallback(() => {
-    setEditingZoneId(null);
-    setEditingLabel("");
-  }, []);
+  }, [selectedZoneId, handleDeletePlacement]);
 
   const handleZoneRotationChange = useCallback(
     (zoneId: string, rotation: number) => {
@@ -500,8 +522,8 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
 
   if (activeProduct) {
     return (
-      <div className="flex flex-col gap-4">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
+      <div className="flex flex-col gap-4 h-full">
+        <div className="flex items-center justify-between gap-3 flex-wrap shrink-0">
           <button
             type="button"
             onClick={() => confirmLeaveOrDo(() => setActiveId(null))}
@@ -534,6 +556,13 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => confirmLeaveOrDo(() => setActiveId(null))}
+              className="rounded-lg border border-input px-3 py-2 text-sm font-medium text-foreground transition hover:bg-muted"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
               onClick={() => void handleSave()}
               disabled={!isDirty || isSaving}
               className="inline-flex items-center gap-2 rounded-lg bg-zinc-900 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
@@ -543,47 +572,23 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
               ) : (
                 <Save className="h-4 w-4" />
               )}
-              {isSaving ? "Saving..." : "Save layout"}
+              {isSaving ? "Saving..." : "Save Layout"}
             </button>
           </div>
         </div>
 
-        {activeProduct.customizableImages?.length > 1 && (
-          <div className="flex items-center gap-2 px-1">
-            <span className="text-[11px] font-medium text-muted-foreground">Image:</span>
-            <div className="flex gap-1.5">
-              {activeProduct.customizableImages.map((url, i) => (
-                <button
-                  key={`img-select-${i}`}
-                  type="button"
-                  onClick={() => setSelectedImageIndex(i)}
-                  className={[
-                    "relative h-10 w-10 overflow-hidden rounded-lg border-2 transition-all duration-200",
-                    selectedImageIndex === i
-                      ? "border-zinc-900 ring-2 ring-zinc-900/20 dark:border-white dark:ring-white/20"
-                      : "border-border hover:border-zinc-400 opacity-60 hover:opacity-100",
-                  ].join(" ")}
-                  title={`Image ${i + 1}${currentImagePlacements.length > 0 && (i !== selectedImageIndex ? ` (${draftPlacements.filter((z) => (z.imageIndex ?? 0) === i).length} zones)` : "")}`}
-                >
-                  <img src={url} alt={`Image ${i + 1}`} className="h-full w-full object-cover" />
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="rounded-2xl border border-border bg-background p-4">
-          <div className="mb-4">
+        <div className="flex flex-col rounded-xl border border-border bg-background p-4 flex-1 min-h-0">
+          <div className="mb-4 shrink-0">
             <h2 className="text-lg font-semibold text-foreground">
               {activeProduct.displayName || activeProduct.name}
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Drag zones to position, drag handles to resize design/engraving areas. Use the tools on the right to configure dimensions and rotation.
+              Drag design areas to position, drag handles to resize. Use the tools on the right to configure dimensions and rotation.
             </p>
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
-            <div className="relative aspect-[40/33] overflow-hidden rounded-xl bg-zinc-200 dark:bg-zinc-900/35 border border-border">
+          <div className="grid gap-4 lg:grid-cols-[2fr_1fr] flex-1 min-h-0">
+            <div className="relative overflow-hidden rounded-xl bg-zinc-200 dark:bg-zinc-900/35 border border-border min-h-0 bg-canvas-dots">
               <svg
                 ref={svgRef}
                 viewBox={`0 0 ${SVG_VIEWBOX_WIDTH} ${SVG_VIEWBOX_HEIGHT}`}
@@ -621,7 +626,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                   const rotation = zone.rotation ?? 0;
                   const hw = zone.width / 2;
                   const hh = zone.height / 2;
-                  const handleSize = 10;
+                  const handleSize = 8;
                   const isActive = isDragging || isResizing || isSelected;
                   const shape = zone.shape ?? 'rectangle';
                   const cr = zone.cornerRadius ?? 0;
@@ -630,32 +635,32 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                     if (shape === 'circle') {
                       const rx = zone.width / 2;
                       const ry = zone.height / 2;
-                      return <ellipse cx={0} cy={0} rx={rx} ry={ry} fill={isActive ? "rgba(37,99,235,0.08)" : "rgba(255,255,255,0.06)"} stroke={isSelected ? "#2563eb" : isDragging ? "#0f172a" : "#3f3f46"} strokeWidth={isSelected ? 2.5 : isDragging ? 3 : 1.5} strokeDasharray={isSelected ? "none" : "6 4"} />;
+                      return <ellipse cx={0} cy={0} rx={rx} ry={ry} fill={isActive ? "rgba(99,102,241,0.08)" : "transparent"} stroke={isSelected ? "rgba(99,102,241,0.7)" : isDragging ? "rgba(99,102,241,0.9)" : "#3f3f46"} strokeWidth={1.5} strokeDasharray={isActive ? "none" : "6 4"} />;
                     }
-                    return <rect x={-hw} y={-hh} width={zone.width} height={zone.height} rx={cr} ry={cr} fill={isActive ? "rgba(37,99,235,0.08)" : "rgba(255,255,255,0.06)"} stroke={isSelected ? "#2563eb" : isDragging ? "#0f172a" : "#3f3f46"} strokeWidth={isSelected ? 2.5 : isDragging ? 3 : 1.5} strokeDasharray={isSelected ? "none" : "6 4"} />;
+                    return <rect x={-hw} y={-hh} width={zone.width} height={zone.height} rx={cr} ry={cr} fill={isActive ? "rgba(99,102,241,0.08)" : "transparent"} stroke={isSelected ? "rgba(99,102,241,0.7)" : isDragging ? "rgba(99,102,241,0.9)" : "#3f3f46"} strokeWidth={1.5} strokeDasharray={isActive ? "none" : "6 4"} />;
                   };
 
                   const renderResizeHandles = () => {
                     if (shape === 'circle') {
                       return (
                         <>
-                          <rect x={-hw - handleSize / 2} y={-hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "nwse-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'nw')(e); }} />
-                          <rect x={hw - handleSize / 2} y={-hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "nesw-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'ne')(e); }} />
-                          <rect x={-hw - handleSize / 2} y={hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "nesw-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'sw')(e); }} />
-                          <rect x={hw - handleSize / 2} y={hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "nwse-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'se')(e); }} />
+                          <rect x={-hw - handleSize / 2} y={-hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="rgba(99,102,241,0.9)" strokeWidth={1.5} style={{ cursor: "nwse-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'nw')(e); }} />
+                          <rect x={hw - handleSize / 2} y={-hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="rgba(99,102,241,0.9)" strokeWidth={1.5} style={{ cursor: "nesw-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'ne')(e); }} />
+                          <rect x={-hw - handleSize / 2} y={hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="rgba(99,102,241,0.9)" strokeWidth={1.5} style={{ cursor: "nesw-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'sw')(e); }} />
+                          <rect x={hw - handleSize / 2} y={hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="rgba(99,102,241,0.9)" strokeWidth={1.5} style={{ cursor: "nwse-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'se')(e); }} />
                         </>
                       );
                     }
                     return (
                       <>
-                        <rect x={-hw - handleSize / 2} y={-hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "nwse-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'nw')(e); }} />
-                        <rect x={hw - handleSize / 2} y={-hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "nesw-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'ne')(e); }} />
-                        <rect x={-hw - handleSize / 2} y={hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "nesw-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'sw')(e); }} />
-                        <rect x={hw - handleSize / 2} y={hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "nwse-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'se')(e); }} />
-                        <rect x={-handleSize / 2} y={-hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "ns-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'n')(e); }} />
-                        <rect x={-handleSize / 2} y={hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "ns-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 's')(e); }} />
-                        <rect x={hw - handleSize / 2} y={-handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "ew-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'e')(e); }} />
-                        <rect x={-hw - handleSize / 2} y={-handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="#2563eb" strokeWidth={1.5} style={{ cursor: "ew-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'w')(e); }} />
+                        <rect x={-hw - handleSize / 2} y={-hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="rgba(99,102,241,0.9)" strokeWidth={1.5} style={{ cursor: "nwse-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'nw')(e); }} />
+                        <rect x={hw - handleSize / 2} y={-hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="rgba(99,102,241,0.9)" strokeWidth={1.5} style={{ cursor: "nesw-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'ne')(e); }} />
+                        <rect x={-hw - handleSize / 2} y={hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="rgba(99,102,241,0.9)" strokeWidth={1.5} style={{ cursor: "nesw-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'sw')(e); }} />
+                        <rect x={hw - handleSize / 2} y={hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="rgba(99,102,241,0.9)" strokeWidth={1.5} style={{ cursor: "nwse-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'se')(e); }} />
+                        <rect x={-handleSize / 2} y={-hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="rgba(99,102,241,0.9)" strokeWidth={1.5} style={{ cursor: "ns-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'n')(e); }} />
+                        <rect x={-handleSize / 2} y={hh - handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="rgba(99,102,241,0.9)" strokeWidth={1.5} style={{ cursor: "ns-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 's')(e); }} />
+                        <rect x={hw - handleSize / 2} y={-handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="rgba(99,102,241,0.9)" strokeWidth={1.5} style={{ cursor: "ew-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'e')(e); }} />
+                        <rect x={-hw - handleSize / 2} y={-handleSize / 2} width={handleSize} height={handleSize} rx={2} fill="white" stroke="rgba(99,102,241,0.9)" strokeWidth={1.5} style={{ cursor: "ew-resize" }} onPointerDown={(e) => { e.stopPropagation(); handleResizePointerDown(zone.id, 'w')(e); }} />
                       </>
                     );
                   };
@@ -666,12 +671,11 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                         transform={`translate(${zone.svgX} ${zone.svgY}) rotate(${rotation})`}
                         style={{ cursor: isDragging ? "grabbing" : isResizing ? "nwse-resize" : "grab" }}
                         tabIndex={0}
-                        onPointerDown={(e) => {
-                          setSelectedZoneId(zone.id);
-                          handlePointerDown(zone.id)(e);
-                        }}
-                        onDoubleClick={() => handleRenamePlacement(zone.id)}
-                        onKeyDown={(e) => {
+                          onPointerDown={(e) => {
+                            setSelectedZoneId(zone.id);
+                            handlePointerDown(zone.id)(e);
+                          }}
+                          onKeyDown={(e) => {
                           if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); handleDeletePlacement(zone.id); setSelectedZoneId(null); }
                         }}
                         onFocus={() => setSelectedZoneId(zone.id)}
@@ -679,7 +683,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                       >
                         {renderZoneShape()}
 
-                        <text x={0} y={-hh + 16} textAnchor="middle" dominantBaseline="middle" fontSize={12} fontWeight={600} fill={isSelected ? "#2563eb" : "#18181b"} style={{ pointerEvents: "none" }}>
+                        <text x={0} y={-hh + 16} textAnchor="middle" dominantBaseline="middle" fontSize={12} fontWeight={600} fill={isSelected ? "rgba(99,102,241,0.9)" : "#18181b"} style={{ pointerEvents: "none" }}>
                           {zone.label}
                         </text>
 
@@ -689,7 +693,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
 
                         {rotation !== 0 && (
                           <g transform={`translate(${hw - 20}, ${-hh + 14})`}>
-                            <rect x={-14} y={-8} width={28} height={16} rx={8} fill="#2563eb" opacity={0.9} />
+                            <rect x={-14} y={-8} width={28} height={16} rx={8} fill="rgba(99,102,241,0.9)" />
                             <text x={0} y={1} textAnchor="middle" dominantBaseline="middle" fontSize={9} fontWeight={700} fill="white" style={{ pointerEvents: "none" }}>{rotation} deg</text>
                           </g>
                         )}
@@ -709,192 +713,204 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
               </svg>
             </div>
 
-            <div className="space-y-3">
-              {/* Image Controls Panel */}
-              <div className="flex flex-col rounded-xl border border-border bg-background overflow-hidden">
-                <div className="flex items-center gap-2 px-4 py-2.5 bg-muted/20 border-b border-border/50">
-                  <div className="flex items-center justify-center w-6 h-6 rounded-md bg-primary/10">
-                    <RotateCw className="h-3 w-3 text-primary" />
+            <div className="space-y-4 rounded-xl border border-border bg-background p-4 overflow-y-auto min-h-0">
+              {/* Image selector */}
+              {activeProduct.customizableImages?.length > 1 && (
+                <section className="space-y-3">
+                  <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Images</h3>
+                  <div className="flex gap-1.5 flex-wrap">
+                    {activeProduct.customizableImages.map((url, i) => (
+                      <button
+                        key={`img-select-${i}`}
+                        type="button"
+                        onClick={() => setSelectedImageIndex(i)}
+                        className={[
+                          "relative h-20 w-20 overflow-hidden rounded-lg border-2 transition-all duration-200",
+                          selectedImageIndex === i
+                            ? "border-zinc-900 ring-2 ring-zinc-900/20 dark:border-white dark:ring-white/20"
+                            : "border-border hover:border-zinc-400 opacity-60 hover:opacity-100",
+                        ].join(" ")}
+                        title={`Image ${i + 1}`}
+                      >
+                        <img src={url} alt={`Image ${i + 1}`} className="h-full w-full object-cover" />
+                      </button>
+                    ))}
                   </div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                    Image Controls
-                  </h3>
-                </div>
-                <div className="px-4 py-3 space-y-3">
-                  {/* Rotation */}
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Rotation</label>
-                    <div className="inline-flex w-full rounded-md border border-border bg-muted/20 p-0.5">
-                      {ROTATION_OPTIONS.map((option) => {
-                        const isActive = draftRotation === option;
-                        return (
-                          <button
-                            key={`rotation-${option}`}
-                            type="button"
-                            onClick={() => setDraftRotation(option)}
-                            className={[
-                              "flex-1 rounded px-2 py-1.5 text-[11px] font-semibold transition-all text-center",
-                              isActive
-                                ? "bg-primary text-primary-foreground shadow-sm"
-                                : "text-muted-foreground hover:text-foreground hover:bg-background",
-                            ].join(" ")}
-                          >
-                            {option}°
-                          </button>
-                        );
-                      })}
+                </section>
+              )}
+
+              {/* Image Controls */}
+              <section className="space-y-3">
+                <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Image Controls</h3>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Rotation</label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={0}
+                      max={360}
+                      value={draftRotation}
+                      onChange={(e) => setDraftRotation(Math.max(0, Math.min(360, Number(e.target.value) || 0)))}
+                      className="w-16 rounded-lg border border-input bg-background px-2 py-1.5 text-sm text-center outline-none focus:border-primary focus:ring-1 focus:ring-primary [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-moz-appearance]:textfield"
+                    />
+                    <span className="text-[11px] font-medium text-muted-foreground">°</span>
+                    <div className="flex gap-1 ml-auto">
+                      {ROTATION_OPTIONS.map((option) => (
+                        <button
+                          key={`rotation-${option}`}
+                          type="button"
+                          onClick={() => setDraftRotation(option)}
+                          className={[
+                            "rounded-md px-2 py-1 text-[11px] font-semibold transition-all",
+                            draftRotation === option
+                              ? "bg-zinc-900 text-white shadow-sm dark:bg-white dark:text-zinc-900"
+                              : "bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground",
+                          ].join(" ")}
+                        >
+                          {option}°
+                        </button>
+                      ))}
                     </div>
                   </div>
                 </div>
-              </div>
+              </section>
 
-              {/* Placement Zones Panel */}
-              <div className="flex flex-col rounded-xl border border-border bg-background overflow-hidden">
-              {/* Panel Header */}
-              <div className="flex items-center justify-between px-4 py-3 bg-muted/20 border-b border-border/50">
-                <div className="flex items-center gap-2">
-                  <div className="flex items-center justify-center w-6 h-6 rounded-md bg-primary/10">
-                    <Plus className="h-3 w-3 text-primary" />
+              {/* Design Areas */}
+              <section className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Design Areas</h3>
+                    <span className="text-[10px] font-medium text-muted-foreground bg-muted rounded-full px-1.5 py-0.5">
+                      {currentImagePlacements.length}
+                    </span>
                   </div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                    Zones
-                  </h3>
-                  <span className="text-[10px] font-medium text-muted-foreground bg-muted rounded-full px-1.5 py-0.5">
-                    {currentImagePlacements.length}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={handleAddPlacement}
+                    className="inline-flex items-center gap-1 rounded-md bg-zinc-900 px-2 py-1 text-[11px] font-semibold text-white transition-all hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 shadow-sm"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Add
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleAddPlacement}
-                  className="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-1 text-[11px] font-semibold text-primary-foreground transition-all hover:bg-primary/90 shadow-sm"
-                >
-                  <Plus className="h-3 w-3" />
-                  Add
-                </button>
-              </div>
 
-              {/* Zone List */}
-              {currentImagePlacements.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-8 px-4 text-center">
-                  <div className="w-10 h-10 rounded-full bg-muted/50 flex items-center justify-center mb-2">
-                    <Plus className="h-4 w-4 text-muted-foreground" />
+                {currentImagePlacements.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-8 px-4 text-center">
+                    <div className="w-10 h-10 rounded-full bg-muted/50 flex items-center justify-center mb-2">
+                      <Plus className="h-4 w-4 text-muted-foreground" />
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      No design areas yet. Add one to get started.
+                    </p>
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    No zones yet. Add one to get started.
-                  </p>
-                </div>
-              ) : (
-                <ul className="max-h-[280px] overflow-y-auto divide-y divide-border/40">
-                  {currentImagePlacements.map((zone, index) => (
-                    <li
-                      key={zone.id}
-                      className="group px-3.5 py-3 transition-colors hover:bg-muted/15"
-                    >
-                      {editingZoneId === zone.id ? (
-                        <div className="flex flex-col gap-2">
-                          <input
-                            type="text"
-                            value={editingLabel}
-                            onChange={(e) => setEditingLabel(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") handleSaveInlineEdit();
-                              if (e.key === "Escape") handleCancelInlineEdit();
-                            }}
-                            className="w-full rounded-md border border-primary/30 bg-background px-2.5 py-1.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
-                            autoFocus
-                          />
-                          <div className="flex gap-1.5">
+                ) : (
+                  <>
+                    {/* Zone list */}
+                    <div className="space-y-1.5">
+                      {currentImagePlacements.map((zone, index) => (
+                        <div
+                          key={zone.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => setSelectedZoneId(zone.id)}
+                          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedZoneId(zone.id); } }}
+                          className={[
+                            "flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition cursor-pointer",
+                            selectedZoneId === zone.id
+                              ? "border-zinc-900 bg-zinc-900/5 dark:border-white dark:bg-white/5"
+                              : "border-border hover:bg-muted/40",
+                          ].join(" ")}
+                        >
+                          <GripVertical className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                          <span className="flex-1 truncate font-medium">{zone.label}</span>
+                          {currentImagePlacements.length > 1 && (
                             <button
                               type="button"
-                              onClick={handleSaveInlineEdit}
-                              className="flex-1 rounded-md bg-primary px-2 py-1 text-[11px] font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                              onClick={(e) => { e.stopPropagation(); handleDeletePlacement(zone.id); if (selectedZoneId === zone.id) setSelectedZoneId(null); }}
+                              className="rounded p-0.5 text-muted-foreground transition hover:text-destructive"
+                              aria-label="Remove design area"
                             >
-                              Save
+                              <Trash2 className="h-3.5 w-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={handleCancelInlineEdit}
-                              className="flex-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted"
-                            >
-                              Cancel
-                            </button>
-                          </div>
+                          )}
                         </div>
-                      ) : (
-                        <div className="space-y-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="flex items-center justify-center w-5 h-5 rounded-md bg-muted text-[10px] font-bold text-muted-foreground flex-shrink-0">
-                                {index + 1}
-                              </span>
-                              <div className="min-w-0">
-                                <p className="text-[13px] font-semibold text-foreground truncate">
-                                  {zone.label}
-                                </p>
-                                <p className="text-[10px] text-muted-foreground truncate">
-                                  {zone.description ?? zone.id}
-                                </p>
-                              </div>
-                            </div>
-                            <div className="flex gap-0.5 flex-shrink-0 opacity-60 group-hover:opacity-100 transition-opacity">
-                              <button
-                                type="button"
-                                onClick={() => handleRenamePlacement(zone.id)}
-                                className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                                title="Rename zone"
-                              >
-                                <Pencil className="h-3 w-3" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeletePlacement(zone.id)}
-                                className="p-1 rounded-md text-destructive hover:bg-destructive/10 transition-colors"
-                                title="Delete zone"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <div className="flex items-center gap-1 min-w-0 flex-1">
-                              <span className="text-[10px] text-muted-foreground whitespace-nowrap">W:</span>
+                      ))}
+                    </div>
+
+                    {/* Selected zone settings */}
+                    {(() => {
+                      const selectedZone = selectedZoneId
+                        ? currentImagePlacements.find((z) => z.id === selectedZoneId) ?? null
+                        : null;
+                      return selectedZone ? (
+                        <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
+                          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                            Design Area Settings
+                          </h3>
+
+                          {/* Label */}
+                          <label className="block space-y-1 text-sm">
+                            <span className="text-xs font-medium text-foreground">Label</span>
+                            <input
+                              type="text"
+                              value={selectedZone.label}
+                              onChange={(e) =>
+                                setDraftPlacements((prev) =>
+                                  prev.map((z) =>
+                                    z.id === selectedZone.id ? { ...z, label: e.target.value } : z,
+                                  ),
+                                )
+                              }
+                              className="w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                            />
+                          </label>
+
+                          {/* W / H */}
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="space-y-1 text-sm">
+                              <span className="text-xs font-medium text-foreground">Width</span>
                               <input
                                 type="number"
                                 min={40}
                                 max={SVG_VIEWBOX_WIDTH}
-                                value={zone.width}
+                                value={selectedZone.width}
                                 onChange={(e) => {
                                   const v = Math.max(40, Number(e.target.value));
                                   setDraftPlacements((prev) =>
                                     prev.map((z) =>
-                                      z.id === zone.id ? { ...z, width: v } : z,
+                                      z.id === selectedZone.id ? { ...z, width: v } : z,
                                     ),
                                   );
                                 }}
-                                className="w-14 rounded border border-border bg-background px-1.5 py-0.5 text-[11px] font-medium text-foreground text-center [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                className="w-full rounded-lg border border-input bg-background px-2 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-moz-appearance]:textfield"
                               />
-                              <span className="text-[10px] text-muted-foreground whitespace-nowrap">H:</span>
+                            </label>
+                            <label className="space-y-1 text-sm">
+                              <span className="text-xs font-medium text-foreground">Height</span>
                               <input
                                 type="number"
                                 min={30}
                                 max={SVG_VIEWBOX_HEIGHT}
-                                value={zone.height}
+                                value={selectedZone.height}
                                 onChange={(e) => {
                                   const v = Math.max(30, Number(e.target.value));
                                   setDraftPlacements((prev) =>
                                     prev.map((z) =>
-                                      z.id === zone.id ? { ...z, height: v } : z,
+                                      z.id === selectedZone.id ? { ...z, height: v } : z,
                                     ),
                                   );
                                 }}
-                                className="w-14 rounded border border-border bg-background px-1.5 py-0.5 text-[11px] font-medium text-foreground text-center [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                className="w-full rounded-lg border border-input bg-background px-2 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-moz-appearance]:textfield"
                               />
-                            </div>
+                            </label>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <div className="flex gap-0.5 flex-1">
+
+                          {/* Shape */}
+                          <div className="space-y-1.5">
+                            <span className="text-xs font-medium text-foreground">Shape</span>
+                            <div className="flex gap-1">
                               {SHAPE_OPTIONS.map((opt) => {
-                                const current = zone.shape ?? 'rectangle';
+                                const current = selectedZone.shape ?? 'rectangle';
                                 const isActive = current === opt.value;
                                 return (
                                   <button
@@ -903,80 +919,102 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                                     onClick={() =>
                                       setDraftPlacements((prev) =>
                                         prev.map((z) =>
-                                          z.id === zone.id ? { ...z, shape: opt.value } : z,
+                                          z.id === selectedZone.id ? { ...z, shape: opt.value } : z,
                                         ),
                                       )
                                     }
                                     className={[
-                                      'flex items-center gap-1 rounded px-1.5 py-1 text-[10px] font-semibold transition-all',
+                                      'flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all border',
                                       isActive
-                                        ? 'bg-primary text-primary-foreground shadow-sm'
-                                        : 'text-muted-foreground hover:text-foreground hover:bg-muted',
+                                        ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900'
+                                        : 'border-input text-muted-foreground hover:text-foreground hover:bg-muted',
                                     ].join(' ')}
-                                    title={opt.label}
                                   >
-                                    <span className="text-[11px]">{opt.icon}</span>
-                                    <span className="hidden sm:inline">{opt.label}</span>
+                                    <span className="text-sm">{opt.icon}</span>
+                                    {opt.label}
                                   </button>
                                 );
                               })}
                             </div>
                           </div>
-                          {(zone.shape ?? 'rectangle') === 'rectangle' && (
-                            <div className="flex items-center gap-2">
-                              <span className="text-[10px] text-muted-foreground whitespace-nowrap">R:</span>
-                              <input
-                                type="range"
-                                min="0"
-                                max={Math.min(zone.width, zone.height) / 2}
-                                step="1"
-                                value={zone.cornerRadius ?? 0}
-                                onChange={(e) => {
-                                  const v = Number(e.target.value);
-                                  setDraftPlacements((prev) =>
-                                    prev.map((z) =>
-                                      z.id === zone.id ? { ...z, cornerRadius: v } : z,
-                                    ),
-                                  );
-                                }}
-                                className="flex-1 h-1 bg-muted rounded-full appearance-none cursor-pointer accent-primary"
-                              />
-                              <span className="text-[10px] font-bold tabular-nums text-muted-foreground min-w-[1.5rem] text-right">
-                                {zone.cornerRadius ?? 0}
-                              </span>
+
+                          {/* Corner radius (rectangle only) */}
+                          {(selectedZone.shape ?? 'rectangle') === 'rectangle' && (
+                            <div className="space-y-1">
+                              <span className="text-xs font-medium text-foreground">Corner Radius</span>
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="range"
+                                  min="0"
+                                  max={Math.min(selectedZone.width, selectedZone.height) / 2}
+                                  step="1"
+                                  value={selectedZone.cornerRadius ?? 0}
+                                  onChange={(e) => {
+                                    const v = Number(e.target.value);
+                                    setDraftPlacements((prev) =>
+                                      prev.map((z) =>
+                                        z.id === selectedZone.id ? { ...z, cornerRadius: v } : z,
+                                      ),
+                                    );
+                                  }}
+                                  className="flex-1 h-1 bg-muted rounded-full appearance-none cursor-pointer accent-primary"
+                                />
+                                <span className="text-xs font-bold tabular-nums text-muted-foreground min-w-[1.5rem] text-right">
+                                  {selectedZone.cornerRadius ?? 0}
+                                </span>
+                              </div>
                             </div>
                           )}
-                          <div className="flex items-center gap-2">
-                            <RotateCw className="h-3 w-3 text-muted-foreground flex-shrink-0" />
-                            <input
-                              type="range"
-                              min="0"
-                              max="360"
-                              step="1"
-                              value={zone.rotation ?? 0}
-                              onChange={(e) =>
-                                handleZoneRotationChange(zone.id, Number(e.target.value))
-                              }
-                              className="flex-1 h-1 bg-muted rounded-full appearance-none cursor-pointer accent-primary"
-                            />
-                            <span className="text-[10px] font-bold tabular-nums text-muted-foreground min-w-[2rem] text-right">
-                              {Math.round(zone.rotation ?? 0)}°
-                            </span>
-                          </div>
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
 
-              {/* Panel Footer Tip */}
-              <div className="px-3.5 py-2.5 border-t border-border/40 bg-muted/10">
-                <p className="text-[10px] text-muted-foreground leading-relaxed">
-                  Drag zones to reposition. Drag corner/edge handles to resize. Changes appear in the Design Your Own editor after saving.
-                </p>
-              </div>
-            </div>
+                          {/* Rotation — number input + presets */}
+                          <div className="space-y-1.5">
+                            <span className="text-xs font-medium text-foreground">Rotation</span>
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                max={360}
+                                value={selectedZone.rotation ?? 0}
+                                onChange={(e) =>
+                                  handleZoneRotationChange(selectedZone.id, Math.max(0, Math.min(360, Number(e.target.value) || 0)))
+                                }
+                                className="w-16 rounded-lg border border-input bg-background px-2 py-1.5 text-sm text-center outline-none focus:border-primary focus:ring-1 focus:ring-primary [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-moz-appearance]:textfield"
+                              />
+                              <span className="text-xs font-medium text-muted-foreground">°</span>
+                              <div className="flex gap-1 ml-auto">
+                                {ROTATION_OPTIONS.map((option) => (
+                                  <button
+                                    key={`zone-rotation-${option}`}
+                                    type="button"
+                                    onClick={() => handleZoneRotationChange(selectedZone.id, option)}
+                                    className={[
+                                      "rounded-md px-2 py-1 text-[10px] font-semibold transition-all",
+                                      (selectedZone.rotation ?? 0) === option
+                                        ? "bg-zinc-900 text-white shadow-sm dark:bg-white dark:text-zinc-900"
+                                        : "bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground",
+                                    ].join(" ")}
+                                  >
+                                    {option}°
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Delete */}
+                          <button
+                            type="button"
+                            onClick={() => { handleDeletePlacement(selectedZone.id); setSelectedZoneId(null); }}
+                            className="w-full rounded-lg border border-destructive/30 px-3 py-1.5 text-xs font-semibold text-destructive transition hover:bg-destructive/10"
+                          >
+                            Delete design area
+                          </button>
+                        </div>
+                      ) : null;
+                    })()}
+                  </>
+                )}
+              </section>
             </div>
           </div>
         </div>
@@ -1018,101 +1056,145 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-6">
+      <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">
+          <h1 className="text-3xl font-bold text-foreground">
             Product Layouts
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-muted-foreground">
             Configure design/engraving areas and product image settings for the
             Design Your Own editor.
           </p>
         </div>
-
-        <div className="relative w-full max-w-xs">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search products..."
-            className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-3 text-sm outline-none transition-colors focus:border-zinc-500"
-          />
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void fetchProducts()}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-input px-4 py-2 text-sm font-medium text-foreground transition hover:bg-muted"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Refresh
+          </button>
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-background p-4">
-        {isLoading ? (
-          <div className="flex h-40 items-center justify-center text-muted-foreground">
-            <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-            Loading customizable products...
-          </div>
-        ) : filteredProducts.length === 0 ? (
-          <div className="flex h-40 items-center justify-center text-sm text-muted-foreground">
-            No personalized products available.
-          </div>
-        ) : (
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {filteredProducts.map((product) => {
-              const hasOverrides = product.placements.length > 0;
-              const rotation = product.imageRotation || 0;
-              return (
-                <li key={product.id}>
-                  <button
-                    type="button"
-                    onClick={() => setActiveId(product.id)}
-                    className="group flex h-full w-full flex-col gap-3 rounded-xl border border-border bg-background p-3 text-left transition-all hover:-translate-y-0.5 hover:border-zinc-500 hover:shadow-md"
-                  >
-                    <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-zinc-100 dark:bg-zinc-900/40">
-                      {product.previewImageUrl ? (
-                        <img
-                          src={product.previewImageUrl}
-                          alt={product.displayName || product.name}
-                          className="h-full w-full object-contain transition-transform"
-                          style={{
-                            transform: `rotate(${rotation}deg)`,
-                          }}
-                        />
-                      ) : (
-                        <span className="text-xs text-muted-foreground">
-                          No preview image
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <p className="line-clamp-1 text-sm font-semibold text-foreground">
-                        {product.displayName || product.name}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {product.productType}
-                      </p>
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        <span
-                          className={[
-                            "rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                            hasOverrides
-                              ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-200"
-                              : "border-border bg-muted text-muted-foreground",
-                          ].join(" ")}
-                        >
-                          {hasOverrides
-                            ? `${product.placements.length} zone${product.placements.length > 1 ? 's' : ''}`
-                            : "Defaults"}
-                        </span>
-                        {rotation !== 0 && (
-                          <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                            {rotation}° rotated
+      {/* Category tabs */}
+      <div className="relative">
+        {/* Fade indicator on the right */}
+        <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-20 bg-gradient-to-l from-background to-transparent z-10" />
+        <div
+          ref={categoryTabsRef}
+          className="flex gap-2 border-b border-border overflow-x-auto flex-nowrap cursor-grab active:cursor-grabbing [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] scroll-smooth"
+        >
+          <button
+            type="button"
+            onClick={() => setActiveCategory("all")}
+            className={`shrink-0 px-4 py-2 text-sm font-medium transition-colors ${
+              activeCategory === "all"
+                ? "border-b-2 border-primary text-foreground"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            All
+          </button>
+          {categories.map((cat) => (
+            <button
+              key={cat.slug}
+              type="button"
+              onClick={() => setActiveCategory(cat.slug)}
+              className={`shrink-0 px-4 py-2 text-sm font-medium transition-colors ${
+                activeCategory === cat.slug
+                  ? "border-b-2 border-primary text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {cat.name}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-border">
+        <AdminSearchFilterBar
+          searchQuery={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search products..."
+          filters={filterRows}
+          countLabel={`${filteredProducts.length} product${filteredProducts.length !== 1 ? "s" : ""}`}
+        />
+        <div className="p-4">
+          {isLoading ? (
+            <div className="flex h-40 items-center justify-center text-muted-foreground">
+              <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+              Loading customizable products...
+            </div>
+          ) : filteredProducts.length === 0 ? (
+            <div className="flex h-40 items-center justify-center text-sm text-muted-foreground">
+              No personalized products available.
+            </div>
+          ) : (
+            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {filteredProducts.map((product) => {
+                const hasOverrides = product.placements.length > 0;
+                const rotation = product.imageRotation || 0;
+                return (
+                  <li key={product.id}>
+                    <button
+                      type="button"
+                      onClick={() => setActiveId(product.id)}
+                      className="group flex h-full w-full flex-col gap-3 rounded-xl border border-border bg-background p-3 text-left transition-all hover:-translate-y-0.5 hover:border-zinc-500 hover:shadow-md"
+                    >
+                      <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-zinc-100 dark:bg-zinc-900/40">
+                        {product.previewImageUrl ? (
+                          <img
+                            src={product.previewImageUrl}
+                            alt={product.displayName || product.name}
+                            className="h-full w-full object-contain transition-transform"
+                            style={{
+                              transform: `rotate(${rotation}deg)`,
+                            }}
+                          />
+                        ) : (
+                          <span className="text-xs text-muted-foreground">
+                            No preview image
                           </span>
                         )}
                       </div>
-                    </div>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                      <div className="flex flex-col gap-1">
+                        <p className="line-clamp-1 text-sm font-semibold text-foreground">
+                          {product.displayName || product.name}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {product.productType}
+                        </p>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          <span
+                            className={[
+                              "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                              hasOverrides
+                                ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-200"
+                                : "border-border bg-muted text-muted-foreground",
+                            ].join(" ")}
+                          >
+                            {hasOverrides
+                              ? `${product.placements.length} zone${product.placements.length > 1 ? 's' : ''}`
+                              : "Defaults"}
+                          </span>
+                          {rotation !== 0 && (
+                            <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                              {rotation}° rotated
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
       </div>
 
     </div>

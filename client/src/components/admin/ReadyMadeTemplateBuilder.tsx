@@ -8,11 +8,12 @@ import {
   Image as ImageIcon,
   Italic,
   Loader2,
-  Maximize2,
   Minus,
   Plus,
+  Redo2,
   Save,
   Trash2,
+  Undo2,
   Upload,
   X,
 } from "lucide-react";
@@ -96,6 +97,10 @@ export function ReadyMadeTemplateBuilder({
 
   // -- Background artwork --
   const [backgroundUrl, setBackgroundUrl] = useState("");
+  const [artworkX, setArtworkX] = useState(50);
+  const [artworkY, setArtworkY] = useState(50);
+  const [artworkWidth, setArtworkWidth] = useState(90);
+  const [artworkHeight, setArtworkHeight] = useState(90);
 
   // -- Editable fields --
   const [fields, setFields] = useState<ReadyMadeEditableField[]>([createField(0)]);
@@ -108,11 +113,105 @@ export function ReadyMadeTemplateBuilder({
   // -- Saving state --
   const [isSaving, setIsSaving] = useState(false);
 
+  // -- Undo/Redo history --
+  type TemplateSnapshot = { fields: ReadyMadeEditableField[]; backgroundUrl: string; artworkX: number; artworkY: number; artworkWidth: number; artworkHeight: number };
+  const [history, setHistory] = useState<TemplateSnapshot[]>([]);
+  const [historyIndex, setHistoryIndex] = useState(-1);
+  const isUndoRedoRef = useRef(false);
+  const historyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const pushHistory = useCallback((snapshot: TemplateSnapshot) => {
+    if (isUndoRedoRef.current) return;
+    setHistory((prev) => {
+      const trimmed = prev.slice(0, historyIndex + 1);
+      return [...trimmed, snapshot];
+    });
+    setHistoryIndex((prev) => prev + 1);
+  }, [historyIndex]);
+
+  const canUndo = historyIndex > 0;
+  const canRedo = historyIndex < history.length - 1;
+
+  const handleUndo = useCallback(() => {
+    if (!canUndo) return;
+    const prevIndex = historyIndex - 1;
+    const snapshot = history[prevIndex];
+    isUndoRedoRef.current = true;
+    setFields(snapshot.fields.map((f) => ({ ...f })));
+    setBackgroundUrl(snapshot.backgroundUrl);
+    setArtworkX(snapshot.artworkX);
+    setArtworkY(snapshot.artworkY);
+    setArtworkWidth(snapshot.artworkWidth);
+    setArtworkHeight(snapshot.artworkHeight);
+    setHistoryIndex(prevIndex);
+    setTimeout(() => { isUndoRedoRef.current = false; }, 0);
+  }, [canUndo, historyIndex, history]);
+
+  const handleRedo = useCallback(() => {
+    if (!canRedo) return;
+    const nextIndex = historyIndex + 1;
+    const snapshot = history[nextIndex];
+    isUndoRedoRef.current = true;
+    setFields(snapshot.fields.map((f) => ({ ...f })));
+    setBackgroundUrl(snapshot.backgroundUrl);
+    setArtworkX(snapshot.artworkX);
+    setArtworkY(snapshot.artworkY);
+    setArtworkWidth(snapshot.artworkWidth);
+    setArtworkHeight(snapshot.artworkHeight);
+    setHistoryIndex(nextIndex);
+    setTimeout(() => { isUndoRedoRef.current = false; }, 0);
+  }, [canRedo, historyIndex, history]);
+
+  // Seed history on mount
+  useEffect(() => {
+    setHistory([{ fields: fields.map((f) => ({ ...f })), backgroundUrl, artworkX, artworkY, artworkWidth, artworkHeight }]);
+    setHistoryIndex(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Debounced history push when fields or background changes
+  useEffect(() => {
+    if (isUndoRedoRef.current) return;
+    if (historyTimerRef.current) clearTimeout(historyTimerRef.current);
+    historyTimerRef.current = setTimeout(() => {
+      pushHistory({
+        fields: fields.map((f) => ({ ...f })),
+        backgroundUrl,
+        artworkX,
+        artworkY,
+        artworkWidth,
+        artworkHeight,
+      });
+    }, 300);
+    return () => {
+      if (historyTimerRef.current) clearTimeout(historyTimerRef.current);
+    };
+  }, [fields, backgroundUrl, artworkX, artworkY, artworkWidth, artworkHeight, pushHistory]);
+
+  // Ctrl+Z / Ctrl+Shift+Z
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "z") {
+        e.preventDefault();
+        if (e.shiftKey) { handleRedo(); } else { handleUndo(); }
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [handleUndo, handleRedo]);
+
   // Derived
   const selectedField = useMemo(
     () => fields.find((f) => f.id === selectedFieldId) ?? null,
     [fields, selectedFieldId],
   );
+
+  // Keep the edit panel visible even when no field is selected
+  const [lastSelectedField, setLastSelectedField] = useState<ReadyMadeEditableField | null>(null);
+  useEffect(() => {
+    if (selectedField) setLastSelectedField(selectedField);
+  }, [selectedField]);
+  const displayField = selectedField ?? lastSelectedField;
 
   // Fetch system fonts on mount and load them via FontFace API
   useEffect(() => {
@@ -282,6 +381,16 @@ export function ReadyMadeTemplateBuilder({
     [updateField],
   );
 
+  const handleImageResize = useCallback(
+    (x: number, y: number, w: number, h: number) => {
+      setArtworkX(x);
+      setArtworkY(y);
+      setArtworkWidth(w);
+      setArtworkHeight(h);
+    },
+    [],
+  );
+
   // ------------------------------------------------------------------
   // Save
   // ------------------------------------------------------------------
@@ -349,9 +458,9 @@ export function ReadyMadeTemplateBuilder({
   // ------------------------------------------------------------------
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 h-full">
       {/* Top bar */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
+      <div className="flex items-center justify-between gap-3 flex-wrap shrink-0">
         <button
           type="button"
           onClick={onClose}
@@ -362,6 +471,26 @@ export function ReadyMadeTemplateBuilder({
         </button>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={!canUndo}
+            className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+            title="Undo (Ctrl+Z)"
+          >
+            <Undo2 className="h-4 w-4" />
+            Undo
+          </button>
+          <button
+            type="button"
+            onClick={handleRedo}
+            disabled={!canRedo}
+            className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+            title="Redo (Ctrl+Shift+Z)"
+          >
+            <Redo2 className="h-4 w-4" />
+            Redo
+          </button>
           <button
             type="button"
             onClick={onClose}
@@ -381,8 +510,8 @@ export function ReadyMadeTemplateBuilder({
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-background p-4">
-        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
+      <div className="flex flex-col rounded-xl border border-border bg-background p-4 flex-1 min-h-0">
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3 shrink-0">
           <div>
             <h2 className="text-lg font-semibold text-foreground">Ready-Made Template Builder</h2>
             <p className="text-sm text-muted-foreground">
@@ -391,31 +520,38 @@ export function ReadyMadeTemplateBuilder({
           </div>
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
+        <div className="grid gap-4 lg:grid-cols-[2fr_1fr] flex-1 min-h-0">
           {/* Left — live preview */}
-          <div className="flex items-center justify-center overflow-hidden rounded-xl bg-muted/20 p-4">
-            <div className="w-full max-w-[420px]">
+          <div className="flex items-center justify-center rounded-xl bg-muted/20 p-4 min-h-0 overflow-auto">
+            <div className="w-full max-w-[560px]">
               {backgroundUrl ? (
-                <div className="rounded-2xl border border-border bg-white shadow-lg">
-                  <ReadyMadeRenderer
-                    backgroundUrl={backgroundUrl}
-                    width={DEFAULT_CANVAS_W}
-                    height={DEFAULT_CANVAS_H}
-                    fields={fields}
-                    values={[]}
-                    interactive
-                    onFieldClick={setSelectedFieldId}
-                    selectedFieldId={selectedFieldId}
-                    showPlaceholders
-                    onCanvasClick={handleCanvasClick}
-                    onFieldDrag={handleFieldDrag}
-                    onFieldResize={handleFieldResize}
-                    className="rounded-2xl overflow-hidden"
-                  />
-                  <p className="px-3 py-2 text-center text-[10px] text-muted-foreground">
+                <>
+                  <div className="rounded-2xl border border-border bg-white shadow-lg">
+                    <ReadyMadeRenderer
+                      backgroundUrl={backgroundUrl}
+                      width={DEFAULT_CANVAS_W}
+                      height={DEFAULT_CANVAS_H}
+                      fields={fields}
+                      values={[]}
+                      interactive
+                      onFieldClick={setSelectedFieldId}
+                      selectedFieldId={selectedFieldId}
+                      showPlaceholders
+                      onCanvasClick={handleCanvasClick}
+                      onFieldDrag={handleFieldDrag}
+                      onFieldResize={handleFieldResize}
+                      imageX={artworkX}
+                      imageY={artworkY}
+                      imageWidth={artworkWidth}
+                      imageHeight={artworkHeight}
+                      onImageResize={handleImageResize}
+                      className="rounded-2xl overflow-hidden"
+                    />
+                  </div>
+                  <p className="text-center text-[10px] text-muted-foreground mt-2">
                     Click to place &middot; Drag to move &middot; Resize handles to adjust container
                   </p>
-                </div>
+                </>
               ) : (
                 <div className="flex aspect-[4/3] w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border bg-background text-muted-foreground">
                   <ImageIcon className="mb-3 h-10 w-10 opacity-40" />
@@ -427,7 +563,7 @@ export function ReadyMadeTemplateBuilder({
           </div>
 
           {/* Right — settings panel */}
-          <div className="space-y-4 rounded-xl border border-border bg-background p-4 overflow-y-auto max-h-[calc(100vh-280px)]">
+          <div className="space-y-4 rounded-xl border border-border bg-background p-4 overflow-y-auto min-h-0">
             {/* Template meta */}
             <section className="space-y-3">
               <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Template Info</h3>
@@ -495,7 +631,7 @@ export function ReadyMadeTemplateBuilder({
                 <button
                   type="button"
                   onClick={addField}
-                  className="inline-flex items-center gap-1 rounded-md border border-input px-2 py-1 text-xs font-medium text-foreground transition hover:bg-muted"
+                  className="inline-flex items-center gap-1 rounded-md bg-zinc-900 px-2 py-1 text-xs font-semibold text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
                 >
                   <Plus className="h-3 w-3" /> Add Field
                 </button>
@@ -537,7 +673,7 @@ export function ReadyMadeTemplateBuilder({
               </div>
 
               {/* Selected field editor */}
-              {selectedField && (
+              {displayField && (
                 <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     Edit Field
@@ -547,8 +683,8 @@ export function ReadyMadeTemplateBuilder({
                     <span className="text-xs font-medium text-foreground">Label</span>
                     <input
                       type="text"
-                      value={selectedField.label}
-                      onChange={(e) => updateField(selectedField.id, { label: e.target.value })}
+                      value={displayField.label}
+                      onChange={(e) => updateField(displayField.id, { label: e.target.value })}
                       className="w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                     />
                   </label>
@@ -556,8 +692,8 @@ export function ReadyMadeTemplateBuilder({
                     <span className="text-xs font-medium text-foreground">Placeholder</span>
                     <input
                       type="text"
-                      value={selectedField.placeholder}
-                      onChange={(e) => updateField(selectedField.id, { placeholder: e.target.value })}
+                      value={displayField.placeholder}
+                      onChange={(e) => updateField(displayField.id, { placeholder: e.target.value })}
                       className="w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                     />
                   </label>
@@ -566,8 +702,8 @@ export function ReadyMadeTemplateBuilder({
                     <span className="text-xs font-medium text-foreground">Font</span>
                     <div className="flex gap-1.5">
                       <select
-                        value={selectedField.font_family}
-                        onChange={(e) => updateField(selectedField.id, { font_family: e.target.value })}
+                        value={displayField.font_family}
+                        onChange={(e) => updateField(displayField.id, { font_family: e.target.value })}
                         className="flex-1 min-w-0 rounded-lg border border-input bg-background px-2.5 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                       >
                         <option value="Inter">Inter (Default)</option>
@@ -593,17 +729,26 @@ export function ReadyMadeTemplateBuilder({
                         onChange={(e) => void handleFontUpload(e.target.files?.[0] ?? null)}
                         className="hidden"
                       />
+                      <label className="flex items-center gap-1.5 shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={displayField.allow_font_change ?? true}
+                          onChange={(e) => updateField(displayField.id, { allow_font_change: e.target.checked })}
+                          className="h-4 w-4 rounded border-input"
+                        />
+                        <span className="text-xs font-medium text-foreground whitespace-nowrap">Allow change</span>
+                      </label>
                     </div>
                   </div>
 
-                  {/* Size + Style — two labeled columns */}
-                  <div className="grid grid-cols-2 gap-3">
+                  {/* Size / Style / Align / Spacing — responsive: 4-col on md, 2-col otherwise */}
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                     <div className="space-y-1.5">
                       <span className="text-xs font-medium text-foreground">Size</span>
                       <div className="flex items-center rounded-lg border border-input bg-background">
                         <button
                           type="button"
-                          onClick={() => updateField(selectedField.id, { font_size: Math.max(8, selectedField.font_size - 1) })}
+                          onClick={() => updateField(displayField.id, { font_size: Math.max(8, displayField.font_size - 1) })}
                           className="flex h-8 w-7 shrink-0 items-center justify-center text-muted-foreground transition hover:text-foreground"
                         >
                           <Minus className="h-3 w-3" />
@@ -612,13 +757,13 @@ export function ReadyMadeTemplateBuilder({
                           type="number"
                           min={8}
                           max={200}
-                          value={selectedField.font_size}
-                          onChange={(e) => updateField(selectedField.id, { font_size: Math.max(8, Number(e.target.value) || 16) })}
-                          className="h-8 w-full min-w-0 flex-1 border-x border-input bg-transparent text-center text-sm outline-none"
+                          value={displayField.font_size}
+                          onChange={(e) => updateField(displayField.id, { font_size: Math.max(8, Number(e.target.value) || 16) })}
+                          className="h-8 w-full min-w-0 flex-1 border-x border-input bg-transparent text-center text-sm outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-moz-appearance]:textfield"
                         />
                         <button
                           type="button"
-                          onClick={() => updateField(selectedField.id, { font_size: Math.min(200, selectedField.font_size + 1) })}
+                          onClick={() => updateField(displayField.id, { font_size: Math.min(200, displayField.font_size + 1) })}
                           className="flex h-8 w-7 shrink-0 items-center justify-center text-muted-foreground transition hover:text-foreground"
                         >
                           <Plus className="h-3 w-3" />
@@ -630,39 +775,35 @@ export function ReadyMadeTemplateBuilder({
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => updateField(selectedField.id, { font_weight: selectedField.font_weight === "700" ? "400" : "700" })}
+                          onClick={() => updateField(displayField.id, { font_weight: displayField.font_weight === "700" ? "400" : "700" })}
                           className={[
                             "flex h-8 w-8 items-center justify-center rounded-lg border text-sm transition",
-                            selectedField.font_weight === "700"
+                            displayField.font_weight === "700"
                               ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
                               : "border-input text-muted-foreground hover:bg-muted hover:text-foreground",
                           ].join(" ")}
-                          title={selectedField.font_weight === "700" ? "Remove bold" : "Bold"}
+                          title={displayField.font_weight === "700" ? "Remove bold" : "Bold"}
                         >
                           <span className="text-xs font-bold">B</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => updateField(selectedField.id, { font_style: selectedField.font_style === "italic" ? "normal" : "italic" })}
+                          onClick={() => updateField(displayField.id, { font_style: displayField.font_style === "italic" ? "normal" : "italic" })}
                           className={[
                             "flex h-8 w-8 items-center justify-center rounded-lg border text-sm transition",
-                            selectedField.font_style === "italic"
+                            displayField.font_style === "italic"
                               ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
                               : "border-input text-muted-foreground hover:bg-muted hover:text-foreground",
                           ].join(" ")}
-                          title={selectedField.font_style === "italic" ? "Remove italic" : "Italic"}
+                          title={displayField.font_style === "italic" ? "Remove italic" : "Italic"}
                         >
                           <Italic className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     </div>
-                  </div>
-
-                  {/* Align + Spacing — side by side */}
-                  <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <span className="text-xs font-medium text-foreground">Align</span>
-                      <div className="flex rounded-lg border border-input bg-background p-0.5">
+                      <div className="flex h-8 items-stretch rounded-lg border border-input bg-background p-0.5">
                         {([
                           { value: "end" as const, Icon: AlignLeft },
                           { value: "middle" as const, Icon: AlignCenter },
@@ -671,26 +812,25 @@ export function ReadyMadeTemplateBuilder({
                           <button
                             key={o.value}
                             type="button"
-                            onClick={() => updateField(selectedField.id, { text_anchor: o.value })}
+                            onClick={() => updateField(displayField.id, { text_anchor: o.value })}
                             className={[
-                              "flex-1 inline-flex items-center justify-center rounded-md py-1 transition",
-                              selectedField.text_anchor === o.value
+                              "flex-1 inline-flex items-center justify-center rounded-md transition",
+                              displayField.text_anchor === o.value
                                 ? "bg-zinc-900 text-white shadow-sm dark:bg-white dark:text-zinc-900"
                                 : "text-muted-foreground hover:text-foreground",
                             ].join(" ")}
                           >
-                            <o.Icon className="h-3.5 w-3.5" />
+                            <o.Icon className="h-4 w-4" />
                           </button>
                         ))}
                       </div>
                     </div>
-
                     <div className="space-y-1.5">
                       <span className="text-xs font-medium text-foreground">Spacing</span>
                       <div className="flex items-center rounded-lg border border-input bg-background">
                         <button
                           type="button"
-                          onClick={() => updateField(selectedField.id, { letter_spacing: Math.max(-10, (selectedField.letter_spacing ?? 0) - 0.5) })}
+                          onClick={() => updateField(displayField.id, { letter_spacing: Math.max(-10, (displayField.letter_spacing ?? 0) - 0.5) })}
                           className="flex h-8 w-7 shrink-0 items-center justify-center text-muted-foreground transition hover:text-foreground"
                         >
                           <Minus className="h-3 w-3" />
@@ -700,13 +840,13 @@ export function ReadyMadeTemplateBuilder({
                           min={-10}
                           max={50}
                           step={0.5}
-                          value={selectedField.letter_spacing}
-                          onChange={(e) => updateField(selectedField.id, { letter_spacing: Number(e.target.value) || 0 })}
-                          className="h-8 w-full min-w-0 flex-1 border-x border-input bg-transparent text-center text-sm outline-none"
+                          value={displayField.letter_spacing}
+                          onChange={(e) => updateField(displayField.id, { letter_spacing: Number(e.target.value) || 0 })}
+                          className="h-8 w-full min-w-0 flex-1 border-x border-input bg-transparent text-center text-sm outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-moz-appearance]:textfield"
                         />
                         <button
                           type="button"
-                          onClick={() => updateField(selectedField.id, { letter_spacing: Math.min(50, (selectedField.letter_spacing ?? 0) + 0.5) })}
+                          onClick={() => updateField(displayField.id, { letter_spacing: Math.min(50, (displayField.letter_spacing ?? 0) + 0.5) })}
                           className="flex h-8 w-7 shrink-0 items-center justify-center text-muted-foreground transition hover:text-foreground"
                         >
                           <Plus className="h-3 w-3" />
@@ -717,53 +857,27 @@ export function ReadyMadeTemplateBuilder({
 
                   <div className="grid grid-cols-2 gap-2">
                     <label className="space-y-1 text-sm">
-                      <span className="text-xs font-medium text-foreground">Max Chars</span>
+                      <span className="text-xs font-medium text-foreground">Maximum Characters</span>
                       <input
                         type="number"
                         min={1}
                         max={200}
-                        value={selectedField.max_chars}
-                        onChange={(e) => updateField(selectedField.id, { max_chars: Math.max(1, Number(e.target.value) || 30) })}
-                        className="w-full rounded-lg border border-input bg-background px-2 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                        disabled={!displayField.required}
+                        value={displayField.max_chars}
+                        onChange={(e) => updateField(displayField.id, { max_chars: Math.max(1, Number(e.target.value) || 30) })}
+                        className="w-full rounded-lg border border-input bg-background px-2 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
                       />
                     </label>
                     <label className="flex items-end gap-2 pb-1 text-sm">
                       <input
                         type="checkbox"
-                        checked={selectedField.required}
-                        onChange={(e) => updateField(selectedField.id, { required: e.target.checked })}
+                        checked={displayField.required}
+                        onChange={(e) => updateField(displayField.id, { required: e.target.checked })}
                         className="h-4 w-4 rounded border-input"
                       />
                       <span className="font-medium text-foreground">Required</span>
                     </label>
                   </div>
-
-                  {/* Text Container (Smart Resize Area) */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <Maximize2 className="h-3 w-3 text-muted-foreground" />
-                      <span className="text-xs font-medium text-foreground">Text Container</span>
-                    </div>
-                    <p className="text-[10px] text-muted-foreground">
-                      Drag the resize handles on the canvas to adjust. Font auto-shrinks to fit.
-                    </p>
-                    <div className="flex items-center gap-2 rounded-lg border border-input bg-muted/30 px-2.5 py-1.5 text-[11px] text-muted-foreground">
-                      <span>W: <strong className="text-foreground">{selectedField.text_container_width_percent ?? 60}%</strong></span>
-                      <span className="text-border">|</span>
-                      <span>H: <strong className="text-foreground">{selectedField.text_container_height_percent ?? 10}%</strong></span>
-                    </div>
-                  </div>
-
-                  {/* Allow Font Change */}
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={selectedField.allow_font_change ?? true}
-                      onChange={(e) => updateField(selectedField.id, { allow_font_change: e.target.checked })}
-                      className="h-4 w-4 rounded border-input"
-                    />
-                    <span className="font-medium text-foreground">Allow customer font change</span>
-                  </label>
                 </div>
               )}
             </section>
