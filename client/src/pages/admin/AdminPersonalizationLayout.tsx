@@ -381,41 +381,31 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
         setDraftPlacements((prev) =>
           prev.map((zone) => {
             if (zone.id !== zoneId) return zone;
-            const cx = zone.svgX;
-            const cy = zone.svgY;
-            let newW = zone.width;
-            let newH = zone.height;
+            const hw = zone.width / 2;
+            const hh = zone.height / 2;
+            let left = zone.svgX - hw;
+            let right = zone.svgX + hw;
+            let top = zone.svgY - hh;
+            let bottom = zone.svgY + hh;
             switch (handle) {
-              case 'e':
-                newW = Math.max(40, (x - cx) * 2);
-                break;
-              case 'w':
-                newW = Math.max(40, (cx - x) * 2);
-                break;
-              case 's':
-                newH = Math.max(30, (y - cy) * 2);
-                break;
-              case 'n':
-                newH = Math.max(30, (cy - y) * 2);
-                break;
-              case 'ne':
-                newW = Math.max(40, (x - cx) * 2);
-                newH = Math.max(30, (cy - y) * 2);
-                break;
-              case 'nw':
-                newW = Math.max(40, (cx - x) * 2);
-                newH = Math.max(30, (cy - y) * 2);
-                break;
-              case 'se':
-                newW = Math.max(40, (x - cx) * 2);
-                newH = Math.max(30, (y - cy) * 2);
-                break;
-              case 'sw':
-                newW = Math.max(40, (cx - x) * 2);
-                newH = Math.max(30, (y - cy) * 2);
-                break;
+              case 'e':   right = x;    break;
+              case 'w':   left = x;     break;
+              case 's':   bottom = y;   break;
+              case 'n':   top = y;      break;
+              case 'ne':  right = x; top = y;    break;
+              case 'nw':  left = x;  top = y;    break;
+              case 'se':  right = x; bottom = y; break;
+              case 'sw':  left = x;  bottom = y; break;
             }
-            return { ...zone, width: Math.round(newW), height: Math.round(newH) };
+            const newW = Math.max(40, right - left);
+            const newH = Math.max(30, bottom - top);
+            return {
+              ...zone,
+              svgX: Math.round((left + left + newW) / 2),
+              svgY: Math.round((top + top + newH) / 2),
+              width: Math.round(newW),
+              height: Math.round(newH),
+            };
           }),
         );
       }
@@ -698,13 +688,6 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                           </g>
                         )}
 
-                        <g transform={`translate(${-hw - 14}, ${-hh - 14})`} style={{ cursor: "pointer" }} onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); handleDeletePlacement(zone.id); }}>
-                          <circle r={12} fill="white" stroke="#e5e7eb" strokeWidth={1} />
-                          <circle r={10} fill="#ef4444" />
-                          <line x1={-3.5} y1={-3.5} x2={3.5} y2={3.5} stroke="white" strokeWidth={2} strokeLinecap="round" />
-                          <line x1={3.5} y1={-3.5} x2={-3.5} y2={3.5} stroke="white" strokeWidth={2} strokeLinecap="round" />
-                        </g>
-
                         {isActive && renderResizeHandles()}
                       </g>
                     </g>
@@ -744,33 +727,22 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                 <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Image Controls</h3>
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Rotation</label>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      min={0}
-                      max={360}
-                      value={draftRotation}
-                      onChange={(e) => setDraftRotation(Math.max(0, Math.min(360, Number(e.target.value) || 0)))}
-                      className="w-16 rounded-lg border border-input bg-background px-2 py-1.5 text-sm text-center outline-none focus:border-primary focus:ring-1 focus:ring-primary [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-moz-appearance]:textfield"
-                    />
-                    <span className="text-[11px] font-medium text-muted-foreground">°</span>
-                    <div className="flex gap-1 ml-auto">
-                      {ROTATION_OPTIONS.map((option) => (
-                        <button
-                          key={`rotation-${option}`}
-                          type="button"
-                          onClick={() => setDraftRotation(option)}
-                          className={[
-                            "rounded-md px-2 py-1 text-[11px] font-semibold transition-all",
-                            draftRotation === option
-                              ? "bg-zinc-900 text-white shadow-sm dark:bg-white dark:text-zinc-900"
-                              : "bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground",
-                          ].join(" ")}
-                        >
-                          {option}°
-                        </button>
-                      ))}
-                    </div>
+                  <div className="flex gap-1">
+                    {ROTATION_OPTIONS.map((option) => (
+                      <button
+                        key={`rotation-${option}`}
+                        type="button"
+                        onClick={() => setDraftRotation(option)}
+                        className={[
+                          "flex-1 rounded-md px-2 py-1.5 text-[11px] font-semibold transition-all text-center",
+                          draftRotation === option
+                            ? "bg-zinc-900 text-white shadow-sm dark:bg-white dark:text-zinc-900"
+                            : "bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground",
+                        ].join(" ")}
+                      >
+                        {option}°
+                      </button>
+                    ))}
                   </div>
                 </div>
               </section>
@@ -869,39 +841,45 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                           <div className="grid grid-cols-2 gap-2">
                             <label className="space-y-1 text-sm">
                               <span className="text-xs font-medium text-foreground">Width</span>
-                              <input
-                                type="number"
-                                min={40}
-                                max={SVG_VIEWBOX_WIDTH}
-                                value={selectedZone.width}
-                                onChange={(e) => {
-                                  const v = Math.max(40, Number(e.target.value));
-                                  setDraftPlacements((prev) =>
-                                    prev.map((z) =>
-                                      z.id === selectedZone.id ? { ...z, width: v } : z,
-                                    ),
-                                  );
-                                }}
-                                className="w-full rounded-lg border border-input bg-background px-2 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-moz-appearance]:textfield"
-                              />
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="number"
+                                  min={40}
+                                  max={SVG_VIEWBOX_WIDTH}
+                                  value={selectedZone.width}
+                                  onChange={(e) => {
+                                    const v = Math.max(40, Number(e.target.value));
+                                    setDraftPlacements((prev) =>
+                                      prev.map((z) =>
+                                        z.id === selectedZone.id ? { ...z, width: v } : z,
+                                      ),
+                                    );
+                                  }}
+                                  className="w-full rounded-lg border border-input bg-background px-2 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-moz-appearance]:textfield"
+                                />
+                                <span className="text-xs font-medium text-muted-foreground">px</span>
+                              </div>
                             </label>
                             <label className="space-y-1 text-sm">
                               <span className="text-xs font-medium text-foreground">Height</span>
-                              <input
-                                type="number"
-                                min={30}
-                                max={SVG_VIEWBOX_HEIGHT}
-                                value={selectedZone.height}
-                                onChange={(e) => {
-                                  const v = Math.max(30, Number(e.target.value));
-                                  setDraftPlacements((prev) =>
-                                    prev.map((z) =>
-                                      z.id === selectedZone.id ? { ...z, height: v } : z,
-                                    ),
-                                  );
-                                }}
-                                className="w-full rounded-lg border border-input bg-background px-2 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-moz-appearance]:textfield"
-                              />
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="number"
+                                  min={30}
+                                  max={SVG_VIEWBOX_HEIGHT}
+                                  value={selectedZone.height}
+                                  onChange={(e) => {
+                                    const v = Math.max(30, Number(e.target.value));
+                                    setDraftPlacements((prev) =>
+                                      prev.map((z) =>
+                                        z.id === selectedZone.id ? { ...z, height: v } : z,
+                                      ),
+                                    );
+                                  }}
+                                  className="w-full rounded-lg border border-input bg-background px-2 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-moz-appearance]:textfield"
+                                />
+                                <span className="text-xs font-medium text-muted-foreground">px</span>
+                              </div>
                             </label>
                           </div>
 
@@ -959,16 +937,40 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                                   }}
                                   className="flex-1 h-1 bg-muted rounded-full appearance-none cursor-pointer accent-primary"
                                 />
-                                <span className="text-xs font-bold tabular-nums text-muted-foreground min-w-[1.5rem] text-right">
-                                  {selectedZone.cornerRadius ?? 0}
-                                </span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={Math.min(selectedZone.width, selectedZone.height) / 2}
+                                  step={1}
+                                  value={selectedZone.cornerRadius ?? 0}
+                                  onChange={(e) => {
+                                    const v = Math.max(0, Math.min(Math.min(selectedZone.width, selectedZone.height) / 2, Number(e.target.value) || 0));
+                                    setDraftPlacements((prev) =>
+                                      prev.map((z) =>
+                                        z.id === selectedZone.id ? { ...z, cornerRadius: v } : z,
+                                      ),
+                                    );
+                                  }}
+                                  className="w-16 rounded-lg border border-input bg-background px-2 py-1.5 text-sm text-center outline-none focus:border-primary focus:ring-1 focus:ring-primary [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-moz-appearance]:textfield"
+                                />
                               </div>
                             </div>
                           )}
 
-                          {/* Rotation — number input + presets */}
+                          {/* Rotation — slider + number input + presets */}
                           <div className="space-y-1.5">
                             <span className="text-xs font-medium text-foreground">Rotation</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={360}
+                              step={1}
+                              value={selectedZone.rotation ?? 0}
+                              onChange={(e) =>
+                                handleZoneRotationChange(selectedZone.id, Number(e.target.value))
+                              }
+                              className="w-full h-1 bg-muted rounded-full appearance-none cursor-pointer accent-primary"
+                            />
                             <div className="flex items-center gap-1.5">
                               <input
                                 type="number"
