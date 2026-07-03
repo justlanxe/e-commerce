@@ -1,0 +1,323 @@
+{
+  "version": 1,
+  "source": "cloudinary",
+  "generated_at": "2026-07-01T09:59:42.080838+00:00",
+  "products": {
+    "bamboo-tumbler": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899059/seed-products/bamboo-tumbler/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899060/seed-products/bamboo-tumbler/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899061/seed-products/bamboo-tumbler/03.png"
+      ],
+      "primary_index": 0
+    },
+    "beauty-care-set": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899061/seed-products/beauty-care-set/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899062/seed-products/beauty-care-set/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899063/seed-products/beauty-care-set/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899064/seed-products/beauty-care-set/04.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899065/seed-products/beauty-care-set/05.jpg"
+      ],
+      "primary_index": 0
+    },
+    "bread-box": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899067/seed-products/bread-box/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899070/seed-products/bread-box/02.png"
+      ],
+      "primary_index": 0
+    },
+    "bullet-crate-whiskey-set": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899074/seed-products/bullet-crate-whiskey-set/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899075/seed-products/bullet-crate-whiskey-set/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899076/seed-products/bullet-crate-whiskey-set/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899077/seed-products/bullet-crate-whiskey-set/04.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899078/seed-products/bullet-crate-whiskey-set/05.png"
+      ],
+      "primary_index": 0
+    },
+    "burlap-storage-bag": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899079/seed-products/burlap-storage-bag/01.png"
+      ],
+      "primary_index": 0
+    },
+    "burlap-tote-bag": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899080/seed-products/burlap-tote-bag/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899081/seed-products/burlap-tote-bag/02.png"
+      ],
+      "primary_index": 0
+    },
+    "ceramic-mug-480ml-bamboo-lid": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899082/seed-products/ceramic-mug-480ml-bamboo-lid/01.png"
+      ],
+      "primary_index": 0
+    },
+    "ceramic-mugs-with-bamboo-coaster-lid": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899083/seed-products/ceramic-mugs-with-bamboo-coaster-lid/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899085/seed-products/ceramic-mugs-with-bamboo-coaster-lid/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899088/seed-products/ceramic-mugs-with-bamboo-coaster-lid/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899090/seed-products/ceramic-mugs-with-bamboo-coaster-lid/04.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899091/seed-products/ceramic-mugs-with-bamboo-coaster-lid/05.png"
+      ],
+      "primary_index": 0
+    },
+    "cheese-knives-set-6pcs": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899093/seed-products/cheese-knives-set-6pcs/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899093/seed-products/cheese-knives-set-6pcs/02.png"
+      ],
+      "primary_index": 0
+    },
+    "chopping-board-classic": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899094/seed-products/chopping-board-classic/01.png"
+      ],
+      "primary_index": 0
+    },
+    "corkscrew-bottle-opener": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899095/seed-products/corkscrew-bottle-opener/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899096/seed-products/corkscrew-bottle-opener/02.png"
+      ],
+      "primary_index": 0
+    },
+    "decanter-set": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899097/seed-products/decanter-set/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899098/seed-products/decanter-set/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899099/seed-products/decanter-set/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899100/seed-products/decanter-set/04.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899100/seed-products/decanter-set/05.png"
+      ],
+      "primary_index": 0
+    },
+    "double-glass-whiskey-set-mountain": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899101/seed-products/double-glass-whiskey-set-mountain/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899102/seed-products/double-glass-whiskey-set-mountain/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899103/seed-products/double-glass-whiskey-set-mountain/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899104/seed-products/double-glass-whiskey-set-mountain/04.jpg",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899105/seed-products/double-glass-whiskey-set-mountain/05.jpg"
+      ],
+      "primary_index": 0
+    },
+    "essential-oil-case-3-slots": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899106/seed-products/essential-oil-case-3-slots/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899106/seed-products/essential-oil-case-3-slots/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899107/seed-products/essential-oil-case-3-slots/03.jpg",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899108/seed-products/essential-oil-case-3-slots/04.jpg",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899109/seed-products/essential-oil-case-3-slots/05.jpg"
+      ],
+      "primary_index": 0
+    },
+    "essential-oil-case-6-slots": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899110/seed-products/essential-oil-case-6-slots/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899111/seed-products/essential-oil-case-6-slots/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899112/seed-products/essential-oil-case-6-slots/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899113/seed-products/essential-oil-case-6-slots/04.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899114/seed-products/essential-oil-case-6-slots/05.jpg"
+      ],
+      "primary_index": 0
+    },
+    "kst-mug": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899115/seed-products/kst-mug/01.png"
+      ],
+      "primary_index": 0
+    },
+    "mini-cheese-board": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899116/seed-products/mini-cheese-board/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899116/seed-products/mini-cheese-board/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899117/seed-products/mini-cheese-board/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899118/seed-products/mini-cheese-board/04.jpg",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899119/seed-products/mini-cheese-board/05.jpg"
+      ],
+      "primary_index": 0
+    },
+    "oval-bottle-opener": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899120/seed-products/oval-bottle-opener/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899121/seed-products/oval-bottle-opener/02.png"
+      ],
+      "primary_index": 0
+    },
+    "pinewood-slice": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899122/seed-products/pinewood-slice/01.jpg",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899123/seed-products/pinewood-slice/02.jpg",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899123/seed-products/pinewood-slice/03.jpg",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899124/seed-products/pinewood-slice/04.jpg",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899125/seed-products/pinewood-slice/05.jpg"
+      ],
+      "primary_index": 0
+    },
+    "rectangular-cheeseboard-with-wine-opener": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899126/seed-products/rectangular-cheeseboard-with-wine-opener/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899127/seed-products/rectangular-cheeseboard-with-wine-opener/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899128/seed-products/rectangular-cheeseboard-with-wine-opener/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899129/seed-products/rectangular-cheeseboard-with-wine-opener/04.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899130/seed-products/rectangular-cheeseboard-with-wine-opener/05.png"
+      ],
+      "primary_index": 0
+    },
+    "rotating-mirror": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899131/seed-products/rotating-mirror/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899132/seed-products/rotating-mirror/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899132/seed-products/rotating-mirror/03.jpg",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899133/seed-products/rotating-mirror/04.jpg"
+      ],
+      "primary_index": 0
+    },
+    "round-bottle-opener": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899134/seed-products/round-bottle-opener/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899135/seed-products/round-bottle-opener/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899136/seed-products/round-bottle-opener/03.jpg",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899136/seed-products/round-bottle-opener/04.jpg",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899139/seed-products/round-bottle-opener/05.jpg"
+      ],
+      "primary_index": 0
+    },
+    "round-cheese-board-with-3-ceramic-bowls": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899139/seed-products/round-cheese-board-with-3-ceramic-bowls/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899140/seed-products/round-cheese-board-with-3-ceramic-bowls/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899141/seed-products/round-cheese-board-with-3-ceramic-bowls/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899142/seed-products/round-cheese-board-with-3-ceramic-bowls/04.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899144/seed-products/round-cheese-board-with-3-ceramic-bowls/05.jpg"
+      ],
+      "primary_index": 0
+    },
+    "round-cheeseboard-25cm": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899144/seed-products/round-cheeseboard-25cm/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899145/seed-products/round-cheeseboard-25cm/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899146/seed-products/round-cheeseboard-25cm/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899147/seed-products/round-cheeseboard-25cm/04.jpg",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899148/seed-products/round-cheeseboard-25cm/05.jpg"
+      ],
+      "primary_index": 0
+    },
+    "round-cheeseboard-with-6-knives": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899149/seed-products/round-cheeseboard-with-6-knives/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899150/seed-products/round-cheeseboard-with-6-knives/02.png"
+      ],
+      "primary_index": 0
+    },
+    "shot-glass-set": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899150/seed-products/shot-glass-set/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899152/seed-products/shot-glass-set/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899152/seed-products/shot-glass-set/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899154/seed-products/shot-glass-set/04.jpg",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899155/seed-products/shot-glass-set/05.jpg"
+      ],
+      "primary_index": 0
+    },
+    "single-glass-whiskey-no-slate": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899156/seed-products/single-glass-whiskey-no-slate/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899157/seed-products/single-glass-whiskey-no-slate/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899158/seed-products/single-glass-whiskey-no-slate/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899158/seed-products/single-glass-whiskey-no-slate/04.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899159/seed-products/single-glass-whiskey-no-slate/05.png"
+      ],
+      "primary_index": 0
+    },
+    "single-glass-whiskey-square-box": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899160/seed-products/single-glass-whiskey-square-box/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899161/seed-products/single-glass-whiskey-square-box/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899162/seed-products/single-glass-whiskey-square-box/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899163/seed-products/single-glass-whiskey-square-box/04.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899164/seed-products/single-glass-whiskey-square-box/05.jpg"
+      ],
+      "primary_index": 0
+    },
+    "single-glass-whiskey-with-slate": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899165/seed-products/single-glass-whiskey-with-slate/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899166/seed-products/single-glass-whiskey-with-slate/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899167/seed-products/single-glass-whiskey-with-slate/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899168/seed-products/single-glass-whiskey-with-slate/04.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899169/seed-products/single-glass-whiskey-with-slate/05.png"
+      ],
+      "primary_index": 0
+    },
+    "slate-coaster-10x10": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899169/seed-products/slate-coaster-10x10/01.png"
+      ],
+      "primary_index": 0
+    },
+    "slate-tray-different-shapes": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899170/seed-products/slate-tray-different-shapes/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899171/seed-products/slate-tray-different-shapes/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899172/seed-products/slate-tray-different-shapes/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899173/seed-products/slate-tray-different-shapes/04.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899173/seed-products/slate-tray-different-shapes/05.png"
+      ],
+      "primary_index": 0
+    },
+    "utensils-add-ons": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899174/seed-products/utensils-add-ons/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899175/seed-products/utensils-add-ons/02.png"
+      ],
+      "primary_index": 0
+    },
+    "white-ceramic-containers": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899176/seed-products/white-ceramic-containers/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899177/seed-products/white-ceramic-containers/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899178/seed-products/white-ceramic-containers/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899178/seed-products/white-ceramic-containers/04.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899179/seed-products/white-ceramic-containers/05.png"
+      ],
+      "primary_index": 0
+    },
+    "wine-case-double": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899180/seed-products/wine-case-double/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899181/seed-products/wine-case-double/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899181/seed-products/wine-case-double/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899182/seed-products/wine-case-double/04.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899183/seed-products/wine-case-double/05.jpg"
+      ],
+      "primary_index": 0
+    },
+    "wine-case-single": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899184/seed-products/wine-case-single/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899185/seed-products/wine-case-single/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899186/seed-products/wine-case-single/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899186/seed-products/wine-case-single/04.jpg",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899187/seed-products/wine-case-single/05.jpg"
+      ],
+      "primary_index": 0
+    },
+    "wine-tools-chess-set": {
+      "urls": [
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899188/seed-products/wine-tools-chess-set/01.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899189/seed-products/wine-tools-chess-set/02.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899190/seed-products/wine-tools-chess-set/03.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899191/seed-products/wine-tools-chess-set/04.png",
+        "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899192/seed-products/wine-tools-chess-set/05.png"
+      ],
+      "primary_index": 0
+    }
+  }
+}

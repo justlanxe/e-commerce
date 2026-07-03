@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "source": "cloudinary",
+  "generated_at": "2026-07-01T09:59:52.930198+00:00",
+  "categories": {
+    "bags-and-carry": {
+      "url": "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899982/seed-categories/bags-and-carry.png"
+    },
+    "bottle-openers-corkscrews": {
+      "url": "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899982/seed-categories/bottle-openers-corkscrews.png"
+    },
+    "cheese-boards-tools": {
+      "url": "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899983/seed-categories/cheese-boards-tools.png"
+    },
+    "chopping-boards": {
+      "url": "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899984/seed-categories/chopping-boards.png"
+    },
+    "drinkware": {
+      "url": "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899986/seed-categories/drinkware.png"
+    },
+    "essential-oil-storage": {
+      "url": "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899987/seed-categories/essential-oil-storage.png"
+    },
+    "home-storage": {
+      "url": "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899988/seed-categories/home-storage.png"
+    },
+    "kitchen-accessories": {
+      "url": "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899989/seed-categories/kitchen-accessories.png"
+    },
+    "mugs": {
+      "url": "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899989/seed-categories/mugs.png"
+    },
+    "whiskey-gift-sets": {
+      "url": "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899990/seed-categories/whiskey-gift-sets.png"
+    },
+    "wine-cases-tools": {
+      "url": "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899991/seed-categories/wine-cases-tools.png"
+    },
+    "wood-slate-crafts": {
+      "url": "https://res.cloudinary.com/de4elc5sl/image/upload/v1782899992/seed-categories/wood-slate-crafts.png"
+    }
+  }
+}

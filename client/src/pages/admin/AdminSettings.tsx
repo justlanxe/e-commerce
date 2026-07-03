@@ -24,7 +24,7 @@ import {
   Layout,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
-import { apiService } from "../../services/api";
+import { apiService, api } from "../../services/api";
 import type { Category as ApiCategory, TrustStatsOverrides } from "../../services/api";
 import { useToast } from "../../context/ToastContext";
 
@@ -212,6 +212,7 @@ export default function AdminSettings() {
   const [showCropModal, setShowCropModal] = useState(false);
   const [cropImageIndex, setCropImageIndex] = useState(0);
   const [cropArea, setCropArea] = useState({ x: 0, y: 0, width: 100, height: 100 });
+  const [showThemeDates, setShowThemeDates] = useState(false);
 
   useEffect(() => {
     let isActive = true;
@@ -379,6 +380,17 @@ export default function AdminSettings() {
         formData.selectedTheme || null,
         formData.customBackgroundImage || null,
       );
+
+      // Save theme dates if they are set
+      const themeDates = {
+        christmas_theme_date: formData.christmasThemeDate || null,
+        new_year_theme_date: formData.newYearThemeDate || null,
+        anniversary_theme_date: formData.anniversaryThemeDate || null,
+        custom_theme_date: formData.customThemeDate || null,
+      };
+
+      await api.patch("/storefront-settings/", themeDates);
+
       setSaved(true);
       addToast("Theme saved successfully", "success", 3000, "Your landing page theme has been updated.");
       if (closeOnSuccess) {
@@ -501,12 +513,20 @@ export default function AdminSettings() {
         setFormData({
           selectedTheme: storefrontSettings.landing_theme || null,
           customBackgroundImage: storefrontSettings.custom_background_image || null,
+          christmasThemeDate: storefrontSettings.christmas_theme_date || null,
+          newYearThemeDate: storefrontSettings.new_year_theme_date || null,
+          anniversaryThemeDate: storefrontSettings.anniversary_theme_date || null,
+          customThemeDate: storefrontSettings.custom_theme_date || null,
         });
       } catch (error) {
         console.error("Failed to fetch storefront settings", error);
         setFormData({
           selectedTheme: null,
           customBackgroundImage: null,
+          christmasThemeDate: null,
+          newYearThemeDate: null,
+          anniversaryThemeDate: null,
+          customThemeDate: null,
         });
       }
     } else if (type === "banner-images") {
@@ -1759,6 +1779,94 @@ export default function AdminSettings() {
                 )}
               </div>
             )}
+
+            <div className="pt-4 border-t border-border">
+              <button
+                type="button"
+                onClick={() => setShowThemeDates(!showThemeDates)}
+                className="flex items-center gap-2 text-sm font-medium text-foreground hover:text-primary transition-colors"
+              >
+                {showThemeDates ? (
+                  <>
+                    <EyeOff className="w-4 h-4" />
+                    Hide Theme Schedule Dates
+                  </>
+                ) : (
+                  <>
+                    <Eye className="w-4 h-4" />
+                    Show Theme Schedule Dates
+                  </>
+                )}
+              </button>
+
+              {showThemeDates && (
+                <div className="mt-4 space-y-4">
+                  <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
+                    <p className="text-sm text-blue-900 dark:text-blue-100">
+                      Set dates for automatic theme activation. The theme will automatically switch to the scheduled theme on the specified date.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-foreground mb-2">
+                        Christmas Theme Date
+                      </label>
+                      <input
+                        type="date"
+                        className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                        value={formData.christmasThemeDate || ""}
+                        onChange={(e) =>
+                          setFormData({ ...formData, christmasThemeDate: e.target.value })
+                        }
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-foreground mb-2">
+                        New Year Theme Date
+                      </label>
+                      <input
+                        type="date"
+                        className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                        value={formData.newYearThemeDate || ""}
+                        onChange={(e) =>
+                          setFormData({ ...formData, newYearThemeDate: e.target.value })
+                        }
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-foreground mb-2">
+                        Anniversary Theme Date
+                      </label>
+                      <input
+                        type="date"
+                        className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                        value={formData.anniversaryThemeDate || ""}
+                        onChange={(e) =>
+                          setFormData({ ...formData, anniversaryThemeDate: e.target.value })
+                        }
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-foreground mb-2">
+                        Custom Theme Date
+                      </label>
+                      <input
+                        type="date"
+                        className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
+                        value={formData.customThemeDate || ""}
+                        onChange={(e) =>
+                          setFormData({ ...formData, customThemeDate: e.target.value })
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         );
 
