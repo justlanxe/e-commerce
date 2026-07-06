@@ -1763,8 +1763,14 @@ const Home: React.FC = () => {
       </section>
 
       {/* Featured Categories */}
-      <section className="scroll-reveal-section has-bg relative py-20 md:py-28 bg-mesh-cool">
-        <div className="max-w-7xl mx-auto px-4 md:px-10">
+      <section className="scroll-reveal-section has-bg relative py-20 md:py-28 bg-background overflow-hidden">
+        {/* Center fade effect */}
+        <div className="absolute inset-0 pointer-events-none overflow-hidden">
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[1400px] h-[1400px] bg-primary/[0.03] rounded-full blur-[120px]"></div>
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[900px] h-[900px] bg-primary/[0.05] rounded-full blur-[120px]"></div>
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[400px] h-[400px] bg-primary/[0.07] rounded-full blur-[100px]"></div>
+        </div>
+        <div className="max-w-7xl mx-auto px-4 md:px-10 relative z-10">
           <div className="text-center mb-6">
             <span className="inline-block text-xs font-bold tracking-[0.2em] uppercase text-primary mb-3">
               Collections
@@ -1926,7 +1932,7 @@ const Home: React.FC = () => {
       </section>
 
       {/* Featured Products */}
-      <section id="featured-products" className="hidden md:block scroll-reveal-section has-bg w-full bg-mesh-warm py-20 md:py-28 section-fade-top section-fade-bottom">
+      <section id="featured-products" className="hidden md:block scroll-reveal-section has-bg w-full bg-background py-20 md:py-28 section-fade-top section-fade-bottom">
         <div className="max-w-7xl mx-auto px-4 md:px-10">
         <div className="flex items-end justify-between mb-6">
           <div>
