@@ -298,7 +298,7 @@ export interface BackendProduct {
     cornerRadius?: number;
     imageIndex?: number;
   }>;
-  customization_image_rotation?: number;
+  customization_image_rotations?: Record<string, number>;
   customization_image_scale?: number;
   customization_available_images?: string[];
 }
@@ -329,7 +329,7 @@ export interface CustomizableProductOption {
   supports3d: boolean;
   model3dUrl: string;
   placements: CustomizationPlacementZone[];
-  imageRotation: number;
+  imageRotations: Record<number, number>;
   imageScale: number;
   customizableImages: string[];
   inStock?: boolean;
@@ -462,6 +462,23 @@ export function transformProduct(
   };
 }
 
+const ALLOWED_IMAGE_ROTATIONS = [0, 90, 180, 270];
+
+// Normalizes a {"<imageIndex>": degrees} JSON object into a Record<number, number>,
+// clamping each value to an allowed rotation and defaulting invalid entries to 0.
+function normalizeImageRotations(raw: unknown): Record<number, number> {
+  const result: Record<number, number> = {};
+  if (!raw || typeof raw !== "object") return result;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const index = Number(key);
+    if (!Number.isFinite(index)) continue;
+    const degrees = Number(value);
+    const normalized = Number.isFinite(degrees) ? ((degrees % 360) + 360) % 360 : 0;
+    result[index] = ALLOWED_IMAGE_ROTATIONS.includes(normalized) ? normalized : 0;
+  }
+  return result;
+}
+
 // Transform backend product to admin format
 function transformAdminProduct(
   backendProduct: Record<string, any>, // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
@@ -569,12 +586,7 @@ function transformAdminProduct(
             };
           })
       : [],
-    customizationImageRotation: ((): number => {
-      const raw = Number(backendProduct.customization_image_rotation);
-      if (!Number.isFinite(raw)) return 0;
-      const normalized = ((raw % 360) + 360) % 360;
-      return [0, 90, 180, 270].includes(normalized) ? normalized : 0;
-    })(),
+    customizationImageRotations: normalizeImageRotations(backendProduct.customization_image_rotations),
     totalSold: typeof backendProduct.total_sold === "number"
       ? backendProduct.total_sold
       : typeof backendProduct.total_sold === "string"
@@ -1029,6 +1041,11 @@ export interface ReadyMadeDesignPayload {
   width: number;
   height: number;
   editable_fields: ReadyMadeEditableField[];
+  /** Artwork position/size as a percentage of canvas, centered box model. Defaults to 50/50/90/90. */
+  image_x?: number;
+  image_y?: number;
+  image_width?: number;
+  image_height?: number;
 }
 
 export interface DesignTemplateResponse {
@@ -1409,12 +1426,7 @@ export const apiService = {
                   };
                 })
             : [],
-          imageRotation: ((): number => {
-            const raw = Number(item.customization_image_rotation);
-            if (!Number.isFinite(raw)) return 0;
-            const normalized = ((raw % 360) + 360) % 360;
-            return [0, 90, 180, 270].includes(normalized) ? normalized : 0;
-          })(),
+          imageRotations: normalizeImageRotations(item.customization_image_rotations),
           imageScale: ((): number => {
             const raw = Number(item.customization_image_scale);
             if (!Number.isFinite(raw)) return 1;

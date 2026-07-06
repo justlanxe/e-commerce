@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Image as ImageIcon, Plus, RefreshCw } from "lucide-react";
 import AdminActionButton from "../../components/admin/AdminActionButton";
 import { AddElementModal } from "../../components/admin/AddElementModal";
@@ -7,8 +7,15 @@ import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
 import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
 import AdminPagination from "../../components/admin/AdminPagination";
 import { apiService } from "../../services/api";
-import type { DesignElementResponse, DesignTemplateResponse } from "../../services/api";
+import type {
+  DesignElementResponse,
+  DesignTemplateResponse,
+  ReadyMadeDesignPayload,
+  SystemFontResponse,
+} from "../../services/api";
 import { resolveElementImageUrl } from "../../constants/elementPresets";
+import { renderReadyMadeBlobUrl } from "../../utils/readyMadeSvg";
+import type { ReadyMadeFieldValue, FontDataEntry } from "../../utils/readyMadeSvg";
 
 const ITEMS_PER_PAGE = 20;
 
@@ -34,6 +41,12 @@ export function AdminDesigns() {
   const [showReadyMadeBuilder, setShowReadyMadeBuilder] = useState(false);
   const [rmSearchTerm, setRmSearchTerm] = useState("");
   const [rmStatusFilter, setRmStatusFilter] = useState<"all" | "active" | "inactive">("all");
+
+  // -- Ready-Made accurate thumbnail rendering (artwork position/size + text fields + fonts) --
+  const [systemFonts, setSystemFonts] = useState<SystemFontResponse[]>([]);
+  const [fontsLoaded, setFontsLoaded] = useState(false);
+  const [readyMadePreviewUrls, setReadyMadePreviewUrls] = useState<Record<number, string>>({});
+  const readyMadePreviewUrlsRef = useRef<Record<number, string>>({});
 
   // -- Element fetch --
   const fetchElements = useCallback(async () => {
@@ -74,6 +87,71 @@ export function AdminDesigns() {
     void fetchElements();
     void fetchReadyMade();
   }, [fetchElements, fetchReadyMade]);
+
+  // Fetch system fonts once so ready-made thumbnails render with the correct fonts
+  useEffect(() => {
+    void (async () => {
+      try {
+        const fonts = await apiService.systemFonts.list({ include_inactive: 0, include_data: 1 });
+        setSystemFonts(fonts);
+      } catch {
+        setSystemFonts([]);
+      } finally {
+        setFontsLoaded(true);
+      }
+    })();
+  }, []);
+
+  // Build an accurate thumbnail (artwork position/size + text fields, rendered with their fonts)
+  // for each ready-made template, instead of showing the raw uploaded artwork image.
+  useEffect(() => {
+    if (!fontsLoaded || readyMadeTemplates.length === 0) return;
+
+    const fontEntries: FontDataEntry[] = systemFonts
+      .filter((f) => f.font_data)
+      .map((f) => ({ name: f.name, font_data: f.font_data! }));
+
+    setReadyMadePreviewUrls((prevUrls) => {
+      const nextUrls: Record<number, string> = {};
+      readyMadeTemplates.forEach((tpl) => {
+        const payload = tpl.design_payload as unknown as ReadyMadeDesignPayload | undefined;
+        if (payload?.background_url && Array.isArray(payload.editable_fields)) {
+          const initialValues: ReadyMadeFieldValue[] = payload.editable_fields.map((f) => ({
+            id: f.id,
+            value: f.placeholder ?? "",
+          }));
+          nextUrls[tpl.id] = renderReadyMadeBlobUrl(payload, initialValues, prevUrls[tpl.id], fontEntries);
+        }
+      });
+      // Revoke blobs for templates no longer in the list
+      Object.entries(prevUrls).forEach(([id, url]) => {
+        if (!(Number(id) in nextUrls) && url.startsWith("blob:")) {
+          try {
+            URL.revokeObjectURL(url);
+          } catch {
+            // ignore
+          }
+        }
+      });
+      readyMadePreviewUrlsRef.current = nextUrls;
+      return nextUrls;
+    });
+  }, [readyMadeTemplates, fontsLoaded, systemFonts]);
+
+  // Revoke all generated thumbnail blobs on unmount
+  useEffect(() => {
+    return () => {
+      Object.values(readyMadePreviewUrlsRef.current).forEach((url) => {
+        if (url.startsWith("blob:")) {
+          try {
+            URL.revokeObjectURL(url);
+          } catch {
+            // ignore
+          }
+        }
+      });
+    };
+  }, []);
 
   const filteredElements = useMemo(() => {
     return elements.filter((element) => {
@@ -448,7 +526,7 @@ export function AdminDesigns() {
                     </tr>
                   ) : (
                     paginatedReadyMade.map((tpl) => {
-                      const thumbSrc = tpl.thumbnail_url || tpl.preview_url;
+                      const thumbSrc = readyMadePreviewUrls[tpl.id] || tpl.thumbnail_url || tpl.preview_url;
                       const payload = tpl.design_payload as { editable_fields?: unknown[] } | null;
                       const fieldCount = Array.isArray(payload?.editable_fields) ? payload.editable_fields.length : 0;
 
@@ -461,7 +539,7 @@ export function AdminDesigns() {
                                   <img
                                     src={thumbSrc}
                                     alt={tpl.name}
-                                    className="h-full w-full object-cover"
+                                    className="h-full w-full object-contain"
                                   />
                                 ) : (
                                   <ImageIcon className="h-5 w-5 text-muted-foreground" />

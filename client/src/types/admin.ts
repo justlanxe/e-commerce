@@ -83,7 +83,7 @@ export interface Product {
     shape?: string;
     cornerRadius?: number;
   }>;
-  customizationImageRotation?: number;
+  customizationImageRotations?: Record<number, number>;
   customizationImageScale?: number;
   customizationAvailableImages?: string[];
   totalSold?: number;

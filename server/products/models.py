@@ -248,11 +248,13 @@ class Product(models.Model):
             "When empty, the editor falls back to built-in defaults for the product type."
         ),
     )
-    customization_image_rotation = models.IntegerField(
-        default=0,
+    customization_image_rotations = models.JSONField(
+        default=dict,
+        blank=True,
         help_text=(
-            "Rotation in degrees applied to the product preview image in the editor. "
-            "Allowed values: 0, 90, 180, 270."
+            "Per-image rotation overrides for customization_available_images, keyed by "
+            "image index (string) to rotation degrees. Allowed values: 0, 90, 180, 270. "
+            "Images without an entry default to 0."
         ),
     )
     customization_image_scale = models.FloatField(
