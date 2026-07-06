@@ -10,6 +10,8 @@ import { useSearchParams, useNavigate } from "react-router-dom";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { useSystemFonts } from "../hooks/useSystemFonts";
 import { useDesignTemplates, useDesignElements } from "../hooks/useDesigns";
+import { ELEMENT_PRESETS, ELEMENT_PRESET_DRAG_MIME, buildIconifySvgUrl, resolveElementImageUrl } from "../constants/elementPresets";
+import type { ElementPreset } from "../constants/elementPresets";
 import {
   Upload,
   Trash2,
@@ -380,43 +382,7 @@ const EDITOR_UPLOADED_FONTS_STORAGE_PREFIX = "editor-uploaded-fonts-v1";
 const EDITOR_UPLOADED_IMAGES_STORAGE_PREFIX = "editor-uploaded-images-v1";
 const DESIGNS_NOTIFICATION_EVENT = "designs-notification-updated";
 
-interface ElementPreset {
-  id: string;
-  label: string;
-  value?: string;
-  iconifyIcon?: string;
-}
-
-
-const ELEMENT_PRESETS: ElementPreset[] = [
-  { id: "icon-knife", label: "Chef Knife", iconifyIcon: "mdi:knife" },
-  { id: "icon-coffee", label: "Coffee", iconifyIcon: "mdi:coffee" },
-  { id: "icon-leaf", label: "Leaf", iconifyIcon: "mdi:leaf" },
-  { id: "icon-cupcake", label: "Cupcake", iconifyIcon: "mdi:cupcake" },
-  { id: "icon-chef-hat", label: "Chef Hat", iconifyIcon: "mdi:chef-hat" },
-  { id: "icon-fire", label: "Flame", iconifyIcon: "mdi:fire" },
-  { id: "icon-cutlery", label: "Cutlery", iconifyIcon: "mdi:silverware-fork-knife" },
-  { id: "badge-hex", label: "Hex Badge", iconifyIcon: "mdi:hexagon-outline" },
-  { id: "badge-seal", label: "Seal Badge", iconifyIcon: "mdi:seal-variant" },
-  { id: "badge-star-circle", label: "Star Circle", iconifyIcon: "mdi:star-circle-outline" },
-  { id: "badge-octagon", label: "Octagon Badge", iconifyIcon: "mdi:octagon-outline" },
-  { id: "badge-bookmark", label: "Bookmark Badge", iconifyIcon: "mdi:bookmark-box-outline" },
-  { id: "graphic-flower", label: "Floral", iconifyIcon: "mdi:flower" },
-  { id: "graphic-star", label: "Star", iconifyIcon: "mdi:star-four-points-outline" },
-  { id: "graphic-sparkles", label: "Sparkles", iconifyIcon: "mdi:sparkles" },
-  { id: "graphic-mandala", label: "Mandala", iconifyIcon: "mdi:flower-outline" },
-  { id: "graphic-wave", label: "Wave", iconifyIcon: "mdi:waves" },
-  { id: "graphic-crown", label: "Crown", iconifyIcon: "mdi:crown-outline" },
-  { id: "graphic-heart", label: "Heart", iconifyIcon: "mdi:heart-outline" },
-];
-
-const ELEMENT_PRESET_DRAG_MIME = "application/x-kst-element-preset";
 const UPLOAD_IMAGE_DRAG_MIME = "application/x-kst-upload-image";
-
-const buildIconifySvgUrl = (iconifyIcon: string, colorHex: string): string => {
-  const normalized = iconifyIcon.replace(":", "/");
-  return `https://api.iconify.design/${normalized}.svg?width=512&height=512&color=${encodeURIComponent(colorHex)}`;
-};
 
 const getFontStack = (fontValue: string): string => {
   if (!fontValue.trim()) return "Inter, system-ui, sans-serif";
@@ -3102,15 +3068,16 @@ const Editor: React.FC = () => {
       designElements.map((element) => ({
         id: `element-${element.id}`,
         label: element.name,
-        category: element.category,
-        iconifyIcon: element.iconify_icon,
+        source: element.source,
+        iconRef: element.icon_ref,
+        previewUrl: element.preview_url ?? undefined,
         value: element.name,
       })),
     [designElements],
   );
 
   const combinedElementPresets = useMemo(
-    () => [...ELEMENT_PRESETS, ...remoteElementPresets],
+    () => remoteElementPresets,
     [remoteElementPresets],
   );
 
@@ -3474,20 +3441,32 @@ const Editor: React.FC = () => {
 
   const applyElementPreset = useCallback(
     async (preset: ElementPreset, dropPosition?: DesignPosition) => {
-      if (preset.iconifyIcon) {
+      const presetIconRef = preset.iconifyIcon ?? preset.iconRef;
+      const presetIsIconify = !preset.source || preset.source === "iconify";
+      if ((presetIsIconify && presetIconRef) || (!presetIsIconify && preset.previewUrl)) {
         try {
-          const svgUrl = buildIconifySvgUrl(preset.iconifyIcon, activeLayer.textColor || "#ffffff");
-          const response = await fetch(svgUrl);
+          const assetUrl = presetIsIconify
+            ? buildIconifySvgUrl(presetIconRef!, activeLayer.textColor || "#ffffff")
+            : preset.previewUrl!;
+          const response = await fetch(assetUrl);
           if (!response.ok) {
             throw new Error(`Icon request failed (${response.status})`);
           }
 
-          const svgMarkup = await response.text();
-          const svgBlob = new Blob([svgMarkup], { type: "image/svg+xml" });
-          const svgFile = new File([svgBlob], `${preset.id}.svg`, {
-            type: "image/svg+xml",
-          });
-          const previewUrl = URL.createObjectURL(svgFile);
+          let assetFile: File;
+          if (presetIsIconify) {
+            const svgMarkup = await response.text();
+            const svgBlob = new Blob([svgMarkup], { type: "image/svg+xml" });
+            assetFile = new File([svgBlob], `${preset.id}.svg`, {
+              type: "image/svg+xml",
+            });
+          } else {
+            const blob = await response.blob();
+            const contentType = blob.type || "image/png";
+            const ext = contentType.includes("svg") ? "svg" : contentType.includes("png") ? "png" : "jpg";
+            assetFile = new File([blob], `${preset.id}.${ext}`, { type: contentType });
+          }
+          const previewUrl = URL.createObjectURL(assetFile);
 
           const applyPreset = () => {
             setTabs((prev) =>
@@ -3533,7 +3512,7 @@ const Editor: React.FC = () => {
                   hasOwnDesign: true,
                   designImageSource: "element" as const,
                   elementPresetId: preset.id,
-                  designImageFile: svgFile,
+                  designImageFile: assetFile,
                   designImagePreview: previewUrl,
                   designImageTransform: getDefaultTransform(
                     toEditorZonePos(targetPosition),
@@ -3803,12 +3782,12 @@ const Editor: React.FC = () => {
 
   const handleElementPresetDrop = useCallback(
     (presetId: string, dropPosition: DesignPosition | null) => {
-      const preset = ELEMENT_PRESETS.find((item) => item.id === presetId);
+      const preset = [...ELEMENT_PRESETS, ...remoteElementPresets].find((item) => item.id === presetId);
       if (!preset) return;
 
       void applyElementPreset(preset, dropPosition ?? undefined);
     },
-    [applyElementPreset],
+    [applyElementPreset, remoteElementPresets],
   );
 
   const applyUploadedImage = useCallback(
@@ -7726,10 +7705,10 @@ const Editor: React.FC = () => {
                             className={[canvasToolMode === "expanded" ? "min-h-[160px] px-4 py-4" : "w-[96px] flex-shrink-0 px-2 py-2", "group flex flex-col items-center justify-center rounded-xl border transition-all duration-300 hover:shadow-md active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50", elemQuery ? (isElemMatch ? "bg-background border-primary/50 ring-2 ring-inset ring-primary/30 shadow-sm hover:border-primary/70" : "bg-transparent border-zinc-900/20 opacity-30 grayscale pointer-events-none") : "bg-transparent border-zinc-900/20 hover:bg-background hover:border-zinc-900/60"].join(" ")}
                             title={`Drag ${preset.label} to canvas or click to insert`}
                           >
-                            {preset.iconifyIcon ? (
+                            {preset.iconRef ? (
                               <div className={["flex w-full items-center justify-center rounded-lg bg-transparent transition-colors group-hover:bg-primary/5", canvasToolMode === "expanded" ? "h-32" : "h-14"].join(" ")}>
                                 <img
-                                  src={buildIconifySvgUrl(preset.iconifyIcon, "#a1a1aa")}
+                                  src={resolveElementImageUrl(preset, "#a1a1aa")}
                                   alt={preset.label}
                                   className={canvasToolMode === "expanded" ? "h-12 w-12 object-contain mix-blend-multiply dark:mix-blend-normal" : "h-7 w-7 object-contain mix-blend-multiply dark:mix-blend-normal"}
                                 />

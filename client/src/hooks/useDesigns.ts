@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiService } from "../services/api";
-import type { DesignTemplateKind, DesignElementCategory } from "../services/api";
+import type { DesignTemplateKind } from "../services/api";
 
 type DesignListParams = {
   page?: number;
@@ -141,7 +141,6 @@ export function useCreateDesignTemplate() {
 export function useDesignElements(params?: {
   page?: number;
   page_size?: number;
-  category?: DesignElementCategory;
   include_inactive?: 0 | 1;
 }, options?: { enabled?: boolean }) {
   return useQuery({

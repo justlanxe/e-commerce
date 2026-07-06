@@ -269,13 +269,47 @@ class DesignElementViewSet(viewsets.ViewSet):
 		if not include_inactive or not self.request.user.is_authenticated or not self.request.user.is_staff:
 			queryset = queryset.filter(is_active=True)
 
-		category = (self.request.query_params.get('category') or '').strip()
-		if category:
-			queryset = queryset.filter(category=category)
-
 		return queryset
 
+	def _seed_defaults_if_empty(self):
+		if DesignElement.objects.exists():
+			return
+		from .default_elements import DEFAULT_ELEMENTS
+		existing_icons = set(
+			DesignElement.objects.values_list('icon_ref', flat=True)
+		)
+		to_create = [
+			DesignElement(**data)
+			for data in DEFAULT_ELEMENTS
+			if data['icon_ref'] not in existing_icons
+		]
+		if to_create:
+			DesignElement.objects.bulk_create(to_create)
+
+	@action(detail=False, methods=['get'])
+	def providers(self, request):
+		from .icon_providers import list_providers
+		return Response(list_providers())
+
+	@action(detail=False, methods=['get'])
+	def search(self, request):
+		from .icon_providers import search_provider, ProviderError
+
+		provider = request.query_params.get('provider', '').strip()
+		query = request.query_params.get('q', '').strip()
+		if not provider or not query:
+			return Response(
+				{'error': 'provider and q query params are required.'},
+				status=status.HTTP_400_BAD_REQUEST,
+			)
+		try:
+			results = search_provider(provider, query)
+		except ProviderError as exc:
+			return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+		return Response({'results': results})
+
 	def list(self, request):
+		self._seed_defaults_if_empty()
 		queryset = self.get_queryset()
 
 		paginator = DesignPagination()

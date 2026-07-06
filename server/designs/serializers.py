@@ -209,8 +209,9 @@ class DesignElementSerializer(serializers.ModelSerializer):
             'id',
             'name',
             'slug',
-            'category',
-            'iconify_icon',
+            'source',
+            'icon_ref',
+            'preview_url',
             'is_active',
             'created_by',
             'created_by_username',
@@ -234,8 +235,9 @@ class DesignElementCreateUpdateSerializer(serializers.ModelSerializer):
         model = DesignElement
         fields = [
             'name',
-            'category',
-            'iconify_icon',
+            'source',
+            'icon_ref',
+            'preview_url',
             'is_active',
         ]
 
