@@ -91,7 +91,7 @@ interface EditorProductOption {
   previewImageUrl: string;
   supports3d: boolean;
   placements: PositionConfig[];
-  imageRotation: number;
+  imageRotations: Record<number, number>;
   imageScale: number;
   customizableImages: string[];
   inStock?: boolean;
@@ -2768,7 +2768,7 @@ const Editor: React.FC = () => {
         cornerRadius: zone.cornerRadius ?? 0,
         imageIndex: zone.imageIndex ?? 0,
       })),
-      imageRotation: item.imageRotation,
+      imageRotations: item.imageRotations,
       imageScale: item.imageScale,
       customizableImages: item.customizableImages || [],
       inStock: item.inStock,
@@ -6798,7 +6798,7 @@ const Editor: React.FC = () => {
                       canvasRotation={isCanvasPreviewOpen ? 0 : canvasRotation}
                     placementsOverride={activeEditorProduct?.placements}
                     selectedImageIndex={selectedCustomizableImageIndex}
-                    imageRotationDeg={activeEditorProduct?.imageRotation ?? 0}
+                    imageRotationDeg={activeEditorProduct?.imageRotations?.[selectedCustomizableImageIndex] ?? 0}
                     imageScale={activeEditorProduct?.imageScale ?? 1}
                     layers={visibleLayers}
                     activeLayerIndex={activeVisibleLayerIndex}

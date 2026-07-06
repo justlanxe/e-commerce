@@ -415,6 +415,10 @@ export function ReadyMadeTemplateBuilder({
       width: DEFAULT_CANVAS_W,
       height: DEFAULT_CANVAS_H,
       editable_fields: fields,
+      image_x: artworkX,
+      image_y: artworkY,
+      image_width: artworkWidth,
+      image_height: artworkHeight,
     };
 
     setIsSaving(true);
@@ -451,7 +455,7 @@ export function ReadyMadeTemplateBuilder({
     } finally {
       setIsSaving(false);
     }
-  }, [addToast, backgroundUrl, fields, name, onClose, onSaved]);
+  }, [addToast, artworkHeight, artworkWidth, artworkX, artworkY, backgroundUrl, fields, name, onClose, onSaved]);
 
   // ------------------------------------------------------------------
   // Render

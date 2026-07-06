@@ -86,7 +86,21 @@ export function buildReadyMadeSvgMarkup(
   values: ReadyMadeFieldValue[],
   fontData?: FontDataEntry[],
 ): string {
-  const { background_url, width, height, editable_fields } = payload;
+  const {
+    background_url,
+    width,
+    height,
+    editable_fields,
+    image_x: imgX = 50,
+    image_y: imgY = 50,
+    image_width: imgW = 90,
+    image_height: imgH = 90,
+  } = payload;
+
+  const imgWPx = (imgW / 100) * width;
+  const imgHPx = (imgH / 100) * height;
+  const imgXPx = (imgX / 100) * width - imgWPx / 2;
+  const imgYPx = (imgY / 100) * height - imgHPx / 2;
 
   const sortedFields = [...editable_fields].sort(
     (a, b) => a.y_percent - b.y_percent,
@@ -146,7 +160,7 @@ export function buildReadyMadeSvgMarkup(
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
   width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
   ${fontFaceBlock}
-  <image href="${escapeXml(background_url)}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet"/>
+  <image href="${escapeXml(background_url)}" x="${imgXPx}" y="${imgYPx}" width="${imgWPx}" height="${imgHPx}" preserveAspectRatio="xMidYMid meet"/>
   ${textElements}
 </svg>`;
 }

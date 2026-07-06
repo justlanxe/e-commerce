@@ -106,7 +106,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
   const [draftPlacements, setDraftPlacements] = useState<
     CustomizationPlacementZone[]
   >([]);
-  const [draftRotation, setDraftRotation] = useState<number>(0);
+  const [draftRotations, setDraftRotations] = useState<Record<number, number>>({});
   const [draggingZoneId, setDraggingZoneId] = useState<string | null>(null);
   const [resizingZone, setResizingZone] = useState<{ zoneId: string; handle: 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w' } | null>(null);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
@@ -118,7 +118,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
   // Undo/Redo history
   type LayoutSnapshot = {
     placements: CustomizationPlacementZone[];
-    rotation: number;
+    rotations: Record<number, number>;
   };
   const [history, setHistory] = useState<LayoutSnapshot[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
@@ -142,7 +142,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     const snapshot = history[prevIndex];
     isUndoRedoRef.current = true;
     setDraftPlacements(snapshot.placements.map((z) => ({ ...z })));
-    setDraftRotation(snapshot.rotation);
+    setDraftRotations({ ...snapshot.rotations });
     setHistoryIndex(prevIndex);
     setTimeout(() => { isUndoRedoRef.current = false; }, 0);
   }, [canUndo, historyIndex, history]);
@@ -153,7 +153,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     const snapshot = history[nextIndex];
     isUndoRedoRef.current = true;
     setDraftPlacements(snapshot.placements.map((z) => ({ ...z })));
-    setDraftRotation(snapshot.rotation);
+    setDraftRotations({ ...snapshot.rotations });
     setHistoryIndex(nextIndex);
     setTimeout(() => { isUndoRedoRef.current = false; }, 0);
   }, [canRedo, historyIndex, history]);
@@ -167,13 +167,13 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     historyTimerRef.current = setTimeout(() => {
       pushHistory({
         placements: draftPlacements.map((z) => ({ ...z })),
-        rotation: draftRotation,
+        rotations: { ...draftRotations },
       });
     }, 300);
     return () => {
       if (historyTimerRef.current) clearTimeout(historyTimerRef.current);
     };
-  }, [draftPlacements, draftRotation, activeId, pushHistory]);
+  }, [draftPlacements, draftRotations, activeId, pushHistory]);
 
   // Ctrl+Z / Ctrl+Shift+Z keyboard shortcuts
   useEffect(() => {
@@ -254,17 +254,17 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
   useEffect(() => {
     if (!activeProduct) {
       setDraftPlacements([]);
-      setDraftRotation(0);
+      setDraftRotations({});
       setHistory([]);
       setHistoryIndex(-1);
       return;
     }
     const initialPlacements = effectiveSavedPlacements.map((zone) => ({ ...zone }));
-    const initialRotation = activeProduct.imageRotation || 0;
+    const initialRotations = { ...(activeProduct.imageRotations ?? {}) };
     setDraftPlacements(initialPlacements);
-    setDraftRotation(initialRotation);
+    setDraftRotations(initialRotations);
     // Seed history with initial state
-    setHistory([{ placements: initialPlacements, rotation: initialRotation }]);
+    setHistory([{ placements: initialPlacements, rotations: initialRotations }]);
     setHistoryIndex(0);
   }, [activeProduct, effectiveSavedPlacements]);
 
@@ -304,11 +304,18 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
 
   const isDirty = useMemo(() => {
     if (!activeProduct) return false;
-    if ((activeProduct.imageRotation || 0) !== draftRotation) return true;
+    const savedRotations = activeProduct.imageRotations ?? {};
+    const rotationKeys = new Set([
+      ...Object.keys(savedRotations),
+      ...Object.keys(draftRotations),
+    ]);
+    for (const key of rotationKeys) {
+      if ((savedRotations[Number(key)] ?? 0) !== (draftRotations[Number(key)] ?? 0)) return true;
+    }
     return !arePlacementsEqual(effectiveSavedPlacements, draftPlacements);
   }, [
     activeProduct,
-    draftRotation,
+    draftRotations,
     effectiveSavedPlacements,
     draftPlacements,
   ]);
@@ -489,7 +496,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
           cornerRadius: zone.cornerRadius ?? 0,
           imageIndex: zone.imageIndex ?? 0,
         })),
-        customization_image_rotation: draftRotation,
+        customization_image_rotations: draftRotations,
       };
       await api.patch(`/products/${activeProduct.id}/`, payload);
       addToast("Product layout saved.", "success");
@@ -504,7 +511,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     activeProduct,
     addToast,
     draftPlacements,
-    draftRotation,
+    draftRotations,
     fetchProducts,
     isDirty,
     isSaving,
@@ -592,7 +599,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                 <rect x={0} y={0} width={SVG_VIEWBOX_WIDTH} height={SVG_VIEWBOX_HEIGHT} fill="transparent" />
 
                 {(activeProduct.customizableImages?.[selectedImageIndex] ?? activeProduct.previewImageUrl) ? (
-                  <g transform={`translate(400 330) rotate(${draftRotation}) translate(-400 -330)`}>
+                  <g transform={`translate(400 330) rotate(${draftRotations[selectedImageIndex] ?? 0}) translate(-400 -330)`}>
                     <image
                       href={activeProduct.customizableImages?.[selectedImageIndex] ?? activeProduct.previewImageUrl}
                       x={PRODUCT_IMAGE_LAYOUT["chopping-board"].x}
@@ -732,10 +739,10 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                       <button
                         key={`rotation-${option}`}
                         type="button"
-                        onClick={() => setDraftRotation(option)}
+                        onClick={() => setDraftRotations((prev) => ({ ...prev, [selectedImageIndex]: option }))}
                         className={[
                           "flex-1 rounded-md px-2 py-1.5 text-[11px] font-semibold transition-all text-center",
-                          draftRotation === option
+                          (draftRotations[selectedImageIndex] ?? 0) === option
                             ? "bg-zinc-900 text-white shadow-sm dark:bg-white dark:text-zinc-900"
                             : "bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground",
                         ].join(" ")}
@@ -1139,7 +1146,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
             <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {filteredProducts.map((product) => {
                 const hasOverrides = product.placements.length > 0;
-                const rotation = product.imageRotation || 0;
+                const rotation = product.imageRotations?.[0] || 0;
                 return (
                   <li key={product.id}>
                     <button

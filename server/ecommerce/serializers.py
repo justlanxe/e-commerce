@@ -355,7 +355,7 @@ class ProductListSerializer(serializers.ModelSerializer):
                   'total_stock', 'total_sold', 'is_customizable', 'customization_product_type',
                   'customization_display_name', 'customization_preview_image_url',
                   'customization_supports_3d', 'customization_3d_model_url',
-                  'customization_placements', 'customization_image_rotation',
+                  'customization_placements', 'customization_image_rotations',
                   'customization_image_scale', 'customization_available_images',
                   'created_at', 'updated_at']
         read_only_fields = ['id', 'slug', 'in_stock', 'variant_attributes',
@@ -402,7 +402,7 @@ class ProductCreateSerializer(serializers.ModelSerializer):
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
                   'customization_3d_model_url', 'customization_placements',
-                  'customization_image_rotation', 'customization_image_scale',
+                  'customization_image_rotations', 'customization_image_scale',
                   'customization_available_images', 'initial_inventory']
         read_only_fields = ['id', 'slug']
     
@@ -717,7 +717,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
                   'is_customizable', 'customization_product_type', 'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
                   'customization_3d_model_url', 'customization_placements',
-                  'customization_image_rotation', 'customization_image_scale',
+                  'customization_image_rotations', 'customization_image_scale',
                   'customization_available_images']
         read_only_fields = ['id', 'slug', 'in_stock', 'variant_attributes',
                            'available_attribute_values',

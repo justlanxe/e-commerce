@@ -43,11 +43,19 @@ const parsePayload = (
   ) {
     return null;
   }
+  const imgX = raw.image_x;
+  const imgY = raw.image_y;
+  const imgW = raw.image_width;
+  const imgH = raw.image_height;
   return {
     background_url: bgUrl,
     width: w,
     height: h,
     editable_fields: fields as ReadyMadeEditableField[],
+    image_x: typeof imgX === "number" ? imgX : undefined,
+    image_y: typeof imgY === "number" ? imgY : undefined,
+    image_width: typeof imgW === "number" ? imgW : undefined,
+    image_height: typeof imgH === "number" ? imgH : undefined,
   };
 };
 
@@ -121,6 +129,10 @@ export default function ReadyMadeCustomizer({
               fields={payload.editable_fields}
               values={values}
               showPlaceholders
+              imageX={payload.image_x}
+              imageY={payload.image_y}
+              imageWidth={payload.image_width}
+              imageHeight={payload.image_height}
               className="rounded-2xl overflow-hidden"
             />
           </div>
