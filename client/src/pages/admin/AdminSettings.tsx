@@ -381,7 +381,7 @@ export default function AdminSettings() {
         formData.customBackgroundImage || null,
       );
 
-      // Save theme dates if they are set
+      // Save theme dates if any are set
       const themeDates = {
         christmas_theme_date: formData.christmasThemeDate || null,
         new_year_theme_date: formData.newYearThemeDate || null,
@@ -389,7 +389,10 @@ export default function AdminSettings() {
         custom_theme_date: formData.customThemeDate || null,
       };
 
-      await api.patch("/storefront-settings/", themeDates);
+      const hasThemeDate = Object.values(themeDates).some((v) => v !== null);
+      if (hasThemeDate) {
+        await api.patch("/storefront-settings/", themeDates);
+      }
 
       setSaved(true);
       addToast("Theme saved successfully", "success", 3000, "Your landing page theme has been updated.");
