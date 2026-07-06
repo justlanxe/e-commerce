@@ -8,6 +8,7 @@ import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
 import AdminPagination from "../../components/admin/AdminPagination";
 import { apiService } from "../../services/api";
 import type { DesignElementResponse, DesignTemplateResponse } from "../../services/api";
+import { resolveElementImageUrl } from "../../constants/elementPresets";
 
 const ITEMS_PER_PAGE = 20;
 
@@ -79,12 +80,11 @@ export function AdminDesigns() {
       const normalizedName = element.name.toLowerCase();
       const query = searchTerm.trim().toLowerCase();
       const matchesQuery = query.length === 0 || normalizedName.includes(query);
-      const matchesCategory = true;
       const matchesStatus =
         statusFilter === "all" ||
         (statusFilter === "active" ? element.is_active : !element.is_active);
 
-      return matchesQuery && matchesCategory && matchesStatus;
+      return matchesQuery && matchesStatus;
     });
   }, [elements, searchTerm, statusFilter]);
 
@@ -201,11 +201,6 @@ export function AdminDesigns() {
     }
   };
 
-  const buildIconifySvgUrl = (iconifyIcon: string, colorHex: string): string => {
-    const normalized = iconifyIcon.replace(":", "/");
-    return `https://api.iconify.design/${normalized}.svg?width=512&height=512&color=${encodeURIComponent(colorHex)}`;
-  };
-
   // -- Ready-Made Builder inline view --
   if (showReadyMadeBuilder) {
     return (
@@ -305,9 +300,6 @@ export function AdminDesigns() {
                       Element
                     </th>
                     <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">
-                      Category
-                    </th>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">
                       Status
                     </th>
                     <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">
@@ -321,19 +313,22 @@ export function AdminDesigns() {
                 <tbody className="divide-y divide-border">
                   {isLoading ? (
                     <tr>
-                      <td colSpan={5} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                      <td colSpan={4} className="px-4 py-8 text-center text-sm text-muted-foreground">
                         Loading elements...
                       </td>
                     </tr>
                   ) : filteredElements.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                      <td colSpan={4} className="px-4 py-8 text-center text-sm text-muted-foreground">
                         No elements found.
                       </td>
                     </tr>
                   ) : (
                     paginatedElements.map((element) => {
-                      const previewUrl = buildIconifySvgUrl(element.iconify_icon, "#d4d4d8");
+                      const previewUrl = resolveElementImageUrl(
+                        { source: element.source, iconRef: element.icon_ref, previewUrl: element.preview_url ?? undefined },
+                        "#d4d4d8",
+                      );
 
                       return (
                         <tr key={element.id} className="hover:bg-muted/20">
@@ -351,15 +346,10 @@ export function AdminDesigns() {
                                   {element.name}
                                 </p>
                                 <p className="text-xs text-muted-foreground">
-                                  {element.iconify_icon}
+                                  {element.icon_ref}
                                 </p>
                               </div>
                             </div>
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className="rounded-full bg-zinc-100 px-2 py-1 text-xs font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
-                              Graphics
-                            </span>
                           </td>
                           <td className="px-4 py-3">
                             <span

@@ -2,6 +2,8 @@ from django.db import models
 from django.contrib.auth.models import User
 from django.utils.text import slugify
 
+from .icon_providers import PROVIDER_CHOICES
+
 
 PRODUCT_TYPE_CHOICES = [
 	('chopping-board', 'Chopping Board'),
@@ -13,10 +15,6 @@ TEMPLATE_KIND_CHOICES = [
 	('kst-design', 'KST Design'),
 	('kst-pre-design', 'KST Pre-Design'),
 	('kst-ready-made', 'KST Ready-Made'),
-]
-
-ELEMENT_CATEGORY_CHOICES = [
-	('graphics', 'Graphics'),
 ]
 
 
@@ -280,16 +278,22 @@ class DesignElement(models.Model):
 		help_text='Auto-generated slug from element name'
 	)
 
-	category = models.CharField(
+	source = models.CharField(
 		max_length=32,
-		choices=ELEMENT_CATEGORY_CHOICES,
-		default='graphics',
-		help_text='Editor element grouping'
+		choices=PROVIDER_CHOICES,
+		default='iconify',
+		help_text='Icon/graphic provider this element was sourced from'
 	)
 
-	iconify_icon = models.CharField(
-		max_length=120,
-		help_text='Iconify icon name (e.g., mdi:heart)'
+	icon_ref = models.CharField(
+		max_length=255,
+		help_text="Provider-specific icon identifier (e.g. 'mdi:heart' for Iconify, or another provider's icon ID)"
+	)
+
+	preview_url = models.URLField(
+		max_length=500,
+		blank=True,
+		help_text='Snapshotted direct image URL used for rendering. Blank for Iconify, which is rendered on the fly.'
 	)
 
 	is_active = models.BooleanField(
@@ -313,14 +317,13 @@ class DesignElement(models.Model):
 		ordering = ['-updated_at']
 		indexes = [
 			models.Index(fields=['is_active']),
-			models.Index(fields=['category', 'is_active']),
 			models.Index(fields=['slug']),
 		]
 		verbose_name = 'Design Element'
 		verbose_name_plural = 'Design Elements'
 
 	def __str__(self):
-		return f"{self.name} ({self.get_category_display()})"
+		return self.name
 
 	def save(self, *args, **kwargs):
 		if not self.slug:

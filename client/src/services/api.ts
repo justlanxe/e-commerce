@@ -1001,8 +1001,6 @@ export interface ReviewUpdateInput {
 
 export type DesignTemplateKind = "kst-design" | "kst-pre-design" | "kst-ready-made";
 
-export type DesignElementCategory = "graphics";
-
 export interface ReadyMadeEditableField {
   id: string;
   label: string;
@@ -1062,12 +1060,15 @@ export interface DesignTemplateCreateInput {
   is_active?: boolean;
 }
 
+export type DesignElementSource = "iconify";
+
 export interface DesignElementResponse {
   id: number;
   name: string;
   slug: string;
-  category: DesignElementCategory;
-  iconify_icon: string;
+  source: DesignElementSource;
+  icon_ref: string;
+  preview_url?: string | null;
   is_active: boolean;
   created_by?: number | null;
   created_by_username?: string;
@@ -1077,9 +1078,25 @@ export interface DesignElementResponse {
 
 export interface DesignElementCreateInput {
   name: string;
-  category: DesignElementCategory;
-  iconify_icon: string;
+  source: DesignElementSource;
+  icon_ref: string;
+  preview_url?: string;
   is_active?: boolean;
+}
+
+export interface IconProviderInfo {
+  key: DesignElementSource;
+  label: string;
+  client_side: boolean;
+  configured: boolean;
+  recolorable: boolean;
+}
+
+export interface ProviderIconSearchResult {
+  id: string;
+  label: string;
+  preview_url: string;
+  attribution?: string | null;
 }
 
 export interface SystemFontResponse {
@@ -2775,7 +2792,6 @@ export const apiService = {
     list: async (params?: {
       page?: number;
       page_size?: number;
-      category?: DesignElementCategory;
       include_inactive?: 0 | 1;
     }): Promise<DesignElementResponse[]> => {
       const response = await api.get("/design-elements/", { params });
@@ -2810,6 +2826,21 @@ export const apiService = {
 
     delete: async (id: number | string): Promise<void> => {
       await api.delete(`/design-elements/${id}/`);
+    },
+
+    listProviders: async (): Promise<IconProviderInfo[]> => {
+      const response = await api.get("/design-elements/providers/");
+      return response.data;
+    },
+
+    searchProviderIcons: async (
+      provider: DesignElementSource,
+      query: string,
+    ): Promise<ProviderIconSearchResult[]> => {
+      const response = await api.get("/design-elements/search/", {
+        params: { provider, q: query },
+      });
+      return response.data?.results ?? [];
     },
   },
 
