@@ -162,6 +162,12 @@ class Product(models.Model):
         ('mug-lid', 'Mug Lid'),
     ]
 
+    MATERIAL_CHOICES = [
+        ('wood', 'Wood'),
+        ('slate', 'Slate'),
+        ('glass', 'Glass'),
+    ]
+
     STATUS_CHOICES = [
         ('active', 'Active'),
         ('inactive', 'Inactive'),
@@ -215,6 +221,13 @@ class Product(models.Model):
         default='',
         help_text="Template/product type used by editor (required when customizable)"
     )
+    material = models.CharField(
+        max_length=20,
+        choices=MATERIAL_CHOICES,
+        blank=True,
+        default='wood',
+        help_text="Base material used for auto-coloring canvas layers in the editor"
+    )
     customization_display_name = models.CharField(
         max_length=120,
         blank=True,
@@ -242,9 +255,12 @@ class Product(models.Model):
         blank=True,
         help_text=(
             "Admin-defined design/engraving zones used by the customer-facing editor. "
-            "Each entry is {id, label, description?, svgX, svgY, width, height, rotation?, shape?, cornerRadius?}. "
+            "Each entry is {id, label, description?, svgX, svgY, width, height, rotation?, shape?, cornerRadius?, imageIndex?, material?}. "
             "Each zone defines a design area (center at svgX/svgY with given width/height). "
             "Shape options: 'rectangle', 'circle'. cornerRadius (0+) rounds rectangle corners. "
+            "Optional material ('wood'/'slate'/'glass') overrides the product's material for layers placed "
+            "in this zone only, for composite products (e.g. a wood container with a glass insert). "
+            "When unset, the zone falls back to the product's material field. "
             "When empty, the editor falls back to built-in defaults for the product type."
         ),
     )

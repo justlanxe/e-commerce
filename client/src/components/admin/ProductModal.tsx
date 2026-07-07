@@ -29,6 +29,7 @@ const defaultFormData: ProductFormData = {
   image: "",
   status: "active",
   sku: "",
+  material: "wood",
   isCustomizable: false,
   customizationProductType: "",
   customizationDisplayName: "",
@@ -184,6 +185,7 @@ export function ProductModal({
           images: Array.isArray(product.images) ? product.images : [],
           status: product.status,
           sku: product.sku || "",
+          material: (product.material as "wood" | "slate" | "glass") || "wood",
           isCustomizable: Boolean(product.isCustomizable),
           customizationProductType: product.customizationProductType || "",
           customizationDisplayName: String(product.customizationDisplayName || ""),
@@ -1006,6 +1008,30 @@ export function ProductModal({
               />
               <p className="mt-1 text-xs text-muted-foreground">
                 Displayed as &quot;X sold&quot; on the product page.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Material
+              </label>
+              <select
+                value={formData.material || "wood"}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    material: e.target.value as "wood" | "slate" | "glass",
+                  }))
+                }
+                className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                disabled={isReadOnly}
+              >
+                <option value="wood">Wood</option>
+                <option value="slate">Slate</option>
+                <option value="glass">Glass</option>
+              </select>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Used by the Design Your Own editor to auto-color and engrave design layers for this product.
               </p>
             </div>
           </div>

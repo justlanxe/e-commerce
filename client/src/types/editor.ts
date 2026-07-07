@@ -19,6 +19,7 @@ export interface PositionConfig {
   shape?: string;
   cornerRadius?: number;
   imageIndex?: number;
+  material?: 'wood' | 'slate' | 'glass';
 }
 
 export interface ImageTransform {

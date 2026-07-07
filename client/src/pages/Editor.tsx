@@ -65,6 +65,7 @@ import ChoppingBoard3DPreview from "../components/ChoppingBoard3DPreview";
 import FloatingToolbar from "../components/FloatingToolbar";
 import { renderReadyMadeBlobUrl } from "../utils/readyMadeSvg";
 import type { ReadyMadeFieldValue, FontDataEntry } from "../utils/readyMadeSvg";
+import { getDefaultLayerColor, getEngraveFilterId } from "../utils/materialColors";
 import type {
   DesignPosition,
   PositionConfig,
@@ -84,6 +85,7 @@ interface EditorProductOption {
   id: string;
   productId: number | null;
   productType: string;
+  material?: string;
   label: string;
   description: string;
   price: number;
@@ -191,7 +193,11 @@ const generateUUID = (): string => {
   });
 };
 
-const createNewLayer = (position: DesignPosition = "center", rotationOffset: number = 0): DesignLayer => ({
+const createNewLayer = (
+  position: DesignPosition = "center",
+  rotationOffset: number = 0,
+  material?: string,
+): DesignLayer => ({
   id: generateUUID(),
   name: "Layer",
   isLocked: false,
@@ -204,7 +210,7 @@ const createNewLayer = (position: DesignPosition = "center", rotationOffset: num
   fontStyle: "normal",
   fontWeight: "400",
   textDecoration: "none",
-  textColor: "#ffffff",
+  textColor: getDefaultLayerColor(material),
   designPosition: position,
   textPosition: { x: DEFAULT_POSITION.svgX, y: DEFAULT_POSITION.svgY },
   hasOwnDesign: false,
@@ -222,15 +228,19 @@ const createNewLayer = (position: DesignPosition = "center", rotationOffset: num
 const createNewTab = (
   label = "Design",
   productType: string = "",
+  material?: string,
 ): DesignTab => ({
   id: generateUUID(),
   label,
   productType,
-  layers: [createNewLayer()],
+  layers: [createNewLayer("center", 0, material)],
   activeLayerIndex: 0,
 });
 
-const hydrateTabsFromPayload = (rawPayload: unknown): DesignTab[] | null => {
+const hydrateTabsFromPayload = (
+  rawPayload: unknown,
+  getMaterialForProductType?: (productType: string, positionId?: string | null) => string | undefined,
+): DesignTab[] | null => {
   if (!rawPayload || typeof rawPayload !== "object") {
     return null;
   }
@@ -267,37 +277,44 @@ const hydrateTabsFromPayload = (rawPayload: unknown): DesignTab[] | null => {
     return null;
   }
 
-  return payload.tabs.map((tab, index) => ({
-    id: generateUUID(),
-    label: `Design ${index + 1}`,
-    productType: tab.productType ?? "",
-    activeLayerIndex: 0,
-    layers:
-      tab.layers?.map((layer) => ({
-        id: generateUUID(),
-        text: layer.text ?? "",
-        font: layer.font ?? "Inter",
-        fontSize: layer.fontSize ?? 16,
-        fontStyle: layer.fontStyle ?? "normal",
-        fontWeight: (layer.fontWeight === "700" ? "700" : "400") as "400" | "700",
-        textDecoration: layer.textDecoration ?? "none",
-        textColor: layer.textColor ?? "#ffffff",
-        designPosition: layer.designPosition ?? "center",
-        textPosition: layer.textPosition ?? null,
-        textRotation: layer.textRotation ?? 0,
-        textBoxWidth: layer.textBoxWidth ?? 220,
-        hasOwnDesign: layer.hasOwnDesign ?? false,
-        designImageSource: layer.designImageSource ?? null,
-        elementPresetId: layer.elementPresetId ?? null,
-        designImageFile: null,
-        designImagePreview: layer.designImage ?? null,
-        designImageTransform: layer.imageTransform ?? null,
-        premadeFont: layer.premadeFont ?? "Inter",
-        readyMadeTemplateId: layer.readyMadeTemplateId ?? null,
-        readyMadePayload: layer.readyMadePayload ?? null,
-        readyMadeValues: layer.readyMadeValues ?? null,
-      })) ?? [createNewLayer()],
-  }));
+  return payload.tabs.map((tab, index) => {
+    const tabProductType = tab.productType ?? "";
+    return {
+      id: generateUUID(),
+      label: `Design ${index + 1}`,
+      productType: tabProductType,
+      activeLayerIndex: 0,
+      layers:
+        tab.layers?.map((layer) => {
+          const layerPosition = layer.designPosition ?? "center";
+          const layerMaterial = getMaterialForProductType?.(tabProductType, layerPosition);
+          return {
+            id: generateUUID(),
+            text: layer.text ?? "",
+            font: layer.font ?? "Inter",
+            fontSize: layer.fontSize ?? 16,
+            fontStyle: layer.fontStyle ?? "normal",
+            fontWeight: (layer.fontWeight === "700" ? "700" : "400") as "400" | "700",
+            textDecoration: layer.textDecoration ?? "none",
+            textColor: layer.textColor ?? getDefaultLayerColor(layerMaterial),
+            designPosition: layerPosition,
+            textPosition: layer.textPosition ?? null,
+            textRotation: layer.textRotation ?? 0,
+            textBoxWidth: layer.textBoxWidth ?? 220,
+            hasOwnDesign: layer.hasOwnDesign ?? false,
+            designImageSource: layer.designImageSource ?? null,
+            elementPresetId: layer.elementPresetId ?? null,
+            designImageFile: null,
+            designImagePreview: layer.designImage ?? null,
+            designImageTransform: layer.imageTransform ?? null,
+            premadeFont: layer.premadeFont ?? "Inter",
+            readyMadeTemplateId: layer.readyMadeTemplateId ?? null,
+            readyMadePayload: layer.readyMadePayload ?? null,
+            readyMadeValues: layer.readyMadeValues ?? null,
+          };
+        }) ?? [createNewLayer("center", 0, getMaterialForProductType?.(tabProductType, "center"))],
+    };
+  });
 };
 
 const fileToDataUrl = (file: File): Promise<string> =>
@@ -477,7 +494,11 @@ const resolveLayerPreviewSource = async (layer: DesignLayer): Promise<string | n
 const generateDesignPreviewDataUrl = async (
   tab: DesignTab,
   productImageUrl?: string,
+  material?: string,
+  placements?: PositionConfig[],
 ): Promise<string> => {
+  const getLayerMaterial = (positionId: string): string | undefined =>
+    placements?.find((p) => p.id === positionId)?.material ?? material;
   const canvas = document.createElement("canvas");
   canvas.width = PREVIEW_CANVAS_WIDTH;
   canvas.height = PREVIEW_CANVAS_HEIGHT;
@@ -561,6 +582,9 @@ const generateDesignPreviewDataUrl = async (
       ctx.save();
       ctx.translate(centerX, centerY);
       ctx.rotate((transform.rotation * Math.PI) / 180);
+      if (layer.designImageSource === "element") {
+        ctx.filter = `url(#${getEngraveFilterId(getLayerMaterial(layer.designPosition))})`;
+      }
       ctx.drawImage(
         designImage,
         -transform.width / 2,
@@ -568,6 +592,7 @@ const generateDesignPreviewDataUrl = async (
         transform.width,
         transform.height,
       );
+      ctx.filter = "none";
       ctx.restore();
     } catch {
       // Skip invalid layer image and keep rendering other layers.
@@ -600,8 +625,11 @@ const generateDesignPreviewDataUrl = async (
     ctx.textBaseline = "middle";
     ctx.textAlign = "center";
 
-    ctx.fillStyle = layer.textColor || "#ffffff";
+    const layerMaterial = getLayerMaterial(layer.designPosition);
+    ctx.fillStyle = layer.textColor || getDefaultLayerColor(layerMaterial);
+    ctx.filter = `url(#${getEngraveFilterId(layerMaterial)})`;
     ctx.fillText(textValue, x, y);
+    ctx.filter = "none";
     ctx.restore();
   }
 
@@ -619,6 +647,7 @@ const generateDesignPreviewDataUrl = async (
 
 interface ProductPreviewProps {
   productImageUrl?: string;
+  material?: string;
   layers: DesignLayer[];
   activeLayerIndex: number;
   showFrame?: boolean;
@@ -667,6 +696,7 @@ interface ProductPreviewProps {
 
 const ProductPreview: React.FC<ProductPreviewProps> = ({
   productImageUrl,
+  material,
   layers,
   activeLayerIndex,
   showFrame = true,
@@ -1542,6 +1572,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
             (p) => p.id === layer.designPosition,
           );
           if (!layerPos) return null;
+          const layerEngraveFilterId = getEngraveFilterId(layerPos.material ?? material);
           const isActiveText = idx === activeLayerIndex;
           const hasOwnImage = layer.hasOwnDesign && Boolean(layer.designImagePreview);
           const t =
@@ -1654,6 +1685,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
                       height={t.height}
                       preserveAspectRatio="xMidYMid meet"
                       aria-label="Design element"
+                      filter={layer.designImageSource === "element" ? `url(#${layerEngraveFilterId})` : undefined}
                       style={{ opacity: isActiveText ? 1 : 0.85 }}
                     />
 
@@ -1664,7 +1696,10 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
               {layer.text && (() => {
                 const boxW = layer.textBoxWidth ?? 220;
                 return (
-                <g transform={`rotate(${(layerPos.rotation ?? 0) + (layer.textRotation ?? 0)}, ${textX}, ${textY})`}>
+                <g
+                  transform={`rotate(${(layerPos.rotation ?? 0) + (layer.textRotation ?? 0)}, ${textX}, ${textY})`}
+                  filter={`url(#${layerEngraveFilterId})`}
+                >
                   <foreignObject
                     x={textX - boxW / 2}
                     y={textY - activeBoxHeight / 2}
@@ -2262,6 +2297,23 @@ const Editor: React.FC = () => {
     );
   }, [activeTab.productType, editorProducts, selectedEditorProductId]);
 
+  const getMaterialForProductType = useCallback(
+    (productType: string, positionId?: string | null): string | undefined => {
+      const product = editorProducts.find((item) => item.productType === productType);
+      const zone = positionId ? product?.placements?.find((p) => p.id === positionId) : undefined;
+      return zone?.material ?? product?.material;
+    },
+    [editorProducts],
+  );
+
+  const getMaterialForPosition = useCallback(
+    (positionId?: string | null): string | undefined => {
+      const zone = positionId ? activeEditorProduct?.placements?.find((p) => p.id === positionId) : undefined;
+      return zone?.material ?? activeEditorProduct?.material;
+    },
+    [activeEditorProduct],
+  );
+
   const [selectedCustomizableImageIndex, setSelectedCustomizableImageIndex] = useState(0);
   const [isImageLoading, setIsImageLoading] = useState(false);
 
@@ -2315,15 +2367,16 @@ const Editor: React.FC = () => {
       const productType = activeEditorProduct?.productType ?? "";
       const currentImagePlacements3 = (activeEditorProduct?.placements ?? []).filter((z) => (z.imageIndex ?? 0) === 0);
       const firstPlacementId = (currentImagePlacements3[0]?.id ?? "center") as DesignPosition;
+      const productMaterial = getMaterialForPosition(firstPlacementId);
       if (images.length > 1) {
         setTabs(images.map((_, i) => {
-          const tab = createNewTab(`Item ${i + 1}`, productType);
-          tab.layers = [createNewLayer(firstPlacementId)];
+          const tab = createNewTab(`Item ${i + 1}`, productType, productMaterial);
+          tab.layers = [createNewLayer(firstPlacementId, 0, productMaterial)];
           return tab;
         }));
       } else {
-        const tab = createNewTab("Design 1", productType);
-        tab.layers = [createNewLayer(firstPlacementId)];
+        const tab = createNewTab("Design 1", productType, productMaterial);
+        tab.layers = [createNewLayer(firstPlacementId, 0, productMaterial)];
         setTabs([tab]);
       }
     });
@@ -2749,6 +2802,7 @@ const Editor: React.FC = () => {
       id: `api-${item.id}`,
       productId: item.id,
       productType: item.productType,
+      material: item.material,
       label: item.displayName || item.name,
       description: item.description,
       price: item.price,
@@ -2767,6 +2821,7 @@ const Editor: React.FC = () => {
         shape: zone.shape ?? 'rectangle',
         cornerRadius: zone.cornerRadius ?? 0,
         imageIndex: zone.imageIndex ?? 0,
+        material: zone.material,
       })),
       imageRotations: item.imageRotations,
       imageScale: item.imageScale,
@@ -3483,7 +3538,7 @@ const Editor: React.FC = () => {
                   const fallbackPosition = pickPosition(
                     (activeEditorProduct?.placements?.filter(z => (z.imageIndex ?? 0) === selectedCustomizableImageIndex)?.[0]?.id ?? getProductPositions()[0]?.id) as DesignPosition | undefined ?? "center",
                   );
-                  newLayers.push(createNewLayer(fallbackPosition, -canvasRotation));
+                  newLayers.push(createNewLayer(fallbackPosition, -canvasRotation, getMaterialForPosition(fallbackPosition)));
                   layerIdx = newLayers.length - 1;
                 } else {
                   const shouldCreateLayer =
@@ -3493,8 +3548,9 @@ const Editor: React.FC = () => {
                     currentLayer.text.trim().length > 0;
 
                   if (shouldCreateLayer) {
+                    const newPosition = pickPosition(currentLayer.designPosition);
                     newLayers.push(
-                      createNewLayer(pickPosition(currentLayer.designPosition), -canvasRotation),
+                      createNewLayer(newPosition, -canvasRotation, getMaterialForPosition(newPosition)),
                     );
                     layerIdx = newLayers.length - 1;
                   }
@@ -3625,7 +3681,7 @@ const Editor: React.FC = () => {
                 (activeEditorProduct?.placements?.filter(z => (z.imageIndex ?? 0) === selectedCustomizableImageIndex)?.[0]?.id ?? getProductPositions()[0]?.id) as
                 | DesignPosition
                 | undefined) ?? "center";
-            newLayers.push(createNewLayer(fallbackPosition, -canvasRotation));
+            newLayers.push(createNewLayer(fallbackPosition, -canvasRotation, getMaterialForPosition(fallbackPosition)));
             layerIdx = newLayers.length - 1;
           } else {
             const shouldCreateLayer =
@@ -3635,7 +3691,7 @@ const Editor: React.FC = () => {
               currentLayer.text.trim().length > 0;
 
             if (shouldCreateLayer) {
-              newLayers.push(createNewLayer(selectedPlacementZone ?? currentLayer.designPosition, -canvasRotation));
+              newLayers.push(createNewLayer(selectedPlacementZone ?? currentLayer.designPosition, -canvasRotation, getMaterialForPosition(selectedPlacementZone ?? currentLayer.designPosition)));
               layerIdx = newLayers.length - 1;
             }
           }
@@ -3802,7 +3858,7 @@ const Editor: React.FC = () => {
           if (!currentLayer) {
             const fallbackPosition = dropPosition ?? selectedPlacementZone ?? 
 ((activeEditorProduct?.placements?.filter(z => (z.imageIndex ?? 0) === selectedCustomizableImageIndex)?.[0]?.id ?? getProductPositions()[0]?.id) as DesignPosition | undefined) ?? "center";
-            newLayers.push(createNewLayer(fallbackPosition, -canvasRotation));
+            newLayers.push(createNewLayer(fallbackPosition, -canvasRotation, getMaterialForPosition(fallbackPosition)));
             layerIdx = newLayers.length - 1;
           } else {
             const shouldCreateLayer =
@@ -3813,7 +3869,7 @@ const Editor: React.FC = () => {
 
             if (shouldCreateLayer) {
               const targetPosition = dropPosition ?? selectedPlacementZone ?? currentLayer.designPosition;
-              newLayers.push(createNewLayer(targetPosition, -canvasRotation));
+              newLayers.push(createNewLayer(targetPosition, -canvasRotation, getMaterialForPosition(targetPosition)));
               layerIdx = newLayers.length - 1;
             }
           }
@@ -3890,7 +3946,7 @@ const Editor: React.FC = () => {
     const placements = (activeEditorProduct?.placements ?? getProductPositions()).filter((z) => (z.imageIndex ?? 0) === selectedCustomizableImageIndex);
     const pos = (selectedPlacementZone ? placements.find(p => p.id === selectedPlacementZone) : null) ?? placements[0] ?? DEFAULT_POSITION;
     const newLayer: DesignLayer = {
-      ...createNewLayer(pos.id as DesignPosition, -canvasRotation),
+      ...createNewLayer(pos.id as DesignPosition, -canvasRotation, getMaterialForPosition(pos.id)),
       text: "Your text",
       textPosition: { x: pos.svgX, y: pos.svgY },
     };
@@ -4307,7 +4363,7 @@ const Editor: React.FC = () => {
           // If all layers removed, seed a fresh empty layer
           const currentImagePlacements = (activeEditorProduct?.placements ?? []).filter((z) => (z.imageIndex ?? 0) === selectedCustomizableImageIndex);
           const firstZoneId = (currentImagePlacements[0]?.id ?? getProductPositions()[0]?.id ?? "center") as DesignPosition;
-          const finalLayers = newLayers.length > 0 ? newLayers : [createNewLayer(firstZoneId)];
+          const finalLayers = newLayers.length > 0 ? newLayers : [createNewLayer(firstZoneId, 0, getMaterialForPosition(firstZoneId))];
           const newActiveLayer = Math.min(
             tab.activeLayerIndex,
             finalLayers.length - 1,
@@ -4545,7 +4601,7 @@ const Editor: React.FC = () => {
                   (activeEditorProduct?.placements?.filter(z => (z.imageIndex ?? 0) === selectedCustomizableImageIndex)?.[0]?.id ?? getProductPositions()[0]?.id) as
                   | DesignPosition
                   | undefined) ?? "center";
-              newLayers.push(createNewLayer(fallbackPosition, -canvasRotation));
+              newLayers.push(createNewLayer(fallbackPosition, -canvasRotation, getMaterialForPosition(fallbackPosition)));
               layerIdx = newLayers.length - 1;
             } else {
               const shouldCreateLayer =
@@ -4555,7 +4611,7 @@ const Editor: React.FC = () => {
                 currentLayer.text.trim().length > 0;
 
               if (shouldCreateLayer) {
-                newLayers.push(createNewLayer(selectedPlacementZone ?? currentLayer.designPosition, -canvasRotation));
+                newLayers.push(createNewLayer(selectedPlacementZone ?? currentLayer.designPosition, -canvasRotation, getMaterialForPosition(selectedPlacementZone ?? currentLayer.designPosition)));
                 layerIdx = newLayers.length - 1;
               }
             }
@@ -4666,7 +4722,7 @@ const Editor: React.FC = () => {
         const newLayers = tab.layers.filter((_, li) => li !== layerIdx);
           const currentImagePlacements2 = (activeEditorProduct?.placements ?? []).filter((z) => (z.imageIndex ?? 0) === selectedCustomizableImageIndex);
           const firstZoneId = (currentImagePlacements2[0]?.id ?? getProductPositions()[0]?.id ?? "center") as DesignPosition;
-        const finalLayers = newLayers.length > 0 ? newLayers : [createNewLayer(firstZoneId)];
+        const finalLayers = newLayers.length > 0 ? newLayers : [createNewLayer(firstZoneId, 0, getMaterialForPosition(firstZoneId))];
         const newActiveIndex = Math.min(layerIdx, finalLayers.length - 1);
         return { ...tab, layers: finalLayers, activeLayerIndex: newActiveIndex };
       }),
@@ -5047,9 +5103,9 @@ const Editor: React.FC = () => {
           addToast("This template is not editable.", "info");
           return;
         }
-        hydratedTabs = hydrateTabsFromPayload(templateToApply.design_payload);
+        hydratedTabs = hydrateTabsFromPayload(templateToApply.design_payload, getMaterialForProductType);
       } else {
-        hydratedTabs = hydrateTabsFromPayload(templateToApply.design_payload);
+        hydratedTabs = hydrateTabsFromPayload(templateToApply.design_payload, getMaterialForProductType);
 
         if (!hydratedTabs) {
           const templateImage =
@@ -5059,13 +5115,14 @@ const Editor: React.FC = () => {
             return;
           }
 
-          const baseTab = createNewTab("Design 1", templateToApply.product_type);
+          const templateMaterial = getMaterialForProductType(templateToApply.product_type);
+          const baseTab = createNewTab("Design 1", templateToApply.product_type, templateMaterial);
           hydratedTabs = [
             {
               ...baseTab,
               layers: [
                 {
-                  ...createNewLayer("center"),
+                  ...createNewLayer("center", 0, templateMaterial),
                   hasOwnDesign: true,
                   designImageSource: "upload",
                   elementPresetId: null,
@@ -5107,7 +5164,7 @@ const Editor: React.FC = () => {
       setSavedDesignSignature(null);
       addToast(`Template "${templateToApply.name}" loaded.`, "success");
     },
-    [addToast, editorProducts],
+    [addToast, editorProducts, getMaterialForProductType],
   );
 
   // @ts-expect-error - reserved for future use
@@ -5258,7 +5315,7 @@ const Editor: React.FC = () => {
         }
         setDesignName(savedDesign.name || "");
 
-        const hydratedTabs = hydrateTabsFromPayload(savedDesign.design_payload);
+        const hydratedTabs = hydrateTabsFromPayload(savedDesign.design_payload, getMaterialForProductType);
 
         if (hydratedTabs && hydratedTabs.length > 0) {
           setTabs(hydratedTabs);
@@ -5380,6 +5437,8 @@ const Editor: React.FC = () => {
       const generatedPreviewUrl = await generateDesignPreviewDataUrl(
         activeTabSnapshot,
         editorCanvasImageUrl || activeEditorProduct?.previewImageUrl,
+        activeEditorProduct?.material,
+        activeEditorProduct?.placements,
       );
       const savedPreviewUrl =
         generatedPreviewUrl ||
@@ -5650,6 +5709,8 @@ const Editor: React.FC = () => {
         generatedPreviewUrl = await generateDesignPreviewDataUrl(
           activeTabSnapshot,
           editorCanvasImageUrl || activeEditorProduct?.previewImageUrl,
+          activeEditorProduct?.material,
+          activeEditorProduct?.placements,
         );
       } catch (previewError) {
         console.warn("Failed to generate template preview from canvas", previewError);
@@ -5876,6 +5937,8 @@ const Editor: React.FC = () => {
       const generatedCartPreviewUrl = await generateDesignPreviewDataUrl(
         activeTabSnapshot,
         editorCanvasImageUrl || activeEditorProduct?.previewImageUrl || product.image,
+        product.material || activeEditorProduct?.material,
+        activeEditorProduct?.placements,
       );
       const cartDesignPreviewUrl =
         generatedCartPreviewUrl ||
@@ -6082,16 +6145,16 @@ const Editor: React.FC = () => {
         const pos = tab.layers[0]?.designPosition ?? "center";
         return {
           ...tab,
-          layers: [createNewLayer(pos)],
+          layers: [createNewLayer(pos, 0, getMaterialForPosition(pos))],
           activeLayerIndex: 0,
         };
       })
     );
     addToast("Canvas cleared", "success");
-  }, [activeTabIndex, addToast]);
+  }, [activeTabIndex, addToast, getMaterialForPosition]);
 
   const resetEditorToSelection = useCallback(() => {
-    setTabs([createNewTab("Design 1", initialProductType)]);
+    setTabs([createNewTab("Design 1", initialProductType, getMaterialForProductType(initialProductType))]);
     setActiveTabIndex(0);
     setEditorStage("selection");
     setIsCanvasPreviewOpen(false);
@@ -6101,7 +6164,7 @@ const Editor: React.FC = () => {
     setDesignName("");
     setSavedDesignId(designId);
     setSavedDesignSignature(null);
-  }, [designId, initialProductType]);
+  }, [designId, initialProductType, getMaterialForProductType]);
 
   const handleLeaveDesignEditor = useCallback(() => {
     requestLeaveAction(() => {
@@ -6794,6 +6857,7 @@ const Editor: React.FC = () => {
                   >
                     <ProductPreview
                       productImageUrl={editorCanvasImageUrl}
+                      material={activeEditorProduct?.material}
                       canvasZoom={isCanvasPreviewOpen ? 1 : canvasZoom}
                       canvasRotation={isCanvasPreviewOpen ? 0 : canvasRotation}
                     placementsOverride={activeEditorProduct?.placements}
