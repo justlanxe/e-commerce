@@ -50,6 +50,13 @@ const SHAPE_OPTIONS: { value: NonNullable<CustomizationPlacementZone['shape']>; 
   { value: 'circle', label: 'Circle', icon: '○' },
 ];
 
+const MATERIAL_OPTIONS: { value: NonNullable<CustomizationPlacementZone['material']> | undefined; label: string }[] = [
+  { value: undefined, label: 'Default' },
+  { value: 'wood', label: 'Wood' },
+  { value: 'slate', label: 'Slate' },
+  { value: 'glass', label: 'Glass' },
+];
+
 
 // Must match the imgLayout used in Editor.tsx so that
 // svgX/svgY coordinates captured here land on the same visual spot in the
@@ -81,7 +88,8 @@ const arePlacementsEqual = (
       Math.round(x.height) !== Math.round(y.height) ||
       (x.rotation ?? 0) !== (y.rotation ?? 0) ||
       (x.shape ?? 'rectangle') !== (y.shape ?? 'rectangle') ||
-      (x.cornerRadius ?? 0) !== (y.cornerRadius ?? 0)
+      (x.cornerRadius ?? 0) !== (y.cornerRadius ?? 0) ||
+      (x.material ?? undefined) !== (y.material ?? undefined)
     ) {
       return false;
     }
@@ -495,6 +503,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
           shape: zone.shape ?? 'rectangle',
           cornerRadius: zone.cornerRadius ?? 0,
           imageIndex: zone.imageIndex ?? 0,
+          material: zone.material,
         })),
         customization_image_rotations: draftRotations,
       };
@@ -963,6 +972,42 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                               </div>
                             </div>
                           )}
+
+                          {/* Material — overrides the product's material for layers in this zone only */}
+                          <div className="space-y-1.5">
+                            <span className="text-xs font-medium text-foreground">Material</span>
+                            <p className="text-[11px] text-muted-foreground">
+                              Overrides the product&apos;s material ({activeProduct?.material ?? 'wood'}) for design
+                              layers placed in this zone. Use this for composite products (e.g. a wood
+                              container with a glass insert).
+                            </p>
+                            <div className="flex flex-wrap gap-1">
+                              {MATERIAL_OPTIONS.map((opt) => {
+                                const isActive = (selectedZone.material ?? undefined) === opt.value;
+                                return (
+                                  <button
+                                    key={opt.label}
+                                    type="button"
+                                    onClick={() =>
+                                      setDraftPlacements((prev) =>
+                                        prev.map((z) =>
+                                          z.id === selectedZone.id ? { ...z, material: opt.value } : z,
+                                        ),
+                                      )
+                                    }
+                                    className={[
+                                      'rounded-lg px-3 py-1.5 text-xs font-semibold transition-all border',
+                                      isActive
+                                        ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900'
+                                        : 'border-input text-muted-foreground hover:text-foreground hover:bg-muted',
+                                    ].join(' ')}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
 
                           {/* Rotation — slider + number input + presets */}
                           <div className="space-y-1.5">

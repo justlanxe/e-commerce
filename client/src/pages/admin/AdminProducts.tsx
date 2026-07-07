@@ -90,6 +90,7 @@ export function AdminProducts({
         preorder_message: productData.allowPreorder
           ? (productData.preorderMessage || "")
           : "",
+        material: productData.material || "wood",
         total_sold: Number(productData.totalSold || 0),
       });
       handleCloseModal();
@@ -111,6 +112,7 @@ export function AdminProducts({
           is_active: productData.status === "active",
           allow_preorder: Boolean(productData.allowPreorder),
           preorder_message: productData.allowPreorder ? (productData.preorderMessage || "") : "",
+          material: productData.material || "wood",
           is_customizable: Boolean(productData.isCustomizable),
           customization_product_type: productData.customizationProductType || undefined,
           customization_display_name: productData.customizationDisplayName || "",

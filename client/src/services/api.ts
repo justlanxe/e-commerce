@@ -281,6 +281,7 @@ export interface BackendProduct {
   is_personalized: boolean;
   is_customizable?: boolean;
   customization_product_type?: string;
+  material?: 'wood' | 'slate' | 'glass';
   customization_display_name?: string;
   customization_preview_image_url?: string;
   customization_supports_3d?: boolean;
@@ -315,6 +316,7 @@ export interface CustomizationPlacementZone {
   shape?: 'rectangle' | 'circle';
   cornerRadius?: number;
   imageIndex?: number;
+  material?: 'wood' | 'slate' | 'glass';
 }
 
 export interface CustomizableProductOption {
@@ -322,6 +324,7 @@ export interface CustomizableProductOption {
   name: string;
   categorySlug: string;
   productType: string;
+  material?: 'wood' | 'slate' | 'glass';
   displayName: string;
   description: string;
   price: number;
@@ -390,6 +393,7 @@ export interface Product {
   isPersonalized: boolean;
   isCustomizable?: boolean;
   customizationProductType?: string;
+  material?: 'wood' | 'slate' | 'glass';
   customizationDisplayName?: string;
   customizationSupports3d?: boolean;
   customizationAvailableImages?: string[];
@@ -450,6 +454,7 @@ export function transformProduct(
     isPersonalized: backendProduct.is_personalized,
     isCustomizable: backendProduct.is_customizable,
     customizationProductType: backendProduct.customization_product_type,
+    material: backendProduct.material,
     customizationDisplayName: backendProduct.customization_display_name,
     customizationSupports3d: backendProduct.customization_supports_3d,
     customizationAvailableImages: Array.isArray(backendProduct.customization_available_images)
@@ -534,6 +539,7 @@ function transformAdminProduct(
     isPersonalized: backendProduct.is_personalized || false,
     isCustomizable: Boolean(backendProduct.is_customizable),
     customizationProductType: backendProduct.customization_product_type || "",
+    material: backendProduct.material || "wood",
     customizationDisplayName:
       typeof backendProduct.customization_display_name === "string"
         ? backendProduct.customization_display_name
@@ -1387,6 +1393,7 @@ export const apiService = {
             | "knife-handle"
             | "mug-lid"
             | "cheeseboard",
+          material: (item.material || "wood") as "wood" | "slate" | "glass",
           displayName:
             item.customization_display_name?.trim() || item.name,
           description: item.description || "Personalized product ready for custom engraving.",
@@ -1423,6 +1430,9 @@ export const apiService = {
                     shape: ((zone as { shape?: string }).shape === 'rounded-rectangle' || (zone as { shape?: string }).shape === 'circle' ? (zone as { shape?: string }).shape === 'circle' ? 'circle' : 'rectangle' : 'rectangle') as CustomizationPlacementZone['shape'],
                     cornerRadius: Number.isFinite(Number((zone as { cornerRadius?: unknown }).cornerRadius)) ? Number((zone as { cornerRadius?: unknown }).cornerRadius) : ((zone as { shape?: string }).shape === 'rounded-rectangle' ? 6 : 0),
                     imageIndex: Number.isFinite(Number((zone as { imageIndex?: unknown }).imageIndex)) ? Number((zone as { imageIndex?: unknown }).imageIndex) : 0,
+                    material: (['wood', 'slate', 'glass'].includes((zone as { material?: string }).material as string)
+                      ? (zone as { material?: string }).material
+                      : undefined) as CustomizationPlacementZone['material'],
                   };
                 })
             : [],

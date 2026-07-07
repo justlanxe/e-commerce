@@ -67,6 +67,7 @@ export interface Product {
   isPersonalized?: boolean;
   isCustomizable?: boolean;
   customizationProductType?: string;
+  material?: 'wood' | 'slate' | 'glass';
   customizationDisplayName?: string;
   customizationPreviewImageUrl?: string;
   customizationSupports3d?: boolean;
