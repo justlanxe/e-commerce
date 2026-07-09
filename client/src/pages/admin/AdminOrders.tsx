@@ -67,19 +67,24 @@ export default function AdminOrders({
   const [statusChangeOrder, setStatusChangeOrder] =
     useState<AdminOrderResponse | null>(null);
 
-  const ordersWithQueue = useMemo(() => {
+  const relevantOrders = useMemo(() => {
     if (!isPreorder) return orders;
-    return [...orders].sort((a, b) => {
+    return orders.filter((order) => order.items.some((i) => i.is_preorder));
+  }, [orders, isPreorder]);
+
+  const ordersWithQueue = useMemo(() => {
+    if (!isPreorder) return relevantOrders;
+    return [...relevantOrders].sort((a, b) => {
       const aPos = Math.min(...a.items.filter(i => i.is_preorder && i.preorder_queue_position != null).map(i => i.preorder_queue_position as number), Infinity);
       const bPos = Math.min(...b.items.filter(i => i.is_preorder && i.preorder_queue_position != null).map(i => i.preorder_queue_position as number), Infinity);
       return aPos - bPos;
     });
-  }, [orders, isPreorder]);
+  }, [relevantOrders, isPreorder]);
 
   const productFilterOptions = useMemo(() => {
     if (!isPreorder) return [];
     const names = new Set<string>();
-    for (const order of orders) {
+    for (const order of relevantOrders) {
       for (const item of order.items) {
         if (item.is_preorder) names.add(item.product_name);
       }
@@ -88,7 +93,7 @@ export default function AdminOrders({
       { value: "all", label: "All Products" },
       ...[...names].sort().map((n) => ({ value: n, label: n })),
     ];
-  }, [orders, isPreorder]);
+  }, [relevantOrders, isPreorder]);
 
   const filteredOrders = useMemo(() => {
     return ordersWithQueue.filter((order) => {
@@ -114,20 +119,20 @@ export default function AdminOrders({
   }, [ordersWithQueue, searchQuery, filterStatus, filterProduct, isPreorder]);
 
   const stats = useMemo(() => {
-    const totalRevenue = orders.reduce((sum, order) => sum + order.total, 0);
-    const activeFulfillment = orders.filter((order) =>
+    const totalRevenue = relevantOrders.reduce((sum, order) => sum + order.total, 0);
+    const activeFulfillment = relevantOrders.filter((order) =>
       ["pending", "confirmed", "paid", "processing", "shipped"].includes(
         order.status,
       ),
     ).length;
 
     return {
-      totalOrders: orders.length,
+      totalOrders: relevantOrders.length,
       totalRevenue,
       activeFulfillment,
-      delivered: orders.filter((order) => order.status === "delivered").length,
+      delivered: relevantOrders.filter((order) => order.status === "delivered").length,
     };
-  }, [orders]);
+  }, [relevantOrders]);
 
   const trendData = useMemo(() => {
     const weeks = 8;
@@ -144,7 +149,7 @@ export default function AdminOrders({
       delivered: 0,
     }));
 
-    for (const order of orders) {
+    for (const order of relevantOrders) {
       const createdAt = new Date(order.created_at);
       if (Number.isNaN(createdAt.getTime()) || createdAt < start) {
         continue;
@@ -196,7 +201,7 @@ export default function AdminOrders({
       activeFulfillmentChange: percentChange(activeFulfillmentSeries),
       deliveredChange: percentChange(deliveredSeries),
     };
-  }, [orders, activeStatuses]);
+  }, [relevantOrders, activeStatuses]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);

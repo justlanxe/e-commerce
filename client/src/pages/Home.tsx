@@ -24,6 +24,7 @@ import {
 } from "../lib/categoryDisplay";
 import ScrollToTopButton from "./ScrollToTopButton";
 import QuickAddSheet from "../components/QuickAddSheet";
+import santaHatImage from "../assets/santa hat.png";
 
 const CATEGORY_SLIDE_DURATION_MS = 420;
 const TRENDING_SWAP_OUT_MS = 240;
@@ -126,6 +127,121 @@ const CategoryWatermark: React.FC<{ name: string }> = ({ name }) => {
   );
 };
 
+const PineTree: React.FC<{ cx: number; scale?: number }> = ({ cx, scale = 1 }) => {
+  const baseY = 70;
+  const H = 66 * scale;
+
+  const tier = (
+    key: string,
+    topFrac: number,
+    botFrac: number,
+    halfWidth: number,
+    dark: string,
+    mid: string
+  ) => {
+    const baseYt = baseY - botFrac * H;
+    const apexY = baseY - topFrac * H;
+    const hw = halfWidth;
+    const bump = hw * 0.2;
+    const path = `M${cx - hw},${baseYt} Q${cx - hw * 0.75},${baseYt - bump} ${cx - hw * 0.5},${baseYt} Q${cx - hw * 0.25},${baseYt - bump} ${cx},${baseYt} Q${cx + hw * 0.25},${baseYt - bump} ${cx + hw * 0.5},${baseYt} Q${cx + hw * 0.75},${baseYt - bump} ${cx + hw},${baseYt} L${cx},${apexY} Z`;
+
+    return (
+      <g key={key}>
+        <path d={path} fill={dark} stroke="#0d3d0d" strokeWidth={1.1 * scale} strokeLinejoin="round" />
+        <path
+          d={`M${cx},${apexY} L${cx + hw * 0.5},${baseYt} L${cx},${baseYt - bump} Z`}
+          fill={mid}
+          opacity={0.55}
+        />
+        <ellipse cx={cx - hw * 0.5} cy={baseYt - bump * 0.85} rx={bump * 0.85} ry={bump * 0.45} fill="#ffffff" opacity={0.85} />
+        <ellipse cx={cx} cy={baseYt - bump * 0.85} rx={bump * 0.85} ry={bump * 0.45} fill="#ffffff" opacity={0.85} />
+        <ellipse cx={cx + hw * 0.5} cy={baseYt - bump * 0.85} rx={bump * 0.85} ry={bump * 0.45} fill="#ffffff" opacity={0.85} />
+      </g>
+    );
+  };
+
+  return (
+    <g>
+      {/* Soft shadow cast on the snow */}
+      <ellipse
+        cx={cx}
+        cy={baseY + 2 * scale}
+        rx={20 * scale}
+        ry={4 * scale}
+        fill="#1a2e1a"
+        opacity={0.25}
+        filter="url(#treeShadow)"
+      />
+
+      {tier("t1", 0.58, 0, 18 * scale, "#1a5c1a", "#2d7a2d")}
+      {tier("t2", 0.82, 0.42, 12 * scale, "#1f6b1f", "#338a33")}
+      {tier("t3", 1, 0.68, 7.5 * scale, "#237723", "#3a9a3a")}
+
+      {/* Trunk peeking out beneath the branches */}
+      <rect
+        x={cx - 3.5 * scale}
+        y={baseY - 3 * scale}
+        width={7 * scale}
+        height={12 * scale}
+        rx={1}
+        fill="#5a3a22"
+        stroke="#3d2716"
+        strokeWidth={0.8}
+      />
+      <rect
+        x={cx - 3.5 * scale}
+        y={baseY - 3 * scale}
+        width={2.5 * scale}
+        height={12 * scale}
+        fill="#7a5233"
+        opacity={0.6}
+      />
+    </g>
+  );
+};
+
+const Gift: React.FC<{ cx: number; scale?: number; color?: string; ribbon?: string }> = ({
+  cx,
+  scale = 1,
+  color = "#c0392b",
+  ribbon = "#f4d03f",
+}) => {
+  const baseY = 74;
+  const w = 16 * scale;
+  const h = 13 * scale;
+
+  return (
+    <g>
+      <ellipse cx={cx} cy={baseY + 1.5} rx={w * 0.7} ry={3.5} fill="#1a2e1a" opacity={0.25} filter="url(#treeShadow)" />
+      <rect x={cx - w / 2} y={baseY - h} width={w} height={h} rx={1.5} fill={color} stroke="#00000040" strokeWidth={0.8} />
+      <rect x={cx - w / 2} y={baseY - h} width={w} height={h * 0.3} fill="#000000" opacity={0.12} />
+      <rect x={cx - 2 * scale} y={baseY - h} width={4 * scale} height={h} fill={ribbon} />
+      <rect x={cx - w / 2} y={baseY - h * 0.58} width={w} height={3.2 * scale} fill={ribbon} />
+      <path
+        d={`M${cx - 2 * scale},${baseY - h} Q${cx - 9 * scale},${baseY - h - 7 * scale} ${cx - 3 * scale},${baseY - h + 0.8 * scale} Z`}
+        fill={ribbon}
+        stroke="#8a6d1f"
+        strokeWidth={0.6}
+      />
+      <path
+        d={`M${cx + 2 * scale},${baseY - h} Q${cx + 9 * scale},${baseY - h - 7 * scale} ${cx + 3 * scale},${baseY - h + 0.8 * scale} Z`}
+        fill={ribbon}
+        stroke="#8a6d1f"
+        strokeWidth={0.6}
+      />
+    </g>
+  );
+};
+
+const SantaHatAccent: React.FC<{ className: string }> = ({ className }) => (
+  <img
+    src={santaHatImage}
+    alt=""
+    draggable={false}
+    className={`absolute object-contain rotate-[-8deg] pointer-events-none select-none z-10 ${className}`}
+  />
+);
+
 const ChristmasDecorations: React.FC = () => {
   // Memoize snowflake data to prevent restarting on carousel navigation
   const snowflakes = useMemo(() => 
@@ -171,8 +287,8 @@ const ChristmasDecorations: React.FC = () => {
       </div>
 
       {/* Bottom border - pine tree tops with snow */}
-      <div className="fixed bottom-0 left-0 right-0 h-20 md:h-28 z-40 pointer-events-none hidden lg:block">
-        <svg className="w-full h-full" viewBox="0 0 1920 120" preserveAspectRatio="none">
+      <div className="fixed bottom-0 left-0 right-0 h-28 md:h-40 z-40 pointer-events-none hidden lg:block">
+        <svg className="w-full h-full" viewBox="0 0 1920 160" preserveAspectRatio="none">
           <defs>
             <linearGradient id="snowBottomGradient" x1="0%" y1="0%" x2="0%" y2="100%">
               <stop offset="0%" style={{stopColor:'#ffffff',stopOpacity:1}} />
@@ -194,78 +310,39 @@ const ChristmasDecorations: React.FC = () => {
               <stop offset="0%" style={{stopColor:'#ffffff',stopOpacity:0.3}} />
               <stop offset="100%" style={{stopColor:'#000000',stopOpacity:0.2}} />
             </linearGradient>
+            <filter id="treeShadow" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="2" />
+            </filter>
           </defs>
           
           {/* Snowdrifts at base with subtle outline for visibility */}
-          <path d="M0,70 Q240,50 480,70 T960,70 T1440,70 T1920,70 L1920,120 L0,120 Z" fill="url(#snowBottomGradient)" />
-          <path d="M0,70 Q240,50 480,70 T960,70 T1440,70 T1920,70 L1920,120 L0,120 Z" fill="none" stroke="#b0c4de" strokeWidth="1.5" opacity="0.3" />
-          
+          <path d="M0,95 Q240,77 480,95 T960,95 T1440,95 T1920,95 L1920,160 L0,160 Z" fill="url(#snowBottomGradient)" />
+          <path d="M0,95 Q240,77 480,95 T960,95 T1440,95 T1920,95 L1920,160 L0,160 Z" fill="none" stroke="#b0c4de" strokeWidth="1.5" opacity="0.3" />
+
           {/* Pine tree tops - bigger on left and right */}
-          <g>
+          <g transform="translate(0, 25)">
             {/* Left side - bigger trees */}
-            {/* Tree 1 - detailed pine needles */}
-            <path d="M50,70 L60,50 L55,55 L70,35 L65,40 L80,20 L75,25 L90,10 L85,15 L100,0 L95,5 L110,15 L105,10 L120,20 L115,25 L130,35 L125,40 L140,50 L135,55 L150,70 Z" fill="#1a5c1a" />
-            <path d="M55,65 L65,45 L60,50 L75,30 L70,35 L85,15 L80,20 L95,5 L90,10 L105,20 L100,15 L115,30 L110,35 L125,45 L120,50 L135,65 Z" fill="#2d7a2d" />
-            <path d="M60,60 L70,40 L75,25 L85,10 L95,25 L100,40 L110,60 L100,55 L90,35 L85,20 L75,35 L70,50 L65,55 Z" fill="#3d8a3d" />
-            <circle cx="100" cy="75" r="6" fill="#c0392b" />
-            
-            <path d="M200,70 L210,50 L205,55 L220,35 L215,40 L230,20 L225,25 L240,15 L235,20 L250,25 L245,30 L260,35 L255,40 L270,50 L265,55 L280,70 Z" fill="#1a5c1a" />
-            <path d="M205,65 L215,45 L220,30 L230,15 L240,20 L250,30 L255,45 L265,65 L255,60 L245,40 L240,25 L230,30 L225,45 L220,50 Z" fill="#2d7a2d" />
-            <path d="M210,60 L220,40 L225,25 L235,10 L245,25 L250,40 L260,60 L250,55 L240,35 L235,20 L225,35 L220,50 Z" fill="#3d8a3d" />
-            <circle cx="240" cy="78" r="5" fill="#c0392b" />
-            
+            <PineTree cx={100} scale={1.3} />
+            <Gift cx={122} scale={0.95} color="#c0392b" ribbon="#f4d03f" />
+            <PineTree cx={240} scale={1.2} />
+
             {/* Middle - smaller trees */}
-            <path d="M400,70 L408,55 L405,58 L415,45 L412,48 L425,30 L422,33 L435,48 L432,45 L442,58 L439,55 L450,70 Z" fill="#1a5c1a" />
-            <path d="M408,65 L415,50 L420,38 L425,28 L430,38 L435,50 L442,65 L435,62 L430,48 L425,38 L420,48 L415,62 Z" fill="#2d7a2d" />
-            <path d="M412,60 L418,45 L422,35 L425,28 L428,35 L432,45 L438,60 L432,57 L428,45 L425,38 L422,45 L418,57 Z" fill="#3d8a3d" />
-            <circle cx="425" cy="75" r="4" fill="#c0392b" />
-            
-            <path d="M550,70 L558,52 L555,55 L565,40 L562,43 L575,25 L572,28 L585,43 L582,40 L592,55 L589,52 L600,70 Z" fill="#1a5c1a" />
-            <path d="M558,65 L565,48 L570,35 L575,23 L580,35 L585,48 L592,65 L585,60 L580,45 L575,35 L570,45 L565,60 Z" fill="#2d7a2d" />
-            <path d="M562,60 L568,43 L572,32 L575,23 L578,32 L582,43 L588,60 L582,55 L578,43 L575,35 L572,43 L568,55 Z" fill="#3d8a3d" />
-            <circle cx="575" cy="78" r="4" fill="#c0392b" />
-            
-            <path d="M700,70 L708,55 L705,58 L715,45 L712,48 L720,35 L717,38 L725,48 L722,45 L732,58 L729,55 L740,70 Z" fill="#1a5c1a" />
-            <path d="M708,65 L715,50 L720,38 L725,28 L730,38 L735,50 L742,65 L735,62 L730,48 L725,38 L720,48 L715,62 Z" fill="#2d7a2d" />
-            <path d="M712,60 L718,45 L722,35 L725,28 L728,35 L732,45 L738,60 L732,57 L728,45 L725,38 L722,45 L718,57 Z" fill="#3d8a3d" />
-            <circle cx="720" cy="75" r="4" fill="#c0392b" />
-            
-            <path d="M850,70 L858,52 L855,55 L865,40 L862,43 L875,25 L872,28 L885,43 L882,40 L892,55 L889,52 L900,70 Z" fill="#1a5c1a" />
-            <path d="M858,65 L865,48 L870,35 L875,23 L880,35 L885,48 L892,65 L885,60 L880,45 L875,35 L870,45 L865,60 Z" fill="#2d7a2d" />
-            <path d="M862,60 L868,43 L872,32 L875,23 L878,32 L882,43 L888,60 L882,55 L878,43 L875,35 L872,43 L868,55 Z" fill="#3d8a3d" />
-            <circle cx="875" cy="78" r="4" fill="#c0392b" />
-            
-            <path d="M1000,70 L1008,55 L1005,58 L1015,45 L1012,48 L1020,35 L1017,38 L1025,48 L1022,45 L1032,58 L1029,55 L1040,70 Z" fill="#1a5c1a" />
-            <path d="M1008,65 L1015,50 L1020,38 L1025,28 L1030,38 L1035,50 L1042,65 L1035,62 L1030,48 L1025,38 L1020,48 L1015,62 Z" fill="#2d7a2d" />
-            <path d="M1012,60 L1018,45 L1022,35 L1025,28 L1028,35 L1032,45 L1038,60 L1032,57 L1028,45 L1025,38 L1022,45 L1018,57 Z" fill="#3d8a3d" />
-            <circle cx="1020" cy="75" r="4" fill="#c0392b" />
-            
-            <path d="M1150,70 L1158,52 L1155,55 L1165,40 L1162,43 L1175,25 L1172,28 L1185,43 L1182,40 L1192,55 L1189,52 L1200,70 Z" fill="#1a5c1a" />
-            <path d="M1158,65 L1165,48 L1170,35 L1175,23 L1180,35 L1185,48 L1192,65 L1185,60 L1180,45 L1175,35 L1170,45 L1165,60 Z" fill="#2d7a2d" />
-            <path d="M1162,60 L1168,43 L1172,32 L1175,23 L1178,32 L1182,43 L1188,60 L1182,55 L1178,43 L1175,35 L1172,43 L1168,55 Z" fill="#3d8a3d" />
-            <circle cx="1175" cy="78" r="4" fill="#c0392b" />
-            
-            <path d="M1300,70 L1308,55 L1305,58 L1315,45 L1312,48 L1320,35 L1317,38 L1325,48 L1322,45 L1332,58 L1329,55 L1340,70 Z" fill="#1a5c1a" />
-            <path d="M1308,65 L1315,50 L1320,38 L1325,28 L1330,38 L1335,50 L1342,65 L1335,62 L1330,48 L1325,38 L1320,48 L1315,62 Z" fill="#2d7a2d" />
-            <path d="M1312,60 L1318,45 L1322,35 L1325,28 L1328,35 L1332,45 L1338,60 L1332,57 L1328,45 L1325,38 L1322,45 L1318,57 Z" fill="#3d8a3d" />
-            <circle cx="1320" cy="75" r="4" fill="#c0392b" />
-            
-            <path d="M1450,70 L1458,52 L1455,55 L1465,40 L1462,43 L1475,25 L1472,28 L1485,43 L1482,40 L1492,55 L1489,52 L1500,70 Z" fill="#1a5c1a" />
-            <path d="M1458,65 L1465,48 L1470,35 L1475,23 L1480,35 L1485,48 L1492,65 L1485,60 L1480,45 L1475,35 L1470,45 L1465,60 Z" fill="#2d7a2d" />
-            <path d="M1462,60 L1468,43 L1472,32 L1475,23 L1478,32 L1482,43 L1488,60 L1482,55 L1478,43 L1475,35 L1472,43 L1468,55 Z" fill="#3d8a3d" />
-            <circle cx="1475" cy="78" r="4" fill="#c0392b" />
-            
+            <PineTree cx={425} scale={0.9} />
+            <Gift cx={445} scale={0.75} color="#2e6da4" ribbon="#ffffff" />
+            <PineTree cx={575} scale={0.85} />
+            <PineTree cx={720} scale={0.9} />
+            <PineTree cx={875} scale={0.85} />
+            <Gift cx={855} scale={0.7} color="#7a1fa2" ribbon="#f4d03f" />
+            <PineTree cx={1020} scale={0.9} />
+            <PineTree cx={1175} scale={0.85} />
+            <PineTree cx={1320} scale={0.9} />
+            <Gift cx={1340} scale={0.75} color="#1a5c1a" ribbon="#e74c3c" />
+            <PineTree cx={1475} scale={0.85} />
+
             {/* Right side - bigger trees */}
-            <path d="M1600,70 L1610,50 L1605,55 L1620,35 L1615,40 L1630,20 L1625,25 L1640,10 L1635,15 L1650,25 L1645,30 L1660,35 L1655,40 L1670,50 L1665,55 L1680,70 Z" fill="#1a5c1a" />
-            <path d="M1605,65 L1615,45 L1620,30 L1630,15 L1640,20 L1650,30 L1655,45 L1665,65 L1655,60 L1645,40 L1640,25 L1630,30 L1625,45 L1620,50 Z" fill="#2d7a2d" />
-            <path d="M1610,60 L1620,40 L1625,25 L1635,10 L1645,25 L1650,40 L1660,60 L1650,55 L1640,35 L1635,20 L1625,35 L1620,50 Z" fill="#3d8a3d" />
-            <circle cx="1640" cy="78" r="5" fill="#c0392b" />
-            
-            <path d="M1750,70 L1760,50 L1755,55 L1770,35 L1765,40 L1780,20 L1775,25 L1790,10 L1785,15 L1800,0 L1795,5 L1810,15 L1805,10 L1820,20 L1815,25 L1830,35 L1825,40 L1840,50 L1835,55 L1850,70 Z" fill="#1a5c1a" />
-            <path d="M1755,65 L1765,45 L1770,30 L1780,15 L1790,10 L1800,15 L1810,30 L1815,45 L1825,65 L1815,60 L1805,40 L1800,25 L1790,30 L1785,45 L1780,50 Z" fill="#2d7a2d" />
-            <path d="M1760,60 L1770,40 L1775,25 L1785,10 L1795,25 L1800,40 L1810,60 L1800,55 L1790,35 L1785,20 L1775,35 L1770,50 Z" fill="#3d8a3d" />
-            <circle cx="1800" cy="75" r="6" fill="#c0392b" />
-            
+            <PineTree cx={1640} scale={1.2} />
+            <PineTree cx={1800} scale={1.3} />
+
             {/* Small snowman on right - in front of trees */}
             <g filter="url(#dropShadow)">
               {/* Snow accumulation around base */}
@@ -694,7 +771,14 @@ const Home: React.FC = () => {
       try {
         const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}/storefront-settings/`);
         const data = await response.json();
-        setLandingTheme(data.landing_theme || null);
+        const theme = data.landing_theme || null;
+        setLandingTheme(theme);
+
+        if (theme === 'christmas' && !document.documentElement.classList.contains('dark')) {
+          document.documentElement.classList.add('dark');
+          localStorage.setItem('theme', 'dark');
+          window.dispatchEvent(new Event('theme-preference-changed'));
+        }
       } catch (error) {
         console.error('Failed to fetch landing theme:', error);
       }
@@ -1515,7 +1599,13 @@ const Home: React.FC = () => {
               <h1 className="text-5xl md:text-6xl lg:text-7xl font-bold tracking-tight text-foreground leading-tight">
                 Make It{" "}
                 <span className="text-primary relative inline-block">
-                  Yours
+                  Your
+                  <span className="relative inline-block">
+                    s
+                    {landingTheme === 'christmas' && (
+                      <SantaHatAccent className="-top-6 md:-top-7 left-[75%] -translate-x-1/2 w-20 h-20 md:w-24 md:h-24" />
+                    )}
+                  </span>
                   <svg
                     className="absolute -bottom-2 left-0 w-full"
                     height="8"
@@ -1659,7 +1749,13 @@ const Home: React.FC = () => {
             How It Works
           </span>
           <h2 className="text-3xl md:text-5xl font-bold mb-4 text-foreground">
-            Create in 3 Simple Steps
+            Create in 3 Simple Step
+            <span className="relative inline-block">
+              s
+              {landingTheme === 'christmas' && (
+                <SantaHatAccent className="-top-3 md:-top-4 left-[75%] -translate-x-1/2 w-12 h-12 md:w-16 md:h-16" />
+              )}
+            </span>
           </h2>
           <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
             From idea to your doorstep — designing custom products has never
@@ -1776,7 +1872,13 @@ const Home: React.FC = () => {
               Collections
             </span>
             <h2 className="text-3xl md:text-5xl font-bold mb-4 text-foreground">
-              Shop by Category
+              Shop by Categor
+              <span className="relative inline-block">
+                y
+                {landingTheme === 'christmas' && (
+                  <SantaHatAccent className="-top-3 md:-top-4 left-[70%] -translate-x-1/2 w-12 h-12 md:w-16 md:h-16" />
+                )}
+              </span>
             </h2>
             <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
               Browse by collection first, then slide through categories without visual overload

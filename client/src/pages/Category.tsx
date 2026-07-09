@@ -271,9 +271,9 @@ const Category: React.FC = () => {
 
       {/* Banner */}
       {bannerImages.length > 0 ? (
-        <div className="relative w-full h-48 md:h-64 overflow-hidden">
-          <div 
-            className="flex transition-transform duration-500 ease-in-out"
+        <div className="relative w-full aspect-[7.5/1] md:aspect-auto md:h-64 overflow-hidden">
+          <div
+            className="flex h-full transition-transform duration-500 ease-in-out"
             style={{ transform: `translateX(-${currentBannerIndex * 100}%)` }}
           >
             {[...bannerImages, bannerImages[0]].map((image, index) => (

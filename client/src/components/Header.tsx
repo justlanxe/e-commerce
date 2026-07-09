@@ -139,6 +139,15 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
   }, [isDark]);
 
   useEffect(() => {
+    const syncFromStorage = () => {
+      const stored = localStorage.getItem("theme");
+      if (stored) setIsDark(stored === "dark");
+    };
+    window.addEventListener("theme-preference-changed", syncFromStorage);
+    return () => window.removeEventListener("theme-preference-changed", syncFromStorage);
+  }, []);
+
+  useEffect(() => {
     const loadCategories = async () => {
       try {
         setCategoriesLoading(true);
