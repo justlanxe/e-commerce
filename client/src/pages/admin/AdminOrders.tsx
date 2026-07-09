@@ -9,9 +9,11 @@ import {
   Pencil,
   Eye,
   Package,
+  Palette,
 } from "lucide-react";
-import type { AdminOrderResponse } from "../../services/api";
+import type { AdminOrderResponse, OrderItemResponse } from "../../services/api";
 import AdminOrderDetailsModal from "../../components/admin/AdminOrderDetailsModal";
+import AdminDesignPreviewModal from "../../components/admin/AdminDesignPreviewModal";
 import OrderStatusChangeModal from "../../components/admin/OrderStatusChangeModal";
 import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
 import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
@@ -66,6 +68,14 @@ export default function AdminOrders({
   );
   const [statusChangeOrder, setStatusChangeOrder] =
     useState<AdminOrderResponse | null>(null);
+  const [designPreview, setDesignPreview] = useState<{
+    item: OrderItemResponse;
+    userId: number | null;
+    orderNumber: string;
+  } | null>(null);
+
+  const getDesignItem = (order: AdminOrderResponse) =>
+    order.items.find((i) => i.is_personalized && i.design_preview_url);
 
   const relevantOrders = useMemo(() => {
     if (!isPreorder) return orders;
@@ -479,6 +489,27 @@ export default function AdminOrders({
                               <Eye className="w-3 h-3" />
                               View
                             </button>
+                            {(() => {
+                              const designItem = getDesignItem(order);
+                              return (
+                                designItem && (
+                                  <button
+                                    onClick={() =>
+                                      setDesignPreview({
+                                        item: designItem,
+                                        userId: order.user_id,
+                                        orderNumber: order.order_number,
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-input hover:bg-muted/50 transition-colors"
+                                    title="View customer design"
+                                  >
+                                    <Palette className="w-3 h-3" />
+                                    Design
+                                  </button>
+                                )
+                              );
+                            })()}
                           </div>
                         </td>
                       </tr>
@@ -509,6 +540,14 @@ export default function AdminOrders({
         }
         currentStatus={statusChangeOrder?.status || "pending"}
         currentAdminNotes={statusChangeOrder?.admin_notes || ""}
+      />
+
+      <AdminDesignPreviewModal
+        item={designPreview?.item ?? null}
+        customerUserId={designPreview?.userId ?? null}
+        orderNumber={designPreview?.orderNumber}
+        isOpen={!!designPreview}
+        onClose={() => setDesignPreview(null)}
       />
     </div>
   );
