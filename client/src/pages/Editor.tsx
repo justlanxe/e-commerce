@@ -84,7 +84,6 @@ import type {
 interface EditorProductOption {
   id: string;
   productId: number | null;
-  productType: string;
   material?: string;
   label: string;
   description: string;
@@ -108,12 +107,10 @@ interface UploadedFontItem {
 interface GuestDesign {
   id: string;
   name: string;
-  productType: string;
   productId: number | null;
   payload: {
     source: string;
     tabs: Array<{
-      productType: string;
       layers: Array<{
         text: string;
         font: string;
@@ -227,19 +224,17 @@ const createNewLayer = (
 
 const createNewTab = (
   label = "Design",
-  productType: string = "",
   material?: string,
 ): DesignTab => ({
   id: generateUUID(),
   label,
-  productType,
   layers: [createNewLayer("center", 0, material)],
   activeLayerIndex: 0,
 });
 
 const hydrateTabsFromPayload = (
   rawPayload: unknown,
-  getMaterialForProductType?: (productType: string, positionId?: string | null) => string | undefined,
+  getMaterialForPosition?: (positionId?: string | null) => string | undefined,
 ): DesignTab[] | null => {
   if (!rawPayload || typeof rawPayload !== "object") {
     return null;
@@ -247,7 +242,6 @@ const hydrateTabsFromPayload = (
 
   const payload = rawPayload as {
     tabs?: Array<{
-      productType?: string;
       layers?: Array<{
         text?: string;
         font?: string;
@@ -278,16 +272,14 @@ const hydrateTabsFromPayload = (
   }
 
   return payload.tabs.map((tab, index) => {
-    const tabProductType = tab.productType ?? "";
     return {
       id: generateUUID(),
       label: `Design ${index + 1}`,
-      productType: tabProductType,
       activeLayerIndex: 0,
       layers:
         tab.layers?.map((layer) => {
           const layerPosition = layer.designPosition ?? "center";
-          const layerMaterial = getMaterialForProductType?.(tabProductType, layerPosition);
+          const layerMaterial = getMaterialForPosition?.(layerPosition);
           return {
             id: generateUUID(),
             text: layer.text ?? "",
@@ -312,7 +304,7 @@ const hydrateTabsFromPayload = (
             readyMadePayload: layer.readyMadePayload ?? null,
             readyMadeValues: layer.readyMadeValues ?? null,
           };
-        }) ?? [createNewLayer("center", 0, getMaterialForProductType?.(tabProductType, "center"))],
+        }) ?? [createNewLayer("center", 0, getMaterialForPosition?.("center"))],
     };
   });
 };
@@ -354,14 +346,18 @@ const resolveLayerImageForSave = async (
   return isPersistableImageUrl(preview) ? preview : null;
 };
 
+// Matches the full image layout box (see `imgLayout` in ProductPreview / the
+// admin's PRODUCT_IMAGE_LAYOUT) so a product with no configured zone still
+// lets customers place designs anywhere on the product image, not just a
+// small centered box.
 const DEFAULT_POSITION: PositionConfig = {
   id: "center",
-  label: "Center",
-  description: "Center of the product",
+  label: "Full Image",
+  description: "Entire product image",
   svgX: 400,
-  svgY: 350,
-  width: 200,
-  height: 120,
+  svgY: 320,
+  width: 640,
+  height: 580,
   rotation: 0,
 };
 
@@ -369,11 +365,17 @@ const getProductPositions = (): PositionConfig[] => {
   return [DEFAULT_POSITION];
 };
 
+// Cap how large a newly-inserted element/image starts out — zones can be as
+// large as the full product image, but new items shouldn't insert at that
+// full size; they should scale like before for small zones and just cap out
+// for large ones.
+const MAX_DEFAULT_INSERT_SIZE = 220;
+
 const getDefaultTransform = (
   pos: { svgX: number; svgY: number; width: number; height: number },
   rotationOffset: number = 0,
 ): ImageTransform => {
-  const size = Math.min(pos.width, pos.height) * 0.65;
+  const size = Math.min(Math.min(pos.width, pos.height) * 0.65, MAX_DEFAULT_INSERT_SIZE);
   return { x: pos.svgX, y: pos.svgY, width: Math.round(size), height: Math.round(size), rotation: rotationOffset };
 };
 
@@ -1291,12 +1293,16 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
   };
 
   const renderClipPath = () => {
+    // Clip to the full fixed layout box (matches the coordinate space admins use
+    // to place zones in Product Layouts), not the aspect-ratio-fitted `designBounds`,
+    // which can shrink relative to a given image's own aspect ratio and clip out
+    // validly-positioned content near the edges.
     return (
       <rect
-        x={designBounds.x}
-        y={designBounds.y}
-        width={designBounds.width}
-        height={designBounds.height}
+        x={imgLayout.x}
+        y={imgLayout.y}
+        width={imgLayout.width}
+        height={imgLayout.height}
         rx={14}
       />
     );
@@ -2035,14 +2041,12 @@ const Editor: React.FC = () => {
   const templateMode = searchParams.get("templateMode") === "1";
   const requestedTemplateKind = searchParams.get("templateKind");
   const templateNameSeed = (searchParams.get("templateName") ?? "").trim();
-  const requestedTemplateProductType = searchParams.get("templateProductType");
-  const initialProductType = requestedTemplateProductType || productCategory || "";
   const initialProductId = productId ? Number(productId) : null;
   const shouldStartInCanvas = initialProductId !== null || Boolean(designId);
 
   // ---- Tab-based state ----
   const [tabs, dispatchTabs] = useState<DesignTab[]>(() => [
-    createNewTab("Design 1", initialProductType),
+    createNewTab("Design 1"),
   ]);
   const tabsHistoryRef = useRef<DesignTab[][]>([]);
   const tabsFutureRef = useRef<DesignTab[][]>([]);
@@ -2094,8 +2098,8 @@ const Editor: React.FC = () => {
   const [activeTabIndex, setActiveTabIndex] = useState(0);
   const activeTab = tabs[activeTabIndex];
   const shapeConfig = {
-    id: activeTab.productType,
-    label: activeTab.label || activeTab.productType,
+    id: activeTab.id,
+    label: activeTab.label || "Design",
     positions: getProductPositions(),
     premadeText: [] as { id: string; content: string; x: number; y: number; fontSize: number; anchor: string }[],
     lockBadge: { x: 370, y: 240 },
@@ -2290,21 +2294,8 @@ const Editor: React.FC = () => {
       if (selected) return selected;
     }
 
-    return (
-      editorProducts.find(
-        (item) => item.productType === activeTab.productType,
-      ) ?? editorProducts[0] ?? null
-    );
-  }, [activeTab.productType, editorProducts, selectedEditorProductId]);
-
-  const getMaterialForProductType = useCallback(
-    (productType: string, positionId?: string | null): string | undefined => {
-      const product = editorProducts.find((item) => item.productType === productType);
-      const zone = positionId ? product?.placements?.find((p) => p.id === positionId) : undefined;
-      return zone?.material ?? product?.material;
-    },
-    [editorProducts],
-  );
+    return editorProducts[0] ?? null;
+  }, [editorProducts, selectedEditorProductId]);
 
   const getMaterialForPosition = useCallback(
     (positionId?: string | null): string | undefined => {
@@ -2364,23 +2355,26 @@ const Editor: React.FC = () => {
       setActiveTabIndex(0);
 
       const images = activeEditorProduct?.customizableImages ?? [];
-      const productType = activeEditorProduct?.productType ?? "";
-      const currentImagePlacements3 = (activeEditorProduct?.placements ?? []).filter((z) => (z.imageIndex ?? 0) === 0);
-      const firstPlacementId = (currentImagePlacements3[0]?.id ?? "center") as DesignPosition;
-      const productMaterial = getMaterialForPosition(firstPlacementId);
+      const allPlacements = activeEditorProduct?.placements ?? [];
+      const firstPlacementIdForImage = (imageIndex: number): DesignPosition =>
+        (allPlacements.filter((z) => (z.imageIndex ?? 0) === imageIndex)[0]?.id ?? "center") as DesignPosition;
       if (images.length > 1) {
         setTabs(images.map((_, i) => {
-          const tab = createNewTab(`Item ${i + 1}`, productType, productMaterial);
-          tab.layers = [createNewLayer(firstPlacementId, 0, productMaterial)];
+          const placementId = firstPlacementIdForImage(i);
+          const material = getMaterialForPosition(placementId);
+          const tab = createNewTab(`Item ${i + 1}`, material);
+          tab.layers = [createNewLayer(placementId, 0, material)];
           return tab;
         }));
       } else {
-        const tab = createNewTab("Design 1", productType, productMaterial);
-        tab.layers = [createNewLayer(firstPlacementId, 0, productMaterial)];
+        const placementId = firstPlacementIdForImage(0);
+        const productMaterial = getMaterialForPosition(placementId);
+        const tab = createNewTab("Design 1", productMaterial);
+        tab.layers = [createNewLayer(placementId, 0, productMaterial)];
         setTabs([tab]);
       }
     });
-  }, [activeEditorProduct?.id, activeEditorProduct?.customizableImages, activeEditorProduct?.productType, activeEditorProduct?.placements, designId]);
+  }, [activeEditorProduct?.id, activeEditorProduct?.customizableImages, activeEditorProduct?.placements, designId]);
 
   const handleSelectCustomizableImage = useCallback((index: number) => {
     // Show loading state
@@ -2515,11 +2509,17 @@ const Editor: React.FC = () => {
   // Uses the same formula as basePositions in ProductPreview.
   const toEditorZonePos = useCallback(
     (positionId: DesignPosition): { svgX: number; svgY: number; width: number; height: number } => {
-      const placements = activeEditorProduct?.placements ?? getProductPositions();
-      const zonePos = placements.find((p) => p.id === positionId) ?? DEFAULT_POSITION;
+      const allPlacements = activeEditorProduct?.placements ?? getProductPositions();
+      const placements = allPlacements.filter(
+        (p) => (p.imageIndex ?? 0) === selectedCustomizableImageIndex,
+      );
+      const zonePos =
+        placements.find((p) => p.id === positionId) ??
+        allPlacements.find((p) => p.id === positionId) ??
+        DEFAULT_POSITION;
       return { svgX: zonePos.svgX, svgY: zonePos.svgY, width: zonePos.width, height: zonePos.height };
     },
-    [activeEditorProduct],
+    [activeEditorProduct, selectedCustomizableImageIndex],
   );
 
   // Reset canvas view when product changes to center the image
@@ -2620,7 +2620,7 @@ const Editor: React.FC = () => {
   const updateActiveTab = useCallback(
     (
       updates: Partial<
-        Pick<DesignTab, "productType" | "label" | "activeLayerIndex">
+        Pick<DesignTab, "label" | "activeLayerIndex">
       >,
     ) => {
       setTabs((prev) =>
@@ -2632,46 +2632,43 @@ const Editor: React.FC = () => {
     [activeTabIndex],
   );
 
-  const switchActiveTabProductType = useCallback(
-    (productType: string) => {
-      setTabs((prev) =>
-        prev.map((tab, i) => {
-          if (i !== activeTabIndex) return tab;
+  // Refreshes the active tab's layer positions when the selected product changes.
+  const refreshActiveTabForProduct = useCallback(() => {
+    setTabs((prev) =>
+      prev.map((tab, i) => {
+        if (i !== activeTabIndex) return tab;
 
-          const positions = getProductPositions();
-          const fallbackPosition =
-            (positions[0]?.id as DesignPosition | undefined) ?? "center";
+        const positions = getProductPositions();
+        const fallbackPosition =
+          (positions[0]?.id as DesignPosition | undefined) ?? "center";
 
-          const nextLayers = tab.layers.map((layer) => {
-            const isValidPosition = positions.some(
-              (pos) => pos.id === layer.designPosition,
-            );
-            const nextPosition = isValidPosition
-              ? layer.designPosition
-              : fallbackPosition;
-            const hasImage = Boolean(layer.hasOwnDesign && layer.designImagePreview);
-
-            return {
-              ...layer,
-              designPosition: nextPosition,
-              textPosition: { x: DEFAULT_POSITION.svgX, y: DEFAULT_POSITION.svgY },
-              designImageTransform: hasImage
-                ? getDefaultTransform(DEFAULT_POSITION)
-                : null,
-            };
-          });
+        const nextLayers = tab.layers.map((layer) => {
+          const isValidPosition = positions.some(
+            (pos) => pos.id === layer.designPosition,
+          );
+          const nextPosition = isValidPosition
+            ? layer.designPosition
+            : fallbackPosition;
+          const hasImage = Boolean(layer.hasOwnDesign && layer.designImagePreview);
 
           return {
-            ...tab,
-            productType,
-            layers: nextLayers,
-            activeLayerIndex: Math.min(tab.activeLayerIndex, nextLayers.length - 1),
+            ...layer,
+            designPosition: nextPosition,
+            textPosition: { x: DEFAULT_POSITION.svgX, y: DEFAULT_POSITION.svgY },
+            designImageTransform: hasImage
+              ? getDefaultTransform(DEFAULT_POSITION)
+              : null,
           };
-        }),
-      );
-    },
-    [activeTabIndex],
-  );
+        });
+
+        return {
+          ...tab,
+          layers: nextLayers,
+          activeLayerIndex: Math.min(tab.activeLayerIndex, nextLayers.length - 1),
+        };
+      }),
+    );
+  }, [activeTabIndex]);
 
   // ---- Canvas zoom/pan helpers ----
   const handleZoomIn = useCallback(() => {
@@ -2801,7 +2798,6 @@ const Editor: React.FC = () => {
     ): EditorProductOption => ({
       id: `api-${item.id}`,
       productId: item.id,
-      productType: item.productType,
       material: item.material,
       label: item.displayName || item.name,
       description: item.description,
@@ -2877,9 +2873,6 @@ const Editor: React.FC = () => {
 
           if (selected) {
             setSelectedProductCategory(selected.categorySlug);
-            if (!tabsHydratedRef.current && !designId && selected.productType !== activeTab.productType) {
-              switchActiveTabProductType(selected.productType);
-            }
           }
           return;
         }
@@ -2896,9 +2889,6 @@ const Editor: React.FC = () => {
         if (preferred) {
           setSelectedEditorProductId(preferred.productId);
           setSelectedProductCategory(preferred.categorySlug);
-          if (!tabsHydratedRef.current && !designId && preferred.productType !== activeTab.productType) {
-            switchActiveTabProductType(preferred.productType);
-          }
         }
       } catch (error) {
         console.warn("Unable to load customizable products, using defaults", error);
@@ -2915,11 +2905,8 @@ const Editor: React.FC = () => {
       mounted = false;
     };
   }, [
-    activeTab.productType,
-    designId,
     productCategory,
     selectedEditorProductId,
-    switchActiveTabProductType,
     editorProductsCurrentPage,
     addToast,
   ]);
@@ -2982,7 +2969,9 @@ const Editor: React.FC = () => {
   const shapePositions = useMemo(
     () => {
       const defaults = getProductPositions();
-      const overrides = activeEditorProduct?.placements;
+      const overrides = activeEditorProduct?.placements?.filter(
+        (p) => (p.imageIndex ?? 0) === selectedCustomizableImageIndex,
+      );
       // If admin has defined placements, use only those (don't merge with defaults)
       if (overrides && overrides.length > 0) {
         return overrides;
@@ -2990,7 +2979,7 @@ const Editor: React.FC = () => {
       // Otherwise, use defaults
       return defaults;
     },
-    [activeEditorProduct?.placements],
+    [activeEditorProduct?.placements, selectedCustomizableImageIndex],
   );
 
   useEffect(() => {
@@ -3001,7 +2990,7 @@ const Editor: React.FC = () => {
     setCanvasElementSearch("");
     setCanvasTemplateSearch("");
 
-  }, [editorStage, activeTab.productType]);
+  }, [editorStage, activeEditorProduct?.id]);
 
   // Reactively recompute large-font surcharge whenever layers change
   useEffect(() => {
@@ -3063,11 +3052,11 @@ const Editor: React.FC = () => {
     (product: EditorProductOption) => {
       setSelectedEditorProductId(product.productId);
       setSelectedProductCategory(product.categorySlug);
-      if (product.productType !== activeTab.productType) {
-        switchActiveTabProductType(product.productType);
+      if (product.productId !== activeEditorProduct?.productId) {
+        refreshActiveTabForProduct();
       }
     },
-    [activeTab.productType, switchActiveTabProductType],
+    [activeEditorProduct?.productId, refreshActiveTabForProduct],
   );
 
   const systemFontCards = useMemo(
@@ -5077,12 +5066,9 @@ const Editor: React.FC = () => {
   const visibleTemplates = useMemo(() => {
     return designTemplates.filter((template) => {
       if (template.template_kind === "kst-ready-made") return false;
-      const matchesProduct = template.product_type === activeTab.productType;
-      const matchesKind =
-        templateKindFilter === "all" || template.template_kind === templateKindFilter;
-      return matchesProduct && matchesKind;
+      return templateKindFilter === "all" || template.template_kind === templateKindFilter;
     });
-  }, [activeTab.productType, designTemplates, templateKindFilter]);
+  }, [designTemplates, templateKindFilter]);
 
   const applyTemplate = useCallback(
     async (template: DesignTemplateResponse) => {
@@ -5103,9 +5089,9 @@ const Editor: React.FC = () => {
           addToast("This template is not editable.", "info");
           return;
         }
-        hydratedTabs = hydrateTabsFromPayload(templateToApply.design_payload, getMaterialForProductType);
+        hydratedTabs = hydrateTabsFromPayload(templateToApply.design_payload, getMaterialForPosition);
       } else {
-        hydratedTabs = hydrateTabsFromPayload(templateToApply.design_payload, getMaterialForProductType);
+        hydratedTabs = hydrateTabsFromPayload(templateToApply.design_payload, getMaterialForPosition);
 
         if (!hydratedTabs) {
           const templateImage =
@@ -5115,8 +5101,8 @@ const Editor: React.FC = () => {
             return;
           }
 
-          const templateMaterial = getMaterialForProductType(templateToApply.product_type);
-          const baseTab = createNewTab("Design 1", templateToApply.product_type, templateMaterial);
+          const templateMaterial = getMaterialForPosition("center");
+          const baseTab = createNewTab("Design 1", templateMaterial);
           hydratedTabs = [
             {
               ...baseTab,
@@ -5140,22 +5126,7 @@ const Editor: React.FC = () => {
         return;
       }
 
-      const targetProductType =
-        hydratedTabs[0]?.productType ?? templateToApply.product_type;
-      const mappedTemplateProduct =
-        editorProducts.find(
-          (item) => item.productType === targetProductType,
-        );
-
       tabsHydratedRef.current = true;
-      if (mappedTemplateProduct?.productId) {
-        setSelectedEditorProductId(mappedTemplateProduct.productId);
-        setSelectedProductCategory(mappedTemplateProduct.categorySlug);
-      } else {
-        setSelectedEditorProductId(null);
-        setSelectedProductCategory("");
-      }
-
       setTabs(hydratedTabs);
       setActiveTabIndex(0);
       setDesignName(template.name || "");
@@ -5164,7 +5135,7 @@ const Editor: React.FC = () => {
       setSavedDesignSignature(null);
       addToast(`Template "${templateToApply.name}" loaded.`, "success");
     },
-    [addToast, editorProducts, getMaterialForProductType],
+    [addToast, getMaterialForPosition],
   );
 
   // @ts-expect-error - reserved for future use
@@ -5202,7 +5173,7 @@ const Editor: React.FC = () => {
           </div>
         ) : visibleTemplates.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border bg-background/70 px-4 py-5 text-xs text-muted-foreground">
-            No templates found for this product and filter.
+            No templates found for this filter.
           </div>
         ) : (
           <div className={compact ? "space-y-2" : "space-y-2.5"}>
@@ -5315,7 +5286,7 @@ const Editor: React.FC = () => {
         }
         setDesignName(savedDesign.name || "");
 
-        const hydratedTabs = hydrateTabsFromPayload(savedDesign.design_payload, getMaterialForProductType);
+        const hydratedTabs = hydrateTabsFromPayload(savedDesign.design_payload, getMaterialForPosition);
 
         if (hydratedTabs && hydratedTabs.length > 0) {
           setTabs(hydratedTabs);
@@ -5400,7 +5371,6 @@ const Editor: React.FC = () => {
       // Convert first layer with image to preview
       const allDesigns = await Promise.all(
         tabs.map(async (tab) => ({
-          productType: tab.productType,
           layers: await Promise.all(
             tab.layers.map(async (layer) => {
               const designImage = await resolveLayerImageForSave(layer);
@@ -5462,7 +5432,6 @@ const Editor: React.FC = () => {
         const guestDesign: GuestDesign = {
           id: guestDesignId,
           name: resolvedDesignName,
-          productType: activeTab.productType,
           productId: designProductId,
           payload: {
             source: "editor",
@@ -5502,7 +5471,6 @@ const Editor: React.FC = () => {
       const savePayload = {
         name: resolvedDesignName,
         description: "",
-        product_type: activeTab.productType,
         product: designProductId ?? undefined,
         design_payload: {
           source: "editor",
@@ -5670,7 +5638,6 @@ const Editor: React.FC = () => {
     try {
       const allDesigns = await Promise.all(
         tabs.map(async (tab) => ({
-          productType: tab.productType,
           layers: await Promise.all(
             tab.layers.map(async (layer) => {
               const designImage = await resolveLayerImageForSave(layer);
@@ -5740,7 +5707,6 @@ const Editor: React.FC = () => {
           templateKindToSave === "kst-design"
             ? "Admin template from Design Your Own."
             : "Admin private pre-design template.",
-        product_type: activeTab.productType,
         template_kind: templateKindToSave,
         design_payload: { tabs: allDesigns },
         preview_url: templatePreviewUrl,
@@ -5834,13 +5800,9 @@ const Editor: React.FC = () => {
       }
     }
 
-    const designCategories = Array.from(
-      new Set(
-        tabs
-          .map((tab) => editorProducts.find((p) => p.productType === tab.productType)?.categorySlug)
-          .filter(Boolean),
-      ),
-    );
+    const designCategories = activeEditorProduct?.categorySlug
+      ? [activeEditorProduct.categorySlug]
+      : [];
 
     if (!resolvedProductId) {
       try {
@@ -5871,10 +5833,7 @@ const Editor: React.FC = () => {
               preferredCategoryKey.includes(productCategoryKey))
           );
         });
-        const activeTypeMatch = matchingProducts.find(
-          (p) => p.productType === activeTab.productType,
-        );
-        const fallbackProduct = activeTypeMatch || matchingProducts[0];
+        const fallbackProduct = matchingProducts[0];
 
         if (!fallbackProduct) {
           addToast(
@@ -5896,7 +5855,6 @@ const Editor: React.FC = () => {
 
     const allDesigns = await Promise.all(
       tabs.map(async (tab) => ({
-        productType: tab.productType,
         layers: await Promise.all(
           tab.layers.map(async (layer) => ({
             text: layer.text,
@@ -6154,7 +6112,7 @@ const Editor: React.FC = () => {
   }, [activeTabIndex, addToast, getMaterialForPosition]);
 
   const resetEditorToSelection = useCallback(() => {
-    setTabs([createNewTab("Design 1", initialProductType, getMaterialForProductType(initialProductType))]);
+    setTabs([createNewTab("Design 1")]);
     setActiveTabIndex(0);
     setEditorStage("selection");
     setIsCanvasPreviewOpen(false);
@@ -6164,7 +6122,7 @@ const Editor: React.FC = () => {
     setDesignName("");
     setSavedDesignId(designId);
     setSavedDesignSignature(null);
-  }, [designId, initialProductType, getMaterialForProductType]);
+  }, [designId]);
 
   const handleLeaveDesignEditor = useCallback(() => {
     requestLeaveAction(() => {

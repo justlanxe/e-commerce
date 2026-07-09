@@ -56,7 +56,6 @@ class ProductAdmin(admin.ModelAdmin):
         'is_personalized',
         'allow_preorder',
         'is_customizable',
-        'customization_product_type',
         'customization_supports_3d',
         'is_active',
         'in_stock',
@@ -68,7 +67,6 @@ class ProductAdmin(admin.ModelAdmin):
         'is_personalized',
         'allow_preorder',
         'is_customizable',
-        'customization_product_type',
         'customization_supports_3d',
         'created_at',
     ]
@@ -102,7 +100,6 @@ class ProductAdmin(admin.ModelAdmin):
         ('Customization Editor', {
             'fields': (
                 'is_customizable',
-                'customization_product_type',
                 'customization_display_name',
                 'customization_preview_image_url',
                 'customization_supports_3d',

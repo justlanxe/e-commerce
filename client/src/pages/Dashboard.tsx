@@ -38,7 +38,6 @@ import { auth } from "../config/firebase";
 interface SavedDesign {
   id: number;
   name: string;
-  product_type: string;
   product?: number | null;
   thumbnail_url: string;
   created_at: string;
@@ -603,9 +602,6 @@ export default function Dashboard() {
                           {design.name}
                         </h3>
                         <p className="text-xs text-muted-foreground mt-1">
-                          {design.product_type} •
-                        </p>
-                        <p className="text-xs text-muted-foreground">
                           Modified:{" "}
                           {new Date(design.updated_at).toLocaleDateString(
                             "en-US",

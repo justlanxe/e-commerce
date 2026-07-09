@@ -40,7 +40,6 @@ const GUEST_DESIGNS_STORAGE_PREFIX = "guest_designs";
 interface GuestDesign {
   id: string;
   name: string;
-  productType: string;
   productId: number | null;
   payload: Record<string, unknown>;
   previewUrl: string;
@@ -101,7 +100,6 @@ const mergeGuestDesignsToBackend = async (): Promise<void> => {
           await apiService.designs.create({
             name: design.name,
             description: "",
-            product_type: design.productType,
             product: productId,
             design_payload: design.payload,
             preview_url: design.previewUrl,

@@ -48,7 +48,6 @@ export function useCategoryProducts(slug: string, params?: { page?: number; page
 
 export function useCustomizableProducts(params?: {
   category?: string;
-  product_type?: string;
   supports_3d?: boolean;
   page?: number;
   page_size?: number;

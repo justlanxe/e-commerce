@@ -5,7 +5,6 @@ import type { DesignTemplateKind } from "../services/api";
 type DesignListParams = {
   page?: number;
   page_size?: number;
-  product_type?: string;
   product?: number | string;
 };
 
@@ -104,7 +103,6 @@ export function useUnpublishDesign() {
 export function useDesignTemplates(params?: {
   page?: number;
   page_size?: number;
-  product_type?: string;
   template_kind?: DesignTemplateKind;
   include_inactive?: 0 | 1;
 }, options?: { enabled?: boolean }) {
