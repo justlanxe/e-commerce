@@ -1,0 +1,719 @@
+import { useEffect, useMemo, useState } from "react";
+import JSZip from "jszip";
+import {
+  X,
+  Download,
+  Type as TypeIcon,
+  Image as ImageIcon,
+  LayoutTemplate,
+  Sparkles,
+  Eye,
+  FolderDown,
+  Loader2,
+} from "lucide-react";
+import type { OrderItemResponse } from "../../services/api";
+import { useAdminUsers } from "../../hooks/useAdmin";
+import { useSystemFonts } from "../../hooks/useSystemFonts";
+import { useToast } from "../../context/ToastContext";
+
+export interface UploadedFontRef {
+  name: string;
+  source: string;
+}
+
+interface ParsedReadyMadeValue {
+  id: string;
+  value: string;
+}
+
+interface ParsedDesignLayer {
+  text?: string;
+  font?: string;
+  premadeFont?: string;
+  fontSize?: number;
+  fontStyle?: string;
+  fontWeight?: string;
+  textDecoration?: string;
+  textColor?: string;
+  designPosition?: string;
+  designImage?: string | null;
+  hasOwnDesign?: boolean;
+  designImageSource?: string | null;
+  elementPresetId?: string | null;
+  readyMadeTemplateId?: number | null;
+  readyMadeValues?: ParsedReadyMadeValue[] | null;
+}
+
+interface ParsedDesignTab {
+  label?: string;
+  id?: string;
+  layers?: ParsedDesignLayer[];
+}
+
+function parseDesignTabs(payload: Record<string, unknown> | undefined): ParsedDesignTab[] {
+  if (!payload || typeof payload !== "object") return [];
+  const tabs = (payload as { tabs?: unknown }).tabs;
+  return Array.isArray(tabs) ? (tabs as ParsedDesignTab[]) : [];
+}
+
+export function slugifyFilename(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "") || "design";
+}
+
+function getFontFileExtension(dataUrl: string): string {
+  const mime = (/^data:([^;]+);base64,/i.exec(dataUrl)?.[1] || "").toLowerCase();
+  if (mime.includes("woff2")) return ".woff2";
+  if (mime.includes("woff")) return ".woff";
+  if (mime.includes("otf") || mime.includes("opentype")) return ".otf";
+  return ".ttf";
+}
+
+export async function downloadDesignImage(url: string, filename: string) {
+  try {
+    const response = await fetch(url, { mode: "cors" });
+    const blob = await response.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = blobUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(blobUrl);
+  } catch {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
+// Preserves human-readable casing/spacing (unlike slugifyFilename) — only strips
+// characters illegal in Windows filenames, since zip entries need to stay readable
+// (e.g. "Element (element-16).png", not "element-element-16.png").
+function sanitizeFilesystemName(value: string): string {
+  const cleaned = value.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
+  return cleaned || "design";
+}
+
+function getMeaningfulDesignTabs(
+  item: OrderItemResponse,
+): { tab: ParsedDesignTab; tabIndex: number; layers: ParsedDesignLayer[] }[] {
+  return parseDesignTabs(item.design_payload)
+    .map((tab, tabIndex) => ({
+      tab,
+      tabIndex,
+      layers: (tab.layers || []).filter(
+        (layer) => (layer.text && layer.text.trim()) || layer.hasOwnDesign,
+      ),
+    }))
+    .filter(({ layers }) => layers.length > 0);
+}
+
+interface ResolvedLayerAsset {
+  label: string;
+  sourceUrl: string | null;
+  extension: string;
+}
+
+function resolveLayerAsset(
+  layer: ParsedDesignLayer,
+  customerFonts: UploadedFontRef[],
+): ResolvedLayerAsset | null {
+  if (layer.text && layer.text.trim()) {
+    const fontName = layer.font || layer.premadeFont || "Inter";
+    const customFont = customerFonts.find((f) => f.name.toLowerCase() === fontName.toLowerCase());
+    return {
+      label: "Text",
+      sourceUrl: customFont ? customFont.source : null,
+      extension: customFont ? getFontFileExtension(customFont.source) : "",
+    };
+  }
+
+  if (layer.hasOwnDesign && layer.readyMadeTemplateId) {
+    return {
+      label: `Template #${layer.readyMadeTemplateId}`,
+      sourceUrl: layer.designImage ?? null,
+      extension: ".png",
+    };
+  }
+
+  if (layer.hasOwnDesign && layer.designImageSource === "upload") {
+    return {
+      label: "Uploaded Image",
+      sourceUrl: layer.designImage ?? null,
+      extension: ".png",
+    };
+  }
+
+  if (layer.hasOwnDesign) {
+    return {
+      label: `Element${layer.elementPresetId ? ` (${layer.elementPresetId})` : ""}`,
+      sourceUrl: layer.designImage ?? null,
+      extension: ".png",
+    };
+  }
+
+  return null;
+}
+
+interface ZipAssetEntry {
+  zipPath: string;
+  url: string;
+}
+
+interface DesignZipManifest {
+  rootFolderName: string;
+  entries: ZipAssetEntry[];
+}
+
+function buildDesignZipManifest(
+  item: OrderItemResponse,
+  customerFonts: UploadedFontRef[],
+): DesignZipManifest {
+  const rootFolderName = sanitizeFilesystemName(item.design_name || item.product_name);
+  const entries: ZipAssetEntry[] = [];
+  const usedNamesByFolder = new Map<string, Set<string>>();
+
+  const addEntry = (folder: string | null, baseName: string, extension: string, url: string) => {
+    const folderKey = folder ?? "";
+    let usedNames = usedNamesByFolder.get(folderKey);
+    if (!usedNames) {
+      usedNames = new Set<string>();
+      usedNamesByFolder.set(folderKey, usedNames);
+    }
+
+    let candidate = `${baseName}${extension}`;
+    let suffix = 2;
+    while (usedNames.has(candidate)) {
+      candidate = `${baseName} (${suffix})${extension}`;
+      suffix += 1;
+    }
+    usedNames.add(candidate);
+
+    entries.push({ zipPath: folder ? `${folder}/${candidate}` : candidate, url });
+  };
+
+  if (item.design_preview_url) {
+    addEntry(null, "Final preview", ".png", item.design_preview_url);
+  }
+
+  const meaningfulTabs = getMeaningfulDesignTabs(item);
+  const multiTab = meaningfulTabs.length > 1;
+
+  for (const { tab, tabIndex, layers } of meaningfulTabs) {
+    const tabFolder = multiTab
+      ? sanitizeFilesystemName(tab.label || tab.id || `Position ${tabIndex + 1}`)
+      : null;
+
+    for (const layer of layers) {
+      const asset = resolveLayerAsset(layer, customerFonts);
+      if (!asset || !asset.sourceUrl) continue;
+
+      addEntry(tabFolder, sanitizeFilesystemName(asset.label), asset.extension, asset.sourceUrl);
+    }
+  }
+
+  return { rootFolderName, entries };
+}
+
+const ASSET_TONES = {
+  text: {
+    iconBg: "bg-blue-500/10",
+    iconColor: "text-blue-600 dark:text-blue-400",
+    border: "hover:border-blue-500/30",
+  },
+  image: {
+    iconBg: "bg-violet-500/10",
+    iconColor: "text-violet-600 dark:text-violet-400",
+    border: "hover:border-violet-500/30",
+  },
+  element: {
+    iconBg: "bg-amber-500/10",
+    iconColor: "text-amber-600 dark:text-amber-400",
+    border: "hover:border-amber-500/30",
+  },
+  template: {
+    iconBg: "bg-emerald-500/10",
+    iconColor: "text-emerald-600 dark:text-emerald-400",
+    border: "hover:border-emerald-500/30",
+  },
+} as const;
+
+type AssetTone = keyof typeof ASSET_TONES;
+
+function Chip({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+      {children}
+    </span>
+  );
+}
+
+function AssetThumb({ src, name }: { src: string; name: string }) {
+  return (
+    <img
+      src={src}
+      alt={name}
+      className="w-16 h-16 rounded-xl object-contain border border-border bg-muted-foreground/15 flex-shrink-0"
+    />
+  );
+}
+
+function AssetCard({
+  tone,
+  icon,
+  label,
+  onDownload,
+  children,
+}: {
+  tone: AssetTone;
+  icon: React.ReactNode;
+  label: React.ReactNode;
+  onDownload?: () => void;
+  children: React.ReactNode;
+}) {
+  const { iconBg, iconColor, border } = ASSET_TONES[tone];
+  return (
+    <div
+      className={`rounded-xl border border-border bg-card shadow-sm transition-colors p-4 space-y-3 ${border}`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className={`flex items-center justify-center w-7 h-7 rounded-lg flex-shrink-0 ${iconBg} ${iconColor}`}
+          >
+            {icon}
+          </span>
+          <span className="text-sm font-semibold text-foreground truncate">{label}</span>
+        </div>
+        {onDownload && (
+          <button
+            type="button"
+            onClick={onDownload}
+            className="inline-flex items-center justify-center rounded-lg border border-border p-1.5 hover:bg-muted transition-colors flex-shrink-0"
+            aria-label={`Download ${typeof label === "string" ? label : "asset"}`}
+            title="Download"
+          >
+            <Download className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function DesignDetailsPanel({
+  item,
+  customerFonts,
+  systemFonts,
+}: {
+  item: OrderItemResponse;
+  customerFonts: UploadedFontRef[];
+  systemFonts: UploadedFontRef[];
+}) {
+  useEffect(() => {
+    if (typeof FontFace === "undefined") return;
+
+    const allFonts = [...systemFonts, ...customerFonts];
+    const sourceByName = new Map<string, UploadedFontRef>();
+    for (const font of allFonts) {
+      sourceByName.set(font.name.toLowerCase(), font);
+    }
+
+    const usedNames = new Set<string>();
+    for (const tab of parseDesignTabs(item.design_payload)) {
+      for (const layer of tab.layers || []) {
+        if (layer.text && layer.text.trim()) {
+          usedNames.add((layer.font || layer.premadeFont || "Inter").toLowerCase());
+        }
+      }
+    }
+
+    usedNames.forEach((lowerName) => {
+      const font = sourceByName.get(lowerName);
+      if (!font) return;
+
+      let alreadyRegistered = false;
+      document.fonts.forEach((face) => {
+        if (face.family.replace(/^"|"$/g, "").toLowerCase() === lowerName) {
+          alreadyRegistered = true;
+        }
+      });
+      if (alreadyRegistered) return;
+
+      const fontFace = new FontFace(font.name, `url(${font.source})`);
+      fontFace
+        .load()
+        .then((loaded) => {
+          document.fonts.add(loaded);
+        })
+        .catch(() => {});
+    });
+  }, [item, systemFonts, customerFonts]);
+
+  const meaningfulTabs = getMeaningfulDesignTabs(item);
+
+  if (meaningfulTabs.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-border bg-muted/20 p-6 text-center">
+        <Eye className="w-5 h-5 text-muted-foreground mx-auto mb-2" />
+        <p className="text-sm text-muted-foreground">
+          No detailed design breakdown available for this item — only the composite preview
+          image could be found.
+        </p>
+      </div>
+    );
+  }
+
+  const totalLayers = meaningfulTabs.reduce((sum, { layers }) => sum + layers.length, 0);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold text-foreground">Customizations</h3>
+        <span className="text-xs font-medium text-muted-foreground">
+          {totalLayers} {totalLayers === 1 ? "item" : "items"} used
+        </span>
+      </div>
+      {meaningfulTabs.map(({ tab, tabIndex, layers }) => (
+        <div key={tab.id || tabIndex}>
+          {meaningfulTabs.length > 1 && (
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">
+              {tab.label || tab.id || `Position ${tabIndex + 1}`}
+            </h4>
+          )}
+          <div className="space-y-3">
+            {layers.map((layer, layerIndex) => {
+              const layerName = `${item.design_name || item.product_name} - layer ${layerIndex + 1}`;
+
+              if (layer.text && layer.text.trim()) {
+                const fontName = layer.font || layer.premadeFont || "Inter";
+                const customFont = customerFonts.find(
+                  (f) => f.name.toLowerCase() === fontName.toLowerCase(),
+                );
+
+                return (
+                  <AssetCard
+                    key={layerIndex}
+                    tone="text"
+                    icon={<TypeIcon className="w-4 h-4" />}
+                    label="Text"
+                    onDownload={
+                      customFont
+                        ? () =>
+                            downloadDesignImage(
+                              customFont.source,
+                              `${slugifyFilename(customFont.name)}${getFontFileExtension(customFont.source)}`,
+                            )
+                        : undefined
+                    }
+                  >
+                    <div className="rounded-lg border border-dashed border-border bg-muted/30 px-4 py-5 flex items-center justify-center text-center">
+                      <p
+                        className="text-xl text-foreground break-words leading-snug"
+                        style={{
+                          fontFamily: `"${fontName}", sans-serif`,
+                          fontWeight: layer.fontWeight === "700" ? 700 : 400,
+                          fontStyle: layer.fontStyle === "italic" ? "italic" : "normal",
+                          textDecoration: layer.textDecoration === "underline" ? "underline" : "none",
+                          color: layer.textColor || undefined,
+                        }}
+                      >
+                        "{layer.text}"
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Chip>Font: {fontName}</Chip>
+                      {customFont && <Chip>Custom upload</Chip>}
+                      {layer.fontSize != null && <Chip>{layer.fontSize}px</Chip>}
+                      {layer.fontWeight === "700" && <Chip>Bold</Chip>}
+                      {layer.fontStyle === "italic" && <Chip>Italic</Chip>}
+                      {layer.textDecoration === "underline" && <Chip>Underline</Chip>}
+                      {layer.textColor && (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full border border-border/60"
+                            style={{ backgroundColor: layer.textColor }}
+                          />
+                          {layer.textColor}
+                        </span>
+                      )}
+                    </div>
+                  </AssetCard>
+                );
+              }
+
+              if (layer.hasOwnDesign && layer.readyMadeTemplateId) {
+                return (
+                  <AssetCard
+                    key={layerIndex}
+                    tone="template"
+                    icon={<LayoutTemplate className="w-4 h-4" />}
+                    label={`Template #${layer.readyMadeTemplateId}`}
+                    onDownload={
+                      layer.designImage
+                        ? () => downloadDesignImage(layer.designImage as string, `${slugifyFilename(layerName)}.png`)
+                        : undefined
+                    }
+                  >
+                    {layer.designImage && <AssetThumb src={layer.designImage} name={layerName} />}
+                    {Array.isArray(layer.readyMadeValues) && layer.readyMadeValues.length > 0 && (
+                      <div className="space-y-1 pt-1">
+                        {layer.readyMadeValues.map((field, fieldIndex) => (
+                          <p key={fieldIndex} className="text-xs text-muted-foreground">
+                            <span className="text-foreground font-medium">{field.id}:</span> {field.value}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                  </AssetCard>
+                );
+              }
+
+              if (layer.hasOwnDesign && layer.designImageSource === "upload") {
+                return (
+                  <AssetCard
+                    key={layerIndex}
+                    tone="image"
+                    icon={<ImageIcon className="w-4 h-4" />}
+                    label="Uploaded Image"
+                    onDownload={
+                      layer.designImage
+                        ? () => downloadDesignImage(layer.designImage as string, `${slugifyFilename(layerName)}.png`)
+                        : undefined
+                    }
+                  >
+                    {layer.designImage ? (
+                      <AssetThumb src={layer.designImage} name={layerName} />
+                    ) : (
+                      <p className="text-xs text-muted-foreground">Image unavailable.</p>
+                    )}
+                  </AssetCard>
+                );
+              }
+
+              if (layer.hasOwnDesign) {
+                return (
+                  <AssetCard
+                    key={layerIndex}
+                    tone="element"
+                    icon={<Sparkles className="w-4 h-4" />}
+                    label={`Element${layer.elementPresetId ? ` (${layer.elementPresetId})` : ""}`}
+                    onDownload={
+                      layer.designImage
+                        ? () => downloadDesignImage(layer.designImage as string, `${slugifyFilename(layerName)}.png`)
+                        : undefined
+                    }
+                  >
+                    {layer.designImage ? (
+                      <AssetThumb src={layer.designImage} name={layerName} />
+                    ) : (
+                      <p className="text-xs text-muted-foreground">Image unavailable.</p>
+                    )}
+                  </AssetCard>
+                );
+              }
+
+              return null;
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+interface AdminDesignPreviewModalProps {
+  item: OrderItemResponse | null;
+  customerUserId: number | null;
+  orderNumber?: string;
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export default function AdminDesignPreviewModal({
+  item,
+  customerUserId,
+  orderNumber,
+  isOpen,
+  onClose,
+}: AdminDesignPreviewModalProps) {
+  const { data: adminUsers = [] } = useAdminUsers({ enabled: isOpen });
+  const { data: systemFontsRaw = [] } = useSystemFonts({ include_data: 1, enabled: isOpen });
+  const { addToast } = useToast();
+  const [isZipping, setIsZipping] = useState(false);
+
+  const customerFonts = useMemo<UploadedFontRef[]>(() => {
+    if (!customerUserId) return [];
+    const match = adminUsers.find((u) => String(u.id) === String(customerUserId));
+    return match?.uploaded_fonts ?? [];
+  }, [adminUsers, customerUserId]);
+
+  const systemFonts = useMemo<UploadedFontRef[]>(
+    () =>
+      systemFontsRaw
+        .filter((f): f is typeof f & { font_data: string } => !!f.font_data)
+        .map((f) => ({ name: f.name, source: f.font_data })),
+    [systemFontsRaw],
+  );
+
+  const manifest = useMemo(
+    () => (item ? buildDesignZipManifest(item, customerFonts) : null),
+    [item, customerFonts],
+  );
+
+  const handleDownloadAll = async () => {
+    if (!item || !manifest || manifest.entries.length === 0 || isZipping) return;
+
+    setIsZipping(true);
+    try {
+      const zip = new JSZip();
+      const folder = zip.folder(manifest.rootFolderName);
+      if (!folder) return;
+
+      const failed: string[] = [];
+      let succeeded = 0;
+
+      await Promise.all(
+        manifest.entries.map(async (entry) => {
+          try {
+            const res = await fetch(entry.url, { mode: "cors" });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            folder.file(entry.zipPath, await res.blob());
+            succeeded += 1;
+          } catch (err) {
+            failed.push(entry.zipPath);
+            console.warn(`[DownloadAll] Failed to fetch "${entry.zipPath}"`, err);
+          }
+        }),
+      );
+
+      if (succeeded === 0) {
+        addToast("Could not download any assets for this design.", "error");
+        return;
+      }
+
+      const zipBlob = await zip.generateAsync({
+        type: "blob",
+        compression: "DEFLATE",
+        compressionOptions: { level: 6 },
+      });
+      const blobUrl = URL.createObjectURL(zipBlob);
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = `${manifest.rootFolderName}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(blobUrl);
+
+      if (failed.length > 0) {
+        addToast(
+          `Downloaded with ${failed.length} asset(s) skipped.`,
+          "warning",
+          4000,
+          failed.join(", "),
+        );
+      }
+    } finally {
+      setIsZipping(false);
+    }
+  };
+
+  if (!isOpen || !item) {
+    return null;
+  }
+
+  return (
+    <div
+      className="fixed inset-0 !m-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="max-w-6xl w-full h-[85vh] bg-card border border-border rounded-2xl shadow-2xl overflow-hidden flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="flex items-center justify-center w-9 h-9 rounded-xl bg-primary/10 text-primary flex-shrink-0">
+              <Sparkles className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground truncate">
+                {item.design_name || item.product_name}
+              </p>
+              {orderNumber && (
+                <p className="text-xs text-muted-foreground truncate">{orderNumber}</p>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <button
+              type="button"
+              onClick={handleDownloadAll}
+              disabled={isZipping || !manifest || manifest.entries.length === 0}
+              className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-semibold hover:bg-muted transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              aria-label="Download all design assets"
+              title={
+                !manifest || manifest.entries.length === 0
+                  ? "Nothing to download"
+                  : "Download all as ZIP"
+              }
+            >
+              {isZipping ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Zipping...
+                </>
+              ) : (
+                <>
+                  <FolderDown className="w-4 h-4" />
+                  Download All
+                </>
+              )}
+            </button>
+            <button
+              onClick={onClose}
+              className="p-2 rounded-lg hover:bg-muted transition-colors"
+              aria-label="Close design preview"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+        <div className="flex-1 overflow-hidden flex flex-col md:flex-row min-h-0">
+          <div className="relative md:w-1/2 flex items-center justify-center p-6 overflow-auto">
+            <span className="absolute top-3 left-3 inline-flex items-center rounded-full bg-card border border-border px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-sm">
+              Final preview
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                downloadDesignImage(
+                  item.design_preview_url,
+                  `${slugifyFilename(item.design_name || item.product_name)}.png`,
+                )
+              }
+              className="absolute top-3 right-3 inline-flex items-center justify-center rounded-lg border border-border bg-card p-2 shadow-md hover:bg-muted transition-colors"
+              aria-label="Download design"
+              title="Download design"
+            >
+              <Download className="w-4 h-4" />
+            </button>
+            <img
+              src={item.design_preview_url}
+              alt={item.design_name || item.product_name}
+              className="max-w-full max-h-full object-contain rounded-xl shadow-lg"
+            />
+          </div>
+          <div className="md:w-1/2 border-t md:border-t-0 md:border-l border-border overflow-y-auto p-5 bg-muted/10">
+            <DesignDetailsPanel item={item} customerFonts={customerFonts} systemFonts={systemFonts} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,11 +1,17 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiService, type SystemFontCreateInput } from "../services/api";
 
-export function useSystemFonts(params?: { include_inactive?: 0 | 1; include_data?: 0 | 1 }) {
+export function useSystemFonts(params?: {
+  include_inactive?: 0 | 1;
+  include_data?: 0 | 1;
+  enabled?: boolean;
+}) {
+  const { enabled, ...queryParams } = params || {};
   return useQuery({
-    queryKey: ["system-fonts", params],
-    queryFn: () => apiService.systemFonts.list(params),
+    queryKey: ["system-fonts", queryParams],
+    queryFn: () => apiService.systemFonts.list(queryParams),
     staleTime: 300_000,
+    ...(enabled !== undefined ? { enabled } : {}),
   });
 }
 
