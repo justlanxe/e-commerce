@@ -5,12 +5,6 @@ from django.utils.text import slugify
 from .icon_providers import PROVIDER_CHOICES
 
 
-PRODUCT_TYPE_CHOICES = [
-	('chopping-board', 'Chopping Board'),
-	('knife-handle', 'Knife Handle'),
-	('mug-lid', 'Mug Lid'),
-]
-
 TEMPLATE_KIND_CHOICES = [
 	('kst-design', 'KST Design'),
 	('kst-pre-design', 'KST Pre-Design'),
@@ -46,12 +40,6 @@ class SavedDesign(models.Model):
 	)
     
 	# Design content
-	product_type = models.CharField(
-		max_length=50,
-		choices=PRODUCT_TYPE_CHOICES,
-		help_text="Type of product this design is for"
-	)
-
 	product = models.ForeignKey(
 		'products.Product',
 		on_delete=models.SET_NULL,
@@ -142,12 +130,6 @@ class DesignTemplate(models.Model):
 		help_text='Optional template description'
 	)
 
-	product_type = models.CharField(
-		max_length=50,
-		choices=PRODUCT_TYPE_CHOICES,
-		help_text='Product type this template is built for'
-	)
-
 	template_kind = models.CharField(
 		max_length=32,
 		choices=TEMPLATE_KIND_CHOICES,
@@ -199,7 +181,6 @@ class DesignTemplate(models.Model):
 		ordering = ['-updated_at']
 		indexes = [
 			models.Index(fields=['is_active']),
-			models.Index(fields=['product_type', 'is_active']),
 			models.Index(fields=['slug']),
 		]
 		verbose_name = 'Design Template'

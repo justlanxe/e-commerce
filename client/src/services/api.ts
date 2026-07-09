@@ -280,7 +280,6 @@ export interface BackendProduct {
   is_active: boolean;
   is_personalized: boolean;
   is_customizable?: boolean;
-  customization_product_type?: string;
   material?: 'wood' | 'slate' | 'glass';
   customization_display_name?: string;
   customization_preview_image_url?: string;
@@ -323,7 +322,6 @@ export interface CustomizableProductOption {
   id: number;
   name: string;
   categorySlug: string;
-  productType: string;
   material?: 'wood' | 'slate' | 'glass';
   displayName: string;
   description: string;
@@ -392,7 +390,6 @@ export interface Product {
   preorderMessage?: string;
   isPersonalized: boolean;
   isCustomizable?: boolean;
-  customizationProductType?: string;
   material?: 'wood' | 'slate' | 'glass';
   customizationDisplayName?: string;
   customizationSupports3d?: boolean;
@@ -453,7 +450,6 @@ export function transformProduct(
     preorderMessage: backendProduct.preorder_message || undefined,
     isPersonalized: backendProduct.is_personalized,
     isCustomizable: backendProduct.is_customizable,
-    customizationProductType: backendProduct.customization_product_type,
     material: backendProduct.material,
     customizationDisplayName: backendProduct.customization_display_name,
     customizationSupports3d: backendProduct.customization_supports_3d,
@@ -538,7 +534,6 @@ function transformAdminProduct(
         : "",
     isPersonalized: backendProduct.is_personalized || false,
     isCustomizable: Boolean(backendProduct.is_customizable),
-    customizationProductType: backendProduct.customization_product_type || "",
     material: backendProduct.material || "wood",
     customizationDisplayName:
       typeof backendProduct.customization_display_name === "string"
@@ -1059,7 +1054,6 @@ export interface DesignTemplateResponse {
   name: string;
   slug: string;
   description: string;
-  product_type: string;
   template_kind: DesignTemplateKind;
   is_editable: boolean;
   design_payload: Record<string, unknown>;
@@ -1075,7 +1069,6 @@ export interface DesignTemplateResponse {
 export interface DesignTemplateCreateInput {
   name: string;
   description?: string;
-  product_type: string;
   template_kind: DesignTemplateKind;
   design_payload?: Record<string, unknown>;
   preview_url?: string;
@@ -1368,7 +1361,6 @@ export const apiService = {
 
   getCustomizableProducts: async (params?: {
     category?: string;
-    product_type?: string;
     supports_3d?: boolean;
     page?: number;
     page_size?: number;
@@ -1382,17 +1374,12 @@ export const apiService = {
         : [];
 
     const mapped = list
-      .filter((item) => Boolean(item.customization_product_type))
+      .filter((item) => Boolean(item.is_customizable))
       .map((item) => {
         const mapped = {
           id: item.id,
           name: item.name,
           categorySlug: item.category_slug || item.category || "",
-          productType: (item.customization_product_type || "chopping-board") as
-            | "chopping-board"
-            | "knife-handle"
-            | "mug-lid"
-            | "cheeseboard",
           material: (item.material || "wood") as "wood" | "slate" | "glass",
           displayName:
             item.customization_display_name?.trim() || item.name,
@@ -2685,7 +2672,6 @@ export const apiService = {
     list: async (params?: {
       page?: number;
       page_size?: number;
-      product_type?: string;
       product?: number | string;
     }): Promise<any> => { // eslint-disable-line @typescript-eslint/no-explicit-any -- untyped API response
       const response = await api.get("/designs/", { params });
@@ -2700,7 +2686,6 @@ export const apiService = {
     create: async (data: {
       name: string;
       description?: string;
-      product_type: string;
       product?: number | null;
       design_payload?: Record<string, unknown>;
       preview_url?: string;
@@ -2719,7 +2704,6 @@ export const apiService = {
       data: Partial<{
         name: string;
         description: string;
-        product_type: string;
         product: number | null;
         design_payload: Record<string, unknown>;
         preview_url: string;
@@ -2768,7 +2752,6 @@ export const apiService = {
     list: async (params?: {
       page?: number;
       page_size?: number;
-      product_type?: string;
       template_kind?: DesignTemplateKind;
       include_inactive?: 0 | 1;
     }): Promise<DesignTemplateResponse[]> => {

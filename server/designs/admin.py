@@ -4,8 +4,8 @@ from .models import SavedDesign, DesignTemplate, SystemFont
 
 @admin.register(SavedDesign)
 class SavedDesignAdmin(admin.ModelAdmin):
-	list_display = ('name', 'user', 'product_type', 'is_draft', 'updated_at')
-	list_filter = ('product_type', 'is_draft', 'is_public', 'created_at')
+	list_display = ('name', 'user', 'is_draft', 'updated_at')
+	list_filter = ('is_draft', 'is_public', 'created_at')
 	search_fields = ('name', 'user__username', 'slug')
 	readonly_fields = ('slug', 'created_at', 'updated_at')
 	fieldsets = (
@@ -13,7 +13,7 @@ class SavedDesignAdmin(admin.ModelAdmin):
 			'fields': ('user', 'name', 'slug', 'description')
 		}),
 		('Design Content', {
-			'fields': ('product_type', 'design_payload', 'preview_url', 'thumbnail_url')
+			'fields': ('design_payload', 'preview_url', 'thumbnail_url')
 		}),
 		('Status', {
 			'fields': ('is_draft', 'is_public')
@@ -30,17 +30,16 @@ class DesignTemplateAdmin(admin.ModelAdmin):
 	list_display = (
 		'name',
 		'template_kind',
-		'product_type',
 		'is_editable',
 		'is_active',
 		'updated_at',
 	)
-	list_filter = ('template_kind', 'product_type', 'is_active', 'created_at')
+	list_filter = ('template_kind', 'is_active', 'created_at')
 	search_fields = ('name', 'slug', 'description', 'created_by__username')
 	readonly_fields = ('slug', 'is_editable', 'created_at', 'updated_at')
 	fieldsets = (
 		('Template Info', {
-			'fields': ('name', 'slug', 'description', 'product_type', 'template_kind')
+			'fields': ('name', 'slug', 'description', 'template_kind')
 		}),
 		('Content', {
 			'fields': ('preview_url', 'thumbnail_url', 'design_payload')

@@ -33,7 +33,6 @@ class CustomizableProductsApiTests(APITestCase):
 			category=self.category,
 			is_active=True,
 			is_customizable=True,
-			customization_product_type="knife-handle",
 		)
 		Product.objects.create(
 			name="Knife B",
@@ -42,7 +41,6 @@ class CustomizableProductsApiTests(APITestCase):
 			category=self.category,
 			is_active=False,
 			is_customizable=True,
-			customization_product_type="knife-handle",
 		)
 		Product.objects.create(
 			name="Knife C",
@@ -60,30 +58,6 @@ class CustomizableProductsApiTests(APITestCase):
 		self.assertNotIn("Knife B", names)
 		self.assertNotIn("Knife C", names)
 
-	def test_create_personalized_product_auto_sets_customizable_type(self):
-		admin_user = User.objects.create_user(
-			username="admin",
-			email="admin@example.com",
-			password="pass1234",
-			is_staff=True,
-		)
-		self.client.force_authenticate(user=admin_user)
-
-		payload = {
-			"name": "Chef Knife",
-			"description": "Custom chef knife",
-			"base_price": "149.99",
-			"category_id": self.category.id,
-			"is_personalized": True,
-			"image_url": "https://example.com/chef-knife-preview.png",
-			"is_active": True,
-		}
-
-		response = self.client.post("/api/products/", payload, format="json")
-		self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-		self.assertEqual(response.data["is_customizable"], True)
-		self.assertEqual(response.data["customization_product_type"], "knife-handle")
-
 	def test_supports_3d_requires_model_url(self):
 		admin_user = User.objects.create_user(
 			username="admin2",
@@ -99,7 +73,6 @@ class CustomizableProductsApiTests(APITestCase):
 			"base_price": "199.99",
 			"category_id": self.category.id,
 			"is_customizable": True,
-			"customization_product_type": "knife-handle",
 			"image_url": "https://example.com/3d-knife-preview.png",
 			"customization_supports_3d": True,
 			"customization_3d_model_url": "",
@@ -125,7 +98,6 @@ class CustomizableProductsApiTests(APITestCase):
 			"base_price": "179.99",
 			"category_id": self.category.id,
 			"is_customizable": True,
-			"customization_product_type": "knife-handle",
 			"customization_preview_image_url": "",
 			"image_url": "",
 			"is_active": True,

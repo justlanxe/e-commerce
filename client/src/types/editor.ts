@@ -75,7 +75,6 @@ export interface DesignLayer {
 export interface DesignTab {
   id: string;
   label: string;
-  productType: string;
   layers: DesignLayer[];
   activeLayerIndex: number;
 }

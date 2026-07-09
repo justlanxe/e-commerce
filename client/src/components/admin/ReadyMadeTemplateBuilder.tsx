@@ -425,7 +425,6 @@ export function ReadyMadeTemplateBuilder({
     try {
       await apiService.designTemplates.create({
         name: trimmedName,
-        product_type: "chopping-board",
         template_kind: "kst-ready-made",
         design_payload: payload as unknown as Record<string, unknown>,
         preview_url: backgroundUrl,

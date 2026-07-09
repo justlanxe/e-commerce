@@ -352,7 +352,7 @@ class ProductListSerializer(serializers.ModelSerializer):
                   'available_attribute_values', 'variants', 'rating', 'review_count',
                   'status', 'is_active', 'is_personalized', 'variant_count',
                   'allow_preorder', 'preorder_message',
-                  'total_stock', 'total_sold', 'is_customizable', 'customization_product_type',
+                  'total_stock', 'total_sold', 'is_customizable',
                   'material',
                   'customization_display_name', 'customization_preview_image_url',
                   'customization_supports_3d', 'customization_3d_model_url',
@@ -384,23 +384,13 @@ class ProductCreateSerializer(serializers.ModelSerializer):
     variant_attributes = serializers.JSONField(required=False)
     initial_inventory = InitialInventorySerializer(write_only=True, required=False, allow_null=True)
 
-    def _infer_product_type_from_category(self, category: Category) -> str:
-        slug = (category.slug or '').lower()
-        name = (category.name or '').lower()
-        source = f"{slug} {name}"
-        if 'knife' in source or 'knive' in source:
-            return 'knife-handle'
-        if 'mug' in source:
-            return 'mug-lid'
-        return 'chopping-board'
-    
     class Meta:
         model = Product
         fields = ['id', 'name', 'slug', 'description', 'base_price', 'category_id',
                   'category_slug', 'image_url', 'image_urls', 'rating', 'review_count', 'is_personalized',
                   'allow_preorder', 'preorder_message',
                   'status', 'is_active', 'variant_attributes',
-                  'is_customizable', 'customization_product_type', 'material',
+                  'is_customizable', 'material',
                   'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
                   'customization_3d_model_url', 'customization_placements',
@@ -438,10 +428,6 @@ class ProductCreateSerializer(serializers.ModelSerializer):
                 'category': 'Provide either category_id or category_slug.'
             })
 
-        category = attrs.get('category')
-        if category is None and instance is not None:
-            category = instance.category
-
         is_personalized = attrs.get('is_personalized')
         if is_personalized is None and instance is not None:
             is_personalized = instance.is_personalized
@@ -459,18 +445,6 @@ class ProductCreateSerializer(serializers.ModelSerializer):
         elif is_customizable is None:
             is_customizable = bool(is_personalized)
             attrs['is_customizable'] = is_customizable
-
-        customization_product_type = attrs.get('customization_product_type')
-        if customization_product_type is None and instance is not None:
-            customization_product_type = instance.customization_product_type
-
-        if is_customizable and not customization_product_type:
-            if category is not None:
-                attrs['customization_product_type'] = self._infer_product_type_from_category(category)
-            else:
-                raise serializers.ValidationError({
-                    'customization_product_type': 'This field is required when product is customizable.'
-                })
 
         preview_image_url = attrs.get('customization_preview_image_url')
         if preview_image_url is None and instance is not None:
@@ -716,7 +690,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
                   'review_count', 'is_personalized', 'variants',
                   'allow_preorder', 'preorder_message',
                   'status', 'total_stock', 'total_sold', 'created_at', 'updated_at',
-                  'is_customizable', 'customization_product_type', 'material',
+                  'is_customizable', 'material',
                   'customization_display_name',
                   'customization_preview_image_url', 'customization_supports_3d',
                   'customization_3d_model_url', 'customization_placements',
