@@ -92,6 +92,12 @@ export function AdminProducts({
           : "",
         material: productData.material || "wood",
         total_sold: Number(productData.totalSold || 0),
+        is_customizable: Boolean(productData.isCustomizable),
+        customization_display_name: productData.customizationDisplayName || "",
+        customization_preview_image_url: productData.customizationPreviewImageUrl || "",
+        customization_supports_3d: Boolean(productData.customizationSupports3d),
+        customization_3d_model_url: productData.customizationSupports3d ? (productData.customization3dModelUrl || "") : "",
+        customization_available_images: productData.customizationAvailableImages || [],
       });
       handleCloseModal();
       navigate("/admin/products");
