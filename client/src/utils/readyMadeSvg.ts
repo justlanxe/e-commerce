@@ -137,10 +137,11 @@ export function buildReadyMadeSvgMarkup(
     .filter(Boolean)
     .join("\n");
 
-  // Collect font names used by fields and build @font-face declarations
+  // Collect font names used by fields (including any customer font overrides)
+  // and build @font-face declarations for them.
   const usedFontNames = new Set(
     editable_fields
-      .map((f) => f.font_family)
+      .map((f) => resolveFont(f, values))
       .filter((n) => n && n !== "Inter"),
   );
 
