@@ -14,12 +14,9 @@ import { apiService } from "../services/api";
 import type { Product as ProductType } from "../services/api";
 import { Star, MessageSquare, Heart, PenLine, Plus, X } from "lucide-react";
 
-type DesignProductType = string;
-
 interface SavedDesignSummary {
   id: number | string;
   name: string;
-  product_type: DesignProductType;
   thumbnail_url: string;
   updated_at: string;
 }
@@ -32,12 +29,10 @@ interface SavedDesignDetail extends SavedDesignSummary {
 interface GuestDesign {
   id: string;
   name: string;
-  productType: string;
   productId: number | null;
   payload: {
     source: string;
     tabs: Array<{
-      productType: string;
       layers: Array<{
         text: string;
         font: string;
@@ -100,25 +95,6 @@ const deleteGuestDesignFromStorage = (productId: number | null, designId: string
   } catch (error) {
     console.error("Failed to delete guest design from localStorage:", error);
   }
-};
-
-const resolveDesignProductType = (
-  product: ProductType | null,
-): DesignProductType | null => {
-  if (!product) return null;
-
-  // Only use the explicit customizationProductType set by admin.
-  // If not set or not one of the supported types, no saved designs will show.
-  if (
-    product.customizationProductType === "chopping-board" ||
-    product.customizationProductType === "knife-handle" ||
-    product.customizationProductType === "mug-lid" ||
-    product.customizationProductType === "cheeseboard"
-  ) {
-    return product.customizationProductType;
-  }
-
-  return null;
 };
 
 const inferAttributeDefinitions = (
@@ -394,8 +370,6 @@ const Product: React.FC = () => {
     setQuantity(1);
   }, [product, searchParams]);
 
-  const designProductType = resolveDesignProductType(product ?? null);
-
   useEffect(() => {
     const loadSavedDesigns = async () => {
       if (selectedDesignType !== "your-designs") {
@@ -416,7 +390,6 @@ const Product: React.FC = () => {
         const mappedDesigns: SavedDesignSummary[] = guestDesigns.map((gd) => ({
           id: gd.id, // Keep as string UUID for guest designs
           name: gd.name,
-          product_type: gd.productType as DesignProductType,
           thumbnail_url: gd.thumbnailUrl,
           updated_at: gd.createdAt,
         }));
@@ -454,9 +427,6 @@ const Product: React.FC = () => {
           .map((item: Record<string, unknown>) => ({
             id: Number(item.id) || 0,
             name: typeof item.name === "string" ? item.name : "Untitled Design",
-            product_type:
-              (item.product_type as DesignProductType) ||
-              (designProductType ?? "chopping-board"),
             thumbnail_url:
               typeof item.thumbnail_url === "string" ? item.thumbnail_url : "",
             updated_at:
@@ -487,7 +457,7 @@ const Product: React.FC = () => {
     };
 
     loadSavedDesigns();
-  }, [selectedDesignType, product?.id, designProductType, user]);
+  }, [selectedDesignType, product?.id, user]);
 
   const handleDeleteDesign = async (e: React.MouseEvent, designId: number | string) => {
     e.stopPropagation();
@@ -538,7 +508,6 @@ const Product: React.FC = () => {
           setSelectedSavedDesign({
             id: guestDesign.id, // Keep as string UUID
             name: guestDesign.name,
-            product_type: guestDesign.productType as DesignProductType,
             thumbnail_url: guestDesign.thumbnailUrl,
             preview_url: guestDesign.previewUrl,
             design_payload: guestDesign.payload as Record<string, unknown>,
@@ -560,9 +529,6 @@ const Product: React.FC = () => {
         setSelectedSavedDesign({
           id: Number(detail.id) || Number(selectedSavedDesignId) || 0,
           name: typeof detail.name === "string" ? detail.name : "Untitled Design",
-          product_type:
-            (detail.product_type as DesignProductType) ||
-            (designProductType || "chopping-board"),
           thumbnail_url:
             typeof detail.thumbnail_url === "string" ? detail.thumbnail_url : "",
           preview_url:
@@ -586,7 +552,7 @@ const Product: React.FC = () => {
     };
 
     loadSelectedDesignDetail();
-  }, [selectedSavedDesignId, addToast, designProductType, user, product?.id]);
+  }, [selectedSavedDesignId, addToast, user, product?.id]);
 
   const isUsableImageUrl = (value: string): boolean => {
     const normalized = String(value || "").trim();

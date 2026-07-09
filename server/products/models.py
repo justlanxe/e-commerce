@@ -156,12 +156,6 @@ class StorefrontSettings(models.Model):
 class Product(models.Model):
     """Main product model representing a customizable product"""
 
-    CUSTOMIZATION_PRODUCT_TYPE_CHOICES = [
-        ('chopping-board', 'Chopping Board'),
-        ('knife-handle', 'Knife Handle'),
-        ('mug-lid', 'Mug Lid'),
-    ]
-
     MATERIAL_CHOICES = [
         ('wood', 'Wood'),
         ('slate', 'Slate'),
@@ -213,13 +207,6 @@ class Product(models.Model):
     is_customizable = models.BooleanField(
         default=False,
         help_text="If true, this product can be used in Design Your Own editor"
-    )
-    customization_product_type = models.CharField(
-        max_length=40,
-        choices=CUSTOMIZATION_PRODUCT_TYPE_CHOICES,
-        blank=True,
-        default='',
-        help_text="Template/product type used by editor (required when customizable)"
     )
     material = models.CharField(
         max_length=20,

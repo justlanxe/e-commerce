@@ -114,7 +114,6 @@ export function AdminProducts({
           preorder_message: productData.allowPreorder ? (productData.preorderMessage || "") : "",
           material: productData.material || "wood",
           is_customizable: Boolean(productData.isCustomizable),
-          customization_product_type: productData.customizationProductType || undefined,
           customization_display_name: productData.customizationDisplayName || "",
           customization_preview_image_url: productData.customizationPreviewImageUrl || "",
           customization_supports_3d: Boolean(productData.customizationSupports3d),

@@ -44,10 +44,6 @@ class SavedDesignViewSet(viewsets.ViewSet):
 		"""List all designs for the authenticated user"""
 		queryset = self.get_queryset().order_by('-updated_at')
 
-		product_type = (request.query_params.get('product_type') or '').strip()
-		if product_type:
-			queryset = queryset.filter(product_type=product_type)
-
 		product_id = (request.query_params.get('product') or '').strip()
 		if product_id:
 			try:
@@ -172,10 +168,6 @@ class DesignTemplateViewSet(viewsets.ViewSet):
 		include_inactive = self.request.query_params.get('include_inactive') == '1'
 		if not include_inactive or not self.request.user.is_authenticated or not self.request.user.is_staff:
 			queryset = queryset.filter(is_active=True)
-
-		product_type = (self.request.query_params.get('product_type') or '').strip()
-		if product_type:
-			queryset = queryset.filter(product_type=product_type)
 
 		template_kind = (self.request.query_params.get('template_kind') or '').strip()
 		if template_kind:

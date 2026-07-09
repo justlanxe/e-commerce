@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   GripVertical,
+  LayoutGrid,
+  List,
   Loader2,
   Plus,
   RefreshCw,
@@ -12,6 +14,7 @@ import {
 } from "lucide-react";
 import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
 import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
+import AdminActionButton from "../../components/admin/AdminActionButton";
 import api, {
   apiService,
   type CustomizableProductOption,
@@ -19,29 +22,28 @@ import api, {
 } from "../../services/api";
 import { useToast } from "../../context/ToastContext";
 
-type ProductType = string;
-
 const SVG_VIEWBOX_WIDTH = 800;
 const SVG_VIEWBOX_HEIGHT = 660;
 
 const DEFAULT_ZONE_SIZE = { width: 200, height: 120 };
 
-const DEFAULT_PLACEMENTS: Record<ProductType, CustomizationPlacementZone[]> = {
-  "chopping-board": [
-    {
-      id: "design-area",
-      label: "Design Area",
-      description: "Main design/engraving area",
-      svgX: 400,
-      svgY: 330,
-      width: 300,
-      height: 200,
-      rotation: 0,
-      shape: "rectangle",
-      cornerRadius: 6,
-    },
-  ],
-};
+// Defaults to the full product image (matches PRODUCT_IMAGE_LAYOUT below) so a
+// newly-customizable product starts with the whole image as its design area,
+// rather than a small centered box, until an admin narrows it down.
+const DEFAULT_PLACEMENTS: CustomizationPlacementZone[] = [
+  {
+    id: "design-area",
+    label: "Design Area",
+    description: "Main design/engraving area",
+    svgX: 400,
+    svgY: 320,
+    width: 640,
+    height: 580,
+    rotation: 0,
+    shape: "rectangle",
+    cornerRadius: 0,
+  },
+];
 
 const ROTATION_OPTIONS = [0, 90, 180, 270] as const;
 
@@ -57,15 +59,22 @@ const MATERIAL_OPTIONS: { value: NonNullable<CustomizationPlacementZone['materia
   { value: 'glass', label: 'Glass' },
 ];
 
+const MATERIAL_BADGE_STYLES: Record<'wood' | 'slate' | 'glass', string> = {
+  wood: "border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-200",
+  slate: "border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-600 dark:bg-slate-800/40 dark:text-slate-200",
+  glass: "border-sky-300 bg-sky-50 text-sky-700 dark:border-sky-700 dark:bg-sky-900/30 dark:text-sky-200",
+};
+
 
 // Must match the imgLayout used in Editor.tsx so that
 // svgX/svgY coordinates captured here land on the same visual spot in the
 // customer-facing editor.
-const PRODUCT_IMAGE_LAYOUT: Record<
-  ProductType,
-  { x: number; y: number; width: number; height: number; rotate: number }
-> = {
-  "chopping-board": { x: 80, y: 30, width: 640, height: 580, rotate: 0 },
+const PRODUCT_IMAGE_LAYOUT: { x: number; y: number; width: number; height: number; rotate: number } = {
+  x: 80,
+  y: 30,
+  width: 640,
+  height: 580,
+  rotate: 0,
 };
 
 const clamp = (value: number, min: number, max: number): number =>
@@ -109,6 +118,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
   const [zoneFilter, setZoneFilter] = useState<"all" | "has-zones" | "defaults">("all");
   const [categories, setCategories] = useState<{ slug: string; name: string }[]>([]);
   const [activeCategory, setActiveCategory] = useState("all");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const categoryTabsRef = useRef<HTMLDivElement>(null);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [draftPlacements, setDraftPlacements] = useState<
@@ -120,6 +130,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [resettingId, setResettingId] = useState<number | null>(null);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
 
@@ -249,7 +260,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
 
   const baseDefaults = useMemo<CustomizationPlacementZone[]>(() => {
     if (!activeProduct) return [];
-    return DEFAULT_PLACEMENTS[activeProduct.productType] ?? [];
+    return DEFAULT_PLACEMENTS;
   }, [activeProduct]);
 
   const effectiveSavedPlacements = useMemo<CustomizationPlacementZone[]>(() => {
@@ -280,7 +291,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     if (!Array.isArray(products)) return [];
     const q = search.trim().toLowerCase();
     return products.filter((item) => {
-      const matchesSearch = !q || [item.name, item.displayName, item.categorySlug, item.productType]
+      const matchesSearch = !q || [item.name, item.displayName, item.categorySlug]
         .filter(Boolean)
         .some((value) => value.toLowerCase().includes(q));
       const matchesZone = zoneFilter === "all" ||
@@ -526,6 +537,31 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     isSaving,
   ]);
 
+  const handleResetToDefault = useCallback(
+    async (product: CustomizableProductOption) => {
+      const confirmed = window.confirm(
+        `Reset "${product.displayName || product.name}" to its default layout? This removes all custom design areas and image rotations.`,
+      );
+      if (!confirmed) return;
+      setResettingId(product.id);
+      try {
+        await api.patch(`/products/${product.id}/`, {
+          customization_placements: [],
+          customization_image_rotations: {},
+        });
+        addToast("Product layout reset to default.", "success");
+        if (activeId === product.id) setActiveId(null);
+        await fetchProducts();
+      } catch (error) {
+        console.error("Failed to reset product layout:", error);
+        addToast("Failed to reset product layout.", "error");
+      } finally {
+        setResettingId(null);
+      }
+    },
+    [activeId, addToast, fetchProducts],
+  );
+
   if (activeProduct) {
     return (
       <div className="flex flex-col gap-4 h-full">
@@ -611,10 +647,10 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                   <g transform={`translate(400 330) rotate(${draftRotations[selectedImageIndex] ?? 0}) translate(-400 -330)`}>
                     <image
                       href={activeProduct.customizableImages?.[selectedImageIndex] ?? activeProduct.previewImageUrl}
-                      x={PRODUCT_IMAGE_LAYOUT["chopping-board"].x}
-                      y={PRODUCT_IMAGE_LAYOUT["chopping-board"].y}
-                      width={PRODUCT_IMAGE_LAYOUT["chopping-board"].width}
-                      height={PRODUCT_IMAGE_LAYOUT["chopping-board"].height}
+                      x={PRODUCT_IMAGE_LAYOUT.x}
+                      y={PRODUCT_IMAGE_LAYOUT.y}
+                      width={PRODUCT_IMAGE_LAYOUT.width}
+                      height={PRODUCT_IMAGE_LAYOUT.height}
                       preserveAspectRatio="xMidYMid meet"
                     />
                   </g>
@@ -1176,29 +1212,74 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
           searchPlaceholder="Search products..."
           filters={filterRows}
           countLabel={`${filteredProducts.length} product${filteredProducts.length !== 1 ? "s" : ""}`}
+          trailing={
+            <div className="flex items-center rounded-lg border border-input overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setViewMode("grid")}
+                className={`p-2 transition-colors ${
+                  viewMode === "grid"
+                    ? "bg-primary/10 text-primary"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+                title="Grid view"
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("list")}
+                className={`p-2 transition-colors ${
+                  viewMode === "list"
+                    ? "bg-primary/10 text-primary"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+                title="List view"
+              >
+                <List className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          }
         />
-        <div className="p-4">
-          {isLoading ? (
-            <div className="flex h-40 items-center justify-center text-muted-foreground">
-              <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-              Loading customizable products...
-            </div>
-          ) : filteredProducts.length === 0 ? (
-            <div className="flex h-40 items-center justify-center text-sm text-muted-foreground">
-              No personalized products available.
-            </div>
-          ) : (
+        {isLoading ? (
+          <div className="flex h-40 items-center justify-center text-muted-foreground">
+            <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+            Loading customizable products...
+          </div>
+        ) : filteredProducts.length === 0 ? (
+          <div className="flex h-40 items-center justify-center text-sm text-muted-foreground">
+            No personalized products available.
+          </div>
+        ) : viewMode === "grid" ? (
+          <div className="p-4">
             <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {filteredProducts.map((product) => {
                 const hasOverrides = product.placements.length > 0;
                 const rotation = product.imageRotations?.[0] || 0;
+                const material = product.material ?? 'wood';
+                const canReset = hasOverrides || rotation !== 0;
                 return (
                   <li key={product.id}>
-                    <button
-                      type="button"
+                    <div
                       onClick={() => setActiveId(product.id)}
-                      className="group flex h-full w-full flex-col gap-3 rounded-xl border border-border bg-background p-3 text-left transition-all hover:-translate-y-0.5 hover:border-zinc-500 hover:shadow-md"
+                      className="group relative flex h-full w-full cursor-pointer flex-col gap-3 rounded-xl border border-border bg-background p-3 text-left transition-all hover:-translate-y-0.5 hover:border-zinc-500 hover:shadow-md"
                     >
+                      {canReset && (
+                        <div
+                          className="absolute right-1.5 top-1.5 z-10 opacity-0 transition-opacity group-hover:opacity-100"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <AdminActionButton
+                            variant="restore"
+                            title="Reset to Default"
+                            loading={resettingId === product.id}
+                            disabled={resettingId === product.id}
+                            onClick={() => void handleResetToDefault(product)}
+                            iconSize="w-3.5 h-3.5"
+                            className="bg-background/90 border border-border/50 shadow-sm"
+                          />
+                        </div>
+                      )}
                       <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-zinc-100 dark:bg-zinc-900/40">
                         {product.previewImageUrl ? (
                           <img
@@ -1219,10 +1300,12 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                         <p className="line-clamp-1 text-sm font-semibold text-foreground">
                           {product.displayName || product.name}
                         </p>
-                        <p className="text-xs text-muted-foreground">
-                          {product.productType}
-                        </p>
                         <div className="mt-1 flex flex-wrap gap-1">
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize ${MATERIAL_BADGE_STYLES[material]}`}
+                          >
+                            {material}
+                          </span>
                           <span
                             className={[
                               "rounded-full border px-2 py-0.5 text-[11px] font-medium",
@@ -1242,13 +1325,120 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                           )}
                         </div>
                       </div>
-                    </button>
+                    </div>
                   </li>
                 );
               })}
             </ul>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px]">
+              <thead className="border-b border-border bg-muted/30">
+                <tr>
+                  <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">
+                    Product
+                  </th>
+                  <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">
+                    Material
+                  </th>
+                  <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">
+                    Zones
+                  </th>
+                  <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">
+                    Rotation
+                  </th>
+                  <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {filteredProducts.map((product) => {
+                  const hasOverrides = product.placements.length > 0;
+                  const rotation = product.imageRotations?.[0] || 0;
+                  const material = product.material ?? 'wood';
+                  const canReset = hasOverrides || rotation !== 0;
+                  return (
+                    <tr
+                      key={product.id}
+                      onClick={() => setActiveId(product.id)}
+                      className="cursor-pointer hover:bg-muted/20"
+                    >
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-zinc-100 dark:bg-zinc-900/40">
+                            {product.previewImageUrl ? (
+                              <img
+                                src={product.previewImageUrl}
+                                alt={product.displayName || product.name}
+                                className="h-full w-full object-contain"
+                                style={{ transform: `rotate(${rotation}deg)` }}
+                              />
+                            ) : (
+                              <span className="text-[10px] text-muted-foreground">
+                                N/A
+                              </span>
+                            )}
+                          </div>
+                          <p className="line-clamp-1 text-sm font-semibold text-foreground">
+                            {product.displayName || product.name}
+                          </p>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize ${MATERIAL_BADGE_STYLES[material]}`}
+                        >
+                          {material}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={[
+                            "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                            hasOverrides
+                              ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-200"
+                              : "border-border bg-muted text-muted-foreground",
+                          ].join(" ")}
+                        >
+                          {hasOverrides
+                            ? `${product.placements.length} zone${product.placements.length > 1 ? 's' : ''}`
+                            : "Defaults"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-sm text-muted-foreground">
+                        {rotation !== 0 ? `${rotation}°` : "—"}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div
+                          className="flex items-center gap-2"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <AdminActionButton
+                            variant="edit"
+                            onClick={() => setActiveId(product.id)}
+                            label="Edit"
+                          />
+                          {canReset && (
+                            <AdminActionButton
+                              variant="restore"
+                              title="Reset to Default"
+                              label="Reset"
+                              loading={resettingId === product.id}
+                              disabled={resettingId === product.id}
+                              onClick={() => void handleResetToDefault(product)}
+                            />
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
     </div>

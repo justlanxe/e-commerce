@@ -668,10 +668,6 @@ class ProductViewSet(viewsets.ModelViewSet):
         if category:
             queryset = queryset.filter(category__slug=category)
 
-        customization_product_type = self.request.query_params.get('customization_product_type', None)
-        if customization_product_type:
-            queryset = queryset.filter(customization_product_type=customization_product_type)
-
         is_customizable = self.request.query_params.get('is_customizable', None)
         if is_customizable is not None:
             value = str(is_customizable).lower() in ['1', 'true', 'yes']
@@ -777,10 +773,6 @@ class ProductViewSet(viewsets.ModelViewSet):
         category = request.query_params.get('category')
         if category:
             queryset = queryset.filter(category__slug=category)
-
-        product_type = request.query_params.get('product_type')
-        if product_type:
-            queryset = queryset.filter(customization_product_type=product_type)
 
         supports_3d = request.query_params.get('supports_3d')
         if supports_3d is not None:
