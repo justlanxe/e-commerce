@@ -533,6 +533,10 @@ export default function AddressModal({
     try {
       await onSave({
         ...formData,
+        recipient_name: formData.recipient_name.trim(),
+        street_address: formData.street_address.trim(),
+        barangay: formData.barangay.trim(),
+        postal_code: formData.postal_code.trim(),
         phone: phoneValue,
         latitude: parseFloat(pinLocation.lat.toFixed(6)),
         longitude: parseFloat(pinLocation.lng.toFixed(6)),

@@ -84,11 +84,12 @@ export function useAdminUpdateOrderStatus() {
 }
 
 // Admin: Users
-export function useAdminUsers() {
+export function useAdminUsers(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: ["admin", "users"],
     queryFn: () => apiService.admin.users.getAll(),
     staleTime: 60_000,
+    ...options,
   });
 }
 
