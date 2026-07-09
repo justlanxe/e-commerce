@@ -971,14 +971,14 @@ const Checkout: React.FC = () => {
 
           const addressPayload = {
             label: customAddressLabel,
-          recipient_name: `${billingInfo.firstName} ${billingInfo.lastName}`,
+          recipient_name: `${billingInfo.firstName} ${billingInfo.lastName}`.trim(),
           phone: normalizedPhone,
-          street_address: billingInfo.address,
+          street_address: billingInfo.address.trim(),
           barangay: billingInfo.barangay,
           city: billingInfo.city,
           province: billingInfo.province,
           region: selectedProvinceOption.regionName || selectedProvinceOption.name,
-          postal_code: billingInfo.zipCode,
+          postal_code: billingInfo.zipCode.trim(),
           country: billingInfo.country,
           region_code: selectedProvinceOption.regionCode,
           province_code: selectedProvinceOption.isNcr
@@ -988,8 +988,8 @@ const Checkout: React.FC = () => {
           barangay_code: selectedBarangayOption?.code || "",
           is_default: false,
           notes: "",
-          latitude: customPinLocation.lat,
-          longitude: customPinLocation.lng,
+          latitude: parseFloat(customPinLocation.lat.toFixed(6)),
+          longitude: parseFloat(customPinLocation.lng.toFixed(6)),
           };
 
           const newAddress = await createAddressMutation.mutateAsync(addressPayload);
