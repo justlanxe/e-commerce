@@ -38,6 +38,7 @@ import {
   Maximize2,
   Search,
   Menu,
+  HelpCircle,
 } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { useToast } from "../context/ToastContext";
@@ -66,6 +67,8 @@ import FloatingToolbar from "../components/FloatingToolbar";
 import { renderReadyMadeBlobUrl } from "../utils/readyMadeSvg";
 import type { ReadyMadeFieldValue, FontDataEntry } from "../utils/readyMadeSvg";
 import { getDefaultLayerColor, getEngraveFilterId } from "../utils/materialColors";
+import SpotlightTour from "../components/tutorial/SpotlightTour";
+import { buildEditorTourSteps } from "../components/tutorial/editorTourSteps";
 import type {
   DesignPosition,
   PositionConfig,
@@ -140,6 +143,8 @@ interface GuestDesign {
 }
 
 const GUEST_DESIGNS_STORAGE_PREFIX = "guest_designs";
+
+const EDITOR_TUTORIAL_SEEN_KEY = "editor_tutorial_seen";
 
 const getGuestDesignsStorageKey = (productId: number | null): string | null => {
   if (!productId || !Number.isFinite(productId)) return null;
@@ -1554,7 +1559,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
           const strokeDash = isSelected ? "none" : "5 4";
           const labelFill = isSelected ? "#ffffff" : "rgba(255,255,255,0.8)";
           return (
-            <g key={`zone-${zone.id}`} transform={`translate(${zone.svgX} ${zone.svgY}) rotate(${zoneRotation})`}
+            <g key={`zone-${zone.id}`} data-tour="design-zone" transform={`translate(${zone.svgX} ${zone.svgY}) rotate(${zoneRotation})`}
               onMouseEnter={() => setHoveredZoneId(zone.id)}
               onMouseLeave={() => setHoveredZoneId(null)}
               style={{ cursor: "pointer" }}
@@ -2128,6 +2133,8 @@ const Editor: React.FC = () => {
   const [editorSubView, seteditorSubView] = useState<"none" | "shortcuts" | "checkout">("none");
   const [canvasBottomTool, setCanvasBottomTool] = useState<CanvasBottomTool>("templates");
   const [canvasToolMode, setCanvasToolMode] = useState<"collapsed" | "normal" | "expanded">("normal");
+  const [isTourOpen, setIsTourOpen] = useState(false);
+  const tourAutoStartedRef = useRef(false);
   const toolNavCenterIndexRef = useRef(0);
   const [showCanvasDesignOverlay, setShowCanvasDesignOverlay] = useState(true);
   const [selectedPlacementZone, setSelectedPlacementZone] = useState<DesignPosition | null>(null);
@@ -2307,6 +2314,29 @@ const Editor: React.FC = () => {
 
   const [selectedCustomizableImageIndex, setSelectedCustomizableImageIndex] = useState(0);
   const [isImageLoading, setIsImageLoading] = useState(false);
+
+  // Auto-start the editor tutorial on a customer's first visit to the canvas.
+  useEffect(() => {
+    if (editorStage !== "canvas" || !activeEditorProduct || isImageLoading) return;
+    if (tourAutoStartedRef.current) return;
+    try {
+      if (localStorage.getItem(EDITOR_TUTORIAL_SEEN_KEY)) return;
+    } catch {
+      return;
+    }
+    tourAutoStartedRef.current = true;
+    const timer = setTimeout(() => setIsTourOpen(true), 800); // let entry animations settle
+    return () => clearTimeout(timer);
+  }, [editorStage, activeEditorProduct, isImageLoading]);
+
+  const handleTourClose = useCallback(() => {
+    try {
+      localStorage.setItem(EDITOR_TUTORIAL_SEEN_KEY, "1");
+    } catch {
+      // localStorage unavailable — tour will simply re-offer next visit
+    }
+    setIsTourOpen(false);
+  }, []);
 
   // Preload product images for instant loading
   useEffect(() => {
@@ -6459,25 +6489,27 @@ const Editor: React.FC = () => {
               }}
             >
               <>
-                <p className="hidden sm:block line-clamp-1 text-base font-bold text-foreground sm:text-2xl">
-                  {activeEditorProduct?.label || "Product name"}
-                </p>
-                {/* Desktop full price + surcharge lines */}
-                <p
-                  className={["hidden sm:block mt-1 text-xl font-light text-foreground", _totalSurcharge > 0 ? "cursor-pointer" : ""].join(" ")}
-                  onClick={() => { if (_totalSurcharge > 0) setIsSurchargeDetailOpen(true); }}
-                >₱{_fmtTotal}</p>
-                <div className="hidden sm:block">
-                  {_surchargeLines.map((s, i) => (
-                    <p key={i} className="mt-0.5 text-xs text-orange-500 font-medium">
-                      +₱{s.amount}.00 · {s.label}
-                    </p>
-                  ))}
+                <div data-tour="product-info">
+                  <p className="hidden sm:block line-clamp-1 text-base font-bold text-foreground sm:text-2xl">
+                    {activeEditorProduct?.label || "Product name"}
+                  </p>
+                  {/* Desktop full price + surcharge lines */}
+                  <p
+                    className={["hidden sm:block mt-1 text-xl font-light text-foreground", _totalSurcharge > 0 ? "cursor-pointer" : ""].join(" ")}
+                    onClick={() => { if (_totalSurcharge > 0) setIsSurchargeDetailOpen(true); }}
+                  >₱{_fmtTotal}</p>
+                  <div className="hidden sm:block">
+                    {_surchargeLines.map((s, i) => (
+                      <p key={i} className="mt-0.5 text-xs text-orange-500 font-medium">
+                        +₱{s.amount}.00 · {s.label}
+                      </p>
+                    ))}
+                  </div>
                 </div>
 
                 {/* Product item thumbnails � only when multiple customizable images */}
                 {activeEditorProduct?.customizableImages && activeEditorProduct.customizableImages.length > 1 && (
-                  <div className="flex mt-0 sm:mt-4 flex-wrap gap-2 justify-center sm:justify-start">
+                  <div data-tour="product-items" className="flex mt-0 sm:mt-4 flex-wrap gap-2 justify-center sm:justify-start">
                     {activeEditorProduct.customizableImages.map((url, i) => {
                       const itemTab = tabs[i];
                       const hasDesign = itemTab?.layers.some(
@@ -6533,6 +6565,7 @@ const Editor: React.FC = () => {
                 <div className="relative">
                   <Button
                     ref={canvasActionMenuTriggerRef}
+                    data-tour="actions-mobile"
                     type="button"
                     onClick={() => {
                       setIsCanvasStyleMenuOpen(false);
@@ -6649,6 +6682,17 @@ const Editor: React.FC = () => {
                           <Eye className="h-4 w-4" />
                           {previewMode === "3d" ? "Flat Preview" : "3D Preview"}
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsCanvasActionMenuOpen(false);
+                            setTimeout(() => setIsTourOpen(true), 250);
+                          }}
+                          className="flex h-11 w-full items-center gap-2 rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-900"
+                        >
+                          <HelpCircle className="h-4 w-4" />
+                          Watch Tutorial
+                        </button>
                       </div>
                     </>,
                     document.body,
@@ -6715,7 +6759,7 @@ const Editor: React.FC = () => {
                 )}
               </div>
 
-              <div className="hidden sm:flex sm:flex-col sm:gap-3">
+              <div data-tour="actions-desktop" className="hidden sm:flex sm:flex-col sm:gap-3">
                 <Button
                   onClick={handleSave}
                   disabled={
@@ -6738,6 +6782,16 @@ const Editor: React.FC = () => {
                   <Save className="mr-1.5 h-3.5 w-3.5" />
                   {isSavingDesign ? "Saving..." : "Save My Design"}
                 </Button>
+
+                <Button
+                  data-tour="help"
+                  onClick={() => setIsTourOpen(true)}
+                  className="h-9 w-9 self-end rounded-full border border-zinc-900 bg-transparent p-0 text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.12)] hover:bg-black/5 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-white/10"
+                  aria-label="Watch tutorial"
+                  title="Watch tutorial"
+                >
+                  <HelpCircle className="h-4 w-4" />
+                </Button>
               </div>
 
             </div>
@@ -6754,6 +6808,7 @@ const Editor: React.FC = () => {
                 </div>
               ) : previewMode === "3d" && activeEditorProduct?.supports3d ? (
                 <div
+                  data-tour="canvas"
                   className="preview-product-wrap flex h-full max-h-full w-full items-center justify-center sm:max-w-[41rem] xl:max-w-[43rem]"
                   style={{ transform: (() => {
                     if (isCanvasPreviewOpen) {
@@ -6781,6 +6836,7 @@ const Editor: React.FC = () => {
               ) : (
                 <div
                   ref={canvasAreaRef}
+                  data-tour="canvas"
                   className={["bg-canvas-dots", "relative h-full max-h-full w-full overflow-hidden rounded-2xl sm:max-w-[41rem] xl:max-w-[43rem]", isCanvasPreviewOpen ? "" : "pb-14"].join(" ")}
                   style={{
                     cursor: isPanning ? "grabbing" : panMode ? "grab" : "default",
@@ -6957,7 +7013,7 @@ const Editor: React.FC = () => {
 
                   {/* Floating bottom toolbar for zoom/pan controls */}
                   {!isCanvasPreviewOpen && (
-                    <div className="absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 sm:gap-1.5 rounded-xl border border-border bg-white px-1.5 sm:px-2.5 py-1.5 shadow-lg dark:bg-zinc-900">
+                    <div data-tour="control-bar" className="absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 sm:gap-1.5 rounded-xl border border-border bg-white px-1.5 sm:px-2.5 py-1.5 shadow-lg dark:bg-zinc-900">
                       <button
                         type="button"
                         onClick={() => setPanMode(!panMode)}
@@ -7069,6 +7125,7 @@ const Editor: React.FC = () => {
                       </button>
                       <button
                         type="button"
+                        data-tour="preview-3d"
                         onClick={() => setPreviewMode("3d")}
                         disabled={!activeEditorProduct?.supports3d}
                         className={[
@@ -7131,6 +7188,7 @@ const Editor: React.FC = () => {
 
           {hasAvailableEditorProducts && (
             <section
+              data-tour="tool-dock"
               className={[
                 "animate-slideInUp relative z-30 shrink-0 border-t border-border bg-background/98 shadow-[0_-16px_38px_rgba(0,0,0,0.14)] backdrop-blur-md transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]",
                 isCanvasPreviewOpen
@@ -7164,7 +7222,7 @@ const Editor: React.FC = () => {
                 {/* -- Header row: mode toggle + tabs + actions (always wide) -- */}
                 <div className="relative mx-auto flex w-full max-w-7xl items-center gap-3 px-4 md:px-10">
                   {/* Left: mode toggle */}
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div data-tour="dock-toggle" className="flex shrink-0 items-center gap-1.5">
                     <button
                       type="button"
                       disabled={canvasToolMode === "expanded"}
@@ -7203,6 +7261,7 @@ const Editor: React.FC = () => {
                       return (
                         <button
                           key={item.id}
+                          data-tour="dock-components"
                           type="button"
                           onClick={() => {
                             selectCanvasTool(item.id);
@@ -7255,6 +7314,7 @@ const Editor: React.FC = () => {
                     })()}
                     <button
                       type="button"
+                      data-tour="dock-menu"
                       className="flex h-9 w-9 items-center justify-center rounded-full border border-zinc-900 bg-transparent text-zinc-900 shadow-[0_2px_6px_rgba(0,0,0,0.12)] transition-all hover:bg-black/5 dark:border-zinc-200 dark:text-zinc-100 dark:hover:bg-white/10"
                       title="Menu"
                       onClick={() => {
@@ -7267,7 +7327,7 @@ const Editor: React.FC = () => {
                 </div>
 
                 {/* -- Action row + content: tighter in normal mode -- */}
-                <div className={["mx-auto flex min-h-0 w-full flex-1 flex-col gap-2", canvasToolMode === "expanded" ? "max-w-7xl px-4 md:px-10" : "max-w-4xl px-4 md:px-6"].join(" ")}>
+                <div data-tour="dock-components" className={["mx-auto flex min-h-0 w-full flex-1 flex-col gap-2", canvasToolMode === "expanded" ? "max-w-7xl px-4 md:px-10" : "max-w-4xl px-4 md:px-6"].join(" ")}>
 
                 {/* -- Action row (hidden in collapsed, and hidden for text tool entirely) -- */}
                 <div className={["flex items-center gap-2", canvasToolMode === "collapsed" || canvasBottomTool === "text" ? "hidden" : ""].join(" ")}>
@@ -8214,6 +8274,23 @@ const Editor: React.FC = () => {
             );
           })(),
           document.body,
+        )}
+        {isTourOpen && (
+          <SpotlightTour
+            steps={buildEditorTourSteps({
+              isMobile: window.innerWidth < 640,
+              supports3d: Boolean(activeEditorProduct?.supports3d),
+              hasMultipleItems: (activeEditorProduct?.customizableImages?.length ?? 0) > 1,
+              ensureToolDockOpen: () =>
+                setCanvasToolMode((mode) => (mode === "collapsed" ? "normal" : mode)),
+              ensureZonesVisible: () => setZonesVisible(true),
+              selectTool: (tool) => {
+                selectCanvasTool(tool);
+                setCanvasToolMode((mode) => (mode === "collapsed" ? "normal" : mode));
+              },
+            })}
+            onClose={handleTourClose}
+          />
         )}
       </div>
     );
