@@ -13,12 +13,14 @@ import type { Product, ProductFormData } from "../../types/admin";
 interface AdminProductsProps {
   canDeleteProducts: boolean;
   canEditProducts: boolean;
+  canEditCustomizableImages?: boolean;
   onDeleteProduct?: (productId: string) => Promise<void>;
 }
 
 export function AdminProducts({
   canDeleteProducts,
   canEditProducts = true,
+  canEditCustomizableImages = false,
   onDeleteProduct,
 }: AdminProductsProps) {
   const navigate = useNavigate();
@@ -105,28 +107,41 @@ export function AdminProducts({
     }
 
     if (modalState.mode === "edit" && modalState.product) {
+      // Roles limited to canEditCustomizableImages (no full canEditProducts)
+      // only see the 3D Preview and Customizable Pictures fields unlocked in
+      // the modal — send just those, so the server's matching role check
+      // (which rejects any other field) doesn't reject the whole save.
+      const data = canEditProducts
+        ? {
+            name: productData.name,
+            description: productData.description,
+            category_id: Number(productData.category) || undefined,
+            base_price: productData.price,
+            image_url: productData.image || "",
+            image_urls: productData.images || [],
+            status: productData.status || "active",
+            is_active: productData.status === "active",
+            allow_preorder: Boolean(productData.allowPreorder),
+            preorder_message: productData.allowPreorder ? (productData.preorderMessage || "") : "",
+            material: productData.material || "wood",
+            is_customizable: Boolean(productData.isCustomizable),
+            customization_display_name: productData.customizationDisplayName || "",
+            customization_preview_image_url: productData.customizationPreviewImageUrl || "",
+            customization_supports_3d: Boolean(productData.customizationSupports3d),
+            customization_3d_model_url: productData.customizationSupports3d ? (productData.customization3dModelUrl || "") : "",
+            customization_available_images: productData.customizationAvailableImages || [],
+            total_sold: Number(productData.totalSold || 0),
+          }
+        : {
+            is_customizable: Boolean(productData.isCustomizable),
+            customization_supports_3d: Boolean(productData.customizationSupports3d),
+            customization_3d_model_url: productData.customizationSupports3d ? (productData.customization3dModelUrl || "") : "",
+            customization_available_images: productData.customizationAvailableImages || [],
+          };
+
       await updateProductMutation.mutateAsync({
         id: modalState.product.id,
-        data: {
-          name: productData.name,
-          description: productData.description,
-          category_id: Number(productData.category) || undefined,
-          base_price: productData.price,
-          image_url: productData.image || "",
-          image_urls: productData.images || [],
-          status: productData.status || "active",
-          is_active: productData.status === "active",
-          allow_preorder: Boolean(productData.allowPreorder),
-          preorder_message: productData.allowPreorder ? (productData.preorderMessage || "") : "",
-          material: productData.material || "wood",
-          is_customizable: Boolean(productData.isCustomizable),
-          customization_display_name: productData.customizationDisplayName || "",
-          customization_preview_image_url: productData.customizationPreviewImageUrl || "",
-          customization_supports_3d: Boolean(productData.customizationSupports3d),
-          customization_3d_model_url: productData.customizationSupports3d ? (productData.customization3dModelUrl || "") : "",
-          customization_available_images: productData.customizationAvailableImages || [],
-          total_sold: Number(productData.totalSold || 0),
-        },
+        data,
       });
       handleCloseModal();
     }
@@ -202,7 +217,7 @@ export function AdminProducts({
             onView={handleView}
             onTogglePersonalized={handleTogglePersonalized}
             canDelete={canDeleteProducts}
-            canEdit={canEditProducts}
+            canEdit={canEditProducts || canEditCustomizableImages}
           />
         </div>
       </section>
@@ -213,6 +228,7 @@ export function AdminProducts({
         onSave={handleSaveProduct}
         product={modalState.product}
         mode={modalState.mode}
+        restrictedToImagesOnly={!canEditProducts && canEditCustomizableImages}
       />
     </div>
   );
