@@ -673,9 +673,11 @@ def sync_user_profile(request):
     primary_email = firebase_user.get('email', '')
     # If the Firebase token includes a linked Google provider, prefer that email
     # so that manually-created accounts that later add Google receive emails there.
+    # Note: identities['google.com'] holds Google's numeric provider UID, not an
+    # email address — the linked email lives under identities['email'].
     identities = firebase_user.get('firebase', {}).get('identities', {})
-    google_emails = identities.get('google.com', [])
-    email = google_emails[0] if google_emails else primary_email
+    identity_emails = identities.get('email', [])
+    email = identity_emails[0] if identity_emails else primary_email
     phone_number = firebase_user.get('phone_number', '')
     name = firebase_user.get('name', '')
     picture = firebase_user.get('picture', '')
