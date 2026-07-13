@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   GripVertical,
+  HelpCircle,
   LayoutGrid,
   List,
   Loader2,
@@ -15,6 +16,9 @@ import {
 import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
 import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
 import AdminActionButton from "../../components/admin/AdminActionButton";
+import SpotlightTour from "../../components/tutorial/SpotlightTour";
+import { useAdminToolTour } from "../../components/tutorial/adminTour";
+import { buildLayoutEditorTourSteps } from "../../components/tutorial/adminTourSteps";
 import api, {
   apiService,
   type CustomizableProductOption,
@@ -257,6 +261,14 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
     () => (Array.isArray(products) ? products.find((item) => item.id === activeId) : null) ?? null,
     [products, activeId],
   );
+
+  // Spotlight tour for the zone editor (auto-starts the first time a product is opened)
+  const {
+    enabled: isTourEnabled,
+    isTourOpen,
+    openTour,
+    closeTour,
+  } = useAdminToolTour("layout-editor", Boolean(activeProduct));
 
   const baseDefaults = useMemo<CustomizationPlacementZone[]>(() => {
     if (!activeProduct) return [];
@@ -576,8 +588,19 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
           </button>
 
           <div className="flex items-center gap-2">
+            {isTourEnabled && (
+              <button
+                type="button"
+                onClick={openTour}
+                className="inline-flex items-center justify-center rounded-lg border border-border bg-background p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                title="Tool tutorial"
+              >
+                <HelpCircle className="h-4 w-4" />
+              </button>
+            )}
             <button
               type="button"
+              data-tour="ple-history"
               onClick={handleUndo}
               disabled={!canUndo}
               className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
@@ -588,6 +611,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
             </button>
             <button
               type="button"
+              data-tour="ple-history"
               onClick={handleRedo}
               disabled={!canRedo}
               className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
@@ -605,6 +629,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
             </button>
             <button
               type="button"
+              data-tour="ple-save"
               onClick={() => void handleSave()}
               disabled={!isDirty || isSaving}
               className="inline-flex items-center gap-2 rounded-lg bg-zinc-900 px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
@@ -630,7 +655,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
           </div>
 
           <div className="grid gap-4 lg:grid-cols-[2fr_1fr] flex-1 min-h-0">
-            <div className="relative overflow-hidden rounded-xl bg-zinc-200 dark:bg-zinc-900/35 border border-border min-h-0 bg-canvas-dots">
+            <div data-tour="ple-canvas" className="relative overflow-hidden rounded-xl bg-zinc-200 dark:bg-zinc-900/35 border border-border min-h-0 bg-canvas-dots">
               <svg
                 ref={svgRef}
                 viewBox={`0 0 ${SVG_VIEWBOX_WIDTH} ${SVG_VIEWBOX_HEIGHT}`}
@@ -751,7 +776,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
             <div className="space-y-4 rounded-xl border border-border bg-background p-4 overflow-y-auto min-h-0">
               {/* Image selector */}
               {activeProduct.customizableImages?.length > 1 && (
-                <section className="space-y-3">
+                <section data-tour="ple-images" className="space-y-3">
                   <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Images</h3>
                   <div className="flex gap-1.5 flex-wrap">
                     {activeProduct.customizableImages.map((url, i) => (
@@ -775,7 +800,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
               )}
 
               {/* Image Controls */}
-              <section className="space-y-3">
+              <section data-tour="ple-rotation" className="space-y-3">
                 <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Image Controls</h3>
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Rotation</label>
@@ -800,7 +825,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
               </section>
 
               {/* Design Areas */}
-              <section className="space-y-3">
+              <section data-tour="ple-zones" className="space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Design Areas</h3>
@@ -867,7 +892,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                         ? currentImagePlacements.find((z) => z.id === selectedZoneId) ?? null
                         : null;
                       return selectedZone ? (
-                        <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
+                        <div data-tour="ple-zone-settings" className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
                           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                             Design Area Settings
                           </h3>
@@ -1140,6 +1165,18 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
               </div>
             </div>
           </div>
+        )}
+
+        {isTourOpen && (
+          <SpotlightTour
+            steps={buildLayoutEditorTourSteps({
+              hasMultipleImages: (activeProduct.customizableImages?.length ?? 0) > 1,
+              selectFirstZone: () => {
+                setSelectedZoneId((current) => current ?? currentImagePlacements[0]?.id ?? null);
+              },
+            })}
+            onClose={closeTour}
+          />
         )}
       </div>
     );
