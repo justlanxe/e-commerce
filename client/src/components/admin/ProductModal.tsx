@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { X, Plus, Edit2, Save, Trash2, Image as ImageIcon } from "lucide-react";
+import { X, Plus, Edit2, Save, Trash2, Image as ImageIcon, Lock } from "lucide-react";
 import type { Product, ProductFormData } from "../../types/admin";
 import { apiService } from "../../services/api";
 import api from "../../services/api";
@@ -18,6 +18,10 @@ interface ProductModalProps {
   onSave: (productData: ProductFormData) => Promise<void> | void;
   product?: Product;
   mode: "add" | "edit" | "view";
+  /** When true, every field except "3D Preview" and "Customizable Pictures"
+   * is locked — used for roles (e.g. graphic-designer) that may only manage
+   * the images/3D asset shown in the Design Your Own editor. */
+  restrictedToImagesOnly?: boolean;
 }
 
 const defaultFormData: ProductFormData = {
@@ -45,6 +49,7 @@ export function ProductModal({
   onSave,
   product,
   mode,
+  restrictedToImagesOnly = false,
 }: ProductModalProps) {
   const [formData, setFormData] = useState<ProductFormData>(defaultFormData);
   const [imageUrls, setImageUrls] = useState<string[]>([""]);
@@ -122,6 +127,9 @@ export function ProductModal({
   const { addToast } = useToast();
 
   const isReadOnly = mode === "view";
+  // Locks every field except "3D Preview" and "Customizable Pictures" — those
+  // sections keep using isReadOnly directly so they stay editable here.
+  const fieldsDisabled = isReadOnly || restrictedToImagesOnly;
   const showLegacyVariantSections = false;
   const hasConfiguredVariants = variants.some(
     (variant) => Object.keys(variant.attributes || {}).length > 0,
@@ -752,7 +760,8 @@ export function ProductModal({
             <p className="text-sm text-muted-foreground leading-relaxed">
               {mode === "add" &&
                 "Create and configure a new product for your store"}
-              {mode === "edit" && "Update product information and settings"}
+              {mode === "edit" && !restrictedToImagesOnly && "Update product information and settings"}
+              {mode === "edit" && restrictedToImagesOnly && "Manage 3D Preview and Customizable Pictures for this product — other fields are locked"}
               {mode === "view" &&
                 "Review all product details and specifications"}
             </p>
@@ -772,6 +781,34 @@ export function ProductModal({
               {apiError}
             </div>
           ) : null}
+
+          {restrictedToImagesOnly && (
+            <div className="flex items-center gap-2 rounded-lg border border-amber-300/70 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-300">
+              <Lock className="h-3.5 w-3.5 shrink-0" />
+              These fields are locked for your role. Scroll down to 3D Preview and Customizable Pictures to make changes.
+            </div>
+          )}
+
+          {/* Locked section wrapper — restricted roles see everything from
+              Basic Information through Product Images dimmed, softly blurred,
+              and inert, so it visually reads as "locked" rather than broken. */}
+          <div className={restrictedToImagesOnly ? "relative rounded-xl" : undefined}>
+            {restrictedToImagesOnly && (
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-start justify-center rounded-xl">
+                <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-border bg-card/95 px-3 py-1 text-[11px] font-semibold text-muted-foreground shadow-sm">
+                  <Lock className="h-3 w-3" />
+                  Locked
+                </span>
+              </div>
+            )}
+            <div
+              className={
+                restrictedToImagesOnly
+                  ? "pointer-events-none space-y-6 rounded-xl opacity-50 blur-[1.5px] grayscale-[0.3] select-none"
+                  : "space-y-6"
+              }
+              aria-hidden={restrictedToImagesOnly || undefined}
+            >
           {/* Basic Information */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -787,7 +824,7 @@ export function ProductModal({
                 }}
                 className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                 required
-                readOnly={isReadOnly}
+                readOnly={fieldsDisabled}
               />
               {formErrors.name && (
                 <p className="mt-1 text-xs text-destructive">{formErrors.name}</p>
@@ -811,7 +848,7 @@ export function ProductModal({
                 }
                 className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                 required
-                readOnly={isReadOnly || mode === "add"}
+                readOnly={fieldsDisabled || mode === "add"}
                 placeholder={
                   mode === "add" ? "Select a category to generate SKU" : ""
                 }
@@ -835,7 +872,7 @@ export function ProductModal({
               rows={4}
               className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
               required
-              readOnly={isReadOnly}
+              readOnly={fieldsDisabled}
             />
             {formErrors.description && (
               <p className="mt-1 text-xs text-destructive">{formErrors.description}</p>
@@ -869,7 +906,7 @@ export function ProductModal({
                 }}
                 className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                 required
-                readOnly={isReadOnly}
+                readOnly={fieldsDisabled}
                 placeholder="29.99"
               />
               {formErrors.price && (
@@ -903,7 +940,7 @@ export function ProductModal({
                   }}
                   className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                   required
-                  disabled={isReadOnly || categoriesLoading}
+                  disabled={fieldsDisabled || categoriesLoading}
                 >
                   <option value="">Select category</option>
                   {categories.map((category) => (
@@ -924,7 +961,7 @@ export function ProductModal({
             <div>
               <label className="block text-sm font-medium text-foreground mb-2">
                 Stock *
-                {mode === "edit" && hasConfiguredVariants && !isReadOnly && (
+                {mode === "edit" && hasConfiguredVariants && !fieldsDisabled && (
                   <span className="ml-1 text-xs text-muted-foreground">
                     (auto-calculated from variants)
                   </span>
@@ -943,7 +980,7 @@ export function ProductModal({
                 }
                 className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                 required
-                readOnly={isReadOnly || (mode === "edit" && hasConfiguredVariants)}
+                readOnly={fieldsDisabled || (mode === "edit" && hasConfiguredVariants)}
                 placeholder="100"
               />
               {mode === "edit" && hasConfiguredVariants && (
@@ -976,7 +1013,7 @@ export function ProductModal({
                 }
                 className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                 required
-                disabled={isReadOnly}
+                disabled={fieldsDisabled}
               >
                 <option value="active">Active</option>
                 <option value="inactive">Inactive</option>
@@ -1002,7 +1039,7 @@ export function ProductModal({
                   }))
                 }
                 className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                disabled={isReadOnly}
+                disabled={fieldsDisabled}
               />
               <p className="mt-1 text-xs text-muted-foreground">
                 Displayed as &quot;X sold&quot; on the product page.
@@ -1022,7 +1059,7 @@ export function ProductModal({
                   }))
                 }
                 className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
-                disabled={isReadOnly}
+                disabled={fieldsDisabled}
               >
                 <option value="wood">Wood</option>
                 <option value="slate">Slate</option>
@@ -1044,7 +1081,7 @@ export function ProductModal({
                   Upload image files or paste URLs. The first image is used for the product thumbnail.
                 </p>
               </div>
-              {!isReadOnly && (
+              {!fieldsDisabled && (
                 <div className="flex items-center gap-2">
                   <label className="inline-flex cursor-pointer items-center rounded-lg border border-input px-3 py-2 text-xs hover:bg-muted transition-colors">
                     {uploadingProductImages ? "Uploading..." : "Upload files"}
@@ -1112,11 +1149,11 @@ export function ProductModal({
                     onChange={(e) => handleImageUrlChange(index, e.target.value)}
                     className="flex-1 min-w-0 px-3 py-1.5 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring text-sm"
                     placeholder="https://example.com/image.jpg"
-                    readOnly={isReadOnly}
+                    readOnly={fieldsDisabled}
                   />
 
                   {/* Actions */}
-                  {!isReadOnly && (
+                  {!fieldsDisabled && (
                     <div className="flex items-center gap-1 shrink-0">
                       {index > 0 && url.trim() && (
                         <button
@@ -1138,6 +1175,8 @@ export function ProductModal({
                   )}
                 </div>
               ))}
+            </div>
+          </div>
             </div>
           </div>
 

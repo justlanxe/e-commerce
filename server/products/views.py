@@ -46,7 +46,7 @@ from reviews.models import Review
 from ecommerce.serializers import (
     CategorySerializer,
     CategoryCreateUpdateSerializer,
-    ProductListSerializer, 
+    ProductListSerializer,
     ProductDetailSerializer,
     ProductCreateSerializer,
     ProductVariantSerializer,
@@ -57,6 +57,18 @@ from ecommerce.serializers import (
     WishlistItemCreateSerializer,
     WishlistMergeSerializer,
 )
+from ecommerce.views import _get_role_from_user
+
+# Fields the graphic-designer role may edit on a product — 3D Preview and
+# Customizable Pictures only. Everything else (pricing, stock, status, etc.)
+# must be rejected even if a request smuggles it in directly, since the
+# client only disables those fields visually.
+GRAPHIC_DESIGNER_EDITABLE_PRODUCT_FIELDS = {
+    'customization_available_images',
+    'customization_supports_3d',
+    'customization_3d_model_url',
+    'is_customizable',
+}
 
 
 def _upload_to_cloudinary(file_obj, public_id, resource_type="image"):
@@ -882,7 +894,18 @@ class ProductViewSet(viewsets.ModelViewSet):
         """Override to return ProductListSerializer response with all fields"""
         partial = kwargs.pop('partial', False)
         instance = self.get_object()
-        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+
+        data = request.data
+        if _get_role_from_user(request.user) == 'graphic-designer':
+            disallowed = set(data.keys()) - GRAPHIC_DESIGNER_EDITABLE_PRODUCT_FIELDS
+            if disallowed:
+                return Response(
+                    {'error': f"Your role can only update: {', '.join(sorted(GRAPHIC_DESIGNER_EDITABLE_PRODUCT_FIELDS))}."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            partial = True
+
+        serializer = self.get_serializer(instance, data=data, partial=partial)
         serializer.is_valid(raise_exception=True)
         self.perform_update(serializer)
         log_activity(

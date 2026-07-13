@@ -60,6 +60,7 @@ interface AdminPermissions {
   defaultSection: string;
   canDeleteProducts: boolean;
   canEditProducts: boolean;
+  canEditCustomizableImages: boolean;
   canAccessRecentlyDeleted: boolean;
   canManageUsers: boolean;
   canAddUsers: boolean;
@@ -229,6 +230,7 @@ export function AdminLayout() {
         defaultSection: "dashboard",
         canDeleteProducts: true,
         canEditProducts: true,
+        canEditCustomizableImages: true,
         canAccessRecentlyDeleted: true,
         canManageUsers: true,
         canAddUsers: true,
@@ -267,6 +269,7 @@ export function AdminLayout() {
         defaultSection: "dashboard",
         canDeleteProducts: false,
         canEditProducts: true,
+        canEditCustomizableImages: true,
         canAccessRecentlyDeleted: false,
         canManageUsers: false,
         canAddUsers: false,
@@ -295,6 +298,7 @@ export function AdminLayout() {
         defaultSection: "dashboard",
         canDeleteProducts: false,
         canEditProducts: false,
+        canEditCustomizableImages: false,
         canAccessRecentlyDeleted: false,
         canManageUsers: false,
         canAddUsers: false,
@@ -321,6 +325,7 @@ export function AdminLayout() {
         defaultSection: "dashboard",
         canDeleteProducts: false,
         canEditProducts: false,
+        canEditCustomizableImages: false,
         canAccessRecentlyDeleted: false,
         canManageUsers: false,
         canAddUsers: false,
@@ -344,6 +349,7 @@ export function AdminLayout() {
         defaultSection: "designs",
         canDeleteProducts: false,
         canEditProducts: false,
+        canEditCustomizableImages: true,
         canAccessRecentlyDeleted: false,
         canManageUsers: false,
         canAddUsers: false,
@@ -360,6 +366,7 @@ export function AdminLayout() {
       defaultSection: "dashboard",
       canDeleteProducts: false,
       canEditProducts: false,
+      canEditCustomizableImages: false,
       canAccessRecentlyDeleted: false,
       canManageUsers: false,
       canAddUsers: false,
@@ -742,6 +749,7 @@ export function AdminLayout() {
             onDeleteProduct={handleDeleteProduct}
             canDeleteProducts={permissions.canDeleteProducts}
             canEditProducts={permissions.canEditProducts}
+            canEditCustomizableImages={permissions.canEditCustomizableImages}
           />
         );
       case "recently-deleted":

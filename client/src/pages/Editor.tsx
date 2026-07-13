@@ -742,6 +742,20 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
   const [isDraggingText, setIsDraggingText] = useState(false);
   const [hoveredZoneId, setHoveredZoneId] = useState<string | null>(null);
   const [inlineEditIndex, setInlineEditIndex] = useState<number | null>(null);
+
+  // Coarse (touch) pointers get a big, easy-to-grab handle; fine (mouse/trackpad)
+  // pointers get a small, precise one so it doesn't sit obtrusively on the design.
+  const [isCoarsePointer, setIsCoarsePointer] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mql = window.matchMedia("(pointer: coarse)");
+    const update = () => setIsCoarsePointer(mql.matches);
+    update();
+    mql.addEventListener("change", update);
+    return () => mql.removeEventListener("change", update);
+  }, []);
   const [imageIntrinsicSize, setImageIntrinsicSize] = useState<
     { width: number; height: number } | null
   >(null);
@@ -1343,15 +1357,23 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
           strokeLinecap="round"
         />
         {/* Corner resize handles */}
-        {corners.map((c) => (
+        {corners.map((c) => {
+          // NE/SW drag along the opposite diagonal from NW/SE, so they need
+          // the other resize cursor or the pointer looks wrong for that corner.
+          const cornerCursor = c.id === "resize-ne" || c.id === "resize-sw" ? "nesw-resize" : "nwse-resize";
+          return (
           <g key={c.id}>
-            {/* Invisible larger touch target */}
+            {/* Invisible larger touch target — also the sole pointer-event
+                target for mouse/trackpad, since the visible handle below has
+                pointerEvents:none and can't receive them itself. Sized down
+                for fine pointers so it doesn't crowd out nearby handles. */}
             <circle
               cx={c.lx}
               cy={c.ly}
-              r={25}
+              r={isCoarsePointer ? 25 : 14}
               fill="transparent"
-              style={{ touchAction: "none" }}
+              style={{ cursor: cornerCursor, touchAction: "none" }}
+              onPointerDown={(e) => handleDragStart(c.id, e)}
               onTouchStart={(e) => {
                 e.stopPropagation();
                 if (!currentTransform) return;
@@ -1415,19 +1437,21 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
                 document.addEventListener('touchend', handleTouchEnd);
               }}
             />
-            {/* Visible handle */}
+            {/* Visible handle — purely decorative; pointerEvents:none so
+                clicks pass through to the larger invisible target above.
+                Small and precise on desktop, bigger on touch. */}
             <circle
               cx={c.lx}
               cy={c.ly}
-              r={15}
+              r={isCoarsePointer ? 15 : 6}
               fill="white"
               stroke="#8B5CF6"
-              strokeWidth="2"
-              style={{ cursor: "nwse-resize", touchAction: "none", pointerEvents: "none" }}
-              onPointerDown={(e) => handleDragStart(c.id, e)}
+              strokeWidth={isCoarsePointer ? 2 : 1.5}
+              style={{ cursor: cornerCursor, touchAction: "none", pointerEvents: "none" }}
             />
           </g>
-        ))}
+          );
+        })}
       </g>
     );
   };
@@ -2140,6 +2164,9 @@ const Editor: React.FC = () => {
   const [selectedPlacementZone, setSelectedPlacementZone] = useState<DesignPosition | null>(null);
   const [canvasElementSearch, setCanvasElementSearch] = useState("");
   const [canvasTemplateSearch, setCanvasTemplateSearch] = useState("");
+  const canvasTemplatesScrollRef = useRef<HTMLDivElement | null>(null);
+  const canvasElementsScrollRef = useRef<HTMLDivElement | null>(null);
+  const canvasFontsScrollRef = useRef<HTMLDivElement | null>(null);
   const canvasActionMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const canvasActionMenuRef = useRef<HTMLDivElement | null>(null);
   const canvasStyleMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -2169,6 +2196,30 @@ const Editor: React.FC = () => {
   const { addToCart, cartItems } = useCart();
   const [quantity, setQuantity] = useState(1);
   const [fontSearch, setFontSearch] = useState("");
+
+  // Search results are sorted to the front of these panels rather than filtered
+  // out, so a stale scroll position (from browsing before searching) can leave
+  // the matched items scrolled out of view. Snap back to the start on search.
+  useEffect(() => {
+    const el = canvasTemplatesScrollRef.current;
+    if (!el) return;
+    el.scrollTop = 0;
+    el.scrollLeft = 0;
+  }, [canvasTemplateSearch]);
+
+  useEffect(() => {
+    const el = canvasElementsScrollRef.current;
+    if (!el) return;
+    el.scrollTop = 0;
+    el.scrollLeft = 0;
+  }, [canvasElementSearch]);
+
+  useEffect(() => {
+    const el = canvasFontsScrollRef.current;
+    if (!el) return;
+    el.scrollTop = 0;
+    el.scrollLeft = 0;
+  }, [fontSearch]);
   const [canvasTextFontFilter, setCanvasTextFontFilter] = useState<"all" | "downloaded">("all");
   const [canvasImageFilter, setCanvasImageFilter] = useState<"current" | "uploaded">("current");
   const [uploadedFonts, setUploadedFonts] = useState<UploadedFontItem[]>([]);
@@ -3328,6 +3379,21 @@ const Editor: React.FC = () => {
             };
           }
 
+          // A template/element/image already occupying this zone must also
+          // become active, or a later "apply template" click keeps targeting
+          // whatever layer was active before this zone was clicked instead of
+          // the one the user just selected.
+          const existingDesignLayerIndex = tab.layers.findIndex(
+            (layer) => layer.hasOwnDesign && layer.designPosition === position.id,
+          );
+
+          if (existingDesignLayerIndex >= 0) {
+            return {
+              ...tab,
+              activeLayerIndex: existingDesignLayerIndex,
+            };
+          }
+
           const existingTextLayerIndex = tab.layers.findIndex(
             (layer) => !layer.hasOwnDesign && layer.designPosition === position.id,
           );
@@ -3390,8 +3456,22 @@ const Editor: React.FC = () => {
       const applySelection = () => {
         setPlacementForActiveLayerGroup(position);
         setSelectedPlacementZone(positionId);
-        selectCanvasTool("text");
-        if (typeof window !== "undefined" && window.innerWidth < 640) {
+
+        // Match the bottom tool panel to whatever's already in the clicked
+        // zone instead of forcing Text — an empty zone otherwise hijacked the
+        // user out of Templates/Elements mid-workflow (e.g. picking a
+        // template) every time they clicked a design area.
+        const zoneLayers = tabs[activeTabIndex]?.layers ?? [];
+        const zoneLayer = zoneLayers.find(
+          (l) => l.designPosition === positionId && (l.hasOwnDesign || l.text?.trim()),
+        );
+        const isAddingText = zoneLayer ? !zoneLayer.hasOwnDesign : canvasBottomTool === "text";
+
+        if (zoneLayer) {
+          switchToolForLayer(zoneLayer);
+        }
+
+        if (isAddingText && typeof window !== "undefined" && window.innerWidth < 640) {
           setIsMobilePlacementInputOpen(true);
         }
       };
@@ -3421,8 +3501,11 @@ const Editor: React.FC = () => {
 
       applySelection();
     },
+    // switchToolForLayer is intentionally omitted: it's declared later in this
+    // component (TDZ) and is referentially stable, so it's safe to read via
+    // closure without listing it here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeTabIndex, setPlacementForActiveLayerGroup, shapePositions, showMultiPlacementModal, tabs, setSelectedPlacementZone],
+    [activeTabIndex, canvasBottomTool, setPlacementForActiveLayerGroup, shapePositions, showMultiPlacementModal, tabs, setSelectedPlacementZone],
   );
 
   const showMultiElementModal = useCallback((onConfirm: () => void, onCancel: () => void) => {
@@ -7561,6 +7644,7 @@ const Editor: React.FC = () => {
                       {/* Font cards */}
                       <div className="flex min-w-0 flex-1 flex-col">
                         <div
+                          ref={canvasFontsScrollRef}
                           className={
                             canvasToolMode === "expanded"
                               ? `grid gap-3 sm:gap-4 pb-4 overflow-y-auto scrollbar-hide ${
@@ -7708,6 +7792,7 @@ const Editor: React.FC = () => {
                     ) : (
                       readyMadeTemplates.length > 0 ? (
                         <div
+                          ref={canvasTemplatesScrollRef}
                           className={canvasToolMode === "expanded" ? "grid h-full min-h-0 content-start grid-cols-2 gap-4 overflow-y-auto pr-1 scrollbar-hide sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5" : "flex h-full min-h-0 cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide items-start"}
                           onWheel={canvasToolMode === "expanded" ? undefined : handleHorizontalWheelScroll}
                           onMouseDown={canvasToolMode === "expanded" ? undefined : handleHorizontalDragStart}
@@ -7761,6 +7846,7 @@ const Editor: React.FC = () => {
                   <div className="flex h-full min-h-0 flex-col gap-3">
                     {combinedElementPresets.length > 0 ? (
                     <div
+                      ref={canvasElementsScrollRef}
                       className={canvasToolMode === "expanded" ? "grid h-full min-h-0 content-start grid-cols-2 gap-4 overflow-y-auto pr-1 scrollbar-hide sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5" : "flex h-full min-h-0 cursor-grab gap-3 overflow-x-auto overflow-y-hidden scrollbar-hide items-start"}
                       onWheel={canvasToolMode === "expanded" ? undefined : handleHorizontalWheelScroll}
                       onMouseDown={canvasToolMode === "expanded" ? undefined : handleHorizontalDragStart}
