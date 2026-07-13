@@ -5,6 +5,7 @@ import {
   AlignRight,
   ArrowLeft,
   GripVertical,
+  HelpCircle,
   Image as ImageIcon,
   Italic,
   Loader2,
@@ -18,6 +19,9 @@ import {
   X,
 } from "lucide-react";
 import ReadyMadeRenderer from "../ReadyMadeRenderer";
+import SpotlightTour from "../tutorial/SpotlightTour";
+import { useAdminToolTour } from "../tutorial/adminTour";
+import { buildReadyMadeBuilderTourSteps } from "../tutorial/adminTourSteps";
 import { apiService } from "../../services/api";
 import type { ReadyMadeEditableField, ReadyMadeDesignPayload, SystemFontResponse } from "../../services/api";
 import { useToast } from "../../context/ToastContext";
@@ -112,6 +116,14 @@ export function ReadyMadeTemplateBuilder({
 
   // -- Saving state --
   const [isSaving, setIsSaving] = useState(false);
+
+  // -- Spotlight tour (auto-starts on first open, replayable via "?") --
+  const {
+    enabled: isTourEnabled,
+    isTourOpen,
+    openTour,
+    closeTour,
+  } = useAdminToolTour("ready-made-builder", true);
 
   // -- Undo/Redo history --
   type TemplateSnapshot = { fields: ReadyMadeEditableField[]; backgroundUrl: string; artworkX: number; artworkY: number; artworkWidth: number; artworkHeight: number };
@@ -474,8 +486,19 @@ export function ReadyMadeTemplateBuilder({
         </button>
 
         <div className="flex items-center gap-2">
+          {isTourEnabled && (
+            <button
+              type="button"
+              onClick={openTour}
+              className="inline-flex items-center justify-center rounded-lg border border-border bg-background p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              title="Tool tutorial"
+            >
+              <HelpCircle className="h-4 w-4" />
+            </button>
+          )}
           <button
             type="button"
+            data-tour="rmb-history"
             onClick={handleUndo}
             disabled={!canUndo}
             className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
@@ -486,6 +509,7 @@ export function ReadyMadeTemplateBuilder({
           </button>
           <button
             type="button"
+            data-tour="rmb-history"
             onClick={handleRedo}
             disabled={!canRedo}
             className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
@@ -503,6 +527,7 @@ export function ReadyMadeTemplateBuilder({
           </button>
           <button
             type="button"
+            data-tour="rmb-save"
             onClick={() => void handleSave()}
             disabled={isSaving}
             className="inline-flex items-center gap-2 rounded-lg bg-zinc-900 px-4 py-1.5 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-60 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100"
@@ -525,7 +550,7 @@ export function ReadyMadeTemplateBuilder({
 
         <div className="grid gap-4 lg:grid-cols-[2fr_1fr] flex-1 min-h-0">
           {/* Left — live preview */}
-          <div className="flex items-center justify-center rounded-xl bg-muted/20 p-4 min-h-0 overflow-auto">
+          <div data-tour="rmb-canvas" className="flex items-center justify-center rounded-xl bg-muted/20 p-4 min-h-0 overflow-auto">
             <div className="w-full max-w-[560px]">
               {backgroundUrl ? (
                 <>
@@ -568,7 +593,7 @@ export function ReadyMadeTemplateBuilder({
           {/* Right — settings panel */}
           <div className="space-y-4 rounded-xl border border-border bg-background p-4 overflow-y-auto min-h-0">
             {/* Template meta */}
-            <section className="space-y-3">
+            <section data-tour="rmb-name" className="space-y-3">
               <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Template Info</h3>
               <label className="block space-y-1 text-sm">
                 <span className="text-xs font-medium text-foreground">Name</span>
@@ -583,7 +608,7 @@ export function ReadyMadeTemplateBuilder({
             </section>
 
             {/* Background artwork */}
-            <section className="space-y-3">
+            <section data-tour="rmb-artwork" className="space-y-3">
               <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Background Artwork</h3>
               <p className="text-xs text-muted-foreground">
                 Upload the decorative design image (SVG or PNG). This should contain only the artwork — no text.
@@ -629,7 +654,7 @@ export function ReadyMadeTemplateBuilder({
 
             {/* Text fields */}
             <section className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div data-tour="rmb-fields" className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Text Fields</h3>
                 <button
                   type="button"
@@ -641,7 +666,7 @@ export function ReadyMadeTemplateBuilder({
               </div>
 
               {/* Field list */}
-              <div className="space-y-1.5">
+              <div data-tour="rmb-fields" className="space-y-1.5">
                 {fields.map((field) => (
                   <div
                     key={field.id}
@@ -677,7 +702,7 @@ export function ReadyMadeTemplateBuilder({
 
               {/* Selected field editor */}
               {displayField && (
-                <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
+                <div data-tour="rmb-field-editor" className="space-y-3 rounded-xl border border-border bg-muted/20 p-3">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     Edit Field
                   </h3>
@@ -887,6 +912,17 @@ export function ReadyMadeTemplateBuilder({
           </div>
         </div>
       </div>
+
+      {isTourOpen && (
+        <SpotlightTour
+          steps={buildReadyMadeBuilderTourSteps({
+            selectFirstField: () => {
+              setSelectedFieldId((current) => current ?? fields[0]?.id ?? null);
+            },
+          })}
+          onClose={closeTour}
+        />
+      )}
     </div>
   );
 }
