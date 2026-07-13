@@ -26,6 +26,7 @@ import AllCategoriesPage from "./AllCategoriesPage";
 import AdminUserUploadedDesigns from "./AdminUserUploadedDesigns";
 import AdminPersonalizationLayout from "./AdminPersonalizationLayout.tsx";
 import AdminFonts from "./AdminFonts";
+import { AdminTourContext } from "../../components/tutorial/adminTour";
 import { apiService } from "../../services/api";
 import { useAdminMe } from "../../hooks/useAdmin";
 import { useAuth } from "../../context/AuthContext";
@@ -190,6 +191,10 @@ export function AdminLayout() {
   });
 
   const normalizedSearchQuery = searchQuery.trim().toLowerCase();
+
+  // Spotlight tours inside the design tools — any admin role, once the role has resolved
+  const tourEnabled = hasResolvedAdminRole;
+  const adminTourContextValue = useMemo(() => ({ enabled: tourEnabled }), [tourEnabled]);
 
   const permissions = useMemo<AdminPermissions>(() => {
     if (currentAdminRole === "super-admin") {
@@ -952,7 +957,9 @@ export function AdminLayout() {
         </div>
 
         <main className="flex-1 p-6 overflow-y-auto overflow-x-hidden">
-          {renderContent()}
+          <AdminTourContext.Provider value={adminTourContextValue}>
+            {renderContent()}
+          </AdminTourContext.Provider>
         </main>
       </div>
 
