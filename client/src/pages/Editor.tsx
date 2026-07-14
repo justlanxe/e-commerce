@@ -124,6 +124,8 @@ interface GuestDesign {
         textColor: string;
         designPosition: DesignPosition;
         textPosition: { x: number; y: number } | null;
+        textRotation: number;
+        textBoxWidth: number;
         designImage: string | null;
         hasOwnDesign: boolean;
         designImageSource: "upload" | "element" | null;
@@ -617,10 +619,10 @@ const generateDesignPreviewDataUrl = async (
     const baseY = anchor.svgY + getDefaultTextYOffset(hasImage);
     const x = layer.textPosition?.x ?? anchor.svgX;
     const y = layer.textPosition?.y ?? baseY;
-    const rotation = anchor.rotation ?? 0;
+    const rotation = (anchor.rotation ?? 0) + (layer.textRotation ?? 0);
 
     ctx.save();
-    
+
     // Apply rotation transform if rotation is set
     if (rotation !== 0) {
       ctx.translate(x, y);
@@ -5497,6 +5499,8 @@ const Editor: React.FC = () => {
                 textColor: layer.textColor,
                 designPosition: layer.designPosition,
                 textPosition: layer.textPosition,
+                textRotation: layer.textRotation,
+                textBoxWidth: layer.textBoxWidth,
                 designImage,
                 hasOwnDesign: layer.hasOwnDesign,
                 designImageSource: layer.designImageSource ?? null,
@@ -5764,6 +5768,8 @@ const Editor: React.FC = () => {
                 textColor: layer.textColor,
                 designPosition: layer.designPosition,
                 textPosition: layer.textPosition,
+                textRotation: layer.textRotation,
+                textBoxWidth: layer.textBoxWidth,
                 designImage,
                 hasOwnDesign: layer.hasOwnDesign,
                 designImageSource: layer.designImageSource ?? null,
@@ -5979,6 +5985,8 @@ const Editor: React.FC = () => {
             textColor: layer.textColor,
             designPosition: layer.designPosition,
             textPosition: layer.textPosition,
+            textRotation: layer.textRotation,
+            textBoxWidth: layer.textBoxWidth,
             designImage:
               layer.designImageFile && layer.hasOwnDesign
                 ? await fileToDataUrl(layer.designImageFile)
