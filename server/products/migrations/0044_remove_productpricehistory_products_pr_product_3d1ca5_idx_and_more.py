@@ -34,10 +34,13 @@ class Migration(migrations.Migration):
             model_name='transferorder',
             name='products_tr_transfer_4ecb16_idx',
         ),
-        migrations.RemoveConstraint(
-            model_name='transferorder',
-            name='transfer_order_source_destination_different',
-        ),
+        # The matching AddConstraint in 0041_transfer_orders.py is commented
+        # out, so on fresh databases (e.g. the test DB) this constraint never
+        # exists and RemoveConstraint crashes. Kept disabled for consistency.
+        # migrations.RemoveConstraint(
+        #     model_name='transferorder',
+        #     name='transfer_order_source_destination_different',
+        # ),
         migrations.RemoveIndex(
             model_name='transferorderline',
             name='products_tr_transfe_cf7da2_idx',

@@ -265,6 +265,7 @@ class AdminNotificationSerializer(serializers.ModelSerializer):
     notification_type_display = serializers.CharField(
         source='get_notification_type_display', read_only=True,
     )
+    is_read = serializers.SerializerMethodField()
 
     class Meta:
         model = AdminNotification
@@ -274,6 +275,11 @@ class AdminNotificationSerializer(serializers.ModelSerializer):
             'target_type', 'target_id', 'created_at',
         ]
         read_only_fields = fields
+
+    def get_is_read(self, obj) -> bool:
+        # Per-user read state annotated by AdminNotificationViewSet.get_queryset;
+        # falls back to the deprecated global flag for unannotated instances.
+        return bool(getattr(obj, 'user_is_read', obj.is_read))
 
 
 class OrderCreateSerializer(serializers.Serializer):

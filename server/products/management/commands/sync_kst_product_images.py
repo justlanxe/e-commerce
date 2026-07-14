@@ -31,7 +31,9 @@ def _build_folder_indexes(kst_products_root: Path):
     folders_by_normalized = {}
     folders_by_compact = {}
 
-    if not kst_products_root.exists():
+    # is_dir(), not exists(): on Windows the "KST Products" git symlink checks
+    # out as a plain file, which passes exists() but crashes iterdir().
+    if not kst_products_root.is_dir():
         return folders_by_normalized, folders_by_compact
 
     for child in kst_products_root.iterdir():

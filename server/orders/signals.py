@@ -1,32 +1,7 @@
 from django.db.models.signals import post_save, pre_save
 from django.dispatch import receiver
 from django.contrib.auth.models import User
-from .models import Order, Activity, AdminNotification, log_activity
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-def _create_admin_notification(
-    notification_type: str,
-    title: str,
-    message: str,
-    severity: str = 'info',
-    target_type: str = '',
-    target_id: str = '',
-    activity=None,
-):
-    """Create an AdminNotification row."""
-    AdminNotification.objects.create(
-        notification_type=notification_type,
-        severity=severity,
-        title=title,
-        message=message,
-        target_type=target_type,
-        target_id=target_id,
-        activity=activity,
-    )
+from .models import Order, Activity, log_activity, notify_admins
 
 
 # Map order status → (notification_type, severity, title_template)
@@ -77,7 +52,7 @@ def log_order_activity(sender, instance, created, **kwargs):
 
         # Admin notification for new order
         total_display = f"₱{instance.total:,.2f}" if instance.total else ""
-        _create_admin_notification(
+        notify_admins(
             notification_type='order_new',
             title='New Order Received',
             message=f"Order #{instance.order_number} placed by {user_display} — {total_display}",
@@ -106,7 +81,7 @@ def log_order_activity(sender, instance, created, **kwargs):
             mapping = _ORDER_STATUS_NOTIF_MAP.get(instance.status)
             if mapping:
                 notif_type, severity, title = mapping
-                _create_admin_notification(
+                notify_admins(
                     notification_type=notif_type,
                     title=title,
                     message=f"Order #{instance.order_number} is now {status_display}",
@@ -140,7 +115,7 @@ def notify_admin_new_user(sender, instance, created, **kwargs):
         target_type='User',
         target_id=str(instance.id),
     )
-    _create_admin_notification(
+    notify_admins(
         notification_type='new_user',
         title='New User Registered',
         message=f"{display} just signed up",
@@ -178,7 +153,7 @@ def _on_review_created(sender, instance, created, **kwargs):
         target_type='Review',
         target_id=str(instance.id),
     )
-    _create_admin_notification(
+    notify_admins(
         notification_type='new_review',
         title='New Review Submitted',
         message=msg,
@@ -196,7 +171,7 @@ def _on_review_created(sender, instance, created, **kwargs):
 def _on_variant_saved(sender, instance, **kwargs):
     """Create admin notification when a variant goes low-stock or out-of-stock."""
     if instance.stock_quantity <= 0:
-        _create_admin_notification(
+        notify_admins(
             notification_type='out_of_stock',
             title='Out of Stock',
             message=f"{instance.product.name} ({instance.sku or 'no SKU'}) is out of stock",
@@ -205,7 +180,7 @@ def _on_variant_saved(sender, instance, **kwargs):
             target_id=str(instance.product_id),
         )
     elif instance.stock_quantity <= 5:
-        _create_admin_notification(
+        notify_admins(
             notification_type='low_stock',
             title='Low Stock Alert',
             message=f"{instance.product.name} ({instance.sku or 'no SKU'}) has only {instance.stock_quantity} unit(s) left",
