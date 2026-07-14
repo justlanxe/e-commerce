@@ -39,6 +39,7 @@ class CustomizableProductsApiTests(APITestCase):
 			description="Inactive customizable knife",
 			base_price=100,
 			category=self.category,
+			status="inactive",
 			is_active=False,
 			is_customizable=True,
 		)
@@ -53,7 +54,7 @@ class CustomizableProductsApiTests(APITestCase):
 
 		response = self.client.get("/api/products/customizable/")
 		self.assertEqual(response.status_code, status.HTTP_200_OK)
-		names = {item["name"] for item in response.data}
+		names = {item["name"] for item in response.data["results"]}
 		self.assertIn("Knife A", names)
 		self.assertNotIn("Knife B", names)
 		self.assertNotIn("Knife C", names)
@@ -137,7 +138,7 @@ class WarehouseInventoryApiTests(APITestCase):
 			"/api/warehouses/",
 			{
 				"name": "KST Main",
-				"warehouse_type": "kst",
+				"warehouse_role": "fulfillment",
 				"address": "123 Warehouse Lane",
 				"city": "Los Angeles",
 				"state": "CA",
@@ -205,7 +206,7 @@ class WarehouseInventoryApiTests(APITestCase):
 			"/api/warehouses/",
 			{
 				"name": "Mighty Mart Main",
-				"warehouse_type": "mighty-mart",
+				"warehouse_role": "supply",
 				"address": "456 Supplier Road",
 				"city": "Chicago",
 				"state": "IL",
@@ -244,7 +245,7 @@ class WarehouseInventoryApiTests(APITestCase):
 			"/api/warehouses/",
 			{
 				"name": "Reason Required Warehouse",
-				"warehouse_type": "storage",
+				"warehouse_role": "fulfillment",
 				"address": "123 Test Ave",
 				"city": "Cebu City",
 				"state": "Cebu",
@@ -271,7 +272,7 @@ class WarehouseInventoryApiTests(APITestCase):
 			"/api/warehouses/",
 			{
 				"name": "Deactivate Warehouse",
-				"warehouse_type": "storage",
+				"warehouse_role": "fulfillment",
 				"address": "456 Test Ave",
 				"city": "Davao City",
 				"state": "Davao del Sur",
@@ -316,7 +317,7 @@ class WarehouseInventoryApiTests(APITestCase):
 			"/api/warehouses/",
 			{
 				"name": "Sync KST",
-				"warehouse_type": "kst",
+				"warehouse_role": "fulfillment",
 				"address": "123 Sync Lane",
 				"city": "Quezon City",
 				"state": "NCR",
@@ -359,7 +360,7 @@ class WarehouseInventoryApiTests(APITestCase):
 			"/api/warehouses/",
 			{
 				"name": "Sync Main",
-				"warehouse_type": "kst",
+				"warehouse_role": "fulfillment",
 				"address": "789 Sync Street",
 				"city": "Makati",
 				"state": "NCR",
@@ -420,7 +421,7 @@ class WarehouseInventoryApiTests(APITestCase):
 			"/api/warehouses/",
 			{
 				"name": "Flow A",
-				"warehouse_type": "mighty-mart",
+				"warehouse_role": "supply",
 				"address": "A Street",
 				"city": "City A",
 				"state": "ST",
@@ -433,7 +434,7 @@ class WarehouseInventoryApiTests(APITestCase):
 			"/api/warehouses/",
 			{
 				"name": "Flow B",
-				"warehouse_type": "kst",
+				"warehouse_role": "fulfillment",
 				"address": "B Street",
 				"city": "City B",
 				"state": "ST",
@@ -502,7 +503,7 @@ class WarehouseInventoryApiTests(APITestCase):
 			"/api/warehouses/",
 			{
 				"name": "Source Warehouse",
-				"warehouse_type": "mighty-mart",
+				"warehouse_role": "supply",
 				"address": "Source",
 				"city": "A",
 				"state": "ST",
@@ -514,7 +515,7 @@ class WarehouseInventoryApiTests(APITestCase):
 			"/api/warehouses/",
 			{
 				"name": "Target Warehouse",
-				"warehouse_type": "kst",
+				"warehouse_role": "fulfillment",
 				"address": "Target",
 				"city": "B",
 				"state": "ST",
@@ -554,7 +555,7 @@ class WarehouseInventoryApiTests(APITestCase):
 			"/api/warehouses/",
 			{
 				"name": "Summary Warehouse",
-				"warehouse_type": "kst",
+				"warehouse_role": "fulfillment",
 				"address": "Summary",
 				"city": "C",
 				"state": "ST",
@@ -582,9 +583,9 @@ class WarehouseInventoryApiTests(APITestCase):
 		order = Order.objects.create(
 			user=self.admin_user,
 			status="delivered",
-			subtotal="500.00",
-			shipping_cost="0.00",
-			total="500.00",
+			subtotal=Decimal("500.00"),
+			shipping_cost=Decimal("0.00"),
+			total=Decimal("500.00"),
 			shipping_recipient_name="Test User",
 			shipping_phone="",
 			shipping_street_address="Street",

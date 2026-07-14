@@ -960,7 +960,11 @@ export function AdminLayout() {
               )}
             </button>
 
-            <AdminNotificationsPanel onNavigate={handleSectionChange} />
+            <AdminNotificationsPanel
+              onNavigate={handleSectionChange}
+              allowedSections={permissions.allowedSections}
+              canViewActivity={permissions.canAccessActivities}
+            />
           </div>
         </div>
 

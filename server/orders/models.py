@@ -505,6 +505,7 @@ class AdminNotification(models.Model):
     severity = models.CharField(max_length=10, choices=SEVERITY_CHOICES, default='info')
     title = models.CharField(max_length=200)
     message = models.TextField()
+    # Deprecated: read state now lives per-recipient on AdminNotificationRecipient.
     is_read = models.BooleanField(default=False)
 
     # Optional link to the entity that triggered the notification
@@ -530,3 +531,137 @@ class AdminNotification(models.Model):
 
     def __str__(self):
         return f"[{self.get_notification_type_display()}] {self.title}"
+
+
+class AdminNotificationRecipient(models.Model):
+    """
+    Per-user delivery/read state for an AdminNotification.
+
+    Which staff users receive a notification is decided at creation time by
+    NOTIFICATION_ROUTING (fan-out on write) — staff added later do not
+    retroactively receive old notifications.
+    """
+
+    notification = models.ForeignKey(
+        AdminNotification, on_delete=models.CASCADE, related_name='recipients',
+    )
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name='admin_notification_receipts',
+    )
+    is_read = models.BooleanField(default=False)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'orders_admin_notification_recipient'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['notification', 'user'],
+                name='uniq_admin_notification_recipient',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['user', 'is_read']),
+        ]
+
+    def __str__(self):
+        state = 'read' if self.is_read else 'unread'
+        return f"{self.user_id} ← notification {self.notification_id} ({state})"
+
+
+# ---------------------------------------------------------------------------
+# Role-based notification routing
+# ---------------------------------------------------------------------------
+# Which admin roles receive each notification type. Kept deliberately in sync
+# with the client's per-role `allowedSections` (AdminLayout.tsx): a role only
+# gets notifications whose target it can actually open and act on.
+
+_OPS_ROLES = frozenset({'super-admin', 'admin', 'warehouse-manager', 'warehouse-staff'})
+_ORDER_MGMT_ROLES = frozenset({'super-admin', 'admin', 'warehouse-manager'})
+
+NOTIFICATION_ROUTING = {
+    'order_new':              _OPS_ROLES,
+    'preorder_new':           _OPS_ROLES,
+    'order_paid':             _ORDER_MGMT_ROLES,
+    'order_status':           _ORDER_MGMT_ROLES,
+    'order_cancelled':        _ORDER_MGMT_ROLES,
+    'order_refunded':         frozenset({'super-admin', 'admin'}),
+    'low_stock':              _OPS_ROLES,
+    'out_of_stock':           _OPS_ROLES,
+    'new_user':               frozenset({'super-admin'}),
+    'new_review':             frozenset({'super-admin', 'admin'}),
+    'password_reset_request': frozenset({'super-admin'}),
+    # 'system' resolves to all admin roles inside notify_admins.
+}
+
+# Types where repeated events about the same target should update the existing
+# unread notification instead of stacking duplicates (e.g. every save of a
+# low-stock variant).
+COALESCED_NOTIFICATION_TYPES = {'low_stock', 'out_of_stock'}
+
+
+def notify_admins(
+    notification_type: str,
+    title: str,
+    message: str,
+    severity: str = 'info',
+    target_type: str = '',
+    target_id: str = '',
+    activity=None,
+    roles=None,
+) -> 'AdminNotification | None':
+    """
+    Create an AdminNotification and fan it out to staff users whose role is
+    routed to *notification_type* (override with *roles*).
+
+    For COALESCED_NOTIFICATION_TYPES, an existing notification of the same
+    type/target that is still unread for at least one recipient is refreshed
+    in place (message updated, bumped to the top, re-marked unread) rather
+    than duplicated.
+    """
+    from django.utils import timezone
+    from ecommerce.roles import ALL_ADMIN_ROLES, users_with_admin_roles
+
+    if roles is None:
+        roles = NOTIFICATION_ROUTING.get(notification_type, ALL_ADMIN_ROLES)
+
+    if notification_type in COALESCED_NOTIFICATION_TYPES and target_id:
+        # Coalesce across the whole group (low_stock ↔ out_of_stock) so a
+        # product flipping between the two refreshes one alert, not two.
+        existing = (
+            AdminNotification.objects
+            .filter(
+                notification_type__in=COALESCED_NOTIFICATION_TYPES,
+                target_type=target_type,
+                target_id=target_id,
+                recipients__is_read=False,
+            )
+            .order_by('-created_at')
+            .first()
+        )
+        if existing is not None:
+            AdminNotification.objects.filter(pk=existing.pk).update(
+                notification_type=notification_type,
+                title=title,
+                message=message,
+                severity=severity,
+                created_at=timezone.now(),
+            )
+            existing.recipients.update(is_read=False, read_at=None)
+            existing.refresh_from_db()
+            return existing
+
+    notification = AdminNotification.objects.create(
+        notification_type=notification_type,
+        severity=severity,
+        title=title,
+        message=message,
+        target_type=target_type,
+        target_id=target_id,
+        activity=activity,
+    )
+    recipients = [
+        AdminNotificationRecipient(notification=notification, user=user)
+        for user in users_with_admin_roles(roles)
+    ]
+    AdminNotificationRecipient.objects.bulk_create(recipients, ignore_conflicts=True)
+    return notification

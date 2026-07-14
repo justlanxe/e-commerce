@@ -35,7 +35,7 @@ class Category(models.Model):
         return self.name
     
     def save(self, *args, **kwargs):
-        """Auto-generate slug from name if not provided; sync is_active with status"""
+        """Auto-generate slug from name if not provided"""
         if not self.slug:
             self.slug = slugify(self.name)
             original_slug = self.slug
@@ -43,7 +43,6 @@ class Category(models.Model):
             while Product.objects.filter(slug=self.slug).exclude(pk=self.pk).exists():
                 self.slug = f'{original_slug}-{counter}'
                 counter += 1
-        self.is_active = (self.status == 'active')
         super().save(*args, **kwargs)
     
     @property

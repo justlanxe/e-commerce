@@ -23,7 +23,7 @@ from .emails import (
     send_password_reset_email,
 )
 from users.models import UserProfile, PasswordResetRequest
-from orders.models import log_activity, AdminNotification
+from orders.models import log_activity, notify_admins
 from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from decimal import Decimal, ROUND_HALF_UP
@@ -39,11 +39,13 @@ logger = logging.getLogger(__name__)
 
 EMAIL_CHANGE_SALT = 'email-change-verification'
 EMAIL_CHANGE_MAX_AGE_SECONDS = 60 * 60
-WAREHOUSE_STAFF_GROUP_NAME = 'warehouse-staff'
-WAREHOUSE_MANAGER_GROUP_NAME = 'warehouse-manager'
-GRAPHIC_DESIGNER_GROUP_NAME = 'graphic-designer'
-# All role-specific Django groups (super-admin uses is_superuser, admin uses is_staff, customer has neither)
-ROLE_GROUP_NAMES = {WAREHOUSE_STAFF_GROUP_NAME, WAREHOUSE_MANAGER_GROUP_NAME, GRAPHIC_DESIGNER_GROUP_NAME}
+from .roles import (
+    WAREHOUSE_STAFF_GROUP_NAME,
+    WAREHOUSE_MANAGER_GROUP_NAME,
+    GRAPHIC_DESIGNER_GROUP_NAME,
+    ROLE_GROUP_NAMES,
+    get_role_for_user,
+)
 ANALYTICS_ALLOWED_GRANULARITIES = {'day', 'week', 'month', 'year'}
 ANALYTICS_ALLOWED_WEEK_START = {'monday', 'sunday'}
 ANALYTICS_MAX_SPAN_DAYS = {
@@ -362,17 +364,7 @@ def _resolve_firebase_uid_for_user(user: User, profile: UserProfile | None) -> s
 
 
 def _get_role_from_user(user: User) -> str:
-    if user.is_superuser:
-        return 'super-admin'
-    if user.is_staff and user.groups.filter(name=WAREHOUSE_MANAGER_GROUP_NAME).exists():
-        return 'warehouse-manager'
-    if user.is_staff and user.groups.filter(name=WAREHOUSE_STAFF_GROUP_NAME).exists():
-        return 'warehouse-staff'
-    if user.is_staff and user.groups.filter(name=GRAPHIC_DESIGNER_GROUP_NAME).exists():
-        return 'graphic-designer'
-    if user.is_staff:
-        return 'admin'
-    return 'customer'
+    return get_role_for_user(user)
 
 
 def _get_status_from_user(user: User) -> str:
@@ -1820,7 +1812,7 @@ def staff_request_password_reset(request):
     PasswordResetRequest.objects.create(user=user, reason=reason)
 
     full_name = f"{user.first_name} {user.last_name}".strip() or user.username
-    AdminNotification.objects.create(
+    notify_admins(
         notification_type='password_reset_request',
         severity='warning',
         title='Password Reset Request',

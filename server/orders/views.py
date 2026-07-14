@@ -15,7 +15,7 @@ from .paymongo import create_checkout_session, to_centavos, verify_webhook_signa
 logger = logging.getLogger(__name__)
 from products.models import Product, ProductVariant, WarehouseInventory, WarehouseInventoryMovement
 from users.models import UserAddress
-from .models import Cart, CartItem, Order, OrderItem, Activity, AdminNotification
+from .models import Cart, CartItem, Order, OrderItem, Activity, AdminNotification, AdminNotificationRecipient
 from .serializers import (
     CartSerializer,
     CartItemSerializer,
@@ -938,11 +938,11 @@ class OrderViewSet(viewsets.GenericViewSet):
 
             # Fire admin notifications for pre-order items.
             if preorder_order_items:
-                from .models import AdminNotification
+                from .models import notify_admins
                 user_display = order.user.get_full_name().strip() or order.user.username if order.user else 'Guest'
                 for preorder_item in preorder_order_items:
                     queue_pos = preorder_item.preorder_queue_position or '—'
-                    AdminNotification.objects.create(
+                    notify_admins(
                         notification_type='preorder_new',
                         severity='info',
                         title='Pre-Order Placed',
@@ -1369,16 +1369,32 @@ class ActivityViewSet(viewsets.ReadOnlyModelViewSet):
 class AdminNotificationViewSet(viewsets.GenericViewSet):
     """
     ViewSet for admin notifications (bell icon dropdown).
-    Admin only.
+
+    Notifications are fanned out per staff user at creation time
+    (orders.models.notify_admins / NOTIFICATION_ROUTING), so every query here
+    is scoped to the requesting user's own AdminNotificationRecipient rows —
+    read state is per user, and a user only ever sees notifications routed
+    to their role.
     """
     permission_classes = [IsAdminUser]
     serializer_class = AdminNotificationSerializer
 
     def get_queryset(self):
-        return AdminNotification.objects.all()
+        # One recipient row per (notification, user), so this join yields at
+        # most one row per notification for the requesting user.
+        return (
+            AdminNotification.objects
+            .filter(recipients__user=self.request.user)
+            .annotate(user_is_read=F('recipients__is_read'))
+        )
+
+    def _unread_count(self):
+        return AdminNotificationRecipient.objects.filter(
+            user=self.request.user, is_read=False,
+        ).count()
 
     def list(self, request):
-        """List notifications (most recent first) with unread count."""
+        """List the requesting admin's notifications (most recent first) with unread count."""
         queryset = self.get_queryset()
 
         # Optional filters
@@ -1388,43 +1404,49 @@ class AdminNotificationViewSet(viewsets.GenericViewSet):
 
         is_read = request.query_params.get('is_read')
         if is_read is not None:
-            queryset = queryset.filter(is_read=is_read.lower() == 'true')
+            queryset = queryset.filter(user_is_read=is_read.lower() == 'true')
 
         limit = min(int(request.query_params.get('limit', 50)), 200)
         notifications = queryset[:limit]
         serializer = self.get_serializer(notifications, many=True)
 
-        unread_count = AdminNotification.objects.filter(is_read=False).count()
-
         return Response({
             'results': serializer.data,
-            'unread_count': unread_count,
+            'unread_count': self._unread_count(),
         })
 
     @action(detail=True, methods=['post'], url_path='mark-read')
     def mark_read(self, request, pk=None):
-        """Mark a single notification as read."""
+        """Mark a single notification as read for the requesting user."""
         try:
-            notification = AdminNotification.objects.get(pk=pk)
-        except AdminNotification.DoesNotExist:
+            recipient = AdminNotificationRecipient.objects.select_related('notification').get(
+                notification_id=pk, user=request.user,
+            )
+        except AdminNotificationRecipient.DoesNotExist:
             return Response({'error': 'Not found'}, status=status.HTTP_404_NOT_FOUND)
 
-        notification.is_read = True
-        notification.save(update_fields=['is_read'])
+        if not recipient.is_read:
+            recipient.is_read = True
+            recipient.read_at = timezone.now()
+            recipient.save(update_fields=['is_read', 'read_at'])
+
+        notification = recipient.notification
+        notification.user_is_read = True
         serializer = self.get_serializer(notification)
         return Response(serializer.data)
 
     @action(detail=False, methods=['post'], url_path='mark-all-read')
     def mark_all_read(self, request):
-        """Mark all unread notifications as read."""
-        updated = AdminNotification.objects.filter(is_read=False).update(is_read=True)
+        """Mark all of the requesting user's unread notifications as read."""
+        updated = AdminNotificationRecipient.objects.filter(
+            user=request.user, is_read=False,
+        ).update(is_read=True, read_at=timezone.now())
         return Response({'updated': updated})
 
     @action(detail=False, methods=['get'], url_path='unread-count')
     def unread_count(self, request):
-        """Quick endpoint to get just the unread count."""
-        count = AdminNotification.objects.filter(is_read=False).count()
-        return Response({'unread_count': count})
+        """Quick endpoint to get just the requesting user's unread count."""
+        return Response({'unread_count': self._unread_count()})
 
 
 # ============ PayMongo Webhook & Verification ============
