@@ -578,7 +578,7 @@ export default function Dashboard() {
                             className="size-10 rounded-full bg-white hover:bg-gray-100 transition-all flex items-center justify-center hover:scale-110"
                             title="Edit design"
                           >
-                            <Edit3 className="w-4 h-4 text-primary" />
+                            <Edit3 className="w-4 h-4 text-gray-700" />
                           </button>
                           <button
                             className="size-10 rounded-full bg-white hover:bg-gray-100 transition-all flex items-center justify-center hover:scale-110"
