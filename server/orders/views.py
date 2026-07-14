@@ -673,7 +673,23 @@ class OrderViewSet(viewsets.GenericViewSet):
                     valid_cart_items.append(cart_item)
                     continue
 
-                # Legacy safety: require explicit variant for products that have variants.
+                # Products without customer-facing variant options (variant_attributes
+                # empty) may still carry a single auto-generated variant used only for
+                # warehouse stock tracking (see ProductVariant.sync_product_variant_stock).
+                # There is nothing for the customer to have selected, so resolve it here
+                # instead of requiring the frontend to send an explicit variant_id.
+                if not cart_item.product.variant_attributes:
+                    default_variant = cart_item.product.variants.first()
+                    if default_variant:
+                        cart_item.variant = default_variant
+                        variant_demands[default_variant.id] = (
+                            variant_demands.get(default_variant.id, 0) + cart_item.quantity
+                        )
+                    valid_cart_items.append(cart_item)
+                    continue
+
+                # Legacy safety: require explicit variant for products that have real
+                # customer-facing variant options (e.g. color/size) the customer must pick.
                 if cart_item.product.variants.exists():
                     invalid_items.append(
                         {
