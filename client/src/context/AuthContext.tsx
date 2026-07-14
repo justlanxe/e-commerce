@@ -130,6 +130,10 @@ interface AuthUser {
   emailVerified: boolean;
   providerId: string;
   isAdmin: boolean;
+  // False while the backend profile sync hasn't produced a definitive
+  // admin status (in-flight or failed) — redirect logic that separates
+  // staff from customers must wait for this to become true.
+  adminStatusResolved: boolean;
   mustChangePassword: boolean;
 }
 
@@ -202,6 +206,7 @@ const formatUser = (
   user: User,
   isAdmin: boolean = false,
   mustChangePassword: boolean = false,
+  adminStatusResolved: boolean = false,
 ): AuthUser => ({
   uid: user.uid,
   email: user.email,
@@ -211,6 +216,7 @@ const formatUser = (
   emailVerified: user.emailVerified,
   providerId: user.providerData[0]?.providerId || "unknown",
   isAdmin,
+  adminStatusResolved,
   mustChangePassword,
 });
 
@@ -227,7 +233,13 @@ const syncedUsers = new Set<string>();
 const syncedAdminStatus = new Map<string, boolean>();
 const syncedMustChangePw = new Map<string, boolean>();
 const syncedEmailByUid = new Map<string, string>();
-let syncInProgress = false;
+const syncPromiseByUid = new Map<string, Promise<UserSyncStatus>>();
+
+interface UserSyncStatus {
+  isAdmin: boolean;
+  mustChangePw: boolean;
+  resolved: boolean;
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
@@ -245,12 +257,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // Sync user profile with backend (uses module-level tracking to handle StrictMode)
   const syncUserWithBackend = useCallback(
-    async (firebaseUser: User): Promise<{ isAdmin: boolean; mustChangePw: boolean }> => {
-      // Prevent duplicate syncs using module-level tracking
-      if (syncInProgress) {
-        return { isAdmin: false, mustChangePw: false };
-      }
-
+    async (firebaseUser: User): Promise<UserSyncStatus> => {
       const currentEmail = (firebaseUser.email || "").toLowerCase();
 
       if (
@@ -261,27 +268,48 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         return {
           isAdmin: syncedAdminStatus.get(firebaseUser.uid) || false,
           mustChangePw: syncedMustChangePw.get(firebaseUser.uid) || false,
+          resolved: true,
         };
       }
 
-      try {
-        syncInProgress = true;
-        const idToken = await firebaseUser.getIdToken();
-        const response =
-          (await apiService.syncUserProfile(idToken)) as SyncUserResponse;
-        syncedUsers.add(firebaseUser.uid);
-        syncedEmailByUid.set(firebaseUser.uid, currentEmail);
-        const isAdmin = response.is_admin || false;
-        const mustChangePw = response.must_change_password || false;
-        syncedAdminStatus.set(firebaseUser.uid, isAdmin);
-        syncedMustChangePw.set(firebaseUser.uid, mustChangePw);
-        return { isAdmin, mustChangePw };
-      } catch (err: unknown) {
-        console.error("Failed to sync user with backend:", err);
-        return { isAdmin: false, mustChangePw: false };
-      } finally {
-        syncInProgress = false;
+      // onIdTokenChanged fires multiple times during a single login (auth
+      // state change + token refresh + StrictMode remount). Share one
+      // in-flight sync so every caller gets the real backend result —
+      // returning a fabricated non-admin status here caused staff logins
+      // to be misrouted to the customer landing page.
+      const inFlight = syncPromiseByUid.get(firebaseUser.uid);
+      if (inFlight) {
+        return inFlight;
       }
+
+      const syncPromise = (async (): Promise<UserSyncStatus> => {
+        try {
+          const idToken = await firebaseUser.getIdToken();
+          const response =
+            (await apiService.syncUserProfile(idToken)) as SyncUserResponse;
+          syncedUsers.add(firebaseUser.uid);
+          syncedEmailByUid.set(firebaseUser.uid, currentEmail);
+          const isAdmin = response.is_admin || false;
+          const mustChangePw = response.must_change_password || false;
+          syncedAdminStatus.set(firebaseUser.uid, isAdmin);
+          syncedMustChangePw.set(firebaseUser.uid, mustChangePw);
+          return { isAdmin, mustChangePw, resolved: true };
+        } catch (err: unknown) {
+          console.error("Failed to sync user with backend:", err);
+          // Fall back to the last known status; only treat it as
+          // definitive if this user completed a sync before.
+          return {
+            isAdmin: syncedAdminStatus.get(firebaseUser.uid) || false,
+            mustChangePw: syncedMustChangePw.get(firebaseUser.uid) || false,
+            resolved: syncedUsers.has(firebaseUser.uid),
+          };
+        } finally {
+          syncPromiseByUid.delete(firebaseUser.uid);
+        }
+      })();
+
+      syncPromiseByUid.set(firebaseUser.uid, syncPromise);
+      return syncPromise;
     },
     [],
   );
@@ -297,8 +325,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     // Use onIdTokenChanged to capture token refreshes
     const unsubscribe = onIdTokenChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
-        const { isAdmin, mustChangePw } = await syncUserWithBackend(firebaseUser);
-        setUser(formatUser(firebaseUser, isAdmin, mustChangePw));
+        const { isAdmin, mustChangePw, resolved } =
+          await syncUserWithBackend(firebaseUser);
+        setUser(formatUser(firebaseUser, isAdmin, mustChangePw, resolved));
       } else {
         setUser(null);
       }

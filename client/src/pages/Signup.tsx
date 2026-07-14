@@ -97,6 +97,10 @@ const Signup: React.FC = () => {
   // Redirect if already logged in — block staff accounts
   useEffect(() => {
     if (user) {
+      // Wait until the staff-vs-customer check is definitive.
+      if (!user.adminStatusResolved) {
+        return;
+      }
       if (user.isAdmin) {
         void signOut();
         addToast("Staff accounts must use the Staff Portal to sign in.", "error");

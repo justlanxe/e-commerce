@@ -44,10 +44,12 @@ const AdminLogin: React.FC = () => {
         (location.state as { from?: { pathname: string } })?.from?.pathname ||
         "/admin";
       navigate(from, { replace: true });
-    } else if (user && !user.isAdmin) {
+    } else if (user && user.adminStatusResolved) {
       addToast("Signed in! You don't have staff access.", "info");
       navigate("/", { replace: true });
     }
+    // If adminStatusResolved is still false, wait for the next auth update
+    // instead of misrouting a staff account to the customer landing page.
   }, [user, navigate, location, addToast]);
 
   // Show auth errors as toasts
