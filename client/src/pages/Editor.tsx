@@ -2011,6 +2011,7 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
             svgRef={svgRef}
             canvasZoom={canvasZoom}
             canvasRotation={canvasRotation}
+            designBounds={designBounds}
             onStyleChange={onTextStyleChange}
             onDelete={onTextDelete}
             onDuplicate={onTextDuplicate}
@@ -5979,10 +5980,9 @@ const Editor: React.FC = () => {
             textColor: layer.textColor,
             designPosition: layer.designPosition,
             textPosition: layer.textPosition,
-            designImage:
-              layer.designImageFile && layer.hasOwnDesign
-                ? await fileToDataUrl(layer.designImageFile)
-                : null,
+            textRotation: layer.textRotation,
+            textBoxWidth: layer.textBoxWidth,
+            designImage: await resolveLayerImageForSave(layer),
             hasOwnDesign: layer.hasOwnDesign,
             designImageSource: layer.designImageSource ?? null,
             elementPresetId: layer.elementPresetId ?? null,
@@ -6083,7 +6083,7 @@ const Editor: React.FC = () => {
           productId: resolvedProductId,
           productSlug: product.slug || "",
           productCategory: selectedProductCategory,
-          designs: allDesigns,
+          tabs: allDesigns,
           ...(Object.keys(oversizeSurcharges).length > 0 ? { oversizeSurcharges } : {}),
           ...(multiElementSurcharge ? { multiElementSurcharge } : {}),
           ...(elementTextComboSurcharge ? { elementTextComboSurcharge } : {}),

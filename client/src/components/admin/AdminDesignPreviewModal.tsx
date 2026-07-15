@@ -52,8 +52,11 @@ interface ParsedDesignTab {
 
 function parseDesignTabs(payload: Record<string, unknown> | undefined): ParsedDesignTab[] {
   if (!payload || typeof payload !== "object") return [];
-  const tabs = (payload as { tabs?: unknown }).tabs;
-  return Array.isArray(tabs) ? (tabs as ParsedDesignTab[]) : [];
+  // Saved designs/templates store layers under `tabs`; orders placed through the
+  // editor's add-to-cart flow historically stored them under `designs`.
+  const { tabs, designs } = payload as { tabs?: unknown; designs?: unknown };
+  if (Array.isArray(tabs)) return tabs as ParsedDesignTab[];
+  return Array.isArray(designs) ? (designs as ParsedDesignTab[]) : [];
 }
 
 export function slugifyFilename(value: string): string {

@@ -710,11 +710,16 @@ body,
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='M4 4Q5 12 16 16' stroke='%23222' stroke-width='1.8' stroke-linecap='round' fill='none'/%3E%3Cpath d='M4 4L7.5 5.5M4 4L5.5 7.5' stroke='%23222' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M16 16L12.5 14.5M16 16L14.5 12.5' stroke='%23222' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") 10 10, nwse-resize;
 }
 
-.cursor-rotate-active {
+/* While a rotate/move drag is in progress the class sits on <body>, but the pointer
+   travels over elements with their own cursor styles — the descendant selector keeps
+   the drag cursor visible everywhere until mouseup. */
+.cursor-rotate-active,
+.cursor-rotate-active * {
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none'%3E%3Cpath d='M4 4Q5 12 16 16' stroke='%23222' stroke-width='1.8' stroke-linecap='round' fill='none'/%3E%3Cpath d='M4 4L7.5 5.5M4 4L5.5 7.5' stroke='%23222' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M16 16L12.5 14.5M16 16L14.5 12.5' stroke='%23222' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") 10 10, nwse-resize !important;
 }
 
-.cursor-move-active {
+.cursor-move-active,
+.cursor-move-active * {
   cursor: move !important;
 }
 
