@@ -19,6 +19,7 @@ import {
   AlignVerticalJustifyEnd,
   RefreshCcw,
   Move,
+  Check,
 } from "lucide-react";
 import type { DesignLayer, DesignType, ActiveLayerPosition } from "../types/editor";
 
@@ -39,6 +40,8 @@ export interface FloatingToolbarProps {
   canvasZoom?: number;
   /** Current canvas rotation level (CSS rotate on parent) — used to compensate overlay positions */
   canvasRotation?: number;
+  /** Design-area rectangle in SVG user space — used to mark the active "Align to page" option */
+  designBounds?: { x: number; y: number; width: number; height: number };
 
   // ---- Callbacks (all optional so consumers only wire what they need) ----
   onStyleChange?: (layerIndex: number, updates: Partial<DesignLayer>) => void;
@@ -92,6 +95,7 @@ const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
   viewBox = { w: 800, h: 660 },
   canvasZoom = 1,
   canvasRotation = 0,
+  designBounds,
   onStyleChange,
   onDelete,
   onDuplicate,
@@ -140,6 +144,31 @@ const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
     setAlignOpen(false);
     setLayerOpen(false);
   }, []);
+
+  // An align option is "active" when the layer's center already sits at the position
+  // that option would move it to (mirrors the math in Editor's alignTextToPage).
+  const isAlignActive = useCallback(
+    (align: (typeof ALIGN_ITEMS)[number]["id"]) => {
+      if (!designBounds) return false;
+      const { boxW, boxH } = position;
+      const tol = 1.5;
+      switch (align) {
+        case "left":
+          return Math.abs(x - (designBounds.x + boxW / 2)) <= tol;
+        case "center":
+          return Math.abs(x - (designBounds.x + designBounds.width / 2)) <= tol;
+        case "right":
+          return Math.abs(x - (designBounds.x + designBounds.width - boxW / 2)) <= tol;
+        case "top":
+          return Math.abs(y - (designBounds.y + boxH / 2)) <= tol;
+        case "middle":
+          return Math.abs(y - (designBounds.y + designBounds.height / 2)) <= tol;
+        case "bottom":
+          return Math.abs(y - (designBounds.y + designBounds.height - boxH / 2)) <= tol;
+      }
+    },
+    [designBounds, position, x, y],
+  );
 
   // ---- Positioning -------------------------------------------------------
 
@@ -220,8 +249,17 @@ const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
     return topPt && bottomPt ? { top: topPt, bottom: bottomPt } : null;
   }, [position, canvasRotation, getOverlayPoint]);
 
-  // Instantly hide toolbar on zoom, fade it back in once the CSS transition settles
+  // Instantly hide toolbar on zoom/rotate, fade it back in once the CSS transition settles.
+  // Guarded by prev-view tracking: position changes from style edits (bold, font size, …)
+  // also change computeRotatedAnchors and must not blank the toolbar.
+  const prevViewRef = useRef({ zoom: canvasZoom, rotation: canvasRotation });
   useEffect(() => {
+    const viewChanged =
+      prevViewRef.current.zoom !== canvasZoom ||
+      prevViewRef.current.rotation !== canvasRotation;
+    prevViewRef.current = { zoom: canvasZoom, rotation: canvasRotation };
+    if (!viewChanged) return;
+
     const el = toolbarRef.current;
     if (el) {
       el.style.transition = "none";
@@ -238,7 +276,7 @@ const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
       }
     }, 260);
     return () => { if (zoomTimerRef.current) clearTimeout(zoomTimerRef.current); };
-  }, [canvasZoom, computeRotatedAnchors]);
+  }, [canvasZoom, canvasRotation, computeRotatedAnchors]);
 
   useEffect(() => {
     const updateOverlayPoints = () => {
@@ -520,21 +558,32 @@ const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
                 <ChevronDown className="h-3 w-3 -rotate-90" />
               </button>
               {alignOpen && (
-                <div className="absolute left-full top-0 z-50 ml-1 w-36 rounded-xl border border-zinc-200 bg-white py-1 shadow-xl">
-                  {ALIGN_ITEMS.map((a) => (
-                    <button
-                      key={a.id}
-                      type="button"
-                      onClick={() => {
-                        onAlignToPage?.(layerIndex, a.id);
-                        closeAll();
-                      }}
-                      className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900"
-                    >
-                      <a.icon className="h-3.5 w-3.5" />
-                      {a.label}
-                    </button>
-                  ))}
+                <div className="absolute left-full top-0 z-50 pl-1">
+                  <div className="w-36 rounded-xl border border-zinc-200 bg-white py-1 shadow-xl">
+                    {ALIGN_ITEMS.map((a) => {
+                      const active = isAlignActive(a.id);
+                      return (
+                        <button
+                          key={a.id}
+                          type="button"
+                          onClick={() => {
+                            onAlignToPage?.(layerIndex, a.id);
+                            closeAll();
+                          }}
+                          className={[
+                            "flex w-full items-center gap-2 px-3 py-1.5 text-xs hover:bg-zinc-50 hover:text-zinc-900",
+                            active
+                              ? "bg-zinc-50 font-medium text-zinc-900"
+                              : "text-zinc-600",
+                          ].join(" ")}
+                        >
+                          <a.icon className="h-3.5 w-3.5" />
+                          {a.label}
+                          {active && <Check className="ml-auto h-3 w-3 text-zinc-900" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -560,20 +609,22 @@ const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
                 <ChevronDown className="h-3 w-3 -rotate-90" />
               </button>
               {layerOpen && (
-                <div className="absolute left-full top-0 z-50 ml-1 w-40 rounded-xl border border-zinc-200 bg-white py-1 shadow-xl">
-                  {LAYER_ITEMS.map((a) => (
-                    <button
-                      key={a.id}
-                      type="button"
-                      onClick={() => {
-                        onLayerMove?.(layerIndex, a.id);
-                        closeAll();
-                      }}
-                      className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900"
-                    >
-                      {a.label}
-                    </button>
-                  ))}
+                <div className="absolute left-full top-0 z-50 pl-1">
+                  <div className="w-40 rounded-xl border border-zinc-200 bg-white py-1 shadow-xl">
+                    {LAYER_ITEMS.map((a) => (
+                      <button
+                        key={a.id}
+                        type="button"
+                        onClick={() => {
+                          onLayerMove?.(layerIndex, a.id);
+                          closeAll();
+                        }}
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900"
+                      >
+                        {a.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
