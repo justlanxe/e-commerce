@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 
 from pathlib import Path
 import os
+import dj_database_url
 from decouple import config, Csv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -22,14 +23,15 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-+t#u-dbtki6$xqv3f-@bx2bs+j_%5^3zva8z+z&h&_e-59ts&9'
+# The insecure default is for local dev only — production must set SECRET_KEY in the environment.
+SECRET_KEY = config('SECRET_KEY', default='django-insecure-+t#u-dbtki6$xqv3f-@bx2bs+j_%5^3zva8z+z&h&_e-59ts&9')
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = config('DEBUG', default=True, cast=bool)
 
 ALLOWED_HOSTS = config(
     'ALLOWED_HOSTS',
-    default='localhost,127.0.0.1,192.168.3.103,192.168.3.160,192.168.3.88,192.168.3.124,192.168.3.92,192.168.3.82,192.168.3.184,192.168.3.140,192.168.3.90,192.168.3.51,192.168.3.69,192.168.3.161,192.168.192.101,192.168.3.202',
+    default='localhost,127.0.0.1,192.168.3.103,192.168.3.160,192.168.3.88,192.168.3.124,192.168.3.92,192.168.3.82,192.168.3.184,192.168.3.140,192.168.3.90,192.168.3.51,192.168.3.69,192.168.3.161,192.168.192.101,192.168.3.202,192.168.3.108',
     cast=Csv(),
 )
 
@@ -45,6 +47,8 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'rest_framework',
     'corsheaders',
+    'cloudinary_storage',
+    'cloudinary',
     'products',
     'orders',
     'reviews',
@@ -54,6 +58,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -87,12 +92,23 @@ WSGI_APPLICATION = 'ecommerce.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+# Local dev uses SQLite; production sets DATABASE_URL (e.g. a Neon Postgres URL).
+DATABASE_URL = config('DATABASE_URL', default='')
+if DATABASE_URL:
+    DATABASES = {
+        'default': dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=600,
+            conn_health_checks=True,
+        )
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
 
 
 # Password validation
@@ -131,8 +147,34 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+
+# Media storage: local filesystem in dev; Cloudinary when CLOUDINARY_URL is set
+# (required in production — Cloud Run's filesystem is ephemeral).
+CLOUDINARY_URL = config('CLOUDINARY_URL', default='')
+if CLOUDINARY_URL:
+    # The cloudinary SDK reads its config from the process environment, while
+    # python-decouple reads .env without exporting — bridge the two.
+    os.environ.setdefault('CLOUDINARY_URL', CLOUDINARY_URL)
+
+STORAGES = {
+    'default': {
+        'BACKEND': (
+            'cloudinary_storage.storage.MediaCloudinaryStorage'
+            if CLOUDINARY_URL
+            else 'django.core.files.storage.FileSystemStorage'
+        ),
+    },
+    'staticfiles': {
+        'BACKEND': (
+            'django.contrib.staticfiles.storage.StaticFilesStorage'
+            if DEBUG
+            else 'whitenoise.storage.CompressedStaticFilesStorage'
+        ),
+    },
+}
 
 # CORS settings
 CORS_ALLOWED_ORIGINS = [
@@ -159,10 +201,27 @@ CORS_ALLOWED_ORIGINS = [
     'http://192.168.3.51:5173',
     'http://192.168.3.161:5173',
     'http://192.168.192.101:5173',
-    'http://192.168.3.202:5173'
+    'http://192.168.3.202:5173',
+    'http://192.168.3.108:5173'
 ]
 
+# Extra origins for deployed frontends (e.g. https://<project>.pages.dev),
+# appended so the dev list above stays intact.
+_extra_cors_origins = config('CORS_ALLOWED_ORIGINS_EXTRA', default='')
+if _extra_cors_origins:
+    CORS_ALLOWED_ORIGINS += [o.strip() for o in _extra_cors_origins.split(',') if o.strip()]
+
 CORS_ALLOW_CREDENTIALS = True
+
+# Required for the Django admin (and any session/CSRF flows) behind HTTPS,
+# e.g. https://<service>.run.app plus any custom API domain.
+_csrf_trusted_origins = config('CSRF_TRUSTED_ORIGINS', default='')
+if _csrf_trusted_origins:
+    CSRF_TRUSTED_ORIGINS = [o.strip() for o in _csrf_trusted_origins.split(',') if o.strip()]
+
+# Cloud Run (and most PaaS) terminates TLS at the proxy and forwards plain HTTP.
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 # REST Framework settings
 REST_FRAMEWORK = {
