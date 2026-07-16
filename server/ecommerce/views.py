@@ -571,7 +571,8 @@ def check_and_update_admin_status(user, email):
 
 
 # API Views
-@api_view(['GET'])
+# HEAD is allowed so uptime monitors (which default to HEAD) get 200 instead of 405.
+@api_view(['GET', 'HEAD'])
 def api_health(request):
     """Health check endpoint"""
     return Response({
