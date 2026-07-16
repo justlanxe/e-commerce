@@ -856,7 +856,7 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                   <>
                     {/* Zone list */}
                     <div className="space-y-1.5">
-                      {currentImagePlacements.map((zone, index) => (
+                      {currentImagePlacements.map((zone) => (
                         <div
                           key={zone.id}
                           role="button"

@@ -95,24 +95,6 @@ const getFontStack = (fontFamily: string): string => {
   return `"${fontFamily}", Inter, sans-serif`;
 };
 
-/** Convert a mouse/pointer event to SVG-space coordinates as percentages. */
-const eventToSvgPercent = (
-  e: React.MouseEvent,
-  svgEl: SVGSVGElement,
-  canvasW: number,
-  canvasH: number,
-): { xPercent: number; yPercent: number } | null => {
-  const ctm = svgEl.getScreenCTM();
-  if (!ctm) return null;
-  const pt = svgEl.createSVGPoint();
-  pt.x = e.clientX;
-  pt.y = e.clientY;
-  const svgPt = pt.matrixTransform(ctm.inverse());
-  const xPercent = Math.min(100, Math.max(0, (svgPt.x / canvasW) * 100));
-  const yPercent = Math.min(100, Math.max(0, (svgPt.y / canvasH) * 100));
-  return { xPercent: Math.round(xPercent * 10) / 10, yPercent: Math.round(yPercent * 10) / 10 };
-};
-
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -128,7 +110,6 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
   onFieldClick,
   selectedFieldId = null,
   showPlaceholders = true,
-  onCanvasClick,
   onFieldDrag,
   onFieldResize,
   imageX: imgX = 50,
@@ -137,7 +118,7 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
   imageHeight: imgH = 90,
   onImageResize,
 }) => {
-  const [dragImg, setDragImg] = useState(false);
+  const [, setDragImg] = useState(false);
   const [selectedImage, setSelectedImage] = useState(false);
 
   // When a field is selected from outside (e.g. right panel), deselect the image
