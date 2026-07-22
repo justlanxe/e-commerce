@@ -29,7 +29,7 @@ import AdminPersonalizationLayout from "./AdminPersonalizationLayout.tsx";
 import AdminFonts from "./AdminFonts";
 import { AdminTourContext } from "../../components/tutorial/adminTour";
 import { apiService } from "../../services/api";
-import { useAdminMe } from "../../hooks/useAdmin";
+import { useAdminMe, useAdminOrders } from "../../hooks/useAdmin";
 import { useAuth } from "../../context/AuthContext";
 import type { AdminOrderResponse } from "../../services/api";
 import type {
@@ -396,7 +396,11 @@ export function AdminLayout() {
 
   // Global search — reads from React Query cache
   const cachedProducts = queryClient.getQueryData<Product[]>(["admin", "products"]) ?? EMPTY_PRODUCTS_ARRAY;
-  const cachedOrders = queryClient.getQueryData<AdminOrderResponse[]>(["admin", "orders"]) ?? EMPTY_ORDERS_ARRAY;
+  // Subscribed via the hook (not a one-off cache read) so the sidebar's "new
+  // order" badge updates live: this keeps the 30s poll running regardless of
+  // which admin section is active, and re-renders this layout when it lands,
+  // instead of only refreshing whenever something else happens to re-render it.
+  const { data: cachedOrders = EMPTY_ORDERS_ARRAY } = useAdminOrders();
   const cachedUsers = !permissions.canAccessUsers
     ? []
     : (queryClient.getQueryData(["admin", "users"]) as User[] | undefined) ?? [];

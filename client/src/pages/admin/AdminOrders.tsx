@@ -400,6 +400,12 @@ export default function AdminOrders({
                           <div className="text-xs text-muted-foreground">
                             {order.shipping_city}, {order.shipping_region}
                           </div>
+                          {order.items.some((i) => i.is_personalized) && (
+                            <span className="inline-flex items-center gap-1 mt-1 rounded-full bg-violet-100 dark:bg-violet-900/30 px-1.5 py-0.5 text-[10px] font-medium text-violet-700 dark:text-violet-300 whitespace-nowrap">
+                              <Palette className="w-2.5 h-2.5" />
+                              Personalized
+                            </span>
+                          )}
                         </td>
                         <td className="px-4 py-3">
                           <div className="font-medium text-foreground">

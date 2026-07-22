@@ -39,8 +39,11 @@ export const ORDER_STATUS_META: Record<BackendOrderStatus, OrderStatusMeta> = {
     adminLabel: "To Pay - Confirmed",
     customerLabel: "Payment Confirmed",
     tab: "to_pay",
+    // Green, not red — payment has already been submitted/confirmed here,
+    // so the red used for "pending" (still unpaid) reads as a problem when
+    // there isn't one and confuses admins into thinking it's unpaid.
     badgeClass:
-      "bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400",
+      "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400",
   },
   paid: {
     backendStatus: "paid",
