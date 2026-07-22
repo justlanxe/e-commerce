@@ -25,9 +25,12 @@ import { useAuth } from "../context/AuthContext";
 import { apiService } from "../services/api";
 import type { Category } from "../services/api";
 import { getCategoryIcon, sortStorefrontCategories } from "../lib/categoryDisplay";
+import { useStorefrontSettings } from "../hooks/useStorefront";
+import { useAutoCoupon } from "../hooks/useAutoCoupon";
 import boatLogo from "../assets/KST LOGO.png";
 import { ScrollArea } from "./ui/scroll-area";
 import Avatar from "./Avatar";
+import PromoBar from "./PromoBar";
 import type { Product } from "../services/api";
 
 interface HeaderProps {
@@ -66,6 +69,11 @@ const buildOrderSignature = (
     .join("|");
 
 const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
+  const storefrontSettingsQuery = useStorefrontSettings();
+  const siteName =
+    storefrontSettingsQuery.data?.site_name?.trim() || "KST Merchandising";
+  const siteLogo =
+    storefrontSettingsQuery.data?.site_logo_url?.trim() || boatLogo;
   const {
     cartItems,
     selectedCartItemIds,
@@ -580,6 +588,14 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
   const selectedSubtotal = getSelectedCheckoutTotal();
   const unavailableCount = cartItems.length - checkoutEligibleItems.length;
 
+  // Quote the same voucher checkout will apply, so the drawer total does not
+  // read higher than what the customer ends up paying.
+  const selectedBackendIds = selectedEligibleItems
+    .map((item) => item.backendId)
+    .filter((id): id is number => typeof id === "number");
+  const { data: drawerCoupon } = useAutoCoupon(selectedBackendIds, cartOpen);
+  const drawerDiscount = drawerCoupon?.discount_amount ?? 0;
+
   const handleDrawerCheckoutClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
     e.preventDefault();
 
@@ -657,12 +673,12 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
             }}
           >
             <img
-              src={boatLogo}
-              alt="KST Merchandising logo"
-              className="h-12 w-12 shrink-0"
+              src={siteLogo}
+              alt={`${siteName} logo`}
+              className="h-12 w-12 shrink-0 object-contain"
             />
             <h2 className="hidden md:block text-sm sm:text-lg md:text-xl font-bold tracking-tight">
-              KST Merchandising
+              {siteName}
             </h2>
           </Link>
 
@@ -1441,10 +1457,32 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
                 <div className="px-5 py-4 border-t border-border space-y-3">
                   <div className="flex items-center justify-between text-sm text-foreground">
                     <span>Selected Subtotal</span>
-                    <span className="font-bold text-base">
+                    <span className={drawerDiscount > 0 ? "font-medium" : "font-bold text-base"}>
                       ₱{selectedSubtotal.toFixed(2)}
                     </span>
                   </div>
+                  {drawerDiscount > 0 && (
+                    <>
+                      <div className="flex items-start justify-between gap-3 text-sm">
+                        <span className="text-muted-foreground">
+                          Voucher
+                          {drawerCoupon ? (
+                            <span className="ml-1 font-mono text-xs">{drawerCoupon.code}</span>
+                          ) : null}
+                          <span className="block text-xs opacity-75">applied at checkout</span>
+                        </span>
+                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                          −₱{drawerDiscount.toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between border-t border-border pt-2 text-sm text-foreground">
+                        <span className="font-semibold">Estimated Total</span>
+                        <span className="text-base font-bold">
+                          ₱{Math.max(selectedSubtotal - drawerDiscount, 0).toFixed(2)}
+                        </span>
+                      </div>
+                    </>
+                  )}
                   {unavailableCount > 0 && (
                     <p className="text-xs text-amber-600 dark:text-amber-400">
                       {unavailableCount} unavailable item(s) are excluded from checkout subtotal.
@@ -1486,6 +1524,10 @@ const Header: React.FC<HeaderProps> = ({ activeNav, onNavigateAttempt }) => {
       )}
     </header>
     <div className="h-[72px] md:h-[80px]" aria-hidden="true" />
+    {/* In normal flow below the fixed header, so it never fights the
+        top-[72px] offsets the menus rely on. Renders nothing when no promo
+        is live. */}
+    <PromoBar />
 
     {/* Mobile Search Overlay */}
     {mobileSearchOpen && (

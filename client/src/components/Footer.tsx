@@ -3,9 +3,13 @@ import { Link } from "react-router-dom";
 import { Mail, MapPin, Phone } from "lucide-react";
 import { apiService } from "../services/api";
 import type { Category } from "../services/api";
+import { useStorefrontSettings } from "../hooks/useStorefront";
 
 const Footer: React.FC = () => {
   const [categories, setCategories] = useState<Category[]>([]);
+  const storefrontSettingsQuery = useStorefrontSettings();
+  const siteName =
+    storefrontSettingsQuery.data?.site_name?.trim() || "KST Merchandising";
 
   useEffect(() => {
     const loadCategories = async () => {
@@ -27,7 +31,7 @@ const Footer: React.FC = () => {
           {/* About */}
           <div className="sm:col-span-2 lg:col-span-2">
             <h3 className="font-bold text-lg mb-3 text-foreground">
-              KST Merchandising
+              {siteName}
             </h3>
             <p className="text-sm text-muted-foreground leading-relaxed mb-5 max-w-sm">
               Create unique, personalized products that express your style. From
@@ -183,7 +187,7 @@ const Footer: React.FC = () => {
 
         <div className="border-t border-border mt-10 pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-sm text-muted-foreground">
           <p>
-            &copy; {new Date().getFullYear()} KST Merchandising. All rights
+            &copy; {new Date().getFullYear()} {siteName}. All rights
             reserved.
           </p>
           <div className="flex items-center gap-4">

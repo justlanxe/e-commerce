@@ -8,7 +8,7 @@ import ProtectedRoute, {
   AdminProtectedRoute,
 } from "./components/ProtectedRoute";
 import SessionManager from "./components/SessionManager";
-import Home from "./pages/Home";
+import HomeV2 from "./pages/HomeV2";
 import Category from "./pages/Category";
 import Product from "./pages/Product";
 import ProductReviews from "./pages/ProductReviews";
@@ -72,7 +72,7 @@ function App() {
             <Router>
               <SessionManager />
               <Routes>
-                <Route path="/" element={<Home />} />
+                <Route path="/" element={<HomeV2 />} />
                 <Route path="/search" element={<SearchResults />} />
                 <Route path="/category/:categoryName" element={<Category />} />
                 <Route path="/product/:productSlug" element={<Product />} />

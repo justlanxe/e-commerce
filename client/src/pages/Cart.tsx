@@ -16,6 +16,7 @@ import {
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
+import { useAutoCoupon } from "../hooks/useAutoCoupon";
 
 const Cart: React.FC = () => {
   usePageTitle("Cart");
@@ -69,7 +70,14 @@ const Cart: React.FC = () => {
   const selectedPreorderCount = selectedItems.filter((item) => item.isPreorder).length;
   const selectedSubtotal = getSelectedCheckoutTotal();
   const selectedShipping = selectedSubtotal > 50 ? 0 : 5.99;
-  const selectedTotal = selectedSubtotal + selectedShipping;
+  // Same voucher checkout will apply, so the cart quotes the real total
+  // instead of one the customer will not be charged.
+  const selectedBackendIds = selectedItems
+    .map((item) => item.backendId)
+    .filter((id): id is number => typeof id === "number");
+  const { data: autoCoupon } = useAutoCoupon(selectedBackendIds);
+  const selectedDiscount = autoCoupon?.discount_amount ?? 0;
+  const selectedTotal = Math.max(selectedSubtotal - selectedDiscount, 0) + selectedShipping;
 
   const handleRemove = async (id: string) => {
     setUpdatingItems((prev) => new Set(prev).add(id));
@@ -510,34 +518,6 @@ const Cart: React.FC = () => {
                                       ₱{itemPrice.toFixed(2)} each
                                     </p>
                                   )}
-                                  {(() => {
-                                    if (!item.isPersonalized || !item.designPayload || typeof item.designPayload !== "object") return null;
-                                    const dp = item.designPayload as Record<string, unknown>;
-                                    const overSurcharges: { amount: number; label: string }[] = [];
-                                    if (dp.oversizeSurcharges && typeof dp.oversizeSurcharges === "object") {
-                                      overSurcharges.push(...Object.values(dp.oversizeSurcharges as Record<string, { amount: number; label: string }>));
-                                    } else if (dp.oversizeSurcharge && typeof dp.oversizeSurcharge === "object") {
-                                      overSurcharges.push(dp.oversizeSurcharge as { amount: number; label: string });
-                                    }
-                                    const multiS = dp.multiElementSurcharge as { amount: number; label: string } | undefined;
-                                    const multiTextS = dp.multiTextPlacementSurcharge as { amount: number; label: string } | undefined;
-                                    const comboS = dp.elementTextComboSurcharge as { amount: number; label: string } | undefined;
-                                    const largeFontS = dp.largeFontSurcharge as { amount: number; label: string } | undefined;
-                                    const totalSurcharge = overSurcharges.reduce((s, v) => s + v.amount, 0) + (multiS?.amount ?? 0) + (multiTextS?.amount ?? 0) + (comboS?.amount ?? 0) + (largeFontS?.amount ?? 0);
-                                    if (overSurcharges.length === 0 && !multiS && !multiTextS && !comboS && !largeFontS) return null;
-                                    return (
-                                      <div className="mt-1 text-right text-[11px] text-muted-foreground space-y-0.5">
-                                        <p>₱{(itemPrice - totalSurcharge).toFixed(2)} base</p>
-                                        {overSurcharges.map((s, i) => (
-                                          <p key={i} className="text-orange-500 font-medium">+₱{s.amount}.00 · {s.label}</p>
-                                        ))}
-                                        {multiS && <p className="text-orange-500 font-medium">+₱{multiS.amount}.00 · {multiS.label}</p>}
-                                        {multiTextS && <p className="text-orange-500 font-medium">+₱{multiTextS.amount}.00 · {multiTextS.label}</p>}
-                                        {comboS && <p className="text-orange-500 font-medium">+₱{comboS.amount}.00 · {comboS.label}</p>}
-                                        {largeFontS && <p className="text-orange-500 font-medium">+₱{largeFontS.amount}.00 · {largeFontS.label}</p>}
-                                      </div>
-                                    );
-                                  })()}
                                 </div>
                               </div>
                             </div>
@@ -756,6 +736,20 @@ const Cart: React.FC = () => {
                       <span className="text-sm text-muted-foreground">Subtotal</span>
                       <span className="text-sm font-semibold text-foreground">₱{selectedSubtotal.toFixed(2)}</span>
                     </div>
+                    {selectedDiscount > 0 && (
+                      <div className="flex items-start justify-between gap-3">
+                        <span className="text-sm text-muted-foreground">
+                          Voucher
+                          {autoCoupon ? (
+                            <span className="ml-1 font-mono text-xs">{autoCoupon.code}</span>
+                          ) : null}
+                          <span className="block text-xs opacity-75">applied at checkout</span>
+                        </span>
+                        <span className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+                          −₱{selectedDiscount.toFixed(2)}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-muted-foreground">Shipping</span>
                       <span className="text-sm font-semibold">

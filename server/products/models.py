@@ -1,5 +1,5 @@
 from django.db import models
-from django.db.models import DecimalField, F, Sum
+from django.db.models import DecimalField, F, Q, Sum
 from django.utils.text import slugify
 from django.core.validators import MinValueValidator
 from django.core.exceptions import ValidationError
@@ -109,10 +109,48 @@ class StorefrontSettings(models.Model):
         help_text="Date when Custom theme should be automatically activated",
     )
 
-    banner_images = models.JSONField(
+    site_name = models.CharField(
+        max_length=120,
+        blank=True,
+        default='',
+        help_text="Store display name shown in the header, footer, and landing page.",
+    )
+
+    site_logo_url = models.URLField(
+        max_length=500,
+        blank=True,
+        default='',
+        help_text="Public URL of the store logo (uploaded via the asset endpoint).",
+    )
+
+    hero_headline = models.CharField(
+        max_length=200,
+        blank=True,
+        default='',
+        help_text="Optional override for the landing hero headline.",
+    )
+
+    hero_subtitle = models.CharField(
+        max_length=300,
+        blank=True,
+        default='',
+        help_text="Optional override for the landing hero subtitle.",
+    )
+
+    hero_image_url = models.URLField(
+        max_length=500,
+        blank=True,
+        default='',
+        help_text="Public URL of the landing hero background image (uploaded via the asset endpoint).",
+    )
+
+    sample_designs = models.JSONField(
         default=list,
         blank=True,
-        help_text="Array of base64 encoded banner images for product pages",
+        help_text=(
+            "Admin-curated sample designs shown on the landing page. "
+            "Each entry: {id, title, description, image_url, product_slug}."
+        ),
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -133,7 +171,7 @@ class StorefrontSettings(models.Model):
         return cls.objects.create()
 
     def get_active_theme(self):
-        """Get the active theme based on current date and scheduled theme dates"""
+        """Get the active theme based on current date and scheduled theme dates."""
         today = date.today()
         
         # Check if any scheduled theme date matches today
@@ -150,6 +188,30 @@ class StorefrontSettings(models.Model):
         
         # If no scheduled theme matches today, return the manually set theme
         return self.landing_theme
+
+
+class StorefrontSettingsRevision(models.Model):
+    """Point-in-time snapshot of storefront settings, kept for admin restore.
+
+    Snapshots the light-weight fields only — the custom_background_image
+    base64 blob is excluded to keep rows small.
+    """
+
+    section = models.CharField(
+        max_length=50,
+        blank=True,
+        default='',
+        help_text="Which settings section was about to change when this snapshot was taken.",
+    )
+    data = models.JSONField(default=dict)
+    saved_by_email = models.CharField(max_length=254, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+
+    def __str__(self):
+        return f"Storefront revision {self.id} ({self.section or 'unknown'})"
 
 
 class Product(models.Model):
@@ -172,9 +234,29 @@ class Product(models.Model):
     slug = models.SlugField(max_length=250, unique=True, blank=True)
     description = models.TextField()
     base_price = models.DecimalField(
-        max_digits=10, 
+        max_digits=10,
         decimal_places=2,
         validators=[MinValueValidator(Decimal('0.01'))]
+    )
+    # Sale pricing. base_price stays the "was" price so the struck-through
+    # comparison stays honest — nothing overwrites it when a sale starts.
+    sale_price = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal('0.01'))],
+        help_text="Discounted price. Must be below base_price. Blank means not on sale.",
+    )
+    sale_starts_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Leave blank to start the sale immediately.",
+    )
+    sale_ends_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Leave blank to run the sale until it is removed.",
     )
     category = models.ForeignKey(
         Category, 
@@ -320,7 +402,40 @@ class Product(models.Model):
                 self.slug = f'{original_slug}-{counter}'
                 counter += 1
         super().save(*args, **kwargs)
-    
+
+    def clean(self):
+        if self.sale_price is not None:
+            if self.sale_price >= self.base_price:
+                raise ValidationError(
+                    {'sale_price': 'Sale price must be lower than the regular price.'}
+                )
+            if self.sale_starts_at and self.sale_ends_at and self.sale_ends_at <= self.sale_starts_at:
+                raise ValidationError(
+                    {'sale_ends_at': 'Sale end must be after the sale start.'}
+                )
+
+    @property
+    def is_on_sale(self):
+        """True when a sale price is set and today falls inside its window."""
+        if self.sale_price is None or self.sale_price >= self.base_price:
+            return False
+        now = timezone.now()
+        if self.sale_starts_at and now < self.sale_starts_at:
+            return False
+        if self.sale_ends_at and now >= self.sale_ends_at:
+            return False
+        return True
+
+    @property
+    def effective_price(self):
+        """The price a customer actually pays before variant adjustments.
+
+        Everything that charges money derives from this — cart lines, order
+        snapshots and the payment gateway — so a sale cannot be displayed
+        without also being charged.
+        """
+        return self.sale_price if self.is_on_sale else self.base_price
+
     @property
     def in_stock(self):
         """Check if any variant is in stock"""
@@ -479,7 +594,18 @@ class ProductVariant(models.Model):
     
     @property
     def price(self):
-        """Calculate final price including adjustment."""
+        """Calculate final price including adjustment.
+
+        Derives from effective_price so an active sale flows through to the
+        cart and checkout without any caller needing to know about it.
+        """
+        return self.product.effective_price + self.price_adjustment
+
+    @property
+    def original_price(self):
+        """Pre-sale price, for struck-through display. None when not on sale."""
+        if not self.product.is_on_sale:
+            return None
         return self.product.base_price + self.price_adjustment
 
     @staticmethod
@@ -975,3 +1101,192 @@ class WarehouseInventoryMovement(models.Model):
     def total_cost_delta(self):
         return (self.unit_cost_applied or Decimal('0.00')) * Decimal(self.quantity_delta)
 
+
+
+class Promotion(models.Model):
+    """An admin-authored promotional message.
+
+    Replaces the old ``StorefrontSettings.banner_images`` approach, where the
+    promo copy had to be baked into a 1920x256 PNG. A promotion is structured
+    data — message, discount code, CTA, colours, schedule — so changing "20% off"
+    to "25% off" is a text edit rather than a re-export.
+    """
+
+    KIND_ANNOUNCEMENT = 'announcement'
+    KIND_BANNER = 'banner'
+    KIND_CHOICES = [
+        (KIND_ANNOUNCEMENT, 'Announcement bar'),
+        (KIND_BANNER, 'Image banner'),
+    ]
+
+    PLACEMENT_GLOBAL = 'global'
+    PLACEMENT_HOME = 'home'
+    PLACEMENT_CATEGORY = 'category'
+    PLACEMENT_CHOICES = [
+        (PLACEMENT_GLOBAL, 'Every page'),
+        (PLACEMENT_HOME, 'Home page'),
+        (PLACEMENT_CATEGORY, 'Category pages'),
+    ]
+
+    # Preset colour pairs resolved client-side; 'custom' falls back to the
+    # explicit background_color/text_color fields.
+    STYLE_SALE = 'sale'
+    STYLE_INFO = 'info'
+    STYLE_SUCCESS = 'success'
+    STYLE_HOLIDAY = 'holiday'
+    STYLE_CUSTOM = 'custom'
+    STYLE_CHOICES = [
+        (STYLE_SALE, 'Sale'),
+        (STYLE_INFO, 'Info'),
+        (STYLE_SUCCESS, 'Success'),
+        (STYLE_HOLIDAY, 'Holiday'),
+        (STYLE_CUSTOM, 'Custom colours'),
+    ]
+
+    name = models.CharField(
+        max_length=120,
+        help_text="Internal label shown in the admin list only.",
+    )
+    kind = models.CharField(
+        max_length=20,
+        choices=KIND_CHOICES,
+        default=KIND_ANNOUNCEMENT,
+    )
+
+    message = models.CharField(
+        max_length=300,
+        blank=True,
+        default='',
+        help_text="Headline copy, e.g. 'Free shipping on orders over PHP 2,000'.",
+    )
+    subtitle = models.CharField(
+        max_length=300,
+        blank=True,
+        default='',
+        help_text="Secondary line. Image banners only.",
+    )
+    discount_code = models.CharField(
+        max_length=40,
+        blank=True,
+        default='',
+        help_text="Optional code rendered as a click-to-copy chip.",
+    )
+
+    cta_label = models.CharField(max_length=60, blank=True, default='')
+    cta_url = models.CharField(
+        max_length=500,
+        blank=True,
+        default='',
+        help_text="Internal path (/category/all) or absolute URL.",
+    )
+
+    # TextField rather than URLField: banners migrated from the old
+    # banner_images JSON are base64 data URLs, which exceed URLField limits.
+    # New uploads store a short Cloudinary/media URL.
+    image_url = models.TextField(
+        blank=True,
+        default='',
+        help_text="Background image for image banners.",
+    )
+
+    style = models.CharField(max_length=20, choices=STYLE_CHOICES, default=STYLE_SALE)
+    background_color = models.CharField(max_length=9, blank=True, default='')
+    text_color = models.CharField(max_length=9, blank=True, default='')
+
+    placement = models.CharField(
+        max_length=20,
+        choices=PLACEMENT_CHOICES,
+        default=PLACEMENT_GLOBAL,
+    )
+    category_slugs = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Limit a category placement to these slugs. Empty means all categories.",
+    )
+
+    starts_at = models.DateTimeField(
+        blank=True,
+        null=True,
+        help_text="Leave blank to start immediately.",
+    )
+    ends_at = models.DateTimeField(
+        blank=True,
+        null=True,
+        help_text="Leave blank to run until switched off.",
+    )
+    is_active = models.BooleanField(default=True)
+    dismissible = models.BooleanField(
+        default=True,
+        help_text="Show a close button. Dismissal resets whenever the promo is edited.",
+    )
+    priority = models.IntegerField(
+        default=0,
+        help_text="Higher values are shown first when several promos qualify.",
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-priority', '-created_at']
+        indexes = [
+            models.Index(fields=['is_active', 'kind']),
+            models.Index(fields=['placement', 'is_active']),
+            models.Index(fields=['starts_at', 'ends_at']),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.get_kind_display()})"
+
+    def clean(self):
+        if self.kind == self.KIND_ANNOUNCEMENT and not self.message.strip():
+            raise ValidationError({'message': 'An announcement bar needs a message.'})
+        if self.kind == self.KIND_BANNER and not (self.image_url.strip() or self.message.strip()):
+            raise ValidationError(
+                {'image_url': 'An image banner needs an image or a message.'}
+            )
+        if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
+            raise ValidationError({'ends_at': 'End date must be after the start date.'})
+        if self.cta_label.strip() and not self.cta_url.strip():
+            raise ValidationError({'cta_url': 'Add a link for the call-to-action button.'})
+
+    def is_live(self, now=None):
+        """True when the promo is switched on and inside its schedule window."""
+        if not self.is_active:
+            return False
+        now = now or timezone.now()
+        if self.starts_at and now < self.starts_at:
+            return False
+        if self.ends_at and now >= self.ends_at:
+            return False
+        return True
+
+    @classmethod
+    def live(cls, placement=None, category_slug=None, kind=None):
+        """Promotions currently visible for a placement, highest priority first."""
+        now = timezone.now()
+        queryset = cls.objects.filter(is_active=True).filter(
+            Q(starts_at__isnull=True) | Q(starts_at__lte=now)
+        ).filter(
+            Q(ends_at__isnull=True) | Q(ends_at__gt=now)
+        )
+
+        if kind:
+            queryset = queryset.filter(kind=kind)
+
+        if placement:
+            # A global promo shows everywhere, so it always joins the result set.
+            queryset = queryset.filter(
+                Q(placement=placement) | Q(placement=cls.PLACEMENT_GLOBAL)
+            )
+
+        results = list(queryset)
+
+        if category_slug is not None:
+            results = [
+                promo for promo in results
+                if promo.placement != cls.PLACEMENT_CATEGORY
+                or not promo.category_slugs
+                or category_slug in promo.category_slugs
+            ]
+        return results

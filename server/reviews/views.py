@@ -38,7 +38,7 @@ class ReviewViewSet(viewsets.GenericViewSet):
             'user__profile',
             'product',
             'order_item',
-        ).prefetch_related('likes')
+        ).prefetch_related('likes', 'product__images')
         product_identifier = self.request.query_params.get('product_id')
         if product_identifier:
             # Try to resolve slug to product ID
@@ -191,7 +191,7 @@ class ReviewViewSet(viewsets.GenericViewSet):
             'user__profile',
             'product',
             'order_item',
-        ).prefetch_related('likes').order_by('-updated_at', '-created_at')
+        ).prefetch_related('likes', 'product__images').order_by('-updated_at', '-created_at')
         serializer = ReviewSerializer(queryset, many=True, context={'request': request})
         return Response(serializer.data)
     

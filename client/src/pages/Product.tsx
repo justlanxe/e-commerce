@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useParams, Link, useNavigate, useSearchParams } from "react-router-dom";
 import Header from "../components/Header";
+import ProductPrice from "../components/ProductPrice";
 import Footer from "../components/Footer";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { Breadcrumb } from "../components/Breadcrumb";
@@ -672,6 +673,27 @@ const Product: React.FC = () => {
   }, [shouldUseVariantGallery, selectedVariant?.id]);
 
   const displayPrice = selectedVariant?.price ?? product?.price ?? 0;
+  // Variant-level original when a variant is picked (it carries the price
+  // adjustment), otherwise the product's own pre-sale price.
+  const displayOriginalPrice = selectedVariant
+    ? selectedVariant.original_price ?? null
+    : product?.isOnSale
+      ? product?.originalPrice ?? null
+      : null;
+  // Coupon applied on top of the (possibly variant-adjusted) sale price.
+  // A percentage scales to any variant, so it is recomputed here; a fixed
+  // amount was computed by the server against the base product price, so it
+  // is only shown when no variant is selected.
+  const displayAfterVoucherPrice = (() => {
+    const type = product?.voucherDiscountType;
+    const value = product?.voucherValue;
+    if (type == null || value == null || value <= 0) return null;
+    if (!selectedVariant) return product?.afterVoucherPrice ?? null;
+    if (type === "fixed") return null;
+    return Math.max(displayPrice - displayPrice * (value / 100), 0);
+  })();
+  const showVoucher = displayAfterVoucherPrice != null;
+
   const formatPrice = (value: number) => `₱${Number(value || 0).toFixed(2)}`;
 
   const hasValidVariantSelection = !hasVariantAttributes || Boolean(selectedVariant);
@@ -1078,10 +1100,15 @@ const Product: React.FC = () => {
                   {(product.totalSold ?? 0).toLocaleString()} sold
                 </span>
               </div>
-              <div className="flex items-baseline gap-3">
-                <p className="text-xl md:text-3xl lg:text-3xl font-bold text-primary">
-                  {formatPrice(displayPrice)}
-                </p>
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <ProductPrice
+                  price={displayPrice}
+                  originalPrice={displayOriginalPrice}
+                  afterVoucherPrice={displayAfterVoucherPrice}
+                  voucherDiscountType={showVoucher ? product?.voucherDiscountType : null}
+                  voucherValue={showVoucher ? product?.voucherValue : null}
+                  size="lg"
+                />
                 <p className="text-sm text-muted-foreground font-medium opacity-80">
                   Free shipping on orders over ₱1000
                 </p>

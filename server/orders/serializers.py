@@ -187,7 +187,7 @@ class OrderSerializer(serializers.ModelSerializer):
         model = Order
         fields = [
             'id', 'order_number', 'status', 'subtotal', 'shipping_cost',
-            'total',
+            'coupon_code', 'discount_amount', 'total',
             # Shipping address reference
             'shipping_address_id',
             # Shipping address snapshot
@@ -207,7 +207,7 @@ class OrderSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             'id', 'order_number', 'status', 'subtotal', 'shipping_cost',
-            'total', 'created_at', 'paid_at', 'shipped_at', 'delivered_at',
+            'coupon_code', 'discount_amount', 'total', 'created_at', 'paid_at', 'shipped_at', 'delivered_at',
         ]
 
 
@@ -287,6 +287,10 @@ class OrderCreateSerializer(serializers.Serializer):
     address_id = serializers.IntegerField(help_text="ID of a saved UserAddress")
     customer_notes = serializers.CharField(required=False, allow_blank=True, default='')
     payment_method = serializers.CharField(max_length=50, required=False, allow_blank=True, default='')
+    coupon_code = serializers.CharField(max_length=40, required=False, allow_blank=True, default='')
+    # False when the shopper removed the auto-applied coupon; without this a
+    # blank coupon_code is indistinguishable from "never asked".
+    apply_best_coupon = serializers.BooleanField(required=False, default=True)
     cart_item_ids = serializers.ListField(
         child=serializers.IntegerField(min_value=1),
         required=False,

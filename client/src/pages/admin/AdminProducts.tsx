@@ -17,6 +17,25 @@ interface AdminProductsProps {
   onDeleteProduct?: (productId: string) => Promise<void>;
 }
 
+// Sale fields travel as null (not omitted) when cleared, so the server
+// actually unsets them instead of leaving the previous sale in place.
+const saleFieldsPayload = (productData: {
+  discountPrice?: number;
+  saleStartsAt?: string | null;
+  saleEndsAt?: string | null;
+}) => ({
+  sale_price:
+    productData.discountPrice != null && !Number.isNaN(productData.discountPrice)
+      ? productData.discountPrice
+      : null,
+  sale_starts_at: productData.saleStartsAt
+    ? new Date(productData.saleStartsAt).toISOString()
+    : null,
+  sale_ends_at: productData.saleEndsAt
+    ? new Date(productData.saleEndsAt).toISOString()
+    : null,
+});
+
 export function AdminProducts({
   canDeleteProducts,
   canEditProducts = true,
@@ -85,6 +104,7 @@ export function AdminProducts({
         category_id: categoryId,
         category_slug: categorySlug,
         base_price: productData.price,
+        ...saleFieldsPayload(productData),
         image_url: productData.image || "",
         status: productData.status || "active",
         is_active: productData.status === "active",
@@ -117,6 +137,7 @@ export function AdminProducts({
             description: productData.description,
             category_id: Number(productData.category) || undefined,
             base_price: productData.price,
+            ...saleFieldsPayload(productData),
             image_url: productData.image || "",
             image_urls: productData.images || [],
             status: productData.status || "active",
