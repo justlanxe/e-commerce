@@ -2030,31 +2030,8 @@ const ProductPreview: React.FC<ProductPreviewProps> = ({
   );
 };
 
-// ---------------------------------------------------------------------------
-// Pure surcharge helpers (module-level ? no state/props dependency)
-// ---------------------------------------------------------------------------
-
 const MAX_SIZE_CM = 4.0;
 const OVERSIZE_TRIGGER_CM = 2.5;
-
-const getSurchargeForCm = (cmW: number): { amount: number; label: string } => {
-  if (cmW < 3.5) return { amount: 50, label: "2.5–3.5 cm size" };
-  if (cmW < 4.0) return { amount: 70, label: "3.5–4.0 cm size" };
-  return { amount: 100, label: "4.0 cm size (max)" };
-};
-
-const getMultiElementSurcharge = (count: number): { amount: number; label: string } | null => {
-  if (count < 2) return null;
-  if (count === 2) return { amount: 50, label: "+1 element" };
-  if (count === 3) return { amount: 70, label: "+2 elements" };
-  return { amount: 100, label: "+3 or more elements" };
-};
-
-const getLargeFontSurcharge = (maxSize: number): { amount: number; label: string } | null => {
-  if (maxSize <= 20) return null;
-  if (maxSize <= 30) return { amount: 50, label: "large font size" };
-  return { amount: 70, label: "extra large font size" };
-};
 
 // ---------------------------------------------------------------------------
 // Editor Component
@@ -2145,12 +2122,6 @@ const Editor: React.FC = () => {
   const lastValidTransformRef = useRef<ImageTransform | null>(null);
   const oversizeWarnedRef = useRef(false);
   const [oversizeAccepted, setOversizeAccepted] = useState(false);
-  const [oversizeSurcharges, setOversizeSurcharges] = useState<Record<string, { amount: number; label: string }>>({});
-  const [multiElementSurcharge, setMultiElementSurcharge] = useState<{ amount: number; label: string } | null>(null);
-  const [elementTextComboSurcharge, setElementTextComboSurcharge] = useState<{ amount: number; label: string } | null>(null);
-  const [largeFontSurcharge, setLargeFontSurcharge] = useState<{ amount: number; label: string } | null>(null);
-  const largeFontWarnedRef = useRef(false);
-  const [isSurchargeDetailOpen, setIsSurchargeDetailOpen] = useState(false);
   const activeLayerIdRef = useRef<string>("");
   const [isCanvasActionMenuOpen, setIsCanvasActionMenuOpen] = useState(false);
   const [isCanvasStyleMenuOpen, setIsCanvasStyleMenuOpen] = useState(false);
@@ -3076,29 +3047,6 @@ const Editor: React.FC = () => {
 
   }, [editorStage, activeEditorProduct?.id]);
 
-  // Reactively recompute large-font surcharge whenever layers change
-  useEffect(() => {
-    const currentLayers = tabs[activeTabIndex]?.layers ?? [];
-    const maxFontSize = currentLayers
-      .filter((l) => !l.hasOwnDesign)
-      .reduce((max, l) => Math.max(max, l.fontSize), 0);
-    const surcharge = getLargeFontSurcharge(maxFontSize);
-    setLargeFontSurcharge(surcharge);
-    if (!surcharge) {
-      largeFontWarnedRef.current = false;
-    }
-  }, [activeTabIndex, tabs]);
-
-  // Clear elementTextComboSurcharge when the element+text combo no longer exists
-  useEffect(() => {
-    const currentLayers = tabs[activeTabIndex]?.layers ?? [];
-    const hasElement = currentLayers.some(
-      (l) => l.hasOwnDesign && (l.designImageFile !== null || Boolean(l.designImagePreview) || Boolean(l.elementPresetId)),
-    );
-    const hasText = currentLayers.some((l) => !l.hasOwnDesign && l.text?.trim());
-    if (!hasElement || !hasText) setElementTextComboSurcharge(null);
-  }, [activeTabIndex, tabs]);
-
   const handleEditorProductsPageChange = (page: number) => {
     setEditorProductsCurrentPage(page);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -3418,39 +3366,6 @@ const Editor: React.FC = () => {
   );
 
 
-  const showMultiPlacementModal = useCallback((onConfirm: () => void, onCancel: () => void) => {
-    if (document.getElementById("kst-multi-placement-modal")) return;
-
-    const overlay = document.createElement("div");
-    overlay.id = "kst-multi-placement-modal";
-    overlay.style.cssText = "position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:999999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.45);padding:16px;";
-    overlay.innerHTML = `
-      <div style="background:#fff;border-radius:16px;padding:28px;width:100%;max-width:460px;box-shadow:0 25px 60px rgba(0,0,0,0.3);">
-        <div style="margin-bottom:16px;">
-          <h3 style="margin:0;font-size:17px;font-weight:700;color:#111;">Additional cost applies</h3>
-          <p style="margin:4px 0 0;font-size:13px;color:#6b7280;">You already have text in another placement zone. Adding text to <b>multiple placement zones</b> will incur an additional engraving charge of <b>+?50.00</b>.</p>
-        </div>
-        <div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:20px;">
-          <button id="kst-multi-placement-cancel" style="border:1px solid #d1d5db;border-radius:10px;padding:9px 22px;font-size:13px;font-weight:500;color:#374151;background:#fff;cursor:pointer;">Don't use it</button>
-          <button id="kst-multi-placement-confirm" style="border-radius:10px;padding:9px 22px;font-size:13px;font-weight:600;color:#fff;background:#ef4444;border:none;cursor:pointer;">Yes, continue</button>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(overlay);
-
-    const closeModal = () => overlay.remove();
-
-    overlay.querySelector("#kst-multi-placement-confirm")?.addEventListener("click", () => {
-      closeModal();
-      onConfirm();
-    });
-
-    overlay.querySelector("#kst-multi-placement-cancel")?.addEventListener("click", () => {
-      closeModal();
-      onCancel();
-    });
-  }, []);
-
   const handleCanvasPlacementZoneSelect = useCallback(
     (positionId: DesignPosition) => {
       const position = shapePositions.find((item) => item.id === positionId);
@@ -3479,125 +3394,14 @@ const Editor: React.FC = () => {
         }
       };
 
-      // Check if clicking a new empty placement while another zone already has text.
-      // Skip when the user is in elements/uploads mode or the active layer is an image ? modal is text-only.
-      const currentLayers = tabs[activeTabIndex]?.layers ?? [];
-      const activeLayer = currentLayers[tabs[activeTabIndex]?.activeLayerIndex ?? 0];
-      const isElementLayer = Boolean(activeLayer?.hasOwnDesign);
-
-      if (!isElementLayer) {
-        const hasTextAtDestination = currentLayers.some(
-          (l) => !l.hasOwnDesign && l.designPosition === positionId && l.text?.trim(),
-        );
-        const otherZonesWithText = currentLayers.filter(
-          (l) => !l.hasOwnDesign && l.designPosition !== positionId && l.text?.trim(),
-        ).length;
-
-        if (!hasTextAtDestination && otherZonesWithText > 0) {
-          showMultiPlacementModal(
-            () => { applySelection(); },
-            () => {},
-          );
-          return;
-        }
-      }
-
       applySelection();
     },
     // switchToolForLayer is intentionally omitted: it's declared later in this
     // component (TDZ) and is referentially stable, so it's safe to read via
     // closure without listing it here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeTabIndex, canvasBottomTool, setPlacementForActiveLayerGroup, shapePositions, showMultiPlacementModal, tabs, setSelectedPlacementZone],
+    [activeTabIndex, canvasBottomTool, setPlacementForActiveLayerGroup, shapePositions, tabs, setSelectedPlacementZone],
   );
-
-  const showMultiElementModal = useCallback((onConfirm: () => void, onCancel: () => void) => {
-    if (document.getElementById("kst-multi-element-modal")) return;
-
-    const overlay = document.createElement("div");
-    overlay.id = "kst-multi-element-modal";
-    overlay.style.cssText = "position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:999999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.45);padding:16px;";
-    overlay.innerHTML = `
-      <div style="background:#fff;border-radius:16px;padding:28px;width:100%;max-width:460px;box-shadow:0 25px 60px rgba(0,0,0,0.3);">
-        <div style="margin-bottom:16px;">
-          <h3 style="margin:0;font-size:17px;font-weight:700;color:#111;">Additional cost applies</h3>
-          <p style="margin:4px 0 0;font-size:13px;color:#6b7280;">You already have an element on the canvas. Adding <b>2 or more elements</b> will incur an additional engraving charge.</p>
-        </div>
-        <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:20px;">
-          <thead>
-            <tr style="background:#f9fafb;">
-              <th style="text-align:left;padding:8px 12px;font-weight:600;color:#374151;border:1px solid #e5e7eb;">Number of elements</th>
-              <th style="text-align:right;padding:8px 12px;font-weight:600;color:#374151;border:1px solid #e5e7eb;">Additional Cost</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">2 elements</td>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ ?50.00</td>
-            </tr>
-            <tr style="background:#f9fafb;">
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">3 elements</td>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ ?70.00</td>
-            </tr>
-            <tr>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">4 or more elements</td>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#dc2626;">+ ?100.00</td>
-            </tr>
-          </tbody>
-        </table>
-        <div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;">
-          <button id="kst-multi-element-cancel" style="border:1px solid #d1d5db;border-radius:10px;padding:9px 22px;font-size:13px;font-weight:500;color:#374151;background:#fff;cursor:pointer;">Don't use it</button>
-          <button id="kst-multi-element-confirm" style="border-radius:10px;padding:9px 22px;font-size:13px;font-weight:600;color:#fff;background:#ef4444;border:none;cursor:pointer;">Yes, continue</button>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(overlay);
-
-    const closeModal = () => overlay.remove();
-
-    overlay.querySelector("#kst-multi-element-confirm")?.addEventListener("click", () => {
-      closeModal();
-      onConfirm();
-    });
-
-    overlay.querySelector("#kst-multi-element-cancel")?.addEventListener("click", () => {
-      closeModal();
-      onCancel();
-    });
-  }, []);
-
-  const showElementTextComboModal = useCallback((onConfirm: () => void, onCancel: () => void) => {
-    if (document.getElementById("kst-element-text-combo-modal")) return;
-
-    const overlay = document.createElement("div");
-    overlay.id = "kst-element-text-combo-modal";
-    overlay.style.cssText = "position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:999999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.45);padding:16px;";
-    overlay.innerHTML = `
-      <div style="background:#fff;border-radius:16px;padding:28px;width:100%;max-width:460px;box-shadow:0 25px 60px rgba(0,0,0,0.3);">
-        <div style="margin-bottom:16px;">
-          <h3 style="margin:0;font-size:17px;font-weight:700;color:#111;">Additional cost applies</h3>
-          <p style="margin:4px 0 0;font-size:13px;color:#6b7280;">You already have text in your design. Adding a <b>graphic element</b> alongside existing text requires additional engraving work and will incur an additional charge of <b>+?50.00</b>.</p>
-        </div>
-        <div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:20px;">
-          <button id="kst-element-text-combo-cancel" style="border:1px solid #d1d5db;border-radius:10px;padding:9px 22px;font-size:13px;font-weight:500;color:#374151;background:#fff;cursor:pointer;">Don't use it</button>
-          <button id="kst-element-text-combo-confirm" style="border-radius:10px;padding:9px 22px;font-size:13px;font-weight:600;color:#fff;background:#ef4444;border:none;cursor:pointer;">Yes, continue</button>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(overlay);
-
-    const closeModal = () => overlay.remove();
-
-    overlay.querySelector("#kst-element-text-combo-confirm")?.addEventListener("click", () => {
-      closeModal();
-      onConfirm();
-    });
-
-    overlay.querySelector("#kst-element-text-combo-cancel")?.addEventListener("click", () => {
-      closeModal();
-      onCancel();
-    });
-  }, []);
 
   const applyElementPreset = useCallback(
     async (preset: ElementPreset, dropPosition?: DesignPosition) => {
@@ -3692,33 +3496,7 @@ const Editor: React.FC = () => {
             setShowCanvasDesignOverlay(true);
           };
 
-          const existingElements = tabs[activeTabIndex]?.layers.filter(
-            (l) => l.hasOwnDesign && (l.designImageFile !== null || Boolean(l.designImagePreview) || Boolean(l.elementPresetId)),
-          ) ?? [];
-
-          const hasTextInPlacements = tabs[activeTabIndex]?.layers.some(
-            (l) => !l.hasOwnDesign && l.text?.trim(),
-          ) ?? false;
-
-          if (existingElements.length > 0) {
-            showMultiElementModal(
-              () => {
-                applyPreset();
-                setMultiElementSurcharge(getMultiElementSurcharge(existingElements.length + 1));
-              },
-              () => { URL.revokeObjectURL(previewUrl); },
-            );
-          } else if (hasTextInPlacements) {
-            showElementTextComboModal(
-              () => {
-                applyPreset();
-                setElementTextComboSurcharge({ amount: 50, label: "element + text" });
-              },
-              () => { URL.revokeObjectURL(previewUrl); },
-            );
-          } else {
-            applyPreset();
-          }
+          applyPreset();
           return;
         } catch (error) {
           console.error("Failed to load element graphic", error);
@@ -3739,8 +3517,6 @@ const Editor: React.FC = () => {
       addToast,
       updateActiveLayer,
       tabs,
-      showMultiElementModal,
-      showElementTextComboModal,
       activeEditorProduct?.placements,
       selectedCustomizableImageIndex,
       canvasRotation,
@@ -4749,35 +4525,9 @@ const Editor: React.FC = () => {
         setShowCanvasDesignOverlay(true);
       };
 
-      const existingElements = tabs[activeTabIndex]?.layers.filter(
-        (l) => l.hasOwnDesign && (l.designImageFile !== null || Boolean(l.designImagePreview) || Boolean(l.elementPresetId)),
-      ) ?? [];
-
-      const hasTextInPlacements = tabs[activeTabIndex]?.layers.some(
-        (l) => !l.hasOwnDesign && l.text?.trim(),
-      ) ?? false;
-
-      if (existingElements.length > 0) {
-        showMultiElementModal(
-          () => {
-            applyUpload();
-            setMultiElementSurcharge(getMultiElementSurcharge(existingElements.length + 1));
-          },
-          () => { URL.revokeObjectURL(url); },
-        );
-      } else if (hasTextInPlacements) {
-        showElementTextComboModal(
-          () => {
-            applyUpload();
-            setElementTextComboSurcharge({ amount: 50, label: "element + text" });
-          },
-          () => { URL.revokeObjectURL(url); },
-        );
-      } else {
-        applyUpload();
-      }
+      applyUpload();
     },
-    [activeTabIndex, tabs, showMultiElementModal, showElementTextComboModal, activeEditorProduct?.placements, canvasRotation, toEditorZonePos, selectedPlacementZone, selectedCustomizableImageIndex],
+    [activeTabIndex, activeEditorProduct?.placements, canvasRotation, toEditorZonePos, selectedPlacementZone, selectedCustomizableImageIndex],
   );
 
   const handleImageUploadFiles = useCallback(
@@ -4835,14 +4585,6 @@ const Editor: React.FC = () => {
     setReadyMadeSubPage("pick");
     oversizeWarnedRef.current = false;
     setOversizeAccepted(false);
-    {
-      const layerId = tabs[activeTabIndex]?.layers[tabs[activeTabIndex]?.activeLayerIndex ?? 0]?.id;
-      if (layerId) setOversizeSurcharges(prev => { const next = { ...prev }; delete next[layerId]; return next; });
-    }
-    const remainingCount = (tabs[activeTabIndex]?.layers.filter(
-      (l) => l.hasOwnDesign && (l.designImageFile !== null || Boolean(l.designImagePreview) || Boolean(l.elementPresetId)),
-    ).length ?? 1) - 1;
-    setMultiElementSurcharge(getMultiElementSurcharge(remainingCount));
   }, [activeTabIndex, tabs, activeEditorProduct?.placements, selectedCustomizableImageIndex]);
 
   const handleSelectUploadedImageLayer = useCallback(
@@ -4900,14 +4642,6 @@ const Editor: React.FC = () => {
 
       oversizeWarnedRef.current = false;
       setOversizeAccepted(false);
-      {
-        const layerId = tabs[activeTabIndex]?.layers[layerIndex]?.id;
-        if (layerId) setOversizeSurcharges(prev => { const next = { ...prev }; delete next[layerId]; return next; });
-      }
-      const remainingCount = (tabs[activeTabIndex]?.layers.filter(
-        (l) => l.hasOwnDesign && (l.designImageFile !== null || Boolean(l.designImagePreview) || Boolean(l.elementPresetId)),
-      ).length ?? 1) - 1;
-      setMultiElementSurcharge(getMultiElementSurcharge(remainingCount));
 
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
@@ -5011,16 +4745,6 @@ const Editor: React.FC = () => {
       const cmW = transform.width * 2.54 / 96;
       if (cmW < OVERSIZE_TRIGGER_CM) {
         lastValidTransformRef.current = transform;
-        // Only clear the oversize surcharge for THIS specific layer
-        const layerId = activeLayerIdRef.current;
-        if (layerId) {
-          setOversizeSurcharges(prev => {
-            if (!prev[layerId]) return prev;
-            const next = { ...prev };
-            delete next[layerId];
-            return next;
-          });
-        }
       }
     },
     [updateActiveLayer],
@@ -5037,34 +4761,12 @@ const Editor: React.FC = () => {
     overlay.style.cssText = "position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:999999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.45);padding:16px;";
     overlay.innerHTML = `
       <div style="background:#fff;border-radius:16px;padding:28px;width:100%;max-width:460px;box-shadow:0 25px 60px rgba(0,0,0,0.3);">
-        <div style="margin-bottom:16px;">
-            <h3 style="margin:0;font-size:17px;font-weight:700;color:#111;">Additional cost applies</h3>
-            <p style="margin:4px 0 0;font-size:13px;color:#6b7280;">Your element is larger than <b>2.5 cm</b>. An extra engraving charge will be added based on the size range below. Maximum size is <b>4.0 cm</b>.</p>
+        <div style="margin-bottom:20px;">
+            <h3 style="margin:0;font-size:17px;font-weight:700;color:#111;">Element is getting large</h3>
+            <p style="margin:4px 0 0;font-size:13px;color:#6b7280;">Your element is larger than <b>2.5 cm</b>. The maximum engravable size is <b>4.0 cm</b>.</p>
         </div>
-        <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:20px;">
-          <thead>
-            <tr style="background:#f9fafb;">
-              <th style="text-align:left;padding:8px 12px;font-weight:600;color:#374151;border:1px solid #e5e7eb;">Size range</th>
-              <th style="text-align:right;padding:8px 12px;font-weight:600;color:#374151;border:1px solid #e5e7eb;">Additional Cost</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">2.5 – 3.5 cm</td>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ &#8369;50.00</td>
-            </tr>
-            <tr style="background:#f9fafb;">
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">3.5 – 4.0 cm</td>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#16a34a;">+ &#8369;70.00</td>
-            </tr>
-            <tr>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;color:#374151;">4.0 cm <span style="color:#9ca3af;font-size:12px;">(max)</span></td>
-              <td style="padding:8px 12px;border:1px solid #e5e7eb;text-align:right;font-weight:600;color:#dc2626;">+ &#8369;100.00</td>
-            </tr>
-          </tbody>
-        </table>
         <div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;">
-          <button id="kst-oversize-revert" style="border:1px solid #d1d5db;border-radius:10px;padding:9px 22px;font-size:13px;font-weight:500;color:#374151;background:#fff;cursor:pointer;">Don't use it</button>
+          <button id="kst-oversize-revert" style="border:1px solid #d1d5db;border-radius:10px;padding:9px 22px;font-size:13px;font-weight:500;color:#374151;background:#fff;cursor:pointer;">Don&#39;t use it</button>
           <button id="kst-oversize-continue" style="border-radius:10px;padding:9px 22px;font-size:13px;font-weight:600;color:#fff;background:#ef4444;border:none;cursor:pointer;">Yes, continue</button>
         </div>
       </div>
@@ -5079,10 +4781,6 @@ const Editor: React.FC = () => {
     overlay.querySelector("#kst-oversize-continue")?.addEventListener("click", () => {
       oversizeWarnedRef.current = true;
       setOversizeAccepted(true);
-      // Set minimum surcharge immediately ? resizeDims is never updated when the cap fires
-      // because the canvas returns early before calling onResizeLive.
-      const layerId = activeLayerIdRef.current;
-      if (layerId) setOversizeSurcharges(prev => ({ ...prev, [layerId]: getSurchargeForCm(OVERSIZE_TRIGGER_CM) }));
       closeModal();
     });
 
@@ -5111,30 +4809,9 @@ const Editor: React.FC = () => {
       );
       oversizeWarnedRef.current = false; // allow modal to re-fire on next crossing
       setOversizeAccepted(false);
-      const revertLayerId = activeLayerIdRef.current;
-      if (revertLayerId) setOversizeSurcharges(prev => { const next = { ...prev }; delete next[revertLayerId]; return next; });
       closeModal();
     });
   }, [activeTabIndex]);
-
-  // Watch resizeDims ? update surcharge live per layer (modal is triggered by canvas cap)
-  // NOTE: do NOT reset oversizeAccepted here; only reset it when the drag ends (handleResizeEnd).
-  useEffect(() => {
-    if (!resizeDims) return;
-    const cmW = resizeDims.w * 2.54 / 96;
-    const layerId = activeLayerIdRef.current;
-    if (!layerId) return;
-    if (cmW >= OVERSIZE_TRIGGER_CM) {
-      setOversizeSurcharges(prev => ({ ...prev, [layerId]: getSurchargeForCm(cmW) }));
-    } else {
-      setOversizeSurcharges(prev => {
-        if (!prev[layerId]) return prev;
-        const next = { ...prev };
-        delete next[layerId];
-        return next;
-      });
-    }
-  }, [resizeDims]);
 
   // Clean up modal on component unmount
   useEffect(() => {
@@ -5152,15 +4829,6 @@ const Editor: React.FC = () => {
       if (cmW < OVERSIZE_TRIGGER_CM) {
         oversizeWarnedRef.current = false;
         setOversizeAccepted(false);
-        const layerId = activeLayerIdRef.current;
-        if (layerId) {
-          setOversizeSurcharges(prev => {
-            if (!prev[layerId]) return prev;
-            const next = { ...prev };
-            delete next[layerId];
-            return next;
-          });
-        }
       }
     }
     setResizeDims(null);
@@ -5413,29 +5081,6 @@ const Editor: React.FC = () => {
               activeTabIndex: 0,
             }),
           );
-
-          // Restore surcharges from loaded design state
-          const firstTab = hydratedTabs[0];
-          if (firstTab) {
-            // Oversize surcharges: check each layer's saved transform
-            const initialOversizes: Record<string, { amount: number; label: string }> = {};
-            firstTab.layers.forEach((layer) => {
-              if (layer.designImageTransform) {
-                const cmW = layer.designImageTransform.width * 2.54 / 96;
-                if (cmW >= OVERSIZE_TRIGGER_CM) {
-                  initialOversizes[layer.id] = getSurchargeForCm(cmW);
-                }
-              }
-            });
-            if (Object.keys(initialOversizes).length > 0) setOversizeSurcharges(initialOversizes);
-
-            // Multi-element surcharge: count layers with elements
-            const elementCount = firstTab.layers.filter(
-              (l) => l.hasOwnDesign && (l.designImageFile !== null || Boolean(l.designImagePreview) || Boolean(l.elementPresetId)),
-            ).length;
-            const initialMulti = getMultiElementSurcharge(elementCount);
-            if (initialMulti) setMultiElementSurcharge(initialMulti);
-          }
         }
 
         // Restore the saved product so the correct product image shows in the canvas.
@@ -5445,7 +5090,7 @@ const Editor: React.FC = () => {
         }
       } catch (error) {
         console.error("Failed to load saved design:", error);
-          addToast("Failed to load design", "error");
+        addToast("Failed to load design", "error");
       } finally {
         setIsLoadingDesign(false);
       }
@@ -6078,7 +5723,7 @@ const Editor: React.FC = () => {
         id: `custom-${Date.now()}`,
         productId: resolvedProductId,
         name: `${product.name} (Custom Design)`,
-        price: product.price + Object.values(oversizeSurcharges).reduce((s, v) => s + v.amount, 0) + (multiElementSurcharge?.amount ?? 0) + (elementTextComboSurcharge?.amount ?? 0) + (largeFontSurcharge?.amount ?? 0),
+        price: product.price,
         quantity: quantityToSubmit,
         image: cartDesignPreviewUrl,
         isPersonalized: true,
@@ -6090,10 +5735,6 @@ const Editor: React.FC = () => {
           productSlug: product.slug || "",
           productCategory: selectedProductCategory,
           tabs: allDesigns,
-          ...(Object.keys(oversizeSurcharges).length > 0 ? { oversizeSurcharges } : {}),
-          ...(multiElementSurcharge ? { multiElementSurcharge } : {}),
-          ...(elementTextComboSurcharge ? { elementTextComboSurcharge } : {}),
-          ...(largeFontSurcharge ? { largeFontSurcharge } : {}),
         },
       });
 
@@ -6133,10 +5774,6 @@ const Editor: React.FC = () => {
     addToast,
     navigate,
     editorProducts,
-    oversizeSurcharges,
-    multiElementSurcharge,
-    elementTextComboSurcharge,
-    largeFontSurcharge,
   ]);
 
   const openSaveDialog = useCallback(() => {
@@ -6496,15 +6133,8 @@ const Editor: React.FC = () => {
   }
 
   if (editorStage === "canvas") {
-    const _surchargeLines: { amount: number; label: string }[] = [
-      ...Object.values(oversizeSurcharges),
-      ...(multiElementSurcharge ? [multiElementSurcharge] : []),
-      ...(elementTextComboSurcharge ? [elementTextComboSurcharge] : []),
-      ...(largeFontSurcharge ? [largeFontSurcharge] : []),
-    ];
-    const _totalSurcharge = _surchargeLines.reduce((s, v) => s + v.amount, 0);
     const _basePrice = activeEditorProduct?.price || 0;
-    const _fmtTotal = Number(_basePrice + _totalSurcharge).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const _fmtTotal = Number(_basePrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     return (
       <div className="flex h-screen flex-col bg-background text-foreground overflow-hidden">
         <main className="relative flex flex-1 min-h-0 flex-col overflow-hidden bg-zinc-200 dark:bg-zinc-900/35">
@@ -6582,17 +6212,8 @@ const Editor: React.FC = () => {
                   <p className="hidden sm:block line-clamp-1 text-base font-bold text-foreground sm:text-2xl">
                     {activeEditorProduct?.label || "Product name"}
                   </p>
-                  {/* Desktop full price + surcharge lines */}
-                  <p
-                    className={["hidden sm:block mt-1 text-xl font-light text-foreground", _totalSurcharge > 0 ? "cursor-pointer" : ""].join(" ")}
-                    onClick={() => { if (_totalSurcharge > 0) setIsSurchargeDetailOpen(true); }}
-                  >₱{_fmtTotal}</p>
+                  <p className="hidden sm:block mt-1 text-xl font-light text-foreground">₱{_fmtTotal}</p>
                   <div className="hidden sm:block">
-                    {_surchargeLines.map((s, i) => (
-                      <p key={i} className="mt-0.5 text-xs text-orange-500 font-medium">
-                        +₱{s.amount}.00 · {s.label}
-                      </p>
-                    ))}
                   </div>
                 </div>
 
@@ -6690,23 +6311,7 @@ const Editor: React.FC = () => {
                         <div className="sm:hidden px-3 py-2.5 mb-1">
                           <p className="text-sm font-bold text-foreground line-clamp-1">{activeEditorProduct?.label || "Product name"}</p>
                           <div className="mt-1">
-                            <div className="flex items-center gap-2">
-                              <span className="text-sm font-medium text-foreground">₱{_fmtTotal}</span>
-                              {_totalSurcharge > 0 && (
-                                <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[11px] font-semibold text-orange-600">
-                                  +?{_totalSurcharge} extra
-                                </span>
-                              )}
-                            </div>
-                            {_totalSurcharge > 0 && (
-                              <button
-                                type="button"
-                                className="mt-1.5 flex items-center gap-1 rounded-lg bg-orange-50 border border-orange-200 px-2.5 py-1 text-xs font-medium text-orange-600 hover:bg-orange-100 active:bg-orange-200 transition-colors"
-                                onClick={() => { setIsCanvasActionMenuOpen(false); setIsSurchargeDetailOpen(true); }}
-                              >
-                                View cost breakdown ?
-                              </button>
-                            )}
+                            <span className="text-sm font-medium text-foreground">₱{_fmtTotal}</span>
                           </div>
                         </div>
                         <div className="sm:hidden border-t border-border mb-1" />
@@ -8229,21 +7834,10 @@ const Editor: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Price Breakdown */}
-                      <div className="p-4 rounded-xl border border-border bg-background space-y-3">
-                        <h4 className="font-semibold text-foreground">Price Details</h4>
-                        <div className="flex justify-between text-sm">
-                          <span className="text-muted-foreground">Base Price</span>
-                          <span className="text-foreground">₱{Number(_basePrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                        </div>
-                        {_surchargeLines.map((s, i) => (
-                          <div key={i} className="flex justify-between text-sm">
-                            <span className="text-muted-foreground">{s.label}</span>
-                            <span className="text-orange-600">+₱{s.amount}.00</span>
-                          </div>
-                        ))}
-                        <div className="border-t border-border pt-3 flex justify-between font-semibold">
-                          <span className="text-foreground">Total</span>
+                      {/* Price */}
+                      <div className="p-4 rounded-xl border border-border bg-background">
+                        <div className="flex justify-between font-semibold">
+                          <span className="text-foreground">Price</span>
                           <span className="text-foreground">₱{_fmtTotal}</span>
                         </div>
                       </div>
@@ -8308,65 +7902,6 @@ const Editor: React.FC = () => {
 
         </main>
         {unsavedLeaveDialog}
-        {isSurchargeDetailOpen && createPortal(
-          (() => {
-            const basePrice = _basePrice;
-            const surchargeLines = _surchargeLines;
-            const totalSurcharge = _totalSurcharge;
-            const fmtBase = Number(basePrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-            const fmtTotal = Number(basePrice + totalSurcharge).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-            return (
-              <div
-                className="fixed inset-0 z-[999999] flex items-center justify-center p-5"
-                style={{ background: "rgba(0,0,0,0.55)" }}
-                onClick={() => setIsSurchargeDetailOpen(false)}
-              >
-                <div
-                  className="w-full rounded-2xl bg-white shadow-2xl overflow-hidden"
-                  style={{ maxWidth: 380 }}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <div className="flex items-center justify-between px-5 pt-5 pb-3 border-b border-zinc-100">
-                    <h3 className="text-base font-bold text-zinc-900">Cost breakdown</h3>
-                    <button
-                      type="button"
-                      onClick={() => setIsSurchargeDetailOpen(false)}
-                      className="flex h-7 w-7 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 hover:bg-zinc-200 active:bg-zinc-300 transition-colors"
-                    >
-                      <span className="text-lg leading-none">?</span>
-                    </button>
-                  </div>
-                  <div className="px-5 divide-y divide-zinc-100">
-                    <div className="flex justify-between py-3 text-sm text-zinc-500">
-                      <span>Base price</span>
-                      <span className="font-medium text-zinc-800">₱{fmtBase}</span>
-                    </div>
-                    {surchargeLines.map((s, i) => (
-                      <div key={i} className="flex justify-between py-3 text-sm">
-                        <span className="text-zinc-700">{s.label}</span>
-                        <span className="font-semibold text-orange-500">+₱{s.amount}.00</span>
-                      </div>
-                    ))}
-                    <div className="flex justify-between py-3 text-sm font-bold text-zinc-900">
-                      <span>Total</span>
-                      <span>₱{fmtTotal}</span>
-                    </div>
-                  </div>
-                  <div className="px-5 pb-5 pt-3">
-                    <button
-                      type="button"
-                      onClick={() => setIsSurchargeDetailOpen(false)}
-                      className="w-full rounded-xl bg-zinc-900 py-3 text-sm font-semibold text-white active:opacity-80 transition-opacity"
-                    >
-                      Got it
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })(),
-          document.body,
-        )}
         {isTourOpen && (
           <SpotlightTour
             steps={buildEditorTourSteps({

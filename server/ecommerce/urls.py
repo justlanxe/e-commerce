@@ -14,14 +14,17 @@ from products.views import (
     CategoryViewSet,
     ProductViewSet,
     ProductVariantViewSet,
+    PromotionViewSet,
     StorefrontSettingsView,
+    storefront_settings_revisions,
+    restore_storefront_settings_revision,
     WishlistViewSet,
     UserAddressViewSet,
     WarehouseViewSet,
     WarehouseInventoryViewSet,
     WarehouseProductMovementViewSet,
 )
-from orders.views import CartViewSet, OrderViewSet, ActivityViewSet, AdminNotificationViewSet, paymongo_webhook, verify_paymongo_payment
+from orders.views import CartViewSet, CouponViewSet, OrderViewSet, ActivityViewSet, AdminNotificationViewSet, paymongo_webhook, verify_paymongo_payment
 from reviews.views import ReviewViewSet
 from designs.views import SavedDesignViewSet, DesignTemplateViewSet, DesignElementViewSet, SystemFontViewSet
 
@@ -30,8 +33,10 @@ router = DefaultRouter()
 router.register(r'categories', CategoryViewSet, basename='category')
 router.register(r'products', ProductViewSet, basename='product')
 router.register(r'variants', ProductVariantViewSet, basename='variant')
+router.register(r'promotions', PromotionViewSet, basename='promotion')
 router.register(r'cart', CartViewSet, basename='cart')
 router.register(r'orders', OrderViewSet, basename='order')
+router.register(r'coupons', CouponViewSet, basename='coupon')
 router.register(r'wishlist', WishlistViewSet, basename='wishlist')
 router.register(r'addresses', UserAddressViewSet, basename='address')
 router.register(r'reviews', ReviewViewSet, basename='review')
@@ -54,6 +59,8 @@ urlpatterns = [
     # Additional API endpoints
     path('api/health/', views.api_health, name='api_health'),
     path('api/storefront-settings/', StorefrontSettingsView.as_view(), name='storefront_settings'),
+    path('api/storefront-settings/revisions/', storefront_settings_revisions, name='storefront_settings_revisions'),
+    path('api/storefront-settings/revisions/<int:revision_id>/restore/', restore_storefront_settings_revision, name='restore_storefront_settings_revision'),
     path('api/categories/', views.api_categories, name='api_categories'),
     path('api/categories/<slug:category_slug>/products/', views.api_category_products, name='api_category_products'),
     

@@ -24,6 +24,16 @@ interface ProductModalProps {
   restrictedToImagesOnly?: boolean;
 }
 
+/** ISO timestamp -> value a <input type="datetime-local"> will display. */
+const toLocalDateTimeInput = (iso: string | null | undefined): string | null => {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 16);
+};
+
 const defaultFormData: ProductFormData = {
   name: "",
   description: "",
@@ -187,6 +197,11 @@ export function ProductModal({
           description: String(product.description || ""),
           category: String(product.category || ""),
           price: Number(product.price || 0),
+          discountPrice: product.discountPrice ?? undefined,
+          // datetime-local needs 'YYYY-MM-DDTHH:mm' in local time, not an ISO
+          // UTC string, or the input renders blank.
+          saleStartsAt: toLocalDateTimeInput(product.saleStartsAt),
+          saleEndsAt: toLocalDateTimeInput(product.saleEndsAt),
           stock: Number(product.stock || 0),
           image: product.image || "",
           images: Array.isArray(product.images) ? product.images : [],
@@ -382,6 +397,21 @@ export function ProductModal({
     if (!formData.description.trim()) errors.description = "Description is required";
     if (!formData.category) errors.category = "Category is required";
     if (Number(formData.price) <= 0) errors.price = "Price must be greater than 0";
+    if (formData.discountPrice != null && String(formData.discountPrice) !== "") {
+      if (Number(formData.discountPrice) <= 0) {
+        errors.discountPrice = "Sale price must be greater than 0";
+      } else if (Number(formData.discountPrice) >= Number(formData.price)) {
+        // Mirrors the server rule; caught here so the admin sees it before saving.
+        errors.discountPrice = "Sale price must be lower than the regular price";
+      }
+    }
+    if (
+      formData.saleStartsAt &&
+      formData.saleEndsAt &&
+      new Date(formData.saleEndsAt) <= new Date(formData.saleStartsAt)
+    ) {
+      errors.saleEndsAt = "Sale end must be after the sale start";
+    }
     if (formData.customizationSupports3d && !String(formData.customization3dModelUrl || "").trim()) {
       errors.customization3dModelUrl = "Provide a 3D model URL when 3D preview is enabled.";
     }
@@ -911,6 +941,80 @@ export function ProductModal({
               />
               {formErrors.price && (
                 <p className="mt-1 text-xs text-destructive">{formErrors.price}</p>
+              )}
+            </div>
+
+            {/* Sale price. Leaving this blank means the product is not on
+                sale; the regular price above is never overwritten. */}
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Sale Price
+                <span className="ml-1 font-normal text-muted-foreground">(optional)</span>
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={formData.discountPrice ?? ""}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setFormData((prev) => ({
+                    ...prev,
+                    discountPrice: raw === "" ? undefined : parseFloat(raw),
+                  }));
+                }}
+                className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                readOnly={fieldsDisabled}
+                placeholder="Leave blank — not on sale"
+              />
+              {formErrors.discountPrice ? (
+                <p className="mt-1 text-xs text-destructive">{formErrors.discountPrice}</p>
+              ) : (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Shown struck-through against the regular price, with a SALE badge.
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Sale Starts
+                <span className="ml-1 font-normal text-muted-foreground">(optional)</span>
+              </label>
+              <input
+                type="datetime-local"
+                value={formData.saleStartsAt ?? ""}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, saleStartsAt: e.target.value || null }))
+                }
+                className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                readOnly={fieldsDisabled}
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                Blank starts the sale immediately.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-foreground mb-2">
+                Sale Ends
+                <span className="ml-1 font-normal text-muted-foreground">(optional)</span>
+              </label>
+              <input
+                type="datetime-local"
+                value={formData.saleEndsAt ?? ""}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, saleEndsAt: e.target.value || null }))
+                }
+                className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+                readOnly={fieldsDisabled}
+              />
+              {formErrors.saleEndsAt ? (
+                <p className="mt-1 text-xs text-destructive">{formErrors.saleEndsAt}</p>
+              ) : (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Blank runs until you clear the sale price. Ends automatically — no action needed.
+                </p>
               )}
             </div>
 

@@ -266,6 +266,15 @@ export interface BackendProduct {
   slug: string;
   description: string;
   price: number;
+  sale_price?: string | number | null;
+  effective_price?: string | number;
+  is_on_sale?: boolean;
+  after_voucher_price?: string | number | null;
+  voucher_code?: string | null;
+  voucher_discount_type?: "percentage" | "fixed" | null;
+  voucher_value?: string | number | null;
+  sale_starts_at?: string | null;
+  sale_ends_at?: string | null;
   category?: string;
   category_slug?: string;
   category_name?: string;
@@ -364,6 +373,8 @@ export interface ProductVariant {
   image_url: string;
   image_urls?: string[];
   price: number;
+  /** Pre-sale price including this variant's adjustment; null when not on sale. */
+  original_price?: number | null;
   stock_quantity: number;
   is_available: boolean;
   is_personalized: boolean;
@@ -375,6 +386,14 @@ export interface Product {
   name: string;
   price: number;
   originalPrice?: number;
+  isOnSale?: boolean;
+  /** Cheapest achievable price for one unit using an advertised voucher. */
+  afterVoucherPrice?: number;
+  voucherCode?: string;
+  /** 'percentage' | 'fixed' — how to word the coupon label. */
+  voucherDiscountType?: CouponDiscountType;
+  /** Percent off, or pesos off, matching voucherDiscountType. */
+  voucherValue?: number;
   image: string;
   images?: string[];
   category: string;
@@ -421,7 +440,19 @@ export function transformProduct(
   return {
     id: String(backendProduct.id),
     name: backendProduct.name,
-    price: backendProduct.price,
+    // effective_price is what checkout will charge; price is the pre-sale
+    // figure kept only for the struck-through comparison.
+    price: Number(backendProduct.effective_price ?? backendProduct.price),
+    originalPrice: backendProduct.is_on_sale ? Number(backendProduct.price) : undefined,
+    isOnSale: backendProduct.is_on_sale === true,
+    afterVoucherPrice:
+      backendProduct.after_voucher_price != null
+        ? Number(backendProduct.after_voucher_price)
+        : undefined,
+    voucherCode: backendProduct.voucher_code ?? undefined,
+    voucherDiscountType: backendProduct.voucher_discount_type ?? undefined,
+    voucherValue:
+      backendProduct.voucher_value != null ? Number(backendProduct.voucher_value) : undefined,
     image:
       resolveBackendAssetUrl(backendProduct.image_url) ||
       (images.length > 0 ? images[0] : ""),
@@ -516,6 +547,10 @@ function transformAdminProduct(
     description: backendProduct.description || "",
     category: backendProduct.category_name || "other",
     price: parseFloat(backendProduct.base_price || backendProduct.price || 0),
+    discountPrice:
+      backendProduct.sale_price != null ? parseFloat(backendProduct.sale_price) : undefined,
+    saleStartsAt: backendProduct.sale_starts_at ?? null,
+    saleEndsAt: backendProduct.sale_ends_at ?? null,
     stock: Number.isFinite(normalizedTotalStock)
       ? Math.max(0, normalizedTotalStock)
       : 0,
@@ -669,6 +704,9 @@ function transformReview(review: ReviewResponse): ReviewResponse {
     user_avatar_url: review.user_avatar_url
       ? resolveBackendAssetUrl(review.user_avatar_url)
       : review.user_avatar_url,
+    product_image_url: review.product_image_url
+      ? resolveBackendAssetUrl(review.product_image_url)
+      : review.product_image_url,
     image_url: resolveBackendAssetUrl(review.image_url),
     image_urls: Array.isArray(review.image_urls)
       ? review.image_urls.map(resolveBackendAssetUrl)
@@ -803,6 +841,29 @@ export interface TrustStatsOverrides {
   show_products_created: boolean;
 }
 
+export interface SampleDesign {
+  id: string;
+  title: string;
+  description: string;
+  image_url: string;
+  product_slug: string;
+}
+
+export interface StorefrontBranding {
+  site_name: string;
+  site_logo_url: string;
+  hero_headline: string;
+  hero_subtitle: string;
+  hero_image_url: string;
+}
+
+export interface StorefrontRevision {
+  id: number;
+  section: string;
+  saved_by_email: string;
+  created_at: string;
+}
+
 export interface StorefrontSettingsResponse {
   hero_category_limit: number;
   hero_category_slugs: string[];
@@ -815,12 +876,188 @@ export interface StorefrontSettingsResponse {
   trust_stats_overrides: TrustStatsOverrides;
   landing_theme: string | null;
   custom_background_image: string | null;
-  banner_images: string[];
   christmas_theme_date: string | null;
   new_year_theme_date: string | null;
   anniversary_theme_date: string | null;
   custom_theme_date: string | null;
+  site_name: string;
+  site_logo_url: string;
+  hero_headline: string;
+  hero_subtitle: string;
+  hero_image_url: string;
+  sample_designs: SampleDesign[];
 }
+
+// Coupon types
+export type CouponDiscountType = "percentage" | "fixed";
+
+export interface Coupon {
+  id: number;
+  code: string;
+  description: string;
+  discount_type: CouponDiscountType;
+  value: number;
+  min_order_amount: number;
+  max_discount_amount: number | null;
+  max_uses: number | null;
+  max_uses_per_customer: number | null;
+  used_count: number;
+  remaining_uses: number | null;
+  starts_at: string | null;
+  expires_at: string | null;
+  is_active: boolean;
+  is_expired: boolean;
+  show_on_products: boolean;
+}
+
+/** Server-computed preview of what a code is worth for the caller's cart. */
+export interface CouponPreview {
+  /** True when the server applied this without the shopper typing a code. */
+  autoApplied?: boolean;
+  code: string;
+  description: string;
+  discount_type: CouponDiscountType;
+  value: number;
+  subtotal: number;
+  discount_amount: number;
+  new_total: number;
+}
+
+/** A voucher option in the checkout picker. */
+export interface VoucherOption {
+  code: string;
+  description: string;
+  discount_type: CouponDiscountType;
+  value: number;
+  min_order_amount: number;
+  discount_amount: number;
+  eligible: boolean;
+  /** Why it cannot be used — shown under a greyed-out option. */
+  reason: string;
+  /** The one auto-applied when the shopper has not chosen. */
+  is_best: boolean;
+}
+
+export type CouponInput = Partial<Omit<Coupon, "id" | "used_count" | "remaining_uses" | "is_expired">>;
+
+const transformCoupon = (data: any): Coupon => ({
+  id: Number(data?.id ?? 0),
+  code: typeof data?.code === "string" ? data.code : "",
+  description: typeof data?.description === "string" ? data.description : "",
+  discount_type: data?.discount_type === "fixed" ? "fixed" : "percentage",
+  value: parseFloat(data?.value ?? 0),
+  min_order_amount: parseFloat(data?.min_order_amount ?? 0),
+  max_discount_amount:
+    data?.max_discount_amount != null ? parseFloat(data.max_discount_amount) : null,
+  max_uses: data?.max_uses != null ? Number(data.max_uses) : null,
+  max_uses_per_customer:
+    data?.max_uses_per_customer != null ? Number(data.max_uses_per_customer) : null,
+  used_count: Number(data?.used_count ?? 0),
+  remaining_uses: data?.remaining_uses != null ? Number(data.remaining_uses) : null,
+  starts_at: typeof data?.starts_at === "string" ? data.starts_at : null,
+  expires_at: typeof data?.expires_at === "string" ? data.expires_at : null,
+  is_active: data?.is_active !== false,
+  is_expired: data?.is_expired === true,
+  show_on_products: data?.show_on_products === true,
+});
+
+// Promotion types
+export type PromotionKind = "announcement" | "banner";
+export type PromotionPlacement = "global" | "home" | "category";
+export type PromotionStyle = "sale" | "info" | "success" | "holiday" | "custom";
+
+/** What the storefront receives — schedule already resolved server-side. */
+export interface Promotion {
+  id: number;
+  kind: PromotionKind;
+  message: string;
+  subtitle: string;
+  discount_code: string;
+  cta_label: string;
+  cta_url: string;
+  image_url: string;
+  style: PromotionStyle;
+  background_color: string;
+  text_color: string;
+  placement: PromotionPlacement;
+  dismissible: boolean;
+  priority: number;
+  updated_at: string;
+}
+
+/** Whether the advertised code still resolves to a usable coupon. */
+export type DiscountCodeStatus =
+  | "none"
+  | "live"
+  | "missing"
+  | "inactive"
+  | "expired"
+  | "used_up";
+
+/** Admin view — adds the scheduling and targeting fields. */
+export interface AdminPromotion extends Promotion {
+  name: string;
+  discount_code_status: DiscountCodeStatus;
+  category_slugs: string[];
+  starts_at: string | null;
+  ends_at: string | null;
+  is_active: boolean;
+  is_live: boolean;
+  created_at: string;
+}
+
+export type PromotionInput = Partial<
+  Omit<AdminPromotion, "id" | "is_live" | "discount_code_status" | "created_at" | "updated_at">
+>;
+
+const PROMOTION_KINDS: PromotionKind[] = ["announcement", "banner"];
+const PROMOTION_PLACEMENTS: PromotionPlacement[] = ["global", "home", "category"];
+const PROMOTION_STYLES: PromotionStyle[] = ["sale", "info", "success", "holiday", "custom"];
+
+const asString = (value: unknown): string => (typeof value === "string" ? value : "");
+
+const transformPromotion = (data: any): Promotion => ({
+  id: Number(data?.id ?? 0),
+  kind: PROMOTION_KINDS.includes(data?.kind) ? data.kind : "announcement",
+  message: asString(data?.message),
+  subtitle: asString(data?.subtitle),
+  discount_code: asString(data?.discount_code),
+  cta_label: asString(data?.cta_label),
+  cta_url: asString(data?.cta_url),
+  image_url: asString(data?.image_url),
+  style: PROMOTION_STYLES.includes(data?.style) ? data.style : "sale",
+  background_color: asString(data?.background_color),
+  text_color: asString(data?.text_color),
+  placement: PROMOTION_PLACEMENTS.includes(data?.placement) ? data.placement : "global",
+  dismissible: data?.dismissible !== false,
+  priority: typeof data?.priority === "number" ? data.priority : 0,
+  updated_at: asString(data?.updated_at),
+});
+
+const DISCOUNT_CODE_STATUSES: DiscountCodeStatus[] = [
+  "none",
+  "live",
+  "missing",
+  "inactive",
+  "expired",
+  "used_up",
+];
+
+const transformAdminPromotion = (data: any): AdminPromotion => ({
+  ...transformPromotion(data),
+  name: asString(data?.name),
+  discount_code_status: DISCOUNT_CODE_STATUSES.includes(data?.discount_code_status)
+    ? data.discount_code_status
+    : "none",
+  category_slugs: Array.isArray(data?.category_slugs)
+    ? data.category_slugs.filter((slug: unknown): slug is string => typeof slug === "string")
+    : [],
+  starts_at: typeof data?.starts_at === "string" ? data.starts_at : null,
+  ends_at: typeof data?.ends_at === "string" ? data.ends_at : null,
+  is_active: data?.is_active !== false,
+  is_live: data?.is_live === true,
+  created_at: asString(data?.created_at),
+});
 
 // Cart types
 export interface CartItemResponse {
@@ -964,6 +1201,9 @@ export interface ShippingInfo {
   customer_notes?: string;
   payment_method?: string;
   cart_item_ids?: number[];
+  coupon_code?: string;
+  /** False when the shopper removed the auto-applied coupon. */
+  apply_best_coupon?: boolean;
 }
 
 // Review types
@@ -974,6 +1214,7 @@ export interface ReviewResponse {
   user_avatar_url?: string;
   product: number;
   product_name: string;
+  product_image_url?: string;
   order_item: number | null;
   order_number: string | null;
   rating: number;
@@ -1235,11 +1476,32 @@ function normalizeStorefrontSettings(data: any): StorefrontSettingsResponse { //
     },
     landing_theme: typeof data?.landing_theme === "string" ? data.landing_theme : null,
     custom_background_image: typeof data?.custom_background_image === "string" ? data.custom_background_image : null,
-    banner_images: Array.isArray(data?.banner_images) ? data.banner_images : [],
     christmas_theme_date: typeof data?.christmas_theme_date === "string" ? data.christmas_theme_date : null,
     new_year_theme_date: typeof data?.new_year_theme_date === "string" ? data.new_year_theme_date : null,
     anniversary_theme_date: typeof data?.anniversary_theme_date === "string" ? data.anniversary_theme_date : null,
     custom_theme_date: typeof data?.custom_theme_date === "string" ? data.custom_theme_date : null,
+    site_name: typeof data?.site_name === "string" ? data.site_name : "",
+    site_logo_url: typeof data?.site_logo_url === "string" ? data.site_logo_url : "",
+    hero_headline: typeof data?.hero_headline === "string" ? data.hero_headline : "",
+    hero_subtitle: typeof data?.hero_subtitle === "string" ? data.hero_subtitle : "",
+    hero_image_url: typeof data?.hero_image_url === "string" ? data.hero_image_url : "",
+    sample_designs: Array.isArray(data?.sample_designs)
+      ? data.sample_designs
+          .filter(
+            (entry: unknown): entry is Record<string, unknown> =>
+              typeof entry === "object" && entry !== null,
+          )
+          .map(
+            (entry: Record<string, unknown>, index: number): SampleDesign => ({
+              id: typeof entry.id === "string" && entry.id ? entry.id : `sample-${index + 1}`,
+              title: typeof entry.title === "string" ? entry.title : "",
+              description: typeof entry.description === "string" ? entry.description : "",
+              image_url: typeof entry.image_url === "string" ? entry.image_url : "",
+              product_slug: typeof entry.product_slug === "string" ? entry.product_slug : "",
+            }),
+          )
+          .filter((entry: SampleDesign) => entry.title && entry.image_url)
+      : [],
   };
 }
 
@@ -1333,6 +1595,81 @@ export const apiService = {
   getStorefrontSettings: async (): Promise<StorefrontSettingsResponse> => {
     const response = await api.get("/storefront-settings/");
     return normalizeStorefrontSettings(response.data);
+  },
+
+  /**
+   * Ask the server what a coupon is worth for the current cart.
+   *
+   * Preview only — checkout recomputes the discount from the code, so the
+   * amount returned here is never what gets charged, just what gets shown.
+   */
+  previewCoupon: async (code: string, cartItemIds?: number[]): Promise<CouponPreview> => {
+    const response = await api.post("/coupons/preview/", {
+      code,
+      ...(cartItemIds && cartItemIds.length > 0 ? { cart_item_ids: cartItemIds } : {}),
+    });
+    return {
+      code: response.data?.code ?? "",
+      description: response.data?.description ?? "",
+      discount_type: response.data?.discount_type === "fixed" ? "fixed" : "percentage",
+      value: parseFloat(response.data?.value ?? 0),
+      subtotal: parseFloat(response.data?.subtotal ?? 0),
+      discount_amount: parseFloat(response.data?.discount_amount ?? 0),
+      new_total: parseFloat(response.data?.new_total ?? 0),
+    };
+  },
+
+  /**
+   * The coupon checkout will apply on its own for the caller's cart.
+   *
+   * Uses the same resolver as checkout, so the preview and the charge cannot
+   * disagree. Returns null when nothing qualifies.
+   */
+  getAutoCoupon: async (cartItemIds?: number[]): Promise<CouponPreview | null> => {
+    const response = await api.post("/coupons/auto/", {
+      ...(cartItemIds && cartItemIds.length > 0 ? { cart_item_ids: cartItemIds } : {}),
+    });
+    const data = response.data?.coupon;
+    if (!data) return null;
+    return {
+      autoApplied: true,
+      code: data.code ?? "",
+      description: data.description ?? "",
+      discount_type: data.discount_type === "fixed" ? "fixed" : "percentage",
+      value: parseFloat(data.value ?? 0),
+      subtotal: parseFloat(data.subtotal ?? 0),
+      discount_amount: parseFloat(data.discount_amount ?? 0),
+      new_total: parseFloat(data.new_total ?? 0),
+    };
+  },
+
+  /** Vouchers the customer can choose between for their cart. */
+  getAvailableVouchers: async (cartItemIds?: number[]): Promise<VoucherOption[]> => {
+    const response = await api.post("/coupons/available/", {
+      ...(cartItemIds && cartItemIds.length > 0 ? { cart_item_ids: cartItemIds } : {}),
+    });
+    const rows = response.data?.vouchers;
+    if (!Array.isArray(rows)) return [];
+    return rows.map((row: any) => ({
+      code: row?.code ?? "",
+      description: row?.description ?? "",
+      discount_type: row?.discount_type === "fixed" ? "fixed" : "percentage",
+      value: parseFloat(row?.value ?? 0),
+      min_order_amount: parseFloat(row?.min_order_amount ?? 0),
+      discount_amount: parseFloat(row?.discount_amount ?? 0),
+      eligible: row?.eligible === true,
+      reason: row?.reason ?? "",
+      is_best: row?.is_best === true,
+    }));
+  },
+
+  getActivePromotions: async (params?: {
+    placement?: PromotionPlacement;
+    category?: string;
+    kind?: PromotionKind;
+  }): Promise<Promotion[]> => {
+    const response = await api.get("/promotions/active/", { params });
+    return Array.isArray(response.data) ? response.data.map(transformPromotion) : [];
   },
 
   getCategoryProducts: async (
@@ -1885,6 +2222,55 @@ export const apiService = {
       return response.data;
     },
 
+    coupons: {
+      list: async (): Promise<Coupon[]> => {
+        const response = await api.get("/coupons/");
+        return Array.isArray(response.data) ? response.data.map(transformCoupon) : [];
+      },
+
+      create: async (payload: CouponInput): Promise<Coupon> => {
+        const response = await api.post("/coupons/", payload);
+        return transformCoupon(response.data);
+      },
+
+      update: async (id: number, payload: CouponInput): Promise<Coupon> => {
+        const response = await api.patch(`/coupons/${id}/`, payload);
+        return transformCoupon(response.data);
+      },
+
+      remove: async (id: number): Promise<void> => {
+        await api.delete(`/coupons/${id}/`);
+      },
+    },
+
+    promotions: {
+      list: async (): Promise<AdminPromotion[]> => {
+        const response = await api.get("/promotions/");
+        return Array.isArray(response.data) ? response.data.map(transformAdminPromotion) : [];
+      },
+
+      create: async (payload: PromotionInput): Promise<AdminPromotion> => {
+        const response = await api.post("/promotions/", payload);
+        return transformAdminPromotion(response.data);
+      },
+
+      update: async (id: number, payload: PromotionInput): Promise<AdminPromotion> => {
+        const response = await api.patch(`/promotions/${id}/`, payload);
+        return transformAdminPromotion(response.data);
+      },
+
+      remove: async (id: number): Promise<void> => {
+        await api.delete(`/promotions/${id}/`);
+      },
+
+      uploadImage: async (file: File): Promise<string> => {
+        const formData = new FormData();
+        formData.append("image", file);
+        const response = await api.post("/promotions/upload-image/", formData);
+        return response.data?.image_url ?? "";
+      },
+    },
+
     storefrontSettings: {
       get: async (): Promise<StorefrontSettingsResponse> => {
         const response = await api.get("/storefront-settings/");
@@ -1920,12 +2306,44 @@ export const apiService = {
         return normalizeStorefrontSettings(response.data);
       },
 
-      updateBannerImages: async (
-        bannerImages: string[],
+      updateBranding: async (
+        branding: Partial<StorefrontBranding>,
+      ): Promise<StorefrontSettingsResponse> => {
+        const response = await api.patch("/storefront-settings/", branding);
+        return normalizeStorefrontSettings(response.data);
+      },
+
+      updateSampleDesigns: async (
+        sampleDesigns: SampleDesign[],
       ): Promise<StorefrontSettingsResponse> => {
         const response = await api.patch("/storefront-settings/", {
-          banner_images: bannerImages,
+          sample_designs: sampleDesigns,
         });
+        return normalizeStorefrontSettings(response.data);
+      },
+
+      updateThemeDates: async (dates: {
+        christmas_theme_date?: string;
+        new_year_theme_date?: string;
+        anniversary_theme_date?: string;
+        custom_theme_date?: string;
+      }): Promise<StorefrontSettingsResponse> => {
+        const response = await api.patch("/storefront-settings/", dates);
+        return normalizeStorefrontSettings(response.data);
+      },
+
+      listRevisions: async (): Promise<StorefrontRevision[]> => {
+        const response = await api.get("/storefront-settings/revisions/");
+        const results = response.data?.results;
+        return Array.isArray(results) ? results : [];
+      },
+
+      restoreRevision: async (
+        revisionId: number,
+      ): Promise<StorefrontSettingsResponse> => {
+        const response = await api.post(
+          `/storefront-settings/revisions/${revisionId}/restore/`,
+        );
         return normalizeStorefrontSettings(response.data);
       },
     },

@@ -1,113 +1,13 @@
 from django.db import models
 from django.core.validators import MinValueValidator
 from django.contrib.auth.models import User
+from django.utils import timezone
 from products.models import Product, ProductVariant
 from users.models import UserAddress
 from decimal import Decimal
 import uuid
 
 
-from decimal import Decimal
-
-def calculate_design_price(payload):
-    if not payload or not isinstance(payload, dict):
-        return Decimal('0.00')
-
-    surcharge = Decimal('0.00')
-    
-    # Check if payload contains pre-calculated surcharges (Editor checkout)
-    if any(k in payload for k in ['oversizeSurcharges', 'multiElementSurcharge', 'elementTextComboSurcharge', 'largeFontSurcharge']):
-        oversize = payload.get('oversizeSurcharges', {})
-        if isinstance(oversize, dict):
-            for v in oversize.values():
-                if isinstance(v, dict):
-                    surcharge += Decimal(str(v.get('amount', 0)))
-                
-        multi = payload.get('multiElementSurcharge')
-        if multi and isinstance(multi, dict):
-            surcharge += Decimal(str(multi.get('amount', 0)))
-            
-        combo = payload.get('elementTextComboSurcharge')
-        if combo and isinstance(combo, dict):
-            surcharge += Decimal(str(combo.get('amount', 0)))
-            
-        large_font = payload.get('largeFontSurcharge')
-        if large_font and isinstance(large_font, dict):
-            surcharge += Decimal(str(large_font.get('amount', 0)))
-            
-        return surcharge
-
-    # Fallback to computing from tabs (Saved Design checkout)
-    tabs = payload.get('tabs', [])
-    if not isinstance(tabs, list) or not tabs:
-        return Decimal('0.00')
-        
-    first_tab = tabs[0]
-    if not isinstance(first_tab, dict):
-        return Decimal('0.00')
-        
-    layers = first_tab.get('layers', [])
-    if not isinstance(layers, list):
-        return Decimal('0.00')
-        
-    oversize_amount = 0
-    for layer in layers:
-        if not isinstance(layer, dict):
-            continue
-        transform = layer.get('designImageTransform', {})
-        if isinstance(transform, dict) and transform.get('width'):
-            cm_w = float(transform.get('width', 0)) * 2.54 / 96
-            if cm_w >= 2.5:
-                if cm_w < 3.5:
-                    oversize_amount += 50
-                elif cm_w < 4.0:
-                    oversize_amount += 70
-                else:
-                    oversize_amount += 100
-
-    element_count = sum(
-        1 for l in layers 
-        if isinstance(l, dict) and l.get('hasOwnDesign') and (
-            l.get('designImageFile') is not None or 
-            bool(l.get('designImagePreview')) or 
-            bool(l.get('elementPresetId'))
-        )
-    )
-    
-    multi_amount = 0
-    if element_count >= 2:
-        if element_count == 2:
-            multi_amount = 50
-        elif element_count == 3:
-            multi_amount = 70
-        else:
-            multi_amount = 100
-            
-    has_element = element_count > 0
-    has_text = any(
-        isinstance(l, dict) and not l.get('hasOwnDesign') and isinstance(l.get('text'), str) and l.get('text').strip()
-        for l in layers
-    )
-    combo_amount = 50 if (has_element and has_text) else 0
-    
-    max_font_size = 0
-    for l in layers:
-        if isinstance(l, dict) and not l.get('hasOwnDesign'):
-            try:
-                fs = float(l.get('fontSize', 0))
-                if fs > max_font_size:
-                    max_font_size = fs
-            except (ValueError, TypeError):
-                pass
-                
-    large_font_amount = 0
-    if max_font_size > 20:
-        if max_font_size <= 30:
-            large_font_amount = 50
-        else:
-            large_font_amount = 70
-            
-    return Decimal(str(oversize_amount + multi_amount + combo_amount + large_font_amount))
 
 class Cart(models.Model):
     """Shopping cart for authenticated users"""
@@ -186,12 +86,7 @@ class CartItem(models.Model):
     @property
     def unit_price(self):
         """Get unit price (from variant if exists, else base price)"""
-        base_price = self.variant.price if self.variant else self.product.base_price
-        
-        if self.is_personalized and self.design_payload:
-            base_price += calculate_design_price(self.design_payload)
-            
-        return base_price
+        return self.variant.price if self.variant else self.product.effective_price
     
     @property
     def line_total(self):
@@ -223,6 +118,11 @@ class Order(models.Model):
     # Pricing
     subtotal = models.DecimalField(max_digits=10, decimal_places=2)
     shipping_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    # Coupon is snapshotted as plain text alongside the amount, following the
+    # same rule as the address/price snapshots: editing or deleting a coupon
+    # later must not change what a historical order says it charged.
+    coupon_code = models.CharField(max_length=40, blank=True, default='')
+    discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     total = models.DecimalField(max_digits=10, decimal_places=2)
     
     # Reference to saved address (nullable — address can be deleted later)
@@ -665,3 +565,164 @@ def notify_admins(
     ]
     AdminNotificationRecipient.objects.bulk_create(recipients, ignore_conflicts=True)
     return notification
+
+
+class Coupon(models.Model):
+    """A discount code a customer can redeem at checkout.
+
+    The redemption rules live here rather than in the view so that the
+    checkout path and the "preview this code" endpoint cannot drift apart —
+    both call availability_error()/discount_for().
+    """
+
+    TYPE_PERCENTAGE = 'percentage'
+    TYPE_FIXED = 'fixed'
+    TYPE_CHOICES = [
+        (TYPE_PERCENTAGE, 'Percentage off'),
+        (TYPE_FIXED, 'Fixed amount off'),
+    ]
+
+    code = models.CharField(
+        max_length=40,
+        unique=True,
+        help_text="Case-insensitive; always stored uppercase.",
+    )
+    description = models.CharField(max_length=200, blank=True, default='')
+
+    discount_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default=TYPE_PERCENTAGE)
+    value = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal('0.01'))],
+        help_text="Percent (1-100) or peso amount, depending on discount_type.",
+    )
+
+    min_order_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        help_text="Cart subtotal required before this code applies.",
+    )
+    max_discount_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Optional cap. Mostly useful to bound a percentage discount.",
+    )
+
+    max_uses = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text="Total redemptions allowed across all customers. Blank means unlimited.",
+    )
+    max_uses_per_customer = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        default=1,
+        help_text="Redemptions allowed per customer. Blank means unlimited.",
+    )
+    used_count = models.PositiveIntegerField(default=0, editable=False)
+
+    starts_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    show_on_products = models.BooleanField(
+        default=False,
+        help_text=(
+            "Advertise an 'after voucher' price on product cards. Off by default: "
+            "showing a price commits you to honouring it."
+        ),
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['code']),
+            models.Index(fields=['is_active', 'expires_at']),
+            models.Index(fields=['show_on_products', 'is_active']),
+        ]
+
+    def __str__(self):
+        return self.code
+
+    def save(self, *args, **kwargs):
+        self.code = (self.code or '').strip().upper()
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        if not (self.code or '').strip():
+            raise ValidationError({'code': 'A coupon needs a code.'})
+        if self.discount_type == self.TYPE_PERCENTAGE and self.value > Decimal('100'):
+            raise ValidationError({'value': 'A percentage discount cannot exceed 100%.'})
+        if self.starts_at and self.expires_at and self.expires_at <= self.starts_at:
+            raise ValidationError({'expires_at': 'Expiry must be after the start date.'})
+
+    def availability_error(self, subtotal, user=None, now=None):
+        """Why this coupon can't be used, or None when it can.
+
+        Returns a customer-facing string — these messages are shown verbatim
+        at checkout.
+        """
+        now = now or timezone.now()
+
+        if not self.is_active:
+            return 'This coupon is no longer available.'
+        if self.starts_at and now < self.starts_at:
+            return 'This coupon is not active yet.'
+        if self.expires_at and now >= self.expires_at:
+            return 'This coupon has expired.'
+        if self.max_uses is not None and self.used_count >= self.max_uses:
+            return 'This coupon has reached its usage limit.'
+        if subtotal < self.min_order_amount:
+            return (
+                f'Spend at least PHP {self.min_order_amount:.2f} to use this coupon.'
+            )
+        if user is not None and self.max_uses_per_customer is not None:
+            used_by_customer = self.redemptions.filter(user=user).count()
+            if used_by_customer >= self.max_uses_per_customer:
+                return 'You have already used this coupon.'
+        return None
+
+    def discount_for(self, subtotal):
+        """Discount amount for a subtotal, never exceeding the subtotal itself."""
+        subtotal = Decimal(subtotal)
+        if subtotal <= 0:
+            return Decimal('0.00')
+
+        if self.discount_type == self.TYPE_PERCENTAGE:
+            discount = subtotal * (self.value / Decimal('100'))
+        else:
+            discount = self.value
+
+        if self.max_discount_amount is not None:
+            discount = min(discount, self.max_discount_amount)
+
+        # An order can never go below zero, whatever the coupon says.
+        discount = min(discount, subtotal)
+        return discount.quantize(Decimal('0.01'))
+
+
+class CouponRedemption(models.Model):
+    """One redemption of a coupon, kept for per-customer limits and audit."""
+
+    coupon = models.ForeignKey(Coupon, on_delete=models.CASCADE, related_name='redemptions')
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='coupon_redemptions')
+    order = models.ForeignKey('Order', on_delete=models.CASCADE, related_name='coupon_redemptions')
+    discount_amount = models.DecimalField(max_digits=10, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['coupon', 'user']),
+        ]
+
+    def __str__(self):
+        return f'{self.coupon_id} by {self.user_id}'

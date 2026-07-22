@@ -15,6 +15,7 @@ import AdminWarehousesActivity from "./AdminWarehousesActivity";
 import AdminTestimonials from "./AdminTestimonials";
 import AdminReviews from "./AdminReviews";
 import AdminSettings from "./AdminSettings";
+import AdminStorefront from "./AdminStorefront";
 import AdminDesigns from "./AdminDesigns";
 import AdminOrders from "./AdminOrders";
 import AdminSalesAnalytics from "./AdminSalesAnalytics";
@@ -225,6 +226,7 @@ export function AdminLayout() {
           "staffs",
           "reviews",
           "testimonials",
+          "storefront",
           "settings",
         ]),
         defaultSection: "dashboard",
@@ -380,7 +382,7 @@ export function AdminLayout() {
 
   const activeSection = useMemo(() => {
     const pathSegment = location.pathname.split("/")[2] || "dashboard";
-    const requestedSection = ["dashboard","sales-analytics","sales-inventory","add-product","add-variant","recently-deleted","activities","products","categories","users","customers","staffs","orders","preorders","warehouses","warehouses-overview","warehouses-operating-flow","warehouses-inventory","warehouses-activity","designs","user-uploaded-designs","personalization-layout","system-fonts","testimonials","reviews","settings"].includes(pathSegment)
+    const requestedSection = ["dashboard","sales-analytics","sales-inventory","add-product","add-variant","recently-deleted","activities","products","categories","users","customers","staffs","orders","preorders","warehouses","warehouses-overview","warehouses-operating-flow","warehouses-inventory","warehouses-activity","designs","user-uploaded-designs","personalization-layout","system-fonts","testimonials","reviews","storefront","settings"].includes(pathSegment)
       ? pathSegment : "dashboard";
     const normalizedRequestedSection =
       requestedSection === "sales-inventory" ? "sales-analytics"
@@ -849,6 +851,8 @@ export function AdminLayout() {
         return <AdminTestimonials />;
       case "reviews":
         return <AdminReviews />;
+      case "storefront":
+        return <AdminStorefront />;
       case "settings":
         return <AdminSettings />;
       default:
