@@ -15,7 +15,15 @@ from .paymongo import create_checkout_session, to_centavos, verify_webhook_signa
 logger = logging.getLogger(__name__)
 from products.models import Product, ProductVariant, WarehouseInventory, WarehouseInventoryMovement
 from users.models import UserAddress
-from .models import Cart, CartItem, Order, OrderItem, Activity, AdminNotification, AdminNotificationRecipient
+from .models import Cart, CartItem, Coupon, CouponRedemption, Order, OrderItem, Activity, AdminNotification, AdminNotificationRecipient, log_activity
+from .coupons import (
+    CouponError,
+    advertisable_coupons,
+    best_auto_coupon,
+    build_paymongo_line_items,
+    resolve_coupon,
+)
+from .coupon_serializers import CouponSerializer
 from .serializers import (
     CartSerializer,
     CartItemSerializer,
@@ -811,14 +819,48 @@ class OrderViewSet(viewsets.GenericViewSet):
             # Calculate pricing
             subtotal = sum(item.line_total for item in valid_cart_items)
             shipping_cost = 0  # TODO: Calculate based on address/weight
-            total = subtotal + shipping_cost
-            
+
+            # Recompute the discount here rather than trusting anything the
+            # client sent — a client-supplied amount would let anyone post
+            # themselves a free order. The row lock makes the usage-limit
+            # check safe against concurrent redemptions.
+            coupon = None
+            discount_amount = Decimal('0.00')
+            coupon_code_input = serializer.validated_data.get('coupon_code', '')
+            if coupon_code_input:
+                try:
+                    coupon, discount_amount = resolve_coupon(
+                        coupon_code_input,
+                        subtotal,
+                        request.user,
+                        lock=True,
+                    )
+                except CouponError as exc:
+                    return Response(
+                        {'error': str(exc), 'field': 'coupon_code'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+            elif serializer.validated_data.get('apply_best_coupon', True):
+                # No code typed: honour the best advertised coupon on the
+                # customer's behalf, so the price shown on product cards is
+                # the price actually charged. Silent by design — an
+                # ineligible coupon simply is not applied.
+                coupon, discount_amount = best_auto_coupon(
+                    subtotal,
+                    request.user,
+                    lock=True,
+                )
+
+            total = subtotal - discount_amount + shipping_cost
+
             # Create the order with PSGC address snapshot
             order = Order.objects.create(
                 user=request.user,
                 status='confirmed',
                 subtotal=subtotal,
                 shipping_cost=shipping_cost,
+                coupon_code=coupon.code if coupon else '',
+                discount_amount=discount_amount,
                 total=total,
                 # Address reference
                 shipping_address=address,
@@ -989,6 +1031,17 @@ class OrderViewSet(viewsets.GenericViewSet):
                     is_available=False,
                 )
             
+            # Record the redemption inside the same transaction as the order,
+            # so a failed checkout can never burn a use of the coupon.
+            if coupon is not None:
+                Coupon.objects.filter(pk=coupon.pk).update(used_count=F('used_count') + 1)
+                CouponRedemption.objects.create(
+                    coupon=coupon,
+                    user=request.user,
+                    order=order,
+                    discount_amount=discount_amount,
+                )
+
             # Remove only purchased items; keep skipped items in cart.
             purchased_ids = [item.id for item in valid_cart_items]
             cart.items.filter(id__in=purchased_ids).delete()
@@ -1009,15 +1062,7 @@ class OrderViewSet(viewsets.GenericViewSet):
                 success_url = f'{frontend_base}/payment/success?session_id={{CHECKOUT_SESSION_ID}}'
                 cancel_url = f'{frontend_base}/payment/cancelled?order_id={order.id}'
 
-                pm_line_items = []
-                for oi in order.items.all():
-                    pm_line_items.append({
-                        'currency': 'PHP',
-                        'amount': to_centavos(oi.unit_price * oi.quantity),
-                        'name': oi.product_name[:256],
-                        'description': (oi.variant_info or oi.product_name)[:256],
-                        'quantity': 1,
-                    })
+                pm_line_items = build_paymongo_line_items(order)
 
                 session = create_checkout_session(
                     order=order,
@@ -1070,15 +1115,7 @@ class OrderViewSet(viewsets.GenericViewSet):
             success_url = f'{frontend_base}/payment/success?session_id={{CHECKOUT_SESSION_ID}}'
             cancel_url = f'{frontend_base}/payment/cancelled?order_id={order.id}'
 
-            pm_line_items = []
-            for oi in order.items.all():
-                pm_line_items.append({
-                    'currency': 'PHP',
-                    'amount': to_centavos(oi.unit_price * oi.quantity),
-                    'name': oi.product_name[:256],
-                    'description': (oi.variant_info or oi.product_name)[:256],
-                    'quantity': 1,
-                })
+            pm_line_items = build_paymongo_line_items(order)
 
             session = create_checkout_session(
                 order=order,
@@ -1571,3 +1608,210 @@ def verify_paymongo_payment(request):
 
     serializer = OrderSerializer(order)
     return Response(serializer.data)
+
+
+class CouponViewSet(viewsets.ModelViewSet):
+    """Admin CRUD for coupons, plus a customer-facing preview action."""
+
+    queryset = Coupon.objects.all()
+    serializer_class = CouponSerializer
+    pagination_class = None
+
+    # Customer-facing actions; everything else on this viewset is admin CRUD.
+    CUSTOMER_ACTIONS = {'preview', 'auto', 'available'}
+
+    def get_permissions(self):
+        if self.action in self.CUSTOMER_ACTIONS:
+            permission_classes = [IsAuthenticated]
+        else:
+            permission_classes = [IsAuthenticated, IsAdminUser]
+        return [permission() for permission in permission_classes]
+
+    def _cart_subtotal(self, request):
+        """Subtotal of the caller's selected cart items, or None when empty."""
+        try:
+            cart = Cart.objects.get(user=request.user)
+        except Cart.DoesNotExist:
+            return None
+
+        cart_items = cart.items.all()
+        raw_item_ids = request.data.get('cart_item_ids') if request.data else None
+        if isinstance(raw_item_ids, list) and raw_item_ids:
+            try:
+                item_ids = [int(value) for value in raw_item_ids]
+            except (TypeError, ValueError):
+                return None
+            cart_items = cart_items.filter(id__in=item_ids)
+
+        subtotal = sum(
+            (item.line_total for item in cart_items.select_related('product', 'variant')),
+            Decimal('0.00'),
+        )
+        return subtotal if subtotal > 0 else None
+
+    @action(detail=False, methods=['post'], url_path='auto', permission_classes=[IsAuthenticated])
+    def auto(self, request):
+        """The coupon that will be applied automatically for this cart.
+
+        Lets the cart and checkout show the discount before the order is
+        placed, using the same resolver checkout uses, so the preview and the
+        charge cannot disagree.
+        """
+        subtotal = self._cart_subtotal(request)
+        if subtotal is None:
+            return Response({'coupon': None})
+
+        coupon, discount = best_auto_coupon(subtotal, request.user)
+        if coupon is None:
+            return Response({'coupon': None})
+
+        return Response(
+            {
+                'coupon': {
+                    'code': coupon.code,
+                    'description': coupon.description,
+                    'discount_type': coupon.discount_type,
+                    'value': coupon.value,
+                    'subtotal': subtotal,
+                    'discount_amount': discount,
+                    'new_total': subtotal - discount,
+                    'auto_applied': True,
+                }
+            }
+        )
+
+    @action(detail=False, methods=['post'], url_path='available', permission_classes=[IsAuthenticated])
+    def available(self, request):
+        """Vouchers the customer can pick from for this cart.
+
+        Ineligible ones are returned too, with the reason, so the picker can
+        show them greyed out ("Spend PHP 500 more") rather than hiding them —
+        a voucher the shopper can nearly reach is worth surfacing.
+        """
+        subtotal = self._cart_subtotal(request)
+        if subtotal is None:
+            return Response({'vouchers': [], 'subtotal': '0.00'})
+
+        best_coupon, _ = best_auto_coupon(subtotal, request.user)
+
+        vouchers = []
+        for coupon in advertisable_coupons():
+            reason = coupon.availability_error(subtotal, user=request.user)
+            discount = Decimal('0.00') if reason else coupon.discount_for(subtotal)
+            vouchers.append(
+                {
+                    'code': coupon.code,
+                    'description': coupon.description,
+                    'discount_type': coupon.discount_type,
+                    'value': coupon.value,
+                    'min_order_amount': coupon.min_order_amount,
+                    'discount_amount': discount,
+                    'eligible': reason is None,
+                    'reason': reason or '',
+                    'is_best': best_coupon is not None and coupon.pk == best_coupon.pk,
+                }
+            )
+
+        # Usable first, biggest saving first within that.
+        vouchers.sort(key=lambda item: (not item['eligible'], -item['discount_amount']))
+        return Response({'vouchers': vouchers, 'subtotal': subtotal})
+
+    @action(detail=False, methods=['post'], url_path='preview', permission_classes=[IsAuthenticated])
+    def preview(self, request):
+        """Check a code against the caller's own cart and report the discount.
+
+        The subtotal is read from the cart server-side rather than accepted
+        from the request, so this preview always matches what checkout will
+        actually charge.
+        """
+        code = request.data.get('code', '')
+        if not str(code).strip():
+            return Response(
+                {'error': 'Enter a coupon code.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            cart = Cart.objects.get(user=request.user)
+        except Cart.DoesNotExist:
+            return Response(
+                {'error': 'Your cart is empty.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        cart_items = cart.items.all()
+        raw_item_ids = request.data.get('cart_item_ids')
+        if isinstance(raw_item_ids, list) and raw_item_ids:
+            try:
+                item_ids = [int(value) for value in raw_item_ids]
+            except (TypeError, ValueError):
+                return Response(
+                    {'error': 'cart_item_ids must be integers.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            cart_items = cart_items.filter(id__in=item_ids)
+
+        subtotal = sum(
+            (item.line_total for item in cart_items.select_related('product', 'variant')),
+            Decimal('0.00'),
+        )
+        if subtotal <= 0:
+            return Response(
+                {'error': 'Your cart is empty.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            coupon, discount = resolve_coupon(code, subtotal, request.user)
+        except CouponError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(
+            {
+                'code': coupon.code,
+                'description': coupon.description,
+                'discount_type': coupon.discount_type,
+                'value': coupon.value,
+                'subtotal': subtotal,
+                'discount_amount': discount,
+                'new_total': subtotal - discount,
+            }
+        )
+
+    def perform_create(self, serializer):
+        coupon = serializer.save()
+        log_activity(
+            activity_type='system',
+            action='created',
+            message=f'Coupon "{coupon.code}" created',
+            user=self.request.user,
+            status='success',
+            target_type='Coupon',
+            target_id=str(coupon.id),
+        )
+
+    def perform_update(self, serializer):
+        coupon = serializer.save()
+        log_activity(
+            activity_type='system',
+            action='updated',
+            message=f'Coupon "{coupon.code}" updated',
+            user=self.request.user,
+            status='info',
+            target_type='Coupon',
+            target_id=str(coupon.id),
+        )
+
+    def perform_destroy(self, instance):
+        code = instance.code
+        coupon_id = instance.id
+        instance.delete()
+        log_activity(
+            activity_type='system',
+            action='deleted',
+            message=f'Coupon "{code}" deleted',
+            user=self.request.user,
+            status='warning',
+            target_type='Coupon',
+            target_id=str(coupon_id),
+        )

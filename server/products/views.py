@@ -1,6 +1,6 @@
 import logging
 from rest_framework import viewsets, status, filters
-from rest_framework.decorators import action
+from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 
@@ -20,17 +20,24 @@ import cloudinary.uploader
 from decouple import config
 from django.core.files.storage import default_storage
 from django.utils.text import slugify
+from datetime import date
 from decimal import Decimal
 from .models import (
     Category,
     Product,
     ProductVariant,
+    Promotion,
     StorefrontSettings,
+    StorefrontSettingsRevision,
     Wishlist,
     WishlistItem,
     Warehouse,
     WarehouseInventory,
     WarehouseInventoryMovement,
+)
+from .promotion_serializers import (
+    PromotionSerializer,
+    PublicPromotionSerializer,
 )
 from .warehouse_serializers import (
     WarehouseSerializer,
@@ -97,10 +104,62 @@ class ProductPagination(PageNumberPagination):
     max_page_size = 100
 
 
+# Storefront revision history: light-weight fields snapshotted before every
+# admin save so a bad edit can be rolled back. The custom_background_image
+# base64 blob is deliberately excluded to keep revision rows small — restores
+# never touch it.
+STOREFRONT_REVISION_LIMIT = 20
+STOREFRONT_REVISION_DATE_FIELDS = {
+    'christmas_theme_date',
+    'new_year_theme_date',
+    'anniversary_theme_date',
+    'custom_theme_date',
+}
+STOREFRONT_REVISION_FIELDS = [
+    'hero_category_slugs',
+    'trust_stats_overrides',
+    'landing_theme',
+    'christmas_theme_date',
+    'new_year_theme_date',
+    'anniversary_theme_date',
+    'custom_theme_date',
+    'site_name',
+    'site_logo_url',
+    'hero_headline',
+    'hero_subtitle',
+    'hero_image_url',
+    'sample_designs',
+]
+
+
+def _snapshot_storefront_settings(settings_obj, section, user):
+    data = {}
+    for field in STOREFRONT_REVISION_FIELDS:
+        value = getattr(settings_obj, field)
+        if field in STOREFRONT_REVISION_DATE_FIELDS and value is not None:
+            value = value.isoformat()
+        data[field] = value
+
+    StorefrontSettingsRevision.objects.create(
+        section=section,
+        data=data,
+        saved_by_email=(getattr(user, 'email', '') or '')[:254],
+    )
+
+    stale_ids = list(
+        StorefrontSettingsRevision.objects
+        .order_by('-created_at', '-id')
+        .values_list('id', flat=True)[STOREFRONT_REVISION_LIMIT:]
+    )
+    if stale_ids:
+        StorefrontSettingsRevision.objects.filter(id__in=stale_ids).delete()
+
+
 class StorefrontSettingsView(APIView):
     """Public read/admin write endpoint for storefront display settings."""
 
     HERO_CATEGORY_LIMIT = StorefrontSettings.HERO_CATEGORY_LIMIT
+    SAMPLE_DESIGN_LIMIT = 12
 
     def get_permissions(self):
         if self.request.method == 'GET':
@@ -172,7 +231,12 @@ class StorefrontSettingsView(APIView):
             },
             'landing_theme': settings_obj.get_active_theme(),
             'custom_background_image': settings_obj.custom_background_image,
-            'banner_images': settings_obj.banner_images or [],
+            'site_name': settings_obj.site_name,
+            'site_logo_url': settings_obj.site_logo_url,
+            'hero_headline': settings_obj.hero_headline,
+            'hero_subtitle': settings_obj.hero_subtitle,
+            'hero_image_url': settings_obj.hero_image_url,
+            'sample_designs': settings_obj.sample_designs or [],
             'christmas_theme_date': settings_obj.christmas_theme_date,
             'new_year_theme_date': settings_obj.new_year_theme_date,
             'anniversary_theme_date': settings_obj.anniversary_theme_date,
@@ -200,6 +264,7 @@ class StorefrontSettingsView(APIView):
                 )
             cleaned_trust = {k: v for k, v in raw_trust.items() if k in allowed_keys}
             settings_obj = StorefrontSettings.get_solo()
+            _snapshot_storefront_settings(settings_obj, 'homepage-stats', request.user)
             settings_obj.trust_stats_overrides = cleaned_trust
             settings_obj.save(update_fields=['trust_stats_overrides', 'updated_at'])
             return Response(self._serialize(settings_obj))
@@ -260,6 +325,7 @@ class StorefrontSettingsView(APIView):
                     )
 
             settings_obj = StorefrontSettings.get_solo()
+            _snapshot_storefront_settings(settings_obj, 'hero-categories', request.user)
             settings_obj.hero_category_slugs = cleaned_slugs
             settings_obj.save(update_fields=['hero_category_slugs', 'updated_at'])
             return Response(self._serialize(settings_obj))
@@ -270,7 +336,8 @@ class StorefrontSettingsView(APIView):
         
         if landing_theme is not None or custom_background_image is not None:
             settings_obj = StorefrontSettings.get_solo()
-            
+            _snapshot_storefront_settings(settings_obj, 'theme', request.user)
+
             if landing_theme is not None:
                 if not isinstance(landing_theme, str):
                     return Response(
@@ -296,17 +363,118 @@ class StorefrontSettingsView(APIView):
             settings_obj.save(update_fields=update_fields)
             return Response(self._serialize(settings_obj))
 
-        # Handle banner_images
-        banner_images = request.data.get('banner_images')
-        if banner_images is not None:
-            if not isinstance(banner_images, list):
+        # Handle site branding / hero copy
+        branding_fields = {
+            'site_name': 120,
+            'site_logo_url': 500,
+            'hero_headline': 200,
+            'hero_subtitle': 300,
+            'hero_image_url': 500,
+        }
+        provided_branding = {
+            field: request.data.get(field)
+            for field in branding_fields
+            if request.data.get(field) is not None
+        }
+        if provided_branding:
+            settings_obj = StorefrontSettings.get_solo()
+            _snapshot_storefront_settings(settings_obj, 'branding', request.user)
+            update_fields = ['updated_at']
+
+            for field, value in provided_branding.items():
+                if not isinstance(value, str):
+                    return Response(
+                        {field: 'Expected a string.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                cleaned = value.strip()
+                if len(cleaned) > branding_fields[field]:
+                    return Response(
+                        {field: f'Must be at most {branding_fields[field]} characters.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                setattr(settings_obj, field, cleaned)
+                update_fields.append(field)
+
+            settings_obj.save(update_fields=update_fields)
+            return Response(self._serialize(settings_obj))
+
+        # Handle sample designs showcase
+        raw_samples = request.data.get('sample_designs')
+        if raw_samples is not None:
+            if not isinstance(raw_samples, list):
                 return Response(
-                    {'banner_images': 'Expected an array of image URLs.'},
+                    {'sample_designs': 'Expected an array of sample design objects.'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+            if len(raw_samples) > self.SAMPLE_DESIGN_LIMIT:
+                return Response(
+                    {'sample_designs': f'Add at most {self.SAMPLE_DESIGN_LIMIT} sample designs.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            cleaned_samples = []
+            for index, entry in enumerate(raw_samples):
+                if not isinstance(entry, dict):
+                    return Response(
+                        {'sample_designs': f'Entry {index + 1} must be an object.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                title = entry.get('title')
+                image_url = entry.get('image_url')
+                if not isinstance(title, str) or not title.strip():
+                    return Response(
+                        {'sample_designs': f'Entry {index + 1} is missing a title.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                if not isinstance(image_url, str) or not image_url.strip():
+                    return Response(
+                        {'sample_designs': f'Entry {index + 1} is missing an image.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                description = entry.get('description') or ''
+                product_slug = entry.get('product_slug') or ''
+                if not isinstance(description, str) or not isinstance(product_slug, str):
+                    return Response(
+                        {'sample_designs': f'Entry {index + 1} has invalid fields.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                entry_id = entry.get('id')
+                cleaned_samples.append({
+                    'id': str(entry_id) if entry_id else f'sample-{index + 1}',
+                    'title': title.strip()[:120],
+                    'description': description.strip()[:300],
+                    'image_url': image_url.strip()[:1000],
+                    'product_slug': product_slug.strip()[:250],
+                })
+
+            product_slugs = [s['product_slug'] for s in cleaned_samples if s['product_slug']]
+            if product_slugs:
+                valid_slugs = set(
+                    Product.objects.filter(
+                        status='active',
+                        slug__in=product_slugs,
+                    ).values_list('slug', flat=True)
+                )
+                invalid = sorted({slug for slug in product_slugs if slug not in valid_slugs})
+                if invalid:
+                    return Response(
+                        {
+                            'sample_designs': (
+                                'Some linked products are missing or inactive: '
+                                + ', '.join(invalid)
+                            )
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
             settings_obj = StorefrontSettings.get_solo()
-            settings_obj.banner_images = banner_images
-            settings_obj.save(update_fields=['banner_images', 'updated_at'])
+            _snapshot_storefront_settings(settings_obj, 'sample-designs', request.user)
+            settings_obj.sample_designs = cleaned_samples
+            settings_obj.save(update_fields=['sample_designs', 'updated_at'])
             return Response(self._serialize(settings_obj))
 
         # Handle theme date fields
@@ -317,14 +485,16 @@ class StorefrontSettingsView(APIView):
             'custom_theme_date': request.data.get('custom_theme_date'),
         }
         
-        if any(theme_dates.values()):
+        if any(value is not None for value in theme_dates.values()):
             settings_obj = StorefrontSettings.get_solo()
+            _snapshot_storefront_settings(settings_obj, 'theme-schedule', request.user)
             update_fields = ['updated_at']
-            
+
             for field_name, value in theme_dates.items():
                 if value is not None:
                     if value == '':
                         setattr(settings_obj, field_name, None)
+                        update_fields.append(field_name)
                     else:
                         try:
                             from datetime import datetime
@@ -344,6 +514,60 @@ class StorefrontSettingsView(APIView):
             {'error': 'No valid fields provided for update.'},
             status=status.HTTP_400_BAD_REQUEST,
         )
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, IsAdminUser])
+def storefront_settings_revisions(request):
+    """List recent storefront settings snapshots (newest first)."""
+    revisions = StorefrontSettingsRevision.objects.order_by('-created_at', '-id')[
+        :STOREFRONT_REVISION_LIMIT
+    ]
+    return Response({
+        'results': [
+            {
+                'id': revision.id,
+                'section': revision.section,
+                'saved_by_email': revision.saved_by_email,
+                'created_at': revision.created_at,
+            }
+            for revision in revisions
+        ],
+    })
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, IsAdminUser])
+def restore_storefront_settings_revision(request, revision_id):
+    """Restore storefront settings to a snapshot. The pre-restore state is
+    snapshotted first, so a restore is itself restorable."""
+    try:
+        revision = StorefrontSettingsRevision.objects.get(id=revision_id)
+    except StorefrontSettingsRevision.DoesNotExist:
+        return Response({'error': 'Revision not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+    settings_obj = StorefrontSettings.get_solo()
+    _snapshot_storefront_settings(settings_obj, 'restore', request.user)
+
+    update_fields = ['updated_at']
+    for field in STOREFRONT_REVISION_FIELDS:
+        if field not in revision.data:
+            continue
+        value = revision.data[field]
+        if field in STOREFRONT_REVISION_DATE_FIELDS and value:
+            try:
+                value = date.fromisoformat(value)
+            except (TypeError, ValueError):
+                logger.warning(
+                    'Skipping malformed date %r for %s in storefront revision %s',
+                    value, field, revision_id,
+                )
+                continue
+        setattr(settings_obj, field, value)
+        update_fields.append(field)
+
+    settings_obj.save(update_fields=update_fields)
+    return Response(StorefrontSettingsView()._serialize(settings_obj))
 
 
 class CategoryViewSet(viewsets.ModelViewSet):
@@ -1953,3 +2177,126 @@ class WarehouseProductMovementViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['post'], url_path='cancel')
     def cancel(self, request, pk=None):
         return Response({"id": pk, "status": "cancelled"})
+
+
+class PromotionViewSet(viewsets.ModelViewSet):
+    """Admin CRUD for promotions, plus a public feed of what is live right now."""
+
+    queryset = Promotion.objects.all()
+    serializer_class = PromotionSerializer
+    pagination_class = None
+
+    def get_permissions(self):
+        if self.action == 'active':
+            permission_classes = [AllowAny]
+        else:
+            permission_classes = [IsAdminUser]
+        return [permission() for permission in permission_classes]
+
+    @action(detail=False, methods=['get'], url_path='active', permission_classes=[AllowAny])
+    def active(self, request):
+        """Promotions visible for a placement.
+
+        Query params: ``placement`` (global|home|category), ``category`` (slug),
+        ``kind`` (announcement|banner). Schedule and targeting are resolved
+        server-side so the storefront never receives promos it must hide.
+        """
+        placement = request.query_params.get('placement') or None
+        category_slug = request.query_params.get('category') or None
+        kind = request.query_params.get('kind') or None
+
+        valid_placements = {choice[0] for choice in Promotion.PLACEMENT_CHOICES}
+        if placement and placement not in valid_placements:
+            return Response(
+                {'placement': 'Expected one of: ' + ', '.join(sorted(valid_placements))},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        valid_kinds = {choice[0] for choice in Promotion.KIND_CHOICES}
+        if kind and kind not in valid_kinds:
+            return Response(
+                {'kind': 'Expected one of: ' + ', '.join(sorted(valid_kinds))},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        promotions = Promotion.live(
+            placement=placement,
+            category_slug=category_slug,
+            kind=kind,
+        )
+        return Response(PublicPromotionSerializer(promotions, many=True).data)
+
+    @action(detail=False, methods=['post'], url_path='upload-image')
+    def upload_image(self, request):
+        """Upload a banner image and return a public URL."""
+        image = request.FILES.get('image')
+        if not image:
+            return Response(
+                {'error': 'No image file uploaded.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        content_type = getattr(image, 'content_type', '') or ''
+        if not content_type.startswith('image/'):
+            return Response(
+                {'error': 'Only image uploads are allowed.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        max_size = 10 * 1024 * 1024
+        if image.size > max_size:
+            return Response(
+                {'error': 'Image must be 10MB or smaller.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        original_name = getattr(image, 'name', 'promotion')
+        safe_name = slugify(original_name.rsplit('.', 1)[0]) or 'promotion'
+        extension = original_name.rsplit('.', 1)[-1].lower() if '.' in original_name else 'jpg'
+        public_id = f"promotions/{uuid.uuid4().hex}-{safe_name}"
+
+        image_url = _upload_to_cloudinary(image, public_id)
+        if not image_url:
+            filename = f"{public_id}.{extension}"
+            saved_path = default_storage.save(filename, image)
+            image_url = request.build_absolute_uri(default_storage.url(saved_path))
+
+        return Response({'image_url': image_url}, status=status.HTTP_201_CREATED)
+
+    def perform_create(self, serializer):
+        promotion = serializer.save()
+        log_activity(
+            activity_type='system',
+            action='created',
+            message=f'Promotion "{promotion.name}" created',
+            user=self.request.user,
+            status='success',
+            target_type='Promotion',
+            target_id=str(promotion.id),
+        )
+
+    def perform_update(self, serializer):
+        promotion = serializer.save()
+        log_activity(
+            activity_type='system',
+            action='updated',
+            message=f'Promotion "{promotion.name}" updated',
+            user=self.request.user,
+            status='info',
+            target_type='Promotion',
+            target_id=str(promotion.id),
+        )
+
+    def perform_destroy(self, instance):
+        name = instance.name
+        promotion_id = instance.id
+        instance.delete()
+        log_activity(
+            activity_type='system',
+            action='deleted',
+            message=f'Promotion "{name}" deleted',
+            user=self.request.user,
+            status='warning',
+            target_type='Promotion',
+            target_id=str(promotion_id),
+        )

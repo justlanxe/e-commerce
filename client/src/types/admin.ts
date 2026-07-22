@@ -55,6 +55,8 @@ export interface Product {
   category: string;
   price: number;
   discountPrice?: number;
+  saleStartsAt?: string | null;
+  saleEndsAt?: string | null;
   stock: number;
   allowPreorder?: boolean;
   preorderMessage?: string;

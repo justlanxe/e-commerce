@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 from django.contrib.auth.models import User
 from django.db import transaction
@@ -100,9 +102,72 @@ class CategoryCreateUpdateSerializer(serializers.ModelSerializer):
         return value
 
 
+class VoucherPriceMixin:
+    """Adds the Shopee-style "after voucher" price to a product serializer.
+
+    The advertisable coupon list is fetched once per serializer instance and
+    reused for every product, so rendering a page of cards costs one query
+    rather than one per card.
+    """
+
+    def _advertisable_coupons(self):
+        cached = getattr(self, '_voucher_coupon_cache', None)
+        if cached is None:
+            from orders.coupons import advertisable_coupons
+
+            cached = advertisable_coupons()
+            self._voucher_coupon_cache = cached
+        return cached
+
+    def _best_voucher(self, obj):
+        from orders.coupons import best_voucher_for_unit_price
+
+        coupons = self._advertisable_coupons()
+        if not coupons:
+            return None, None
+        return best_voucher_for_unit_price(obj.effective_price, coupons)
+
+    def get_after_voucher_price(self, obj):
+        price, _ = self._best_voucher(obj)
+        return price
+
+    def get_voucher_code(self, obj):
+        _, coupon = self._best_voucher(obj)
+        return coupon.code if coupon else None
+
+    def get_voucher_discount_type(self, obj):
+        """'percentage' or 'fixed'.
+
+        Reported from the coupon itself rather than inferred from the price
+        difference, so a fixed-amount voucher is never shown as a percentage.
+        """
+        price, coupon = self._best_voucher(obj)
+        if coupon is None:
+            return None
+        # When a percentage coupon hits its max_discount_amount cap, its
+        # headline percentage overstates the real saving — report the capped
+        # amount instead so the label stays true.
+        if coupon.discount_type == 'percentage' and coupon.max_discount_amount is not None:
+            uncapped = obj.effective_price * (coupon.value / Decimal('100'))
+            if uncapped > coupon.max_discount_amount:
+                return 'fixed'
+        return coupon.discount_type
+
+    def get_voucher_value(self, obj):
+        """The number shown in the label: percent off, or pesos off."""
+        price, coupon = self._best_voucher(obj)
+        if coupon is None or price is None:
+            return None
+        if self.get_voucher_discount_type(obj) == 'percentage':
+            return coupon.value
+        return obj.effective_price - price
+
+
 class ProductVariantSerializer(serializers.ModelSerializer):
     """Serializer for product variants"""
     price = serializers.SerializerMethodField()
+    # Pre-sale price for struck-through display; null when not on sale.
+    original_price = serializers.SerializerMethodField()
     is_personalized = serializers.BooleanField(read_only=True)
     image_urls = serializers.ListField(
         child=serializers.URLField(max_length=500),
@@ -112,12 +177,15 @@ class ProductVariantSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = ProductVariant
-        fields = ['id', 'product', 'sku', 'attributes', 'image_url', 'price',
+        fields = ['id', 'product', 'sku', 'attributes', 'image_url', 'price', 'original_price',
                   'image_urls', 'price_adjustment', 'stock_quantity', 'reserved_stock', 'is_available', 'is_personalized']
-        read_only_fields = ['id', 'sku', 'is_personalized', 'reserved_stock']
+        read_only_fields = ['id', 'sku', 'is_personalized', 'original_price', 'reserved_stock']
 
     def get_price(self, obj):
         return obj.price
+
+    def get_original_price(self, obj):
+        return obj.original_price
 
     def validate_attributes(self, value):
         if not isinstance(value, dict):
@@ -255,7 +323,7 @@ class ProductImageSerializer(serializers.ModelSerializer):
         read_only_fields = ['id']
 
 
-class ProductListSerializer(serializers.ModelSerializer):
+class ProductListSerializer(VoucherPriceMixin, serializers.ModelSerializer):
     """Serializer for product list view with aggregated variant data.
 
     Designed to work with DB-level annotations (_variant_count, _total_stock,
@@ -263,6 +331,13 @@ class ProductListSerializer(serializers.ModelSerializer):
     that zero per-object queries are needed during serialization.
     """
     price = serializers.DecimalField(source='base_price', max_digits=10, decimal_places=2)
+    sale_price = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, allow_null=True)
+    effective_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    is_on_sale = serializers.BooleanField(read_only=True)
+    after_voucher_price = serializers.SerializerMethodField()
+    voucher_code = serializers.SerializerMethodField()
+    voucher_discount_type = serializers.SerializerMethodField()
+    voucher_value = serializers.SerializerMethodField()
     variant_attributes = serializers.SerializerMethodField()
     available_attribute_values = serializers.SerializerMethodField()
     in_stock = serializers.SerializerMethodField()
@@ -347,7 +422,7 @@ class ProductListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Product
-        fields = ['id', 'name', 'slug', 'description', 'price', 'category_id', 'category_name',
+        fields = ['id', 'name', 'slug', 'description', 'price', 'sale_price', 'effective_price', 'is_on_sale', 'after_voucher_price', 'voucher_code', 'voucher_discount_type', 'voucher_value', 'sale_starts_at', 'sale_ends_at', 'category_id', 'category_name',
                   'category_slug', 'image_url', 'images', 'in_stock', 'variant_attributes',
                   'available_attribute_values', 'variants', 'rating', 'review_count',
                   'status', 'is_active', 'is_personalized', 'variant_count',
@@ -386,7 +461,7 @@ class ProductCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Product
-        fields = ['id', 'name', 'slug', 'description', 'base_price', 'category_id',
+        fields = ['id', 'name', 'slug', 'description', 'base_price', 'sale_price', 'sale_starts_at', 'sale_ends_at', 'category_id',
                   'category_slug', 'image_url', 'image_urls', 'rating', 'review_count', 'is_personalized',
                   'allow_preorder', 'preorder_message',
                   'status', 'is_active', 'variant_attributes',
@@ -485,6 +560,23 @@ class ProductCreateSerializer(serializers.ModelSerializer):
 
         if not allow_preorder:
             attrs['preorder_message'] = ''
+
+        # Mirror Product.clean() — DRF does not call model clean() itself, and
+        # a sale price at or above the regular price would render as a
+        # struck-through "discount" that costs the customer more.
+        sale_price = attrs.get('sale_price', getattr(instance, 'sale_price', None))
+        base_price = attrs.get('base_price', getattr(instance, 'base_price', None))
+        if sale_price is not None and base_price is not None and sale_price >= base_price:
+            raise serializers.ValidationError(
+                {'sale_price': 'Sale price must be lower than the regular price.'}
+            )
+
+        sale_starts_at = attrs.get('sale_starts_at', getattr(instance, 'sale_starts_at', None))
+        sale_ends_at = attrs.get('sale_ends_at', getattr(instance, 'sale_ends_at', None))
+        if sale_starts_at and sale_ends_at and sale_ends_at <= sale_starts_at:
+            raise serializers.ValidationError(
+                {'sale_ends_at': 'Sale end must be after the sale start.'}
+            )
 
         return attrs
     
@@ -599,12 +691,19 @@ class ProductCreateSerializer(serializers.ModelSerializer):
         return product
 
 
-class ProductDetailSerializer(serializers.ModelSerializer):
+class ProductDetailSerializer(VoucherPriceMixin, serializers.ModelSerializer):
     """Detailed serializer with all variants and images.
 
     Re-uses the same annotation-aware pattern as ProductListSerializer.
     """
     price = serializers.DecimalField(source='base_price', max_digits=10, decimal_places=2)
+    sale_price = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, allow_null=True)
+    effective_price = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    is_on_sale = serializers.BooleanField(read_only=True)
+    after_voucher_price = serializers.SerializerMethodField()
+    voucher_code = serializers.SerializerMethodField()
+    voucher_discount_type = serializers.SerializerMethodField()
+    voucher_value = serializers.SerializerMethodField()
     variant_attributes = serializers.SerializerMethodField()
     available_attribute_values = serializers.SerializerMethodField()
     in_stock = serializers.SerializerMethodField()
@@ -684,7 +783,7 @@ class ProductDetailSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Product
-        fields = ['id', 'name', 'slug', 'description', 'price', 'category_id', 'category_name',
+        fields = ['id', 'name', 'slug', 'description', 'price', 'sale_price', 'effective_price', 'is_on_sale', 'after_voucher_price', 'voucher_code', 'voucher_discount_type', 'voucher_value', 'sale_starts_at', 'sale_ends_at', 'category_id', 'category_name',
                   'category_slug', 'image_url', 'images', 'in_stock', 'variant_attributes',
                   'available_attribute_values', 'rating',
                   'review_count', 'is_personalized', 'variants',

@@ -14,6 +14,9 @@ import {
   PenLine,
 } from "lucide-react";
 import Header from "../components/Header";
+import VoucherPicker from "../components/VoucherPicker";
+import { apiService } from "../services/api";
+import type { CouponPreview } from "../services/api";
 import Footer from "../components/Footer";
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
@@ -341,6 +344,10 @@ const Checkout: React.FC = () => {
   );
   const createAddressMutation = useCreateAddress();
   const createOrderMutation = useCreateOrder();
+  const [appliedCoupon, setAppliedCoupon] = useState<CouponPreview | null>(null);
+  // Set when the shopper removes the auto-applied coupon, so it is not simply
+  // re-fetched and re-applied against their wishes.
+  const [declinedAutoCoupon, setDeclinedAutoCoupon] = useState(false);
   const [summaryExpanded, setSummaryExpanded] = useState(false);
   const [showPayConfirm, setShowPayConfirm] = useState(false);
 
@@ -735,7 +742,39 @@ const Checkout: React.FC = () => {
   );
   const hasPreorderItems = preorderUnits > 0;
   const shipping = subtotal > 50 ? 0 : 5.99;
-  const total = subtotal + shipping;
+
+  const checkoutItemIds = checkoutItems
+    .map((item) => item.backendId)
+    .filter((id): id is number => typeof id === "number");
+  const checkoutItemsKey = checkoutItemIds.join(",");
+
+  // Pull in the coupon the server would apply on its own, so the shopper sees
+  // the same discount here that the product cards advertised. Skipped once a
+  // code has been entered manually or the automatic one was removed.
+  useEffect(() => {
+    if (declinedAutoCoupon) return;
+    if (appliedCoupon && !appliedCoupon.autoApplied) return;
+    if (checkoutItemIds.length === 0) return;
+
+    let cancelled = false;
+    apiService
+      .getAutoCoupon(checkoutItemIds)
+      .then((coupon) => {
+        if (!cancelled) setAppliedCoupon(coupon);
+      })
+      .catch(() => {
+        // A failed lookup just means no discount is previewed; checkout still
+        // applies the coupon server-side.
+      });
+    return () => {
+      cancelled = true;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the item id list, not the array identity
+  }, [checkoutItemsKey, declinedAutoCoupon, appliedCoupon?.autoApplied]);
+  // Advisory only — the server recomputes the discount from the code at
+  // checkout, so this figure never decides what is charged.
+  const discount = appliedCoupon?.discount_amount ?? 0;
+  const total = Math.max(subtotal - discount, 0) + shipping;
 
   const handleSavedAddressChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const addressId = Number(e.target.value);
@@ -1002,6 +1041,13 @@ const Checkout: React.FC = () => {
         cart_item_ids: checkoutItems
           .map((item) => item.backendId)
           .filter((id): id is number => typeof id === "number"),
+        // Only the code travels; the server derives the discount itself.
+        // A manually entered code is sent explicitly; otherwise the server
+        // resolves the best advertised coupon unless the shopper declined.
+        ...(appliedCoupon && !appliedCoupon.autoApplied
+          ? { coupon_code: appliedCoupon.code }
+          : {}),
+        apply_best_coupon: !declinedAutoCoupon,
       });
 
       // Prevent the empty-cart redirect from firing after clearCart
@@ -1053,6 +1099,12 @@ const Checkout: React.FC = () => {
 
       if (error?.response?.data) {
         const data = error.response.data;
+        // The server rejected the coupon (expired, limit reached, cart
+        // changed). Drop it so the totals stop showing a discount the order
+        // will not get, and the customer can try another code.
+        if (typeof data === "object" && data !== null && data.field === "coupon_code") {
+          setAppliedCoupon(null);
+        }
         if (typeof data === "object" && data !== null) {
           const keys = Object.keys(data);
           if (keys.length > 0 && keys[0] !== "error" && keys[0] !== "detail") {
@@ -1690,32 +1742,6 @@ const Checkout: React.FC = () => {
                             ✦ Personalized
                           </span>
                         )}
-                        {(() => {
-                          if (!item.isPersonalized || !item.designPayload || typeof item.designPayload !== "object") return null;
-                          const dp = item.designPayload as Record<string, unknown>;
-                          const overSurcharges: { amount: number; label: string }[] = [];
-                          if (dp.oversizeSurcharges && typeof dp.oversizeSurcharges === "object") {
-                            overSurcharges.push(...Object.values(dp.oversizeSurcharges as Record<string, { amount: number; label: string }>));
-                          } else if (dp.oversizeSurcharge && typeof dp.oversizeSurcharge === "object") {
-                            overSurcharges.push(dp.oversizeSurcharge as { amount: number; label: string });
-                          }
-                          const multiS = dp.multiElementSurcharge as { amount: number; label: string } | undefined;
-                          const multiTextS = dp.multiTextPlacementSurcharge as { amount: number; label: string } | undefined;
-                          const comboS = dp.elementTextComboSurcharge as { amount: number; label: string } | undefined;
-                          const largeFontS = dp.largeFontSurcharge as { amount: number; label: string } | undefined;
-                          if (overSurcharges.length === 0 && !multiS && !multiTextS && !comboS && !largeFontS) return null;
-                          return (
-                            <>
-                              {overSurcharges.map((s, i) => (
-                                <p key={i} className="text-[11px] text-orange-500 font-medium mt-0.5">+₱{s.amount}.00 · {s.label}</p>
-                              ))}
-                              {multiS && <p className="text-[11px] text-orange-500 font-medium mt-0.5">+₱{multiS.amount}.00 · {multiS.label}</p>}
-                              {multiTextS && <p className="text-[11px] text-orange-500 font-medium mt-0.5">+₱{multiTextS.amount}.00 · {multiTextS.label}</p>}
-                              {comboS && <p className="text-[11px] text-orange-500 font-medium mt-0.5">+₱{comboS.amount}.00 · {comboS.label}</p>}
-                              {largeFontS && <p className="text-[11px] text-orange-500 font-medium mt-0.5">+₱{largeFontS.amount}.00 · {largeFontS.label}</p>}
-                            </>
-                          );
-                        })()}
                         {item.isPreorder && (
                           <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 text-[10px] font-medium">
                             Pre-order
@@ -1756,11 +1782,35 @@ const Checkout: React.FC = () => {
                       <span className="font-medium text-amber-700 dark:text-amber-300">{preorderUnits}</span>
                     </div>
                   )}
+                  {discount > 0 && (
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">
+                        Discount{appliedCoupon ? ` · ${appliedCoupon.code}` : ""}
+                        {appliedCoupon?.autoApplied && (
+                          <span className="ml-1 text-xs opacity-75">(applied automatically)</span>
+                        )}
+                      </span>
+                      <span className="font-medium text-green-600">-₱{discount.toFixed(2)}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Shipping</span>
                     <span className="font-medium">
                       {shipping === 0 ? <span className="text-green-600 font-semibold">FREE</span> : `₱${shipping.toFixed(2)}`}
                     </span>
+                  </div>
+                  <div className="pt-1">
+                    <VoucherPicker
+                      cartItemIds={checkoutItemIds}
+                      applied={appliedCoupon}
+                      onApplied={(coupon) => {
+                        setAppliedCoupon(coupon);
+                        // Clearing it is a deliberate opt-out; picking another
+                        // replaces the automatic one.
+                        setDeclinedAutoCoupon(coupon === null);
+                      }}
+                      disabled={isProcessing}
+                    />
                   </div>
                   <div className="border-t border-border pt-3 flex justify-between items-center">
                     <span className="text-sm font-bold text-foreground">Total</span>

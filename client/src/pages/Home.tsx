@@ -3,7 +3,7 @@ import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Flame, Heart } from "lucide-react";
+import { ChevronLeft, ChevronRight, Flame, Heart, Palette } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import { useWishlist } from "../context/WishlistContext";
@@ -11,7 +11,7 @@ import { useProducts, useCustomizableProducts } from "../hooks/useProducts";
 import { useCategories } from "../hooks/useCategories";
 import { useStorefrontSettings } from "../hooks/useStorefront";
 import { useTestimonials, useReviewsAll } from "../hooks/useReviews";
-import type { Category, Product } from "../services/api";
+import type { Category, Product, SampleDesign } from "../services/api";
 import TestimonialLoop from "../components/TestimonialLoop";
 import { mockBrands } from "../data/mockBrands";
 import FlowingMenu from "../components/FlowingMenu";
@@ -794,6 +794,14 @@ const Home: React.FC = () => {
   const customizableProducts = useMemo(() => customizableQuery.data?.results ?? [], [customizableQuery.data]);
   const storefrontSettings = useMemo(() => storefrontSettingsQuery.data ?? null, [storefrontSettingsQuery.data]);
   const heroCategorySlugs = useMemo(() => storefrontSettings?.hero_category_slugs || [], [storefrontSettings]);
+  const sampleDesigns = useMemo(
+    () => storefrontSettings?.sample_designs ?? [],
+    [storefrontSettings],
+  );
+  const heroHeadline = storefrontSettings?.hero_headline?.trim() || "";
+  const heroSubtitle =
+    storefrontSettings?.hero_subtitle?.trim() ||
+    "Design personalized products that express your unique style. From chopping boards to kitchen knives, create something special today.";
 
   const [isDarkMode, setIsDarkMode] = useState(() =>
     document.documentElement.classList.contains("dark"),
@@ -810,11 +818,18 @@ const Home: React.FC = () => {
     useState<string | null>(null);
   const [trendingSwapTargetId, setTrendingSwapTargetId] = useState<string | null>(null);
   const [trendingSwapDirection, setTrendingSwapDirection] = useState<"left" | "right">("right");
+  const [displayedSampleDesigns, setDisplayedSampleDesigns] = useState<SampleDesign[]>([]);
+  const [isSampleSwapping, setIsSampleSwapping] = useState(false);
+  const [isSampleEntering, setIsSampleEntering] = useState(false);
+  const [sampleSwapTargetIndex, setSampleSwapTargetIndex] = useState<number | null>(null);
+  const [sampleSwapDirection, setSampleSwapDirection] = useState<"left" | "right">("right");
   const slideTimeoutRef = useRef<number | null>(null);
   const slideRafRef = useRef<number | null>(null);
   const settleRafRef = useRef<number | null>(null);
   const trendingSwapTimeoutRef = useRef<number | null>(null);
   const trendingEnterTimeoutRef = useRef<number | null>(null);
+  const sampleSwapTimeoutRef = useRef<number | null>(null);
+  const sampleEnterTimeoutRef = useRef<number | null>(null);
   const trustStatsRef = useRef<HTMLDivElement | null>(null);
   const [shouldAnimateTrustStats, setShouldAnimateTrustStats] = useState(false);
   const [animatedTrustStats, setAnimatedTrustStats] = useState({
@@ -1008,6 +1023,10 @@ const Home: React.FC = () => {
   }, [trendingProducts]);
 
   useEffect(() => {
+    setDisplayedSampleDesigns(sampleDesigns);
+  }, [sampleDesigns]);
+
+  useEffect(() => {
     if (!location.hash.includes("featured-products")) {
       return;
     }
@@ -1110,6 +1129,9 @@ const Home: React.FC = () => {
     Boolean(featuredTrendingProduct) &&
     featuredTrendingProduct.id === mostSoldProductId;
 
+  const featuredSampleDesign = displayedSampleDesigns[0];
+  const sampleDesignThumbnails = displayedSampleDesigns.slice(1, 5);
+
   const categoryCount = showcaseCategories.length;
   const expectedCarouselCardCount =
     categoryCount <= 1 ? categoryCount : 5;
@@ -1180,6 +1202,16 @@ const Home: React.FC = () => {
     if (trendingEnterTimeoutRef.current !== null) {
       window.clearTimeout(trendingEnterTimeoutRef.current);
       trendingEnterTimeoutRef.current = null;
+    }
+
+    if (sampleSwapTimeoutRef.current !== null) {
+      window.clearTimeout(sampleSwapTimeoutRef.current);
+      sampleSwapTimeoutRef.current = null;
+    }
+
+    if (sampleEnterTimeoutRef.current !== null) {
+      window.clearTimeout(sampleEnterTimeoutRef.current);
+      sampleEnterTimeoutRef.current = null;
     }
   };
 
@@ -1347,6 +1379,9 @@ const Home: React.FC = () => {
     window.scrollTo(0, 0);
   }, []);
 
+  // Re-runs when conditionally-rendered sections (e.g. Sample Designs, which
+  // waits on storefront settings) mount after the initial pass — otherwise
+  // they are never observed and stay at their hidden pre-reveal state.
   useEffect(() => {
     const sections = Array.from(
       document.querySelectorAll<HTMLElement>(".scroll-reveal-section"),
@@ -1373,12 +1408,14 @@ const Home: React.FC = () => {
       },
     );
 
-    sections.forEach((section) => observer.observe(section));
+    sections
+      .filter((section) => !section.classList.contains("is-visible"))
+      .forEach((section) => observer.observe(section));
 
     return () => {
       observer.disconnect();
     };
-  }, []);
+  }, [sampleDesigns.length]);
 
   const addProductToCart = async (product: Product): Promise<boolean> => {
       const cartQty = cartItems
@@ -1524,6 +1561,40 @@ const Home: React.FC = () => {
     }, TRENDING_SWAP_OUT_MS);
   };
 
+  const swapSampleDesigns = (targetIndex: number) => {
+    if (isSampleSwapping || displayedSampleDesigns.length < 2 || targetIndex <= 0) {
+      return;
+    }
+
+    setSampleSwapDirection(targetIndex <= 2 ? "left" : "right");
+    setSampleSwapTargetIndex(targetIndex);
+    setIsSampleEntering(false);
+    setIsSampleSwapping(true);
+
+    sampleSwapTimeoutRef.current = window.setTimeout(() => {
+      setDisplayedSampleDesigns((prev) => {
+        if (targetIndex >= prev.length) {
+          return prev;
+        }
+
+        const next = [...prev];
+        [next[0], next[targetIndex]] = [next[targetIndex], next[0]];
+        return next;
+      });
+
+      setIsSampleSwapping(false);
+      setSampleSwapTargetIndex(null);
+      setIsSampleEntering(true);
+
+      sampleEnterTimeoutRef.current = window.setTimeout(() => {
+        setIsSampleEntering(false);
+        sampleEnterTimeoutRef.current = null;
+      }, TRENDING_SWAP_IN_MS);
+
+      sampleSwapTimeoutRef.current = null;
+    }, TRENDING_SWAP_OUT_MS);
+  };
+
   const getProductCartStatus = (product: Product) => {
     const productIdNum = parseInt(product.id);
     const cartQty = cartItems
@@ -1566,6 +1637,10 @@ const Home: React.FC = () => {
     ? getProductCartStatus(featuredTrendingProduct)
     : null;
 
+  const headlineWords = (heroHeadline || "Make It Yours").trim().split(/\s+/);
+  const headlineTail = headlineWords[headlineWords.length - 1] ?? "";
+  const headlineLead = headlineWords.slice(0, -1).join(" ");
+
   return (
     <div className="relative flex min-h-screen flex-col bg-background">
       {landingTheme === 'christmas' && <ChristmasDecorations />}
@@ -1597,11 +1672,11 @@ const Home: React.FC = () => {
               </div>
 
               <h1 className="text-5xl md:text-6xl lg:text-7xl font-bold tracking-tight text-foreground leading-tight">
-                Make It{" "}
+                {headlineLead && <>{headlineLead}{" "}</>}
                 <span className="text-primary relative inline-block">
-                  Your
+                  {headlineTail.slice(0, -1)}
                   <span className="relative inline-block">
-                    s
+                    {headlineTail.slice(-1)}
                     {landingTheme === 'christmas' && (
                       <SantaHatAccent className="-top-6 md:-top-7 left-[75%] -translate-x-1/2 w-20 h-20 md:w-24 md:h-24" />
                     )}
@@ -1623,9 +1698,7 @@ const Home: React.FC = () => {
               </h1>
 
               <p className="text-lg md:text-xl text-muted-foreground max-w-lg leading-relaxed">
-                Design personalized products that express your unique style.
-                From chopping boards to kitchen knives, create something special
-                today.
+                {heroSubtitle}
               </p>
 
               <div className="flex gap-2 pt-4">
@@ -2033,14 +2106,17 @@ const Home: React.FC = () => {
         </div>
       </section>
 
-      {/* Featured Products */}
-      <section id="featured-products" className="hidden md:block scroll-reveal-section has-bg w-full bg-background py-20 md:py-28 section-fade-top section-fade-bottom">
+      {/* Featured: Trending row + Sample Designs row, one shared section */}
+      <section className="scroll-reveal-section has-bg w-full bg-background py-20 md:py-28 section-fade-top section-fade-bottom">
         <div className="max-w-7xl mx-auto px-4 md:px-10">
+        <span className="inline-block text-xs font-bold tracking-[0.2em] uppercase text-primary mb-3">
+          Featured
+        </span>
+
+        {/* Row 1: Trending */}
+        <div id="featured-products">
         <div className="flex items-end justify-between mb-6">
           <div>
-            <span className="inline-block text-xs font-bold tracking-[0.2em] uppercase text-primary mb-3">
-              Featured
-            </span>
             <h2 className="text-3xl md:text-5xl font-bold text-foreground mb-2 flex items-center gap-3">
               {trendingSectionTitle}
               <Flame className="w-7 h-7 text-red-500" />
@@ -2070,8 +2146,8 @@ const Home: React.FC = () => {
           </Link>
         </div>
         {loading || !featuredTrendingProduct ? (
-          <div className="mx-auto w-full max-w-[1220px] space-y-3 md:space-y-4">
-            <div className="rounded-t-2xl border border-border/50 bg-background/60 p-4 md:p-6 backdrop-blur-md animate-pulse">
+          <div className="mx-auto w-full max-w-[1220px] space-y-4">
+            <div className="rounded-2xl border border-border/50 bg-background/60 p-4 md:p-6 backdrop-blur-md animate-pulse">
               <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-10">
                 <div className="h-[320px] md:h-[420px] rounded-[1.75rem] bg-muted/40"></div>
                 <div className="space-y-4">
@@ -2086,17 +2162,15 @@ const Home: React.FC = () => {
                 </div>
               </div>
             </div>
-            <div className="rounded-b-2xl border border-border/50 border-t-0 bg-background/60 p-3 sm:p-4 backdrop-blur-md animate-pulse">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {[1, 2, 3, 4].map((item) => (
-                  <div key={item} className="h-24 bg-muted/40 rounded-xl"></div>
-                ))}
-              </div>
+            <div className="hidden sm:grid grid-cols-2 sm:grid-cols-4 gap-3 animate-pulse">
+              {[1, 2, 3, 4].map((item) => (
+                <div key={item} className="h-24 bg-muted/40 rounded-xl"></div>
+              ))}
             </div>
           </div>
         ) : (
-          <div className="mx-auto w-full max-w-[1220px] space-y-3 md:space-y-4">
-            <div className="relative overflow-hidden rounded-t-2xl border border-border/50 bg-background/60 p-4 md:p-6 backdrop-blur-md shadow-sm">
+          <div className="mx-auto w-full max-w-[1220px] space-y-4">
+            <div className="relative overflow-hidden rounded-2xl border border-border/50 bg-background/60 p-4 md:p-6 backdrop-blur-md shadow-sm hover:shadow-xl transition-shadow duration-500">
               {isFeaturedMostSold && (
                 <div className="absolute left-0 top-0 bg-red-600 px-6 py-2.5 text-sm font-bold uppercase tracking-[0.08em] text-white">
                   Most Sold Item
@@ -2227,8 +2301,8 @@ const Home: React.FC = () => {
             </div>
             </div>
 
-            <div className="hidden sm:block rounded-b-2xl border border-border/50 border-t-0 bg-background/60 p-3 sm:p-4 backdrop-blur-md shadow-sm">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {trendingThumbnails.length > 0 && (
+              <div className="hidden sm:grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {trendingThumbnails.map((product, idx) => {
                   const isBusy = isTrendingSwapping || addingProductIds.has(product.id);
                   const isSwapTarget =
@@ -2265,7 +2339,145 @@ const Home: React.FC = () => {
                   );
                 })}
               </div>
+            )}
+          </div>
+        )}
+        </div>
+
+        {/* Row divider + Row 2: Sample Designs */}
+        {sampleDesigns.length > 0 && (
+          <div className="mt-16 pt-16 md:mt-20 md:pt-20 border-t border-border/60">
+            <div className="mb-6">
+              <h3 className="text-3xl md:text-5xl font-bold text-foreground mb-2 flex items-center gap-3">
+                <span>
+                  Sample Design
+                  <span className="relative inline-block">
+                    s
+                    {landingTheme === 'christmas' && (
+                      <SantaHatAccent className="-top-3 md:-top-4 left-[70%] -translate-x-1/2 w-12 h-12 md:w-16 md:h-16" />
+                    )}
+                  </span>
+                </span>
+                <Palette className="w-7 h-7 text-primary" />
+              </h3>
+              <p className="text-muted-foreground text-lg">
+                Real designs crafted on our actual products — get inspired, then
+                make your own
+              </p>
             </div>
+
+            {featuredSampleDesign && (
+              <div className="mx-auto w-full max-w-[1220px] space-y-4">
+                <div className="relative overflow-hidden rounded-2xl border border-border/50 bg-background/60 p-4 md:p-6 backdrop-blur-md shadow-sm hover:shadow-xl transition-shadow duration-500">
+                  <div className="grid grid-cols-1 xl:grid-cols-[1.2fr_1fr] gap-4 xl:gap-5 items-center min-w-0">
+                    <div className="relative">
+                      {featuredSampleDesign.product_slug ? (
+                        <Link
+                          to={`/product/${featuredSampleDesign.product_slug}`}
+                          className="group relative block h-[200px] md:h-[280px] w-full overflow-hidden rounded-[1.75rem]"
+                        >
+                          <img
+                            src={featuredSampleDesign.image_url}
+                            alt={featuredSampleDesign.title}
+                            className={`h-full w-full object-cover transition-[opacity,transform,filter] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03] ${
+                              isSampleSwapping
+                                ? `${sampleSwapDirection === "left" ? "-translate-x-5" : "translate-x-5"} opacity-0 blur-[1px]`
+                                : "translate-x-0 opacity-100 blur-0"
+                            }`}
+                            style={{ transitionDuration: `${TRENDING_SWAP_OUT_MS}ms` }}
+                          />
+                        </Link>
+                      ) : (
+                        <div className="relative block h-[200px] md:h-[280px] w-full overflow-hidden rounded-[1.75rem]">
+                          <img
+                            src={featuredSampleDesign.image_url}
+                            alt={featuredSampleDesign.title}
+                            className={`h-full w-full object-cover transition-[opacity,transform,filter] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                              isSampleSwapping
+                                ? `${sampleSwapDirection === "left" ? "-translate-x-5" : "translate-x-5"} opacity-0 blur-[1px]`
+                                : "translate-x-0 opacity-100 blur-0"
+                            }`}
+                            style={{ transitionDuration: `${TRENDING_SWAP_OUT_MS}ms` }}
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <div
+                      key={featuredSampleDesign.id || featuredSampleDesign.title}
+                      className={`min-w-0 space-y-3 transition-[opacity,transform] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        isSampleSwapping
+                          ? `${sampleSwapDirection === "left" ? "translate-x-5" : "-translate-x-5"} opacity-0`
+                          : "translate-x-0 opacity-100"
+                      }`}
+                      style={{
+                        animation: isSampleEntering
+                          ? `fadeIn ${TRENDING_SWAP_IN_MS}ms ease-out`
+                          : "fadeIn 0.3s ease-out",
+                        transitionDuration: `${TRENDING_SWAP_OUT_MS}ms`,
+                      }}
+                    >
+                      <h4 className="text-2xl md:text-3xl leading-tight font-bold text-foreground">
+                        {featuredSampleDesign.title}
+                      </h4>
+                      {featuredSampleDesign.description && (
+                        <p className="text-muted-foreground leading-relaxed text-sm md:text-base max-w-xl line-clamp-2 md:line-clamp-3">
+                          {featuredSampleDesign.description}
+                        </p>
+                      )}
+
+                      <div className="flex items-center gap-2 pt-2">
+                        {featuredSampleDesign.product_slug && (
+                          <Link
+                            to={`/product/${featuredSampleDesign.product_slug}`}
+                            className="flex-1 min-w-0 h-10 px-3 rounded-full border border-foreground/20 bg-background text-foreground text-sm font-semibold hover:bg-muted transition-colors flex items-center justify-center whitespace-nowrap"
+                          >
+                            View Product
+                          </Link>
+                        )}
+                        <Link
+                          to="/design"
+                          className="flex-1 min-w-0 h-10 px-3 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:opacity-90 transition-colors flex items-center justify-center whitespace-nowrap"
+                        >
+                          Create Your Own Design
+                        </Link>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {sampleDesignThumbnails.length > 0 && (
+                  <div className="hidden sm:grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {sampleDesignThumbnails.map((sample, idx) => {
+                      const originalIndex = idx + 1;
+                      const isSwapTarget =
+                        isSampleSwapping && sampleSwapTargetIndex === originalIndex;
+
+                      return (
+                        <button
+                          key={sample.id || `sample-thumb-${originalIndex}`}
+                          type="button"
+                          disabled={isSampleSwapping}
+                          onClick={() => swapSampleDesigns(originalIndex)}
+                          className={`group relative h-20 sm:h-24 overflow-hidden rounded-xl transition-[transform,opacity,filter] ease-[cubic-bezier(0.22,1,0.36,1)] disabled:opacity-70 disabled:cursor-not-allowed ${
+                            isSwapTarget
+                              ? `${sampleSwapDirection === "left" ? "translate-x-5" : "-translate-x-5"} opacity-0 blur-[1px]`
+                              : "translate-x-0 opacity-100 blur-0"
+                          }`}
+                          style={{ transitionDuration: `${TRENDING_SWAP_OUT_MS}ms` }}
+                        >
+                          <img
+                            src={sample.image_url}
+                            alt={sample.title}
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
         </div>

@@ -35,6 +35,7 @@ class ReviewSerializer(serializers.ModelSerializer):
     user_display_name = serializers.SerializerMethodField()
     user_avatar_url = serializers.SerializerMethodField()
     product_name = serializers.CharField(source='product.name', read_only=True)
+    product_image_url = serializers.SerializerMethodField()
     order_number = serializers.SerializerMethodField()
     likes_count = serializers.SerializerMethodField()
     liked_by_current_user = serializers.SerializerMethodField()
@@ -44,6 +45,7 @@ class ReviewSerializer(serializers.ModelSerializer):
         model = Review
         fields = [
             'id', 'user', 'user_display_name', 'user_avatar_url', 'product', 'product_name',
+            'product_image_url',
             'order_item', 'order_number', 'rating', 'title', 'comment', 'image_url', 'image_urls',
             'likes_count', 'liked_by_current_user',
             'is_approved', 'show_on_landing', 'created_at', 'updated_at',
@@ -57,6 +59,19 @@ class ReviewSerializer(serializers.ModelSerializer):
         if obj.user.first_name or obj.user.last_name:
             return f"{obj.user.first_name} {obj.user.last_name}".strip()
         return obj.user.username
+
+    def get_product_image_url(self, obj):
+        """Primary product photo, used by the landing testimonial cards."""
+        product = obj.product
+        if not product:
+            return ''
+        if product.image_url:
+            return product.image_url
+        image = next(
+            (img for img in product.images.all() if img.is_primary),
+            None,
+        ) or next(iter(product.images.all()), None)
+        return image.url if image else ''
 
     def get_user_avatar_url(self, obj):
         """Return profile photo URL when available for testimonial/review avatars.

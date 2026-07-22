@@ -1,13 +1,20 @@
+from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
+from uuid import uuid4
 
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework import status
-from rest_framework.test import APIClient
+from rest_framework.test import APIClient, APITestCase
 
 from ecommerce.serializers import UserAddressCreateUpdateSerializer
-from orders.models import Cart, CartItem, Order, OrderItem
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from orders.coupons import advertisable_coupons, best_voucher_for_unit_price, build_paymongo_line_items
+from orders.paymongo import to_centavos
+from orders.models import Cart, CartItem, Coupon, CouponRedemption, Order, OrderItem
 from products.models import Category, Product, ProductVariant, Warehouse, WarehouseInventory, WarehouseInventoryMovement
 from users.models import UserAddress
 
@@ -763,3 +770,939 @@ class UserAddressSerializerValidationTests(TestCase):
 
         self.assertFalse(serializer.is_valid())
         self.assertIn("region", serializer.errors)
+
+
+class CouponDiscountMathTests(TestCase):
+	"""Discount arithmetic, exercised on the model directly."""
+
+	def test_percentage_discount(self):
+		coupon = Coupon(code='TEN', discount_type='percentage', value=Decimal('10'))
+		self.assertEqual(coupon.discount_for(Decimal('1000.00')), Decimal('100.00'))
+
+	def test_fixed_discount(self):
+		coupon = Coupon(code='FIFTY', discount_type='fixed', value=Decimal('50.00'))
+		self.assertEqual(coupon.discount_for(Decimal('1000.00')), Decimal('50.00'))
+
+	def test_percentage_respects_max_discount_cap(self):
+		coupon = Coupon(
+			code='CAPPED',
+			discount_type='percentage',
+			value=Decimal('50'),
+			max_discount_amount=Decimal('100.00'),
+		)
+		self.assertEqual(coupon.discount_for(Decimal('1000.00')), Decimal('100.00'))
+
+	def test_fixed_discount_never_exceeds_subtotal(self):
+		"""A PHP 500 coupon on a PHP 100 cart must not produce a negative total."""
+		coupon = Coupon(code='BIG', discount_type='fixed', value=Decimal('500.00'))
+		self.assertEqual(coupon.discount_for(Decimal('100.00')), Decimal('100.00'))
+
+	def test_discount_is_rounded_to_two_places(self):
+		coupon = Coupon(code='THIRD', discount_type='percentage', value=Decimal('33.33'))
+		discount = coupon.discount_for(Decimal('99.99'))
+		self.assertEqual(discount.as_tuple().exponent, -2)
+
+
+class CouponAvailabilityTests(TestCase):
+	def setUp(self):
+		self.user = User.objects.create_user(
+			username='coupon_shopper',
+			email='coupon_shopper@example.com',
+			password='pass1234',
+		)
+		self.subtotal = Decimal('1000.00')
+
+	def _coupon(self, **overrides):
+		defaults = {
+			'code': 'SAVE10',
+			'discount_type': 'percentage',
+			'value': Decimal('10'),
+		}
+		defaults.update(overrides)
+		return Coupon.objects.create(**defaults)
+
+	def test_active_coupon_is_available(self):
+		coupon = self._coupon()
+		self.assertIsNone(coupon.availability_error(self.subtotal, self.user))
+
+	def test_inactive_coupon_is_rejected(self):
+		coupon = self._coupon(is_active=False)
+		self.assertIsNotNone(coupon.availability_error(self.subtotal, self.user))
+
+	def test_expired_coupon_is_rejected(self):
+		coupon = self._coupon(expires_at=timezone.now() - timedelta(hours=1))
+		self.assertIn('expired', coupon.availability_error(self.subtotal, self.user).lower())
+
+	def test_future_coupon_is_rejected(self):
+		coupon = self._coupon(starts_at=timezone.now() + timedelta(days=1))
+		self.assertIsNotNone(coupon.availability_error(self.subtotal, self.user))
+
+	def test_min_order_amount_is_enforced(self):
+		coupon = self._coupon(min_order_amount=Decimal('2000.00'))
+		self.assertIsNotNone(coupon.availability_error(self.subtotal, self.user))
+		self.assertIsNone(coupon.availability_error(Decimal('2000.00'), self.user))
+
+	def test_global_usage_limit_is_enforced(self):
+		coupon = self._coupon(max_uses=5)
+		Coupon.objects.filter(pk=coupon.pk).update(used_count=5)
+		coupon.refresh_from_db()
+		self.assertIn('limit', coupon.availability_error(self.subtotal, self.user).lower())
+
+
+class CouponCheckoutTests(APITestCase):
+	"""The part that actually moves money."""
+
+	def setUp(self):
+		self.user = User.objects.create_user(
+			username='checkout_shopper',
+			email='checkout_shopper@example.com',
+			password='pass1234',
+		)
+		unique = uuid4().hex[:8]
+		self.category = Category.objects.create(
+			name=f'Boards {unique}',
+			slug=f'boards-{unique}',
+			is_active=True,
+		)
+		self.product = Product.objects.create(
+			name='Chopping Board',
+			description='A board',
+			base_price=Decimal('500.00'),
+			category=self.category,
+			is_active=True,
+		)
+		self.variant = ProductVariant.objects.create(
+			product=self.product,
+			sku=f'SKU-{unique}',
+			stock_quantity=50,
+			is_available=True,
+		)
+		self.address = UserAddress.objects.create(
+			user=self.user,
+			recipient_name='Test Person',
+			phone='09171234567',
+			street_address='1 Test St',
+			barangay='Barangay',
+			city='City',
+			region='Region',
+			postal_code='1000',
+		)
+		cart = Cart.objects.create(user=self.user)
+		CartItem.objects.create(cart=cart, product=self.product, variant=self.variant, quantity=2)
+		self.cart = cart
+		self.client.force_authenticate(user=self.user)
+
+	def _checkout(self, **extra):
+		payload = {'address_id': self.address.id}
+		payload.update(extra)
+		return self.client.post('/api/orders/', payload, format='json')
+
+	def test_checkout_without_coupon_has_no_discount(self):
+		response = self._checkout()
+		self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+		order = Order.objects.get(id=response.data['id'])
+		self.assertEqual(order.discount_amount, Decimal('0.00'))
+		self.assertEqual(order.total, order.subtotal)
+
+	def test_percentage_coupon_reduces_order_total(self):
+		Coupon.objects.create(code='SAVE10', discount_type='percentage', value=Decimal('10'))
+		response = self._checkout(coupon_code='SAVE10')
+		self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+		order = Order.objects.get(id=response.data['id'])
+		self.assertEqual(order.subtotal, Decimal('1000.00'))
+		self.assertEqual(order.discount_amount, Decimal('100.00'))
+		self.assertEqual(order.total, Decimal('900.00'))
+		self.assertEqual(order.coupon_code, 'SAVE10')
+
+	def test_coupon_code_is_case_insensitive(self):
+		Coupon.objects.create(code='SAVE10', discount_type='percentage', value=Decimal('10'))
+		response = self._checkout(coupon_code='save10')
+		self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+		self.assertEqual(Order.objects.get(id=response.data['id']).discount_amount, Decimal('100.00'))
+
+	def test_unknown_coupon_is_rejected(self):
+		response = self._checkout(coupon_code='NOPE')
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.assertEqual(Order.objects.count(), 0)
+
+	def test_expired_coupon_is_rejected_at_checkout(self):
+		Coupon.objects.create(
+			code='OLD',
+			discount_type='percentage',
+			value=Decimal('10'),
+			expires_at=timezone.now() - timedelta(days=1),
+		)
+		response = self._checkout(coupon_code='OLD')
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.assertEqual(Order.objects.count(), 0)
+
+	def test_min_order_amount_is_enforced_at_checkout(self):
+		Coupon.objects.create(
+			code='BIGSPEND',
+			discount_type='fixed',
+			value=Decimal('100.00'),
+			min_order_amount=Decimal('5000.00'),
+		)
+		response = self._checkout(coupon_code='BIGSPEND')
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+	def test_redemption_is_recorded_and_counted(self):
+		coupon = Coupon.objects.create(code='SAVE10', discount_type='percentage', value=Decimal('10'))
+		response = self._checkout(coupon_code='SAVE10')
+		self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+		coupon.refresh_from_db()
+		self.assertEqual(coupon.used_count, 1)
+		self.assertEqual(CouponRedemption.objects.filter(coupon=coupon, user=self.user).count(), 1)
+
+	def test_per_customer_limit_blocks_second_use(self):
+		Coupon.objects.create(
+			code='ONCE',
+			discount_type='percentage',
+			value=Decimal('10'),
+			max_uses_per_customer=1,
+		)
+		first = self._checkout(coupon_code='ONCE')
+		self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+
+		CartItem.objects.create(cart=self.cart, product=self.product, variant=self.variant, quantity=1)
+		second = self._checkout(coupon_code='ONCE')
+		self.assertEqual(second.status_code, status.HTTP_400_BAD_REQUEST)
+
+	def test_client_cannot_dictate_the_discount_amount(self):
+		"""A forged discount_amount in the request body must be ignored."""
+		Coupon.objects.create(code='SAVE10', discount_type='percentage', value=Decimal('10'))
+		response = self._checkout(coupon_code='SAVE10', discount_amount='999.00', total='1.00')
+		self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+		order = Order.objects.get(id=response.data['id'])
+		self.assertEqual(order.discount_amount, Decimal('100.00'))
+		self.assertEqual(order.total, Decimal('900.00'))
+
+	def test_preview_reports_the_same_discount_checkout_will_apply(self):
+		Coupon.objects.create(code='SAVE10', discount_type='percentage', value=Decimal('10'))
+		preview = self.client.post('/api/coupons/preview/', {'code': 'SAVE10'}, format='json')
+		self.assertEqual(preview.status_code, status.HTTP_200_OK)
+		self.assertEqual(Decimal(str(preview.data['discount_amount'])), Decimal('100.00'))
+
+		checkout = self._checkout(coupon_code='SAVE10')
+		order = Order.objects.get(id=checkout.data['id'])
+		self.assertEqual(order.discount_amount, Decimal(str(preview.data['discount_amount'])))
+
+	def test_preview_rejects_unknown_code(self):
+		response = self.client.post('/api/coupons/preview/', {'code': 'NOPE'}, format='json')
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+	def test_preview_requires_authentication(self):
+		self.client.force_authenticate(user=None)
+		response = self.client.post('/api/coupons/preview/', {'code': 'SAVE10'}, format='json')
+		self.assertIn(
+			response.status_code,
+			(status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN),
+		)
+
+
+class CouponAdminApiTests(APITestCase):
+	def setUp(self):
+		self.admin_user = User.objects.create_user(
+			username='coupon_admin',
+			email='coupon_admin@example.com',
+			password='pass1234',
+			is_staff=True,
+		)
+		self.regular_user = User.objects.create_user(
+			username='coupon_regular',
+			email='coupon_regular@example.com',
+			password='pass1234',
+		)
+
+	def test_coupon_list_requires_admin(self):
+		self.client.force_authenticate(user=self.regular_user)
+		response = self.client.get('/api/coupons/')
+		self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+	def test_admin_can_create_coupon(self):
+		self.client.force_authenticate(user=self.admin_user)
+		response = self.client.post(
+			'/api/coupons/',
+			{'code': 'welcome10', 'discount_type': 'percentage', 'value': '10.00'},
+			format='json',
+		)
+		self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+		# Codes are normalized so lookup at checkout is predictable.
+		self.assertTrue(Coupon.objects.filter(code='WELCOME10').exists())
+
+	def test_duplicate_code_is_rejected_case_insensitively(self):
+		Coupon.objects.create(code='SAVE10', discount_type='percentage', value=Decimal('10'))
+		self.client.force_authenticate(user=self.admin_user)
+		response = self.client.post(
+			'/api/coupons/',
+			{'code': 'save10', 'discount_type': 'percentage', 'value': '10.00'},
+			format='json',
+		)
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+	def test_percentage_over_100_is_rejected(self):
+		self.client.force_authenticate(user=self.admin_user)
+		response = self.client.post(
+			'/api/coupons/',
+			{'code': 'TOOMUCH', 'discount_type': 'percentage', 'value': '150.00'},
+			format='json',
+		)
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class PaymongoDiscountLineItemTests(TestCase):
+	"""The gateway must be asked for the discounted amount, not the gross."""
+
+	def setUp(self):
+		unique = uuid4().hex[:8]
+		self.user = User.objects.create_user(
+			username=f'pm_{unique}',
+			email=f'pm_{unique}@example.com',
+			password='pass1234',
+		)
+		self.category = Category.objects.create(
+			name=f'Cat {unique}', slug=f'cat-{unique}', is_active=True,
+		)
+		self.product = Product.objects.create(
+			name='Board', description='d', base_price=Decimal('500.00'),
+			category=self.category, is_active=True,
+		)
+
+	def _order_with(self, subtotal, discount):
+		order = Order.objects.create(
+			user=self.user,
+			subtotal=subtotal,
+			shipping_cost=Decimal('0.00'),
+			discount_amount=discount,
+			total=subtotal - discount,
+			shipping_recipient_name='X',
+			shipping_street_address='1 St',
+			shipping_barangay='B',
+			shipping_city='C',
+			shipping_region='R',
+			shipping_postal_code='1000',
+		)
+		OrderItem.objects.create(
+			order=order,
+			product=self.product,
+			product_name='Board',
+			quantity=2,
+			unit_price=Decimal('500.00'),
+			line_total=Decimal('1000.00'),
+		)
+		return order
+
+	def test_line_items_sum_to_discounted_total(self):
+		order = self._order_with(Decimal('1000.00'), Decimal('100.00'))
+		line_items = build_paymongo_line_items(order)
+		self.assertEqual(sum(entry['amount'] for entry in line_items), to_centavos(order.total))
+
+	def test_line_items_unchanged_without_discount(self):
+		order = self._order_with(Decimal('1000.00'), Decimal('0.00'))
+		line_items = build_paymongo_line_items(order)
+		self.assertEqual(sum(entry['amount'] for entry in line_items), to_centavos(Decimal('1000.00')))
+
+
+class ProductSalePriceTests(APITestCase):
+	def setUp(self):
+		unique = uuid4().hex[:8]
+		self.category = Category.objects.create(
+			name=f'Sale Cat {unique}', slug=f'sale-cat-{unique}', is_active=True,
+		)
+		self.product = Product.objects.create(
+			name='Sale Board',
+			description='d',
+			base_price=Decimal('1000.00'),
+			category=self.category,
+			is_active=True,
+		)
+
+	def test_product_without_sale_price_is_not_on_sale(self):
+		self.assertFalse(self.product.is_on_sale)
+		self.assertEqual(self.product.effective_price, Decimal('1000.00'))
+
+	def test_sale_price_becomes_the_effective_price(self):
+		self.product.sale_price = Decimal('750.00')
+		self.product.save()
+		self.assertTrue(self.product.is_on_sale)
+		self.assertEqual(self.product.effective_price, Decimal('750.00'))
+
+	def test_sale_outside_its_window_is_ignored(self):
+		self.product.sale_price = Decimal('750.00')
+		self.product.sale_starts_at = timezone.now() + timedelta(days=1)
+		self.product.save()
+		self.assertFalse(self.product.is_on_sale)
+		self.assertEqual(self.product.effective_price, Decimal('1000.00'))
+
+	def test_expired_sale_is_ignored(self):
+		self.product.sale_price = Decimal('750.00')
+		self.product.sale_ends_at = timezone.now() - timedelta(hours=1)
+		self.product.save()
+		self.assertFalse(self.product.is_on_sale)
+
+	def test_sale_price_above_base_price_is_ignored(self):
+		"""Defensive: a bad row must never charge more than the regular price."""
+		self.product.sale_price = Decimal('1200.00')
+		self.product.save()
+		self.assertFalse(self.product.is_on_sale)
+		self.assertEqual(self.product.effective_price, Decimal('1000.00'))
+
+	def test_variant_price_follows_the_sale(self):
+		variant = ProductVariant.objects.create(
+			product=self.product,
+			sku=f'VAR-{uuid4().hex[:6]}',
+			price_adjustment=Decimal('100.00'),
+			stock_quantity=5,
+			is_available=True,
+		)
+		self.assertEqual(variant.price, Decimal('1100.00'))
+
+		self.product.sale_price = Decimal('750.00')
+		self.product.save()
+		variant.refresh_from_db()
+		self.assertEqual(variant.price, Decimal('850.00'))
+		self.assertEqual(variant.original_price, Decimal('1100.00'))
+
+	def test_cart_line_total_uses_the_sale_price(self):
+		"""The whole point: a displayed sale must actually be charged."""
+		user = User.objects.create_user(
+			username=f'sale_{uuid4().hex[:6]}',
+			email=f'sale_{uuid4().hex[:6]}@example.com',
+			password='pass1234',
+		)
+		self.product.sale_price = Decimal('750.00')
+		self.product.save()
+		cart = Cart.objects.create(user=user)
+		item = CartItem.objects.create(cart=cart, product=self.product, quantity=2)
+		self.assertEqual(item.unit_price, Decimal('750.00'))
+		self.assertEqual(item.line_total, Decimal('1500.00'))
+
+
+class AfterVoucherPriceTests(APITestCase):
+	"""The advertised 'after voucher' price must always be achievable."""
+
+	def setUp(self):
+		unique = uuid4().hex[:8]
+		self.category = Category.objects.create(
+			name=f'Voucher Cat {unique}', slug=f'voucher-cat-{unique}', is_active=True,
+		)
+		self.product = Product.objects.create(
+			name='Voucher Board',
+			description='d',
+			base_price=Decimal('1000.00'),
+			category=self.category,
+			is_active=True,
+		)
+
+	def _coupon(self, **overrides):
+		defaults = {
+			'code': f'ADV{uuid4().hex[:6].upper()}',
+			'discount_type': 'percentage',
+			'value': Decimal('10'),
+			'show_on_products': True,
+		}
+		defaults.update(overrides)
+		return Coupon.objects.create(**defaults)
+
+	def _best(self):
+		return best_voucher_for_unit_price(self.product.effective_price, advertisable_coupons())
+
+	def test_no_voucher_when_none_opted_in(self):
+		self._coupon(show_on_products=False)
+		price, coupon = self._best()
+		self.assertIsNone(price)
+		self.assertIsNone(coupon)
+
+	def test_percentage_voucher_price(self):
+		self._coupon(value=Decimal('10'))
+		price, coupon = self._best()
+		self.assertEqual(price, Decimal('900.00'))
+		self.assertIsNotNone(coupon)
+
+	def test_fixed_voucher_price(self):
+		self._coupon(discount_type='fixed', value=Decimal('150.00'))
+		price, _ = self._best()
+		self.assertEqual(price, Decimal('850.00'))
+
+	def test_unreachable_minimum_order_is_not_advertised(self):
+		"""A ₱2,000-minimum coupon must not advertise on a ₱1,000 item.
+
+		Buying only this product can never satisfy the minimum, so the price
+		would be a promise the shopper cannot collect.
+		"""
+		self._coupon(min_order_amount=Decimal('2000.00'))
+		price, coupon = self._best()
+		self.assertIsNone(price)
+		self.assertIsNone(coupon)
+
+	def test_reachable_minimum_order_is_advertised(self):
+		self._coupon(min_order_amount=Decimal('500.00'))
+		price, _ = self._best()
+		self.assertEqual(price, Decimal('900.00'))
+
+	def test_expired_coupon_is_not_advertised(self):
+		self._coupon(expires_at=timezone.now() - timedelta(days=1))
+		price, _ = self._best()
+		self.assertIsNone(price)
+
+	def test_inactive_coupon_is_not_advertised(self):
+		self._coupon(is_active=False)
+		price, _ = self._best()
+		self.assertIsNone(price)
+
+	def test_used_up_coupon_is_not_advertised(self):
+		coupon = self._coupon(max_uses=3)
+		Coupon.objects.filter(pk=coupon.pk).update(used_count=3)
+		price, _ = self._best()
+		self.assertIsNone(price)
+
+	def test_future_coupon_is_not_advertised(self):
+		self._coupon(starts_at=timezone.now() + timedelta(days=1))
+		price, _ = self._best()
+		self.assertIsNone(price)
+
+	def test_best_of_several_vouchers_wins(self):
+		self._coupon(code='SMALL', value=Decimal('5'))
+		self._coupon(code='BIG', value=Decimal('30'))
+		price, coupon = self._best()
+		self.assertEqual(price, Decimal('700.00'))
+		self.assertEqual(coupon.code, 'BIG')
+
+	def test_voucher_applies_on_top_of_a_sale_price(self):
+		self.product.sale_price = Decimal('800.00')
+		self.product.save()
+		self._coupon(value=Decimal('10'))
+		price, _ = self._best()
+		# 10% off the sale price, not the original.
+		self.assertEqual(price, Decimal('720.00'))
+
+	def test_percentage_cap_is_respected(self):
+		self._coupon(value=Decimal('50'), max_discount_amount=Decimal('100.00'))
+		price, _ = self._best()
+		self.assertEqual(price, Decimal('900.00'))
+
+	def test_api_exposes_after_voucher_price(self):
+		self._coupon(code='APIADV', value=Decimal('10'))
+		response = self.client.get(f'/api/products/{self.product.id}/')
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		self.assertEqual(Decimal(str(response.data['after_voucher_price'])), Decimal('900.00'))
+		self.assertEqual(response.data['voucher_code'], 'APIADV')
+
+	def test_api_returns_null_without_an_advertised_voucher(self):
+		response = self.client.get(f'/api/products/{self.product.id}/')
+		self.assertIsNone(response.data['after_voucher_price'])
+		self.assertIsNone(response.data['voucher_code'])
+
+	def test_listing_does_not_query_coupons_per_product(self):
+		"""One coupon lookup for the whole page, not one per card."""
+		self._coupon(code='NPLUS1', value=Decimal('10'))
+		for index in range(5):
+			Product.objects.create(
+				name=f'Bulk {index}',
+				description='d',
+				base_price=Decimal('500.00'),
+				category=self.category,
+				is_active=True,
+			)
+
+		with CaptureQueriesContext(connection) as ctx:
+			response = self.client.get('/api/products/?page_size=10')
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+		coupon_queries = [
+			q for q in ctx.captured_queries if 'orders_coupon' in q['sql'].lower()
+		]
+		self.assertLessEqual(
+			len(coupon_queries),
+			1,
+			f'Expected one coupon query for the page, got {len(coupon_queries)}',
+		)
+
+
+class VoucherLabelTests(APITestCase):
+	"""Fields backing the "5% discount from coupon" label."""
+
+	def setUp(self):
+		unique = uuid4().hex[:8]
+		self.category = Category.objects.create(
+			name=f'Label Cat {unique}', slug=f'label-cat-{unique}', is_active=True,
+		)
+		self.product = Product.objects.create(
+			name='Label Board',
+			description='d',
+			base_price=Decimal('1000.00'),
+			category=self.category,
+			is_active=True,
+		)
+
+	def _payload(self):
+		return self.client.get(f'/api/products/{self.product.id}/').data
+
+	def test_percentage_coupon_reports_its_percentage(self):
+		Coupon.objects.create(
+			code='PCT5', discount_type='percentage', value=Decimal('5'), show_on_products=True,
+		)
+		data = self._payload()
+		self.assertEqual(data['voucher_discount_type'], 'percentage')
+		self.assertEqual(Decimal(str(data['voucher_value'])), Decimal('5'))
+
+	def test_fixed_coupon_reports_a_peso_amount(self):
+		Coupon.objects.create(
+			code='FIX150',
+			discount_type='fixed',
+			value=Decimal('150.00'),
+			show_on_products=True,
+		)
+		data = self._payload()
+		self.assertEqual(data['voucher_discount_type'], 'fixed')
+		self.assertEqual(Decimal(str(data['voucher_value'])), Decimal('150.00'))
+
+	def test_capped_percentage_reports_the_real_saving_not_the_headline(self):
+		"""A 50%-off coupon capped at ₱100 saves 10% here, not 50%.
+
+		Reporting 'fixed' with the capped amount keeps the label honest.
+		"""
+		Coupon.objects.create(
+			code='CAPPED50',
+			discount_type='percentage',
+			value=Decimal('50'),
+			max_discount_amount=Decimal('100.00'),
+			show_on_products=True,
+		)
+		data = self._payload()
+		self.assertEqual(data['voucher_discount_type'], 'fixed')
+		self.assertEqual(Decimal(str(data['voucher_value'])), Decimal('100.00'))
+
+	def test_uncapped_percentage_still_reports_percentage(self):
+		Coupon.objects.create(
+			code='CAPHIGH',
+			discount_type='percentage',
+			value=Decimal('10'),
+			max_discount_amount=Decimal('500.00'),
+			show_on_products=True,
+		)
+		data = self._payload()
+		self.assertEqual(data['voucher_discount_type'], 'percentage')
+		self.assertEqual(Decimal(str(data['voucher_value'])), Decimal('10'))
+
+	def test_percentage_is_measured_against_the_sale_price(self):
+		self.product.sale_price = Decimal('800.00')
+		self.product.save()
+		Coupon.objects.create(
+			code='ONSALE', discount_type='percentage', value=Decimal('10'), show_on_products=True,
+		)
+		data = self._payload()
+		self.assertEqual(Decimal(str(data['after_voucher_price'])), Decimal('720.00'))
+		self.assertEqual(Decimal(str(data['voucher_value'])), Decimal('10'))
+
+	def test_no_voucher_leaves_label_fields_null(self):
+		data = self._payload()
+		self.assertIsNone(data['voucher_discount_type'])
+		self.assertIsNone(data['voucher_value'])
+
+
+class AutoAppliedCouponTests(APITestCase):
+	"""Advertised coupons must apply without the shopper typing anything."""
+
+	def setUp(self):
+		unique = uuid4().hex[:8]
+		self.user = User.objects.create_user(
+			username=f'auto_{unique}',
+			email=f'auto_{unique}@example.com',
+			password='pass1234',
+		)
+		self.category = Category.objects.create(
+			name=f'Auto Cat {unique}', slug=f'auto-cat-{unique}', is_active=True,
+		)
+		self.product = Product.objects.create(
+			name='Auto Board',
+			description='d',
+			base_price=Decimal('500.00'),
+			category=self.category,
+			is_active=True,
+		)
+		self.variant = ProductVariant.objects.create(
+			product=self.product,
+			sku=f'AUTO-{unique}',
+			stock_quantity=50,
+			is_available=True,
+		)
+		self.address = UserAddress.objects.create(
+			user=self.user,
+			recipient_name='Auto Person',
+			phone='09171234567',
+			street_address='1 Auto St',
+			barangay='B',
+			city='C',
+			region='R',
+			postal_code='1000',
+		)
+		self.cart = Cart.objects.create(user=self.user)
+		CartItem.objects.create(
+			cart=self.cart, product=self.product, variant=self.variant, quantity=2,
+		)
+		self.client.force_authenticate(user=self.user)
+
+	def _advertised(self, **overrides):
+		defaults = {
+			'code': f'AUTO{uuid4().hex[:5].upper()}',
+			'discount_type': 'percentage',
+			'value': Decimal('5'),
+			'show_on_products': True,
+		}
+		defaults.update(overrides)
+		return Coupon.objects.create(**defaults)
+
+	def _checkout(self, **extra):
+		payload = {'address_id': self.address.id}
+		payload.update(extra)
+		return self.client.post('/api/orders/', payload, format='json')
+
+	def test_advertised_coupon_applies_without_a_code(self):
+		coupon = self._advertised(value=Decimal('5'))
+		response = self._checkout()
+		self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+		order = Order.objects.get(id=response.data['id'])
+		self.assertEqual(order.subtotal, Decimal('1000.00'))
+		self.assertEqual(order.discount_amount, Decimal('50.00'))
+		self.assertEqual(order.total, Decimal('950.00'))
+		self.assertEqual(order.coupon_code, coupon.code)
+
+	def test_unadvertised_coupon_does_not_auto_apply(self):
+		"""A private code still has to be typed."""
+		self._advertised(show_on_products=False, value=Decimal('20'))
+		response = self._checkout()
+		order = Order.objects.get(id=response.data['id'])
+		self.assertEqual(order.discount_amount, Decimal('0.00'))
+		self.assertEqual(order.coupon_code, '')
+
+	def test_best_advertised_coupon_wins(self):
+		self._advertised(code='SMALL5', value=Decimal('5'))
+		self._advertised(code='BIG20', value=Decimal('20'))
+		response = self._checkout()
+		order = Order.objects.get(id=response.data['id'])
+		self.assertEqual(order.coupon_code, 'BIG20')
+		self.assertEqual(order.discount_amount, Decimal('200.00'))
+
+	def test_typed_code_overrides_the_automatic_one(self):
+		self._advertised(code='AUTOBIG', value=Decimal('20'))
+		Coupon.objects.create(
+			code='TYPED5', discount_type='percentage', value=Decimal('5'),
+		)
+		response = self._checkout(coupon_code='TYPED5')
+		order = Order.objects.get(id=response.data['id'])
+		self.assertEqual(order.coupon_code, 'TYPED5')
+		self.assertEqual(order.discount_amount, Decimal('50.00'))
+
+	def test_shopper_can_decline_the_automatic_coupon(self):
+		self._advertised(value=Decimal('5'))
+		response = self._checkout(apply_best_coupon=False)
+		order = Order.objects.get(id=response.data['id'])
+		self.assertEqual(order.discount_amount, Decimal('0.00'))
+		self.assertEqual(order.coupon_code, '')
+
+	def test_ineligible_coupon_is_skipped_silently(self):
+		"""Below the minimum order: no discount, but checkout still succeeds."""
+		self._advertised(value=Decimal('5'), min_order_amount=Decimal('5000.00'))
+		response = self._checkout()
+		self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+		order = Order.objects.get(id=response.data['id'])
+		self.assertEqual(order.discount_amount, Decimal('0.00'))
+
+	def test_expired_coupon_is_not_auto_applied(self):
+		self._advertised(value=Decimal('5'), expires_at=timezone.now() - timedelta(days=1))
+		response = self._checkout()
+		order = Order.objects.get(id=response.data['id'])
+		self.assertEqual(order.discount_amount, Decimal('0.00'))
+
+	def test_per_customer_limit_stops_a_second_auto_apply(self):
+		self._advertised(value=Decimal('5'), max_uses_per_customer=1)
+		first = self._checkout()
+		self.assertEqual(
+			Order.objects.get(id=first.data['id']).discount_amount, Decimal('50.00')
+		)
+
+		CartItem.objects.create(
+			cart=self.cart, product=self.product, variant=self.variant, quantity=2,
+		)
+		second = self._checkout()
+		self.assertEqual(second.status_code, status.HTTP_201_CREATED)
+		self.assertEqual(
+			Order.objects.get(id=second.data['id']).discount_amount, Decimal('0.00')
+		)
+
+	def test_auto_endpoint_matches_what_checkout_applies(self):
+		self._advertised(code='MATCH5', value=Decimal('5'))
+		preview = self.client.post('/api/coupons/auto/', {}, format='json')
+		self.assertEqual(preview.status_code, status.HTTP_200_OK)
+		self.assertEqual(preview.data['coupon']['code'], 'MATCH5')
+		self.assertEqual(
+			Decimal(str(preview.data['coupon']['discount_amount'])), Decimal('50.00')
+		)
+
+		checkout = self._checkout()
+		order = Order.objects.get(id=checkout.data['id'])
+		self.assertEqual(
+			order.discount_amount,
+			Decimal(str(preview.data['coupon']['discount_amount'])),
+		)
+
+	def test_auto_endpoint_returns_null_without_an_advertised_coupon(self):
+		response = self.client.post('/api/coupons/auto/', {}, format='json')
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		self.assertIsNone(response.data['coupon'])
+
+	def test_auto_endpoint_requires_authentication(self):
+		self.client.force_authenticate(user=None)
+		response = self.client.post('/api/coupons/auto/', {}, format='json')
+		self.assertIn(
+			response.status_code,
+			(status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN),
+		)
+
+	def test_auto_applied_redemption_is_recorded(self):
+		coupon = self._advertised(value=Decimal('5'))
+		self._checkout()
+		coupon.refresh_from_db()
+		self.assertEqual(coupon.used_count, 1)
+		self.assertEqual(
+			CouponRedemption.objects.filter(coupon=coupon, user=self.user).count(), 1
+		)
+
+	def test_advertised_card_price_equals_what_is_charged(self):
+		"""The whole point: no gap between the card and the receipt."""
+		self._advertised(value=Decimal('5'))
+		advertised_unit = self.client.get(
+			f'/api/products/{self.product.id}/'
+		).data['after_voucher_price']
+
+		order = Order.objects.get(id=self._checkout().data['id'])
+		charged_unit = order.total / 2  # two units, no shipping
+		self.assertEqual(Decimal(str(advertised_unit)), charged_unit)
+
+
+class AvailableVouchersTests(APITestCase):
+	"""The picker's data source: what the shopper can switch between."""
+
+	def setUp(self):
+		unique = uuid4().hex[:8]
+		self.user = User.objects.create_user(
+			username=f'pick_{unique}',
+			email=f'pick_{unique}@example.com',
+			password='pass1234',
+		)
+		self.category = Category.objects.create(
+			name=f'Pick Cat {unique}', slug=f'pick-cat-{unique}', is_active=True,
+		)
+		self.product = Product.objects.create(
+			name='Pick Board',
+			description='d',
+			base_price=Decimal('500.00'),
+			category=self.category,
+			is_active=True,
+		)
+		self.variant = ProductVariant.objects.create(
+			product=self.product,
+			sku=f'PICK-{unique}',
+			stock_quantity=20,
+			is_available=True,
+		)
+		cart = Cart.objects.create(user=self.user)
+		CartItem.objects.create(
+			cart=cart, product=self.product, variant=self.variant, quantity=2,
+		)
+		self.client.force_authenticate(user=self.user)
+
+	def _advertised(self, code, **overrides):
+		defaults = {
+			'code': code,
+			'discount_type': 'percentage',
+			'value': Decimal('5'),
+			'show_on_products': True,
+		}
+		defaults.update(overrides)
+		return Coupon.objects.create(**defaults)
+
+	def _vouchers(self):
+		response = self.client.post('/api/coupons/available/', {}, format='json')
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		return response.data['vouchers']
+
+	def test_lists_advertised_vouchers_with_their_savings(self):
+		self._advertised('PICK5', value=Decimal('5'))
+		vouchers = self._vouchers()
+		self.assertEqual(len(vouchers), 1)
+		self.assertEqual(vouchers[0]['code'], 'PICK5')
+		self.assertEqual(Decimal(str(vouchers[0]['discount_amount'])), Decimal('50.00'))
+		self.assertTrue(vouchers[0]['eligible'])
+
+	def test_private_codes_are_not_listed(self):
+		self._advertised('PUBLIC5')
+		Coupon.objects.create(
+			code='PRIVATE50', discount_type='percentage', value=Decimal('50'),
+		)
+		codes = [voucher['code'] for voucher in self._vouchers()]
+		self.assertIn('PUBLIC5', codes)
+		self.assertNotIn('PRIVATE50', codes)
+
+	def test_best_voucher_is_flagged(self):
+		self._advertised('SMALL', value=Decimal('5'))
+		self._advertised('LARGE', value=Decimal('25'))
+		vouchers = self._vouchers()
+		best = [voucher['code'] for voucher in vouchers if voucher['is_best']]
+		self.assertEqual(best, ['LARGE'])
+
+	def test_biggest_saving_is_listed_first(self):
+		self._advertised('SMALL', value=Decimal('5'))
+		self._advertised('LARGE', value=Decimal('25'))
+		self.assertEqual(self._vouchers()[0]['code'], 'LARGE')
+
+	def test_ineligible_voucher_is_listed_with_a_reason(self):
+		"""Shown greyed out rather than hidden, so a near-miss is visible."""
+		self._advertised('BIGSPEND', min_order_amount=Decimal('5000.00'))
+		voucher = self._vouchers()[0]
+		self.assertFalse(voucher['eligible'])
+		self.assertIn('5000', voucher['reason'])
+		self.assertEqual(Decimal(str(voucher['discount_amount'])), Decimal('0.00'))
+
+	def test_eligible_vouchers_sort_above_ineligible_ones(self):
+		self._advertised('CANNOT', min_order_amount=Decimal('9999.00'), value=Decimal('50'))
+		self._advertised('CANUSE', value=Decimal('5'))
+		vouchers = self._vouchers()
+		self.assertEqual(vouchers[0]['code'], 'CANUSE')
+		self.assertEqual(vouchers[1]['code'], 'CANNOT')
+
+	def test_expired_voucher_is_not_listed(self):
+		self._advertised('GONE', expires_at=timezone.now() - timedelta(days=1))
+		self.assertEqual(self._vouchers(), [])
+
+	def test_empty_cart_returns_no_vouchers(self):
+		Cart.objects.filter(user=self.user).delete()
+		self._advertised('ANY5')
+		response = self.client.post('/api/coupons/available/', {}, format='json')
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		self.assertEqual(response.data['vouchers'], [])
+
+	def test_requires_authentication(self):
+		self.client.force_authenticate(user=None)
+		response = self.client.post('/api/coupons/available/', {}, format='json')
+		self.assertIn(
+			response.status_code,
+			(status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN),
+		)
+
+	def test_picking_a_listed_voucher_is_accepted_by_preview(self):
+		"""Anything the picker offers must survive being applied."""
+		self._advertised('SMALL', value=Decimal('5'))
+		self._advertised('LARGE', value=Decimal('25'))
+		for voucher in self._vouchers():
+			if not voucher['eligible']:
+				continue
+			response = self.client.post(
+				'/api/coupons/preview/', {'code': voucher['code']}, format='json',
+			)
+			self.assertEqual(response.status_code, status.HTTP_200_OK, voucher['code'])
+			self.assertEqual(
+				Decimal(str(response.data['discount_amount'])),
+				Decimal(str(voucher['discount_amount'])),
+			)

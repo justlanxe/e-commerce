@@ -115,6 +115,61 @@ html.dark body::before {
   background-image: radial-gradient(circle at 1px 1px, hsl(var(--foreground) / 0.10) 1px, transparent 0);
 }
 
+/* Landing v2: the continuous surface the rounded slabs sit on. Light mode needs
+   the full muted token — at 40% it lands within 2% of white and the seams vanish.
+   Dark mode keeps the softer 40% wash, which already reads correctly there. */
+.landing-band {
+  background-color: hsl(var(--muted));
+  background-image: radial-gradient(circle at 1px 1px, hsl(var(--foreground) / 0.16) 1px, transparent 0);
+  background-size: 28px 28px;
+}
+
+.dark .landing-band {
+  background-color: hsl(var(--muted) / 0.4);
+  background-image: radial-gradient(circle at 1px 1px, hsl(var(--foreground) / 0.10) 1px, transparent 0);
+}
+
+/* Elevation for the landing v2 slabs and product cards, scoped to light mode
+   only — dark mode keeps whatever Tailwind classes the element already carries.
+   Tinted with the brand navy rather than neutral black so shadows stay
+   in-palette; note --primary inverts to near-white under .dark, which is the
+   other reason these must never apply there. */
+:root:not(.dark) .slab-shadow {
+  box-shadow:
+    0 1px 2px hsl(var(--primary) / 0.05),
+    0 20px 44px -24px hsl(var(--primary) / 0.35);
+}
+
+:root:not(.dark) .slab-shadow-top {
+  box-shadow:
+    0 -1px 2px hsl(var(--primary) / 0.05),
+    0 -20px 44px -24px hsl(var(--primary) / 0.35);
+}
+
+/* Base matches Tailwind's shadow-sm/shadow-xl so dark mode keeps the look it
+   already had; the light-mode rules below swap in the palette tint. Owning both
+   states here avoids stacking a Tailwind shadow utility on the same element. */
+.card-shadow {
+  box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  transition: box-shadow 500ms ease;
+}
+
+.card-shadow:hover {
+  box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+}
+
+:root:not(.dark) .card-shadow {
+  box-shadow:
+    0 1px 2px hsl(var(--primary) / 0.05),
+    0 10px 24px -12px hsl(var(--primary) / 0.22);
+}
+
+:root:not(.dark) .card-shadow:hover {
+  box-shadow:
+    0 2px 4px hsl(var(--primary) / 0.07),
+    0 22px 48px -16px hsl(var(--primary) / 0.34);
+}
+
 /* Fine grid for the editor canvas workspace */
 .bg-canvas-dots {
   background-image:

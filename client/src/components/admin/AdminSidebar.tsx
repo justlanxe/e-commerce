@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Warehouse,
+  LayoutTemplate,
   MessageSquareQuote,
   Palette,
   FolderOpen,
@@ -70,6 +71,7 @@ const menuGroups = [
     label: "System",
     items: [
       { id: "activities", label: "System Activities", icon: Activity },
+      { id: "storefront", label: "Storefront", icon: LayoutTemplate },
       { id: "settings", label: "Settings", icon: Settings },
     ],
   },

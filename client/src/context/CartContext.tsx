@@ -173,34 +173,6 @@ const transformBackendCartItem = (item: CartItemResponse): CartItem => {
     typeof item.unit_price === "string"
       ? parseFloat(item.unit_price)
       : item.unit_price;
-  const dp = item.design_payload;
-  let surchargeAmount = 0;
-  if (dp && typeof dp === "object") {
-    // New format: oversizeSurcharges is a Record<layerId, {amount, label}>
-    if ("oversizeSurcharges" in dp && dp.oversizeSurcharges && typeof dp.oversizeSurcharges === "object") {
-      surchargeAmount += Object.values(dp.oversizeSurcharges as Record<string, { amount: number }>)
-        .reduce((s, v) => s + (v?.amount ?? 0), 0);
-    } else if ("oversizeSurcharge" in dp && dp.oversizeSurcharge &&
-      typeof (dp.oversizeSurcharge as Record<string, unknown>).amount === "number") {
-      surchargeAmount += (dp.oversizeSurcharge as { amount: number }).amount;
-    }
-    if ("multiElementSurcharge" in dp && dp.multiElementSurcharge &&
-      typeof (dp.multiElementSurcharge as Record<string, unknown>).amount === "number") {
-      surchargeAmount += (dp.multiElementSurcharge as { amount: number }).amount;
-    }
-    if ("multiTextPlacementSurcharge" in dp && dp.multiTextPlacementSurcharge &&
-      typeof (dp.multiTextPlacementSurcharge as Record<string, unknown>).amount === "number") {
-      surchargeAmount += (dp.multiTextPlacementSurcharge as { amount: number }).amount;
-    }
-    if ("elementTextComboSurcharge" in dp && dp.elementTextComboSurcharge &&
-      typeof (dp.elementTextComboSurcharge as Record<string, unknown>).amount === "number") {
-      surchargeAmount += (dp.elementTextComboSurcharge as { amount: number }).amount;
-    }
-    if ("largeFontSurcharge" in dp && dp.largeFontSurcharge &&
-      typeof (dp.largeFontSurcharge as Record<string, unknown>).amount === "number") {
-      surchargeAmount += (dp.largeFontSurcharge as { amount: number }).amount;
-    }
-  }
   return ({
   id: generateCartItemId(
     item.product_id,
@@ -212,7 +184,7 @@ const transformBackendCartItem = (item: CartItemResponse): CartItem => {
   productId: item.product_id,
   variantId: item.variant_id || undefined,
   name: item.product_name,
-  price: basePrice + surchargeAmount,
+  price: basePrice,
   quantity: item.quantity,
   image: item.product_image,
   variant: item.variant_info || undefined,
