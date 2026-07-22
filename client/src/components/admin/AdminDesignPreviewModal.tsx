@@ -11,7 +11,8 @@ import {
   FolderDown,
   Loader2,
 } from "lucide-react";
-import type { OrderItemResponse } from "../../services/api";
+import type { OrderItemResponse, ReadyMadeDesignPayload, ReadyMadeEditableField } from "../../services/api";
+import { buildReadyMadeSvgMarkup, type ReadyMadeFieldValue, type FontDataEntry } from "../../utils/readyMadeSvg";
 import { useAdminUsers } from "../../hooks/useAdmin";
 import { useSystemFonts } from "../../hooks/useSystemFonts";
 import { useToast } from "../../context/ToastContext";
@@ -19,11 +20,6 @@ import { useToast } from "../../context/ToastContext";
 export interface UploadedFontRef {
   name: string;
   source: string;
-}
-
-interface ParsedReadyMadeValue {
-  id: string;
-  value: string;
 }
 
 interface ParsedDesignLayer {
@@ -41,7 +37,102 @@ interface ParsedDesignLayer {
   designImageSource?: string | null;
   elementPresetId?: string | null;
   readyMadeTemplateId?: number | null;
-  readyMadeValues?: ParsedReadyMadeValue[] | null;
+  readyMadePayload?: ReadyMadeDesignPayload | null;
+  readyMadeValues?: ReadyMadeFieldValue[] | null;
+}
+
+/** Resolves the effective font for a ready-made field: customer override, else the field's default. */
+function resolveReadyMadeFont(
+  field: ReadyMadeFieldValue,
+  fieldsMeta: ReadyMadeEditableField[],
+): { fontName: string; isOverride: boolean; label: string } {
+  const meta = fieldsMeta.find((f) => f.id === field.id);
+  const defaultFont = meta?.font_family || "Inter";
+  const fontName = field.font_family_override || defaultFont;
+  return {
+    fontName,
+    isOverride: Boolean(field.font_family_override && field.font_family_override !== defaultFont),
+    label: meta?.label || field.id,
+  };
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** Rasterizes an SVG data URL onto a canvas and exports it as a PNG data URL. */
+function rasterizeSvgToPng(svgDataUrl: string, width: number, height: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        reject(new Error("Canvas 2D context unavailable"));
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      try {
+        resolve(canvas.toDataURL("image/png"));
+      } catch (err) {
+        reject(err);
+      }
+    };
+    img.onerror = () => reject(new Error("Failed to load composite SVG for rasterization"));
+    img.src = svgDataUrl;
+  });
+}
+
+/**
+ * Orders save ready-made layers with only their live blob-URL preview, which
+ * can't be persisted — so `designImage` is null for virtually every ready-made
+ * order. Rebuild the engrave-ready composite (template art + baked-in text,
+ * the same way the editor renders it live) and flatten it to a PNG so it can
+ * be dropped straight into the engraving machine.
+ */
+async function buildReadyMadeCompositePng(
+  payload: ReadyMadeDesignPayload,
+  values: ReadyMadeFieldValue[],
+  fontData: FontDataEntry[],
+): Promise<string | null> {
+  try {
+    // The composite SVG embeds <image href="background_url">; if that URL is a
+    // remote asset (not already a data: URI) the canvas export below would be
+    // tainted, so inline it as a data URI first.
+    let backgroundUrl = payload.background_url;
+    if (backgroundUrl && !backgroundUrl.startsWith("data:")) {
+      const res = await fetch(backgroundUrl, { mode: "cors" });
+      backgroundUrl = await blobToDataUrl(await res.blob());
+    }
+
+    const svgMarkup = buildReadyMadeSvgMarkup({ ...payload, background_url: backgroundUrl }, values, fontData);
+    const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
+    return await rasterizeSvgToPng(svgDataUrl, payload.width, payload.height);
+  } catch {
+    return null;
+  }
+}
+
+/** Resolves the best available PNG for a ready-made layer: saved composite, freshly rendered composite, or the bare template art as a last resort. */
+async function resolveTemplateImagePng(
+  layer: ParsedDesignLayer,
+  fontData: FontDataEntry[],
+): Promise<string | null> {
+  if (layer.designImage) {
+    return layer.designImage;
+  }
+  if (layer.readyMadePayload && layer.readyMadeValues) {
+    const composite = await buildReadyMadeCompositePng(layer.readyMadePayload, layer.readyMadeValues, fontData);
+    if (composite) return composite;
+  }
+  return layer.readyMadePayload?.background_url ?? null;
 }
 
 interface ParsedDesignTab {
@@ -116,45 +207,49 @@ function getMeaningfulDesignTabs(
 
 interface ResolvedLayerAsset {
   label: string;
-  sourceUrl: string | null;
   extension: string;
+  resolveUrl: () => Promise<string | null>;
 }
 
 function resolveLayerAsset(
   layer: ParsedDesignLayer,
-  customerFonts: UploadedFontRef[],
+  fontData: FontDataEntry[],
 ): ResolvedLayerAsset | null {
   if (layer.text && layer.text.trim()) {
     const fontName = layer.font || layer.premadeFont || "Inter";
-    const customFont = customerFonts.find((f) => f.name.toLowerCase() === fontName.toLowerCase());
+    const customFont = fontData.find((f) => f.name.toLowerCase() === fontName.toLowerCase());
+    if (!customFont) return null;
     return {
       label: "Text",
-      sourceUrl: customFont ? customFont.source : null,
-      extension: customFont ? getFontFileExtension(customFont.source) : "",
+      extension: getFontFileExtension(customFont.font_data),
+      resolveUrl: async () => customFont.font_data,
     };
   }
 
   if (layer.hasOwnDesign && layer.readyMadeTemplateId) {
+    if (!layer.designImage && !layer.readyMadePayload) return null;
     return {
       label: `Template #${layer.readyMadeTemplateId}`,
-      sourceUrl: layer.designImage ?? null,
       extension: ".png",
+      resolveUrl: () => resolveTemplateImagePng(layer, fontData),
     };
   }
 
   if (layer.hasOwnDesign && layer.designImageSource === "upload") {
+    if (!layer.designImage) return null;
     return {
       label: "Uploaded Image",
-      sourceUrl: layer.designImage ?? null,
       extension: ".png",
+      resolveUrl: async () => layer.designImage ?? null,
     };
   }
 
   if (layer.hasOwnDesign) {
+    if (!layer.designImage) return null;
     return {
       label: `Element${layer.elementPresetId ? ` (${layer.elementPresetId})` : ""}`,
-      sourceUrl: layer.designImage ?? null,
       extension: ".png",
+      resolveUrl: async () => layer.designImage ?? null,
     };
   }
 
@@ -163,7 +258,7 @@ function resolveLayerAsset(
 
 interface ZipAssetEntry {
   zipPath: string;
-  url: string;
+  resolveUrl: () => Promise<string | null>;
 }
 
 interface DesignZipManifest {
@@ -173,13 +268,20 @@ interface DesignZipManifest {
 
 function buildDesignZipManifest(
   item: OrderItemResponse,
-  customerFonts: UploadedFontRef[],
+  fontData: FontDataEntry[],
+  orderNumber?: string,
 ): DesignZipManifest {
-  const rootFolderName = sanitizeFilesystemName(item.design_name || item.product_name);
+  const designLabel = item.design_name || item.product_name;
+  const rootFolderName = sanitizeFilesystemName(orderNumber ? `${orderNumber} - ${designLabel}` : designLabel);
   const entries: ZipAssetEntry[] = [];
   const usedNamesByFolder = new Map<string, Set<string>>();
 
-  const addEntry = (folder: string | null, baseName: string, extension: string, url: string) => {
+  const addEntry = (
+    folder: string | null,
+    baseName: string,
+    extension: string,
+    resolveUrl: () => Promise<string | null>,
+  ) => {
     const folderKey = folder ?? "";
     let usedNames = usedNamesByFolder.get(folderKey);
     if (!usedNames) {
@@ -195,11 +297,12 @@ function buildDesignZipManifest(
     }
     usedNames.add(candidate);
 
-    entries.push({ zipPath: folder ? `${folder}/${candidate}` : candidate, url });
+    entries.push({ zipPath: folder ? `${folder}/${candidate}` : candidate, resolveUrl });
   };
 
   if (item.design_preview_url) {
-    addEntry(null, "Final preview", ".png", item.design_preview_url);
+    const previewUrl = item.design_preview_url;
+    addEntry(null, "Final preview", ".png", async () => previewUrl);
   }
 
   const meaningfulTabs = getMeaningfulDesignTabs(item);
@@ -211,10 +314,10 @@ function buildDesignZipManifest(
       : null;
 
     for (const layer of layers) {
-      const asset = resolveLayerAsset(layer, customerFonts);
-      if (!asset || !asset.sourceUrl) continue;
+      const asset = resolveLayerAsset(layer, fontData);
+      if (!asset) continue;
 
-      addEntry(tabFolder, sanitizeFilesystemName(asset.label), asset.extension, asset.sourceUrl);
+      addEntry(tabFolder, sanitizeFilesystemName(asset.label), asset.extension, asset.resolveUrl);
     }
   }
 
@@ -308,14 +411,83 @@ function AssetCard({
   );
 }
 
+function TemplateAssetCard({
+  layer,
+  layerName,
+  fontData,
+}: {
+  layer: ParsedDesignLayer;
+  layerName: string;
+  fontData: FontDataEntry[];
+}) {
+  // Tagging the result with the `layer` it was resolved for (rather than
+  // resetting to a "loading" state at the top of the effect) lets the effect
+  // only call setState from the async continuation, never synchronously.
+  const [resolved, setResolved] = useState<{ forLayer: ParsedDesignLayer; url: string | null } | null>(null);
+  const fieldsMeta = layer.readyMadePayload?.editable_fields || [];
+
+  useEffect(() => {
+    let cancelled = false;
+    resolveTemplateImagePng(layer, fontData).then((url) => {
+      if (!cancelled) setResolved({ forLayer: layer, url });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [layer, fontData]);
+
+  const isLoading = resolved?.forLayer !== layer;
+  const pngUrl = isLoading ? null : resolved?.url ?? null;
+
+  return (
+    <AssetCard
+      tone="template"
+      icon={<LayoutTemplate className="w-4 h-4" />}
+      label={`Template #${layer.readyMadeTemplateId}`}
+      onDownload={
+        pngUrl ? () => downloadDesignImage(pngUrl, `${slugifyFilename(layerName)}.png`) : undefined
+      }
+    >
+      {pngUrl ? (
+        <AssetThumb src={pngUrl} name={layerName} />
+      ) : isLoading ? (
+        <p className="text-xs text-muted-foreground">Rendering engrave-ready preview…</p>
+      ) : (
+        <p className="text-xs text-muted-foreground">Template image unavailable.</p>
+      )}
+      {Array.isArray(layer.readyMadeValues) && layer.readyMadeValues.length > 0 && (
+        <div className="space-y-2.5 pt-1">
+          {layer.readyMadeValues.map((field, fieldIndex) => {
+            const { fontName, isOverride, label } = resolveReadyMadeFont(field, fieldsMeta);
+            return (
+              <div key={fieldIndex} className="space-y-1">
+                <p className="text-xs text-muted-foreground">
+                  <span className="text-foreground font-medium">{label}:</span>{" "}
+                  <span style={{ fontFamily: `"${fontName}", sans-serif` }}>{field.value}</span>
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Chip>Font: {fontName}</Chip>
+                  {isOverride && <Chip>Customer override</Chip>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </AssetCard>
+  );
+}
+
 function DesignDetailsPanel({
   item,
   customerFonts,
   systemFonts,
+  fontData,
 }: {
   item: OrderItemResponse;
   customerFonts: UploadedFontRef[];
   systemFonts: UploadedFontRef[];
+  fontData: FontDataEntry[];
 }) {
   useEffect(() => {
     if (typeof FontFace === "undefined") return;
@@ -331,6 +503,12 @@ function DesignDetailsPanel({
       for (const layer of tab.layers || []) {
         if (layer.text && layer.text.trim()) {
           usedNames.add((layer.font || layer.premadeFont || "Inter").toLowerCase());
+        }
+        if (layer.hasOwnDesign && layer.readyMadeTemplateId && Array.isArray(layer.readyMadeValues)) {
+          const fieldsMeta = layer.readyMadePayload?.editable_fields || [];
+          for (const field of layer.readyMadeValues) {
+            usedNames.add(resolveReadyMadeFont(field, fieldsMeta).fontName.toLowerCase());
+          }
         }
       }
     }
@@ -451,28 +629,12 @@ function DesignDetailsPanel({
 
               if (layer.hasOwnDesign && layer.readyMadeTemplateId) {
                 return (
-                  <AssetCard
+                  <TemplateAssetCard
                     key={layerIndex}
-                    tone="template"
-                    icon={<LayoutTemplate className="w-4 h-4" />}
-                    label={`Template #${layer.readyMadeTemplateId}`}
-                    onDownload={
-                      layer.designImage
-                        ? () => downloadDesignImage(layer.designImage as string, `${slugifyFilename(layerName)}.png`)
-                        : undefined
-                    }
-                  >
-                    {layer.designImage && <AssetThumb src={layer.designImage} name={layerName} />}
-                    {Array.isArray(layer.readyMadeValues) && layer.readyMadeValues.length > 0 && (
-                      <div className="space-y-1 pt-1">
-                        {layer.readyMadeValues.map((field, fieldIndex) => (
-                          <p key={fieldIndex} className="text-xs text-muted-foreground">
-                            <span className="text-foreground font-medium">{field.id}:</span> {field.value}
-                          </p>
-                        ))}
-                      </div>
-                    )}
-                  </AssetCard>
+                    layer={layer}
+                    layerName={layerName}
+                    fontData={fontData}
+                  />
                 );
               }
 
@@ -563,9 +725,14 @@ export default function AdminDesignPreviewModal({
     [systemFontsRaw],
   );
 
+  const fontData = useMemo<FontDataEntry[]>(
+    () => [...systemFonts, ...customerFonts].map((f) => ({ name: f.name, font_data: f.source })),
+    [systemFonts, customerFonts],
+  );
+
   const manifest = useMemo(
-    () => (item ? buildDesignZipManifest(item, customerFonts) : null),
-    [item, customerFonts],
+    () => (item ? buildDesignZipManifest(item, fontData, orderNumber) : null),
+    [item, fontData, orderNumber],
   );
 
   const handleDownloadAll = async () => {
@@ -583,7 +750,9 @@ export default function AdminDesignPreviewModal({
       await Promise.all(
         manifest.entries.map(async (entry) => {
           try {
-            const res = await fetch(entry.url, { mode: "cors" });
+            const url = await entry.resolveUrl();
+            if (!url) throw new Error("No source URL resolved");
+            const res = await fetch(url, { mode: "cors" });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             folder.file(entry.zipPath, await res.blob());
             succeeded += 1;
@@ -713,7 +882,12 @@ export default function AdminDesignPreviewModal({
             />
           </div>
           <div className="md:w-1/2 border-t md:border-t-0 md:border-l border-border overflow-y-auto p-5 bg-muted/10">
-            <DesignDetailsPanel item={item} customerFonts={customerFonts} systemFonts={systemFonts} />
+            <DesignDetailsPanel
+              item={item}
+              customerFonts={customerFonts}
+              systemFonts={systemFonts}
+              fontData={fontData}
+            />
           </div>
         </div>
       </div>

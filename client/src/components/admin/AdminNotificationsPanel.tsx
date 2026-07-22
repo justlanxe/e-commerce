@@ -146,7 +146,24 @@ export default function AdminNotificationsPanel({
 
     poll();
     const interval = setInterval(poll, 30_000);
-    return () => clearInterval(interval);
+
+    // Browsers throttle setInterval heavily in background/hidden tabs (Chrome
+    // can drop to ~once a minute or slower), so a badge relying only on the
+    // interval goes stale while the admin is looking at another tab/window —
+    // it then only catches up once they click back in. Re-poll immediately
+    // whenever the tab regains visibility/focus so the count is fresh the
+    // moment they look at it, not just after they interact with it.
+    const handleVisible = () => {
+      if (document.visibilityState === "visible") poll();
+    };
+    document.addEventListener("visibilitychange", handleVisible);
+    window.addEventListener("focus", handleVisible);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisible);
+      window.removeEventListener("focus", handleVisible);
+    };
   }, [fetchNotifications]);
 
   // Fetch full list when panel opens

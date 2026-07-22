@@ -297,7 +297,7 @@ export default function Purchases() {
                       tabStatus === 'completed' ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400' :
                       'bg-gray-100 dark:bg-gray-900/30 text-gray-700 dark:text-gray-400'
                     }`}>
-                      {tabStatus === 'to_pay' ? 'To Pay' :
+                      {tabStatus === 'to_pay' ? (order.status === 'confirmed' ? 'Payment Confirmed' : 'To Pay') :
                        tabStatus === 'to_ship' ? 'To Ship' :
                        tabStatus === 'to_receive' ? 'To Receive' :
                        tabStatus === 'completed' ? 'Completed' :

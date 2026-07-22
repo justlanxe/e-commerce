@@ -28,6 +28,15 @@ export interface OrderStatusChangeModalProps {
 
 const DESTRUCTIVE_STATUSES = new Set(["cancelled", "refunded"]);
 
+// "Confirmed" (still awaiting payment) and the destructive cancel/refund
+// statuses aren't meant to be picked from this generic status-advance
+// dropdown — they're excluded here without touching the shared
+// BACKEND_ORDER_STATUS_OPTIONS list, which the orders filter dropdown still
+// needs in full.
+const SELECTABLE_STATUS_OPTIONS = BACKEND_ORDER_STATUS_OPTIONS.filter(
+  (status) => status !== "confirmed" && status !== "cancelled" && status !== "refunded",
+);
+
 function getStatusDescription(status: string): string {
   const descriptions: Record<string, string> = {
     pending: "Order placed, awaiting payment from the customer.",
@@ -172,7 +181,7 @@ export default function OrderStatusChangeModal({
 
                 {dropdownOpen && (
                   <div className="absolute z-20 top-full mt-1 left-1/2 -translate-x-1/2 w-56 bg-card border border-border rounded-xl shadow-xl overflow-hidden">
-                    {BACKEND_ORDER_STATUS_OPTIONS.map((status) => {
+                    {SELECTABLE_STATUS_OPTIONS.map((status) => {
                       const isActive = status === newStatus;
                       const isCurrent = status === currentStatus;
                       return (
