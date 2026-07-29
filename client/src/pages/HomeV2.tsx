@@ -2312,6 +2312,17 @@ const HomeV2: React.FC = () => {
                       </span>
                     </div>
 
+                    <div className="mt-3 flex justify-center">
+                      <ProductPrice
+                        price={product.price}
+                        originalPrice={product.isOnSale ? product.originalPrice : null}
+                        afterVoucherPrice={product.afterVoucherPrice}
+                        voucherDiscountType={product.voucherDiscountType}
+                        voucherValue={product.voucherValue}
+                        size="sm"
+                      />
+                    </div>
+
                     <div className="mt-auto pt-5 flex flex-col items-center gap-2">
                       <Link
                         to={`/product/${product.slug}`}
@@ -2342,15 +2353,6 @@ const HomeV2: React.FC = () => {
                       >
                         Add to cart
                       </button>
-
-                      <ProductPrice
-                        price={product.price}
-                        originalPrice={product.isOnSale ? product.originalPrice : null}
-                        afterVoucherPrice={product.afterVoucherPrice}
-                        voucherDiscountType={product.voucherDiscountType}
-                        voucherValue={product.voucherValue}
-                        size="sm"
-                      />
 
                       {cartStatus.statusText && (
                         <p className="text-xs font-medium text-amber-600 dark:text-amber-400 text-center">
