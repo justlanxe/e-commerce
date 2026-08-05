@@ -13,7 +13,7 @@ import cuttingBoardImg from "../assets/cutting-b.jpeg";
 import knivesImg from "../assets/knives.jpg";
 import canOpenerImg from "../assets/can-opener.jpg";
 import cheeseTagsImg from "../assets/cheese-tags.jpg";
-import woodenMugLidImg from "../assets/wooden-muglid.png";
+import woodenMugLidImg from "../assets/wooden-muglid.webp";
 
 // ─── Product / Category Images ──────────────────────────────────────────────
 

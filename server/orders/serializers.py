@@ -41,13 +41,13 @@ class CartItemSerializer(serializers.ModelSerializer):
                 return 0
             return max(obj.variant.stock_quantity, 0)
 
-        if obj.product.variants.exists():
-            return sum(
-                max(v.stock_quantity, 0)
-                for v in obj.product.variants.filter(is_available=True)
-            )
-
-        return 0
+        # Iterate rather than .exists()/.filter(): both ignore the caller's
+        # prefetch cache and re-query once per cart line.
+        return sum(
+            max(v.stock_quantity, 0)
+            for v in obj.product.variants.all()
+            if v.is_available
+        )
 
     def get_is_available(self, obj):
         if not obj.product.is_active:

@@ -472,16 +472,21 @@ def _serialize_admin_user(user: User) -> dict:
         if isinstance(img, dict) and isinstance(img.get('source'), str) and img['source'].startswith('data:image/')
     ]
 
-    all_orders_qs = user.orders.all()
-    completed_orders_qs = all_orders_qs.filter(status='delivered')
-    cancelled_orders_qs = all_orders_qs.filter(status__in=['cancelled', 'refunded'])
+    # Bucket in Python rather than with .filter()/.count(). The caller
+    # prefetches `orders` and `addresses`, but filtering or counting a
+    # prefetched relation ignores that cache and re-queries — which turned one
+    # list request into roughly five queries per user.
+    all_orders = list(user.orders.all())
+    completed_orders_list = [o for o in all_orders if o.status == 'delivered']
+    cancelled_orders_list = [o for o in all_orders if o.status in ('cancelled', 'refunded')]
 
-    total_orders = all_orders_qs.count()
-    completed_orders = completed_orders_qs.count()
-    cancelled_orders = cancelled_orders_qs.count()
-    total_spent = float(sum((order.total for order in completed_orders_qs), 0))
+    total_orders = len(all_orders)
+    completed_orders = len(completed_orders_list)
+    cancelled_orders = len(cancelled_orders_list)
+    total_spent = float(sum((order.total for order in completed_orders_list), 0))
 
-    address_obj = user.addresses.filter(is_default=True).first() or user.addresses.first()
+    addresses = list(user.addresses.all())
+    address_obj = next((a for a in addresses if a.is_default), None) or (addresses[0] if addresses else None)
     address = {
         'street': '',
         'city': '',

@@ -3,6 +3,7 @@ from decimal import Decimal
 from rest_framework import serializers
 from django.contrib.auth.models import User
 from django.db import transaction
+from django.db.models import Count, OuterRef, Q, Subquery
 from django.utils import timezone
 from products.models import (
     Category,
@@ -54,6 +55,37 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = ['id', 'username', 'email', 'first_name', 'last_name', 'date_joined', 'is_admin']
         read_only_fields = ['id', 'date_joined', 'is_admin']
+
+
+def annotate_category_display(queryset):
+    """Fold `CategorySerializer`'s two derived fields into the list query.
+
+    Without this the serializer resolves `product_count` and the
+    fallback image per category, which costs 2-3 extra queries each. Any
+    caller that serializes more than one Category should run its queryset
+    through here — `CategoryViewSet` and `StorefrontSettingsView` both do.
+    """
+    return queryset.annotate(
+        _product_count=Count(
+            'products',
+            filter=Q(products__status='active'),
+        ),
+        # Categories without their own image fall back to the primary photo
+        # of their first active product.
+        _fallback_image_url=Subquery(
+            ProductImage.objects.filter(
+                product=Subquery(
+                    Product.objects.filter(
+                        category=OuterRef(OuterRef('pk')),
+                        is_active=True,
+                    ).order_by('id').values('pk')[:1]
+                )
+            )
+            # is_primary first, then the serializer's original tie-break.
+            .order_by('-is_primary', 'display_order', 'id')
+            .values('url')[:1]
+        ),
+    )
 
 
 class CategorySerializer(serializers.ModelSerializer):
