@@ -1,5 +1,7 @@
 from django.contrib.auth.models import User
 from django.core.cache import cache
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from datetime import datetime, timezone as dt_timezone
 from decimal import Decimal
 from unittest import mock
@@ -9,7 +11,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 from ecommerce.throttling import CouponRateThrottle, PasswordResetRateThrottle
 from orders.models import Order
-from users.models import UserProfile
+from users.models import UserAddress, UserProfile
 
 
 class AdminSalesAnalyticsApiTests(APITestCase):
@@ -579,3 +581,113 @@ class RateLimitTests(APITestCase):
 		for _ in range(25):
 			response = self.client.get('/api/products/')
 			self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+
+class AdminUserListAggregateTests(APITestCase):
+    """_serialize_admin_user buckets prefetched orders/addresses in Python.
+
+    Calling .filter()/.count() on a prefetched relation ignores the cache and
+    re-queries, which cost roughly five queries per user in the list. These pin
+    the aggregates so the rewrite cannot change what admins see.
+    """
+
+    def setUp(self):
+        self.endpoint = '/api/admin/users/'
+        self.admin = User.objects.create_user(
+            username='aggadmin@example.com', email='aggadmin@example.com',
+            password='x', is_staff=True, is_superuser=True)
+        self.customer = User.objects.create_user(
+            username='aggcust@example.com', email='aggcust@example.com', password='x')
+
+    def _order(self, user, status_value, total):
+        return Order.objects.create(
+            user=user, status=status_value, subtotal=Decimal(total),
+            shipping_cost=Decimal('0.00'), discount_amount=Decimal('0.00'),
+            total=Decimal(total), shipping_recipient_name='R', shipping_phone='09',
+            shipping_street_address='s', shipping_barangay='b', shipping_city='c',
+            shipping_province='p', shipping_region='r', shipping_postal_code='1000',
+            shipping_country='PH')
+
+    def _address(self, user, city, is_default):
+        return UserAddress.objects.create(
+            user=user, label='home', recipient_name='R', phone='+639123456789',
+            street_address='s', barangay='b', city=city, province='p', region='r',
+            postal_code='1101', country='PH', is_default=is_default)
+
+    def _customer_row(self):
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.get(self.endpoint)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        rows = [r for r in response.data if r.get('email') == self.customer.email]
+        self.assertEqual(len(rows), 1)
+        return rows[0]
+
+    def test_order_counts_are_bucketed_by_status(self):
+        self._order(self.customer, 'delivered', '100.00')
+        self._order(self.customer, 'delivered', '250.50')
+        self._order(self.customer, 'cancelled', '999.00')
+        self._order(self.customer, 'refunded', '10.00')
+        self._order(self.customer, 'confirmed', '77.00')
+
+        row = self._customer_row()
+        self.assertEqual(row['totalOrders'], 5)
+        self.assertEqual(row['completedOrders'], 2)
+        self.assertEqual(row['cancelledOrders'], 2)
+
+    def test_total_spent_counts_only_delivered_orders(self):
+        self._order(self.customer, 'delivered', '100.00')
+        self._order(self.customer, 'delivered', '250.50')
+        self._order(self.customer, 'cancelled', '999.00')
+        self._order(self.customer, 'confirmed', '77.00')
+
+        self.assertAlmostEqual(self._customer_row()['totalSpent'], 350.50, places=2)
+
+    def test_user_with_no_orders_reports_zeroes(self):
+        row = self._customer_row()
+        self.assertEqual(row['totalOrders'], 0)
+        self.assertEqual(row['completedOrders'], 0)
+        self.assertEqual(row['cancelledOrders'], 0)
+        self.assertAlmostEqual(row['totalSpent'], 0.0, places=2)
+
+    def test_default_address_is_preferred_over_the_first(self):
+        self._address(self.customer, 'NotDefaultCity', is_default=False)
+        self._address(self.customer, 'DefaultCity', is_default=True)
+
+        self.assertEqual(self._customer_row()['address']['city'], 'DefaultCity')
+
+    def test_falls_back_to_any_address_when_none_is_default(self):
+        self._address(self.customer, 'OnlyCity', is_default=False)
+
+        self.assertEqual(self._customer_row()['address']['city'], 'OnlyCity')
+
+    def test_user_with_no_address_reports_blank_fields(self):
+        self.assertEqual(self._customer_row()['address']['city'], '')
+
+    def test_query_count_does_not_grow_with_user_count(self):
+        """The N+1 guard for the admin user list."""
+        for index in range(3):
+            user = User.objects.create_user(
+                username='bulk%d@example.com' % index,
+                email='bulk%d@example.com' % index, password='x')
+            self._order(user, 'delivered', '10.00')
+            self._address(user, 'C', is_default=True)
+
+        self.client.force_authenticate(user=self.admin)
+        with CaptureQueriesContext(connection) as ctx:
+            self.assertEqual(self.client.get(self.endpoint).status_code, status.HTTP_200_OK)
+        baseline = len(ctx.captured_queries)
+
+        for index in range(3, 12):
+            user = User.objects.create_user(
+                username='bulk%d@example.com' % index,
+                email='bulk%d@example.com' % index, password='x')
+            self._order(user, 'delivered', '10.00')
+            self._address(user, 'C', is_default=True)
+
+        with CaptureQueriesContext(connection) as ctx:
+            self.assertEqual(self.client.get(self.endpoint).status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            len(ctx.captured_queries), baseline,
+            'query count grew with the number of users - a prefetched relation '
+            'is being filtered or counted again',
+        )

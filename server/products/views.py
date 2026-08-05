@@ -52,6 +52,7 @@ from orders.models import log_activity
 from django.contrib.auth.models import User
 from reviews.models import Review
 from ecommerce.serializers import (
+    annotate_category_display,
     CategorySerializer,
     CategoryCreateUpdateSerializer,
     ProductListSerializer,
@@ -170,9 +171,14 @@ class StorefrontSettingsView(APIView):
         return [permission() for permission in permission_classes]
 
     def _resolve_categories(self, slugs):
-        categories = Category.objects.filter(
-            is_active=True,
-            slug__in=slugs,
+        # Annotated so CategorySerializer resolves its derived fields from the
+        # query rather than issuing 2-3 more per category — this endpoint is on
+        # the landing-page critical path.
+        categories = annotate_category_display(
+            Category.objects.filter(
+                is_active=True,
+                slug__in=slugs,
+            )
         ).order_by('display_order', 'name')
         by_slug = {category.slug: category for category in categories}
         return [by_slug[slug] for slug in slugs if slug in by_slug]
@@ -207,7 +213,7 @@ class StorefrontSettingsView(APIView):
             source = 'custom'
         else:
             selected_categories = list(
-                Category.objects.filter(is_active=True)
+                annotate_category_display(Category.objects.filter(is_active=True))
                 .order_by('display_order', 'name')[: self.HERO_CATEGORY_LIMIT]
             )
             active_slugs = [category.slug for category in selected_categories]
@@ -586,35 +592,13 @@ class CategoryViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         """Filter to active categories for non-admin users.
 
-        Annotates product_count at the DB level so the serializer never
+        Annotates the serializer's derived fields at the DB level so it never
         has to execute a per-category query.
         """
         queryset = Category.objects.all()
         if not (self.request.user and self.request.user.is_staff):
             queryset = queryset.filter(is_active=True)
-        queryset = queryset.annotate(
-            _product_count=Count(
-                'products',
-                filter=Q(products__status='active'),
-            ),
-            # Categories without their own image fall back to the primary photo
-            # of their first active product. Resolving that in the serializer
-            # cost 2-3 queries per category; this folds it into the list query.
-            _fallback_image_url=Subquery(
-                ProductImage.objects.filter(
-                    product=Subquery(
-                        Product.objects.filter(
-                            category=OuterRef(OuterRef('pk')),
-                            is_active=True,
-                        ).order_by('id').values('pk')[:1]
-                    )
-                )
-                # is_primary first, then the serializer's original tie-break.
-                .order_by('-is_primary', 'display_order', 'id')
-                .values('url')[:1]
-            ),
-        )
-        return queryset
+        return annotate_category_display(queryset)
     
     def get_permissions(self):
         """

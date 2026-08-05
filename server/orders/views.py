@@ -57,7 +57,15 @@ class CartViewSet(viewsets.GenericViewSet):
         if prefetch:
             cart = (
                 Cart.objects.filter(user=user)
-                .prefetch_related('items__product', 'items__variant')
+                .prefetch_related(
+                    'items__product',
+                    # ProductVariant.price reads product.effective_price, so the
+                    # variant's own product is walked for every priced line.
+                    'items__variant__product',
+                    # get_available_stock walks product.variants for any line
+                    # without an explicit variant.
+                    'items__product__variants',
+                )
                 .first()
             )
             if cart:
@@ -567,12 +575,17 @@ class OrderViewSet(viewsets.GenericViewSet):
             return locked_order
     
     def get_queryset(self):
-        """Get orders for the current user with prefetched items."""
+        """Get orders for the current user with prefetched items.
+
+        `items__review` matters: OrderItemSerializer.get_has_review touches the
+        reverse one-to-one on every line, which is one query per item without
+        it — the dominant cost on this endpoint.
+        """
         return (
             Order.objects
             .filter(user=self.request.user)
             .select_related('delivery')
-            .prefetch_related('items')
+            .prefetch_related('items__review')
             .order_by('-created_at')
         )
     
@@ -585,7 +598,14 @@ class OrderViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=['get'], url_path='admin/all', permission_classes=[IsAdminUser])
     def admin_all(self, request):
         """Admin endpoint to list all orders with optional filters."""
-        queryset = Order.objects.select_related('user', 'delivery').prefetch_related('items').order_by('-created_at')
+        # `items__review` for the same reason as OrderViewSet.get_queryset —
+        # get_has_review is a reverse one-to-one hit on every line item.
+        queryset = (
+            Order.objects
+            .select_related('user', 'delivery')
+            .prefetch_related('items__review')
+            .order_by('-created_at')
+        )
 
         status_filter = request.query_params.get('status')
         if status_filter:
@@ -1408,8 +1428,12 @@ class ActivityViewSet(viewsets.ReadOnlyModelViewSet):
     ordering = ['-created_at']
     
     def get_queryset(self):
-        """Get activities, optionally filtered by type"""
-        queryset = Activity.objects.all()
+        """Get activities, optionally filtered by type.
+
+        `select_related('user')` because ActivitySerializer.get_user_name reads
+        the actor's name on every row.
+        """
+        queryset = Activity.objects.select_related('user')
         
         # Filter by type if provided
         activity_type = self.request.query_params.get('type')

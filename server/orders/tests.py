@@ -2097,3 +2097,182 @@ class PaymongoWebhookSignatureTests(APITestCase):
 		self.assertEqual(response.data.get('status'), 'already_paid')
 		self.order.refresh_from_db()
 		self.assertEqual(self.order.paid_at, first_paid_at)
+
+
+class OrderFulfillmentPropertyTests(APITestCase):
+    """Order's fulfillment properties bucket prefetched items in Python.
+
+    They used to call ``items.filter(...)``, which ignores prefetch_related and
+    re-queries. These pin the values so the rewrite cannot drift, including the
+    quantity-weighting that ``has_preorder_items`` depends on.
+    """
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='fp@example.com', password='x')
+        self.category = Category.objects.create(name='FP', slug='fp', is_active=True)
+        self.product = Product.objects.create(
+            name='FP Product', slug='fp-product', category=self.category,
+            description='d', base_price=Decimal('100.00'), is_active=True)
+
+    def _order(self):
+        return Order.objects.create(
+            user=self.user, status='confirmed', subtotal=Decimal('100.00'),
+            shipping_cost=Decimal('0.00'), discount_amount=Decimal('0.00'),
+            total=Decimal('100.00'), shipping_recipient_name='R', shipping_phone='09',
+            shipping_street_address='s', shipping_barangay='b', shipping_city='c',
+            shipping_province='p', shipping_region='r', shipping_postal_code='1000',
+            shipping_country='PH')
+
+    def _item(self, order, quantity, is_preorder):
+        return OrderItem.objects.create(
+            order=order, product=self.product, product_name=self.product.name,
+            quantity=quantity, unit_price=Decimal('100.00'), is_preorder=is_preorder)
+
+    def test_in_stock_only_order(self):
+        order = self._order()
+        self._item(order, 2, False)
+        self._item(order, 3, False)
+        self.assertEqual(order.preorder_items_count, 0)
+        self.assertEqual(order.in_stock_items_count, 5)
+        self.assertFalse(order.has_preorder_items)
+        self.assertEqual(order.fulfillment_split, 'in_stock_only')
+
+    def test_preorder_only_order(self):
+        order = self._order()
+        self._item(order, 4, True)
+        self.assertEqual(order.preorder_items_count, 4)
+        self.assertEqual(order.in_stock_items_count, 0)
+        self.assertTrue(order.has_preorder_items)
+        self.assertEqual(order.fulfillment_split, 'preorder_only')
+
+    def test_mixed_order(self):
+        order = self._order()
+        self._item(order, 2, True)
+        self._item(order, 5, False)
+        self.assertEqual(order.preorder_items_count, 2)
+        self.assertEqual(order.in_stock_items_count, 5)
+        self.assertTrue(order.has_preorder_items)
+        self.assertEqual(order.fulfillment_split, 'mixed')
+
+    def test_zero_quantity_preorder_line_does_not_count(self):
+        """quantity has no MinValueValidator on OrderItem, so this row is
+        representable. has_preorder_items is quantity-weighted, not a plain
+        any(is_preorder)."""
+        order = self._order()
+        self._item(order, 0, True)
+        self._item(order, 3, False)
+        self.assertEqual(order.preorder_items_count, 0)
+        self.assertFalse(order.has_preorder_items)
+        self.assertEqual(order.fulfillment_split, 'in_stock_only')
+
+    def test_empty_order(self):
+        order = self._order()
+        self.assertEqual(order.preorder_items_count, 0)
+        self.assertEqual(order.in_stock_items_count, 0)
+        self.assertFalse(order.has_preorder_items)
+        self.assertEqual(order.fulfillment_split, 'in_stock_only')
+
+    def test_order_list_query_count_does_not_grow_with_order_count(self):
+        """The N+1 guard. Serializing four fulfillment properties per order used
+        to cost roughly five queries each; the list must now be flat."""
+        for _ in range(3):
+            order = self._order()
+            self._item(order, 1, True)
+            self._item(order, 2, False)
+        self.client.force_authenticate(user=self.user)
+
+        with CaptureQueriesContext(connection) as ctx:
+            response = self.client.get('/api/orders/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        baseline = len(ctx.captured_queries)
+
+        for _ in range(7):
+            order = self._order()
+            self._item(order, 1, True)
+            self._item(order, 2, False)
+
+        with CaptureQueriesContext(connection) as ctx:
+            response = self.client.get('/api/orders/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            len(ctx.captured_queries), baseline,
+            'query count grew with the number of orders - the prefetch or the '
+            'Python bucketing was defeated somewhere',
+        )
+
+
+class CartAvailableStockTests(APITestCase):
+    """CartItemSerializer.get_available_stock iterates variants.all() rather
+    than calling .exists()/.filter(), which bypass the prefetch cache."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='cs@example.com', password='x')
+        self.category = Category.objects.create(name='CS', slug='cs', is_active=True)
+        self.client.force_authenticate(user=self.user)
+
+    def _product(self, slug):
+        return Product.objects.create(
+            name=slug, slug=slug, category=self.category, description='d',
+            base_price=Decimal('100.00'), is_active=True)
+
+    def _cart_items_by_product(self):
+        response = self.client.get('/api/cart/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        return {item['product_id']: item for item in response.data['items']}
+
+    def test_line_with_explicit_variant_reports_that_variant_stock(self):
+        product = self._product('cs-variant')
+        variant = ProductVariant.objects.create(
+            product=product, sku='CS-1', stock_quantity=7,
+            price_adjustment=Decimal('0.00'))
+        cart = Cart.objects.create(user=self.user)
+        CartItem.objects.create(cart=cart, product=product, variant=variant, quantity=1)
+
+        self.assertEqual(self._cart_items_by_product()[product.id]['available_stock'], 7)
+
+    def test_line_without_variant_sums_only_available_variants(self):
+        product = self._product('cs-sum')
+        ProductVariant.objects.create(product=product, sku='CS-2', stock_quantity=4,
+                                      price_adjustment=Decimal('0.00'), is_available=True)
+        ProductVariant.objects.create(product=product, sku='CS-3', stock_quantity=6,
+                                      price_adjustment=Decimal('0.00'), is_available=True)
+        ProductVariant.objects.create(product=product, sku='CS-4', stock_quantity=99,
+                                      price_adjustment=Decimal('0.00'), is_available=False)
+        cart = Cart.objects.create(user=self.user)
+        CartItem.objects.create(cart=cart, product=product, quantity=1)
+
+        self.assertEqual(self._cart_items_by_product()[product.id]['available_stock'], 10)
+
+    def test_product_with_no_variants_reports_zero(self):
+        product = self._product('cs-none')
+        cart = Cart.objects.create(user=self.user)
+        CartItem.objects.create(cart=cart, product=product, quantity=1)
+
+        self.assertEqual(self._cart_items_by_product()[product.id]['available_stock'], 0)
+
+    def test_cart_query_count_does_not_grow_with_line_count(self):
+        cart = Cart.objects.create(user=self.user)
+        for i in range(3):
+            product = self._product('cs-perf-%d' % i)
+            variant = ProductVariant.objects.create(
+                product=product, sku='CSP-%d' % i, stock_quantity=5,
+                price_adjustment=Decimal('0.00'))
+            CartItem.objects.create(cart=cart, product=product, variant=variant, quantity=1)
+
+        with CaptureQueriesContext(connection) as ctx:
+            self.assertEqual(self.client.get('/api/cart/').status_code, status.HTTP_200_OK)
+        baseline = len(ctx.captured_queries)
+
+        for i in range(3, 10):
+            product = self._product('cs-perf-%d' % i)
+            variant = ProductVariant.objects.create(
+                product=product, sku='CSP-%d' % i, stock_quantity=5,
+                price_adjustment=Decimal('0.00'))
+            CartItem.objects.create(cart=cart, product=product, variant=variant, quantity=1)
+
+        with CaptureQueriesContext(connection) as ctx:
+            self.assertEqual(self.client.get('/api/cart/').status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            len(ctx.captured_queries), baseline,
+            'query count grew with the number of cart lines',
+        )

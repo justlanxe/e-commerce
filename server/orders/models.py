@@ -194,22 +194,34 @@ class Order(models.Model):
         parts.extend([self.shipping_region, self.shipping_postal_code, self.shipping_country])
         return ', '.join(filter(None, parts))
 
+    # These four are serialized on every order in every list response, so they
+    # bucket `items.all()` in Python rather than issuing `items.filter(...)`.
+    # Filtering a relation ignores any prefetch_related cache and re-queries —
+    # with four properties reading it, that was ~5 extra queries per order.
     @property
     def preorder_items_count(self):
-        return sum(item.quantity for item in self.items.filter(is_preorder=True))
+        return sum(item.quantity for item in self.items.all() if item.is_preorder)
 
     @property
     def in_stock_items_count(self):
-        return sum(item.quantity for item in self.items.filter(is_preorder=False))
+        return sum(item.quantity for item in self.items.all() if not item.is_preorder)
 
     @property
     def has_preorder_items(self):
+        # Deliberately quantity-weighted, not `any(item.is_preorder)`: a
+        # zero-quantity preorder line must not count. `quantity` has no
+        # MinValueValidator on OrderItem, so that row is representable.
         return self.preorder_items_count > 0
 
     @property
     def fulfillment_split(self):
-        preorder_count = self.preorder_items_count
-        in_stock_count = self.in_stock_items_count
+        preorder_count = 0
+        in_stock_count = 0
+        for item in self.items.all():
+            if item.is_preorder:
+                preorder_count += item.quantity
+            else:
+                in_stock_count += item.quantity
 
         if preorder_count > 0 and in_stock_count > 0:
             return 'mixed'

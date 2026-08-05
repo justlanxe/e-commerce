@@ -2,7 +2,7 @@ import React, { Suspense, useEffect, useMemo, useState } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { ContactShadows, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
-import choppingBoardImg from "../assets/chopping-board.png";
+import choppingBoardImg from "../assets/chopping-board.webp";
 
 type DesignPosition = string;
 
