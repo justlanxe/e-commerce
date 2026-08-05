@@ -1,9 +1,15 @@
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from datetime import datetime, timezone as dt_timezone
 from decimal import Decimal
+from unittest import mock
+
+from firebase_admin import auth as firebase_auth
 from rest_framework import status
 from rest_framework.test import APITestCase
+from ecommerce.throttling import CouponRateThrottle, PasswordResetRateThrottle
 from orders.models import Order
+from users.models import UserProfile
 
 
 class AdminSalesAnalyticsApiTests(APITestCase):
@@ -406,3 +412,170 @@ class AdminSalesAnalyticsApiTests(APITestCase):
         self.assertEqual(yearly.data['series'][1]['period_start'], '2026-01-01')
         self.assertEqual(yearly.data['series'][1]['period_end'], '2026-12-31')
         self.assertEqual(yearly.data['series'][2]['period_start'], '2027-01-01')
+
+
+class FirebaseAuthenticationFailureTests(APITestCase):
+	"""A presented-but-unusable token must be rejected, not downgraded.
+
+	These failures used to be gated behind a `FIREBASE_STRICT_AUTH` setting
+	that was never defined anywhere, so it evaluated False forever and every
+	bad token silently became an anonymous request. Combined with the global
+	`AllowAny` default, a revoked token still reached any endpoint that had
+	not set its own permission_classes.
+	"""
+
+	# Any authenticated endpoint works; this one is unambiguous.
+	PROTECTED_URL = '/api/orders/'
+	# Public endpoint — proves rejection is about the bad credential itself,
+	# not about which view was targeted.
+	PUBLIC_URL = '/api/products/'
+
+	def _get(self, url):
+		return self.client.get(url, HTTP_AUTHORIZATION='Bearer some-token')
+
+	def _patch_verify(self, exc):
+		return mock.patch(
+			'ecommerce.middleware.verify_id_token', side_effect=exc,
+		)
+
+	def test_expired_token_is_rejected(self):
+		with self._patch_verify(firebase_auth.ExpiredIdTokenError('expired', cause=None)):
+			response = self._get(self.PROTECTED_URL)
+		self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+	def test_revoked_token_is_rejected(self):
+		with self._patch_verify(firebase_auth.RevokedIdTokenError('revoked')):
+			response = self._get(self.PROTECTED_URL)
+		self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+	def test_invalid_token_is_rejected(self):
+		with self._patch_verify(firebase_auth.InvalidIdTokenError('bad signature')):
+			response = self._get(self.PROTECTED_URL)
+		self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+	def test_unexpected_verifier_error_fails_closed(self):
+		with self._patch_verify(RuntimeError('something exploded')):
+			response = self._get(self.PROTECTED_URL)
+		self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+	def test_internal_error_detail_is_not_leaked(self):
+		with self._patch_verify(RuntimeError('db password is hunter2')):
+			response = self._get(self.PROTECTED_URL)
+		self.assertNotIn('hunter2', str(response.data))
+
+	def test_bad_token_is_rejected_even_on_a_public_endpoint(self):
+		"""The old bug's real reach: AllowAny views accepted revoked tokens."""
+		with self._patch_verify(firebase_auth.RevokedIdTokenError('revoked')):
+			response = self._get(self.PUBLIC_URL)
+		self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+	def test_firebase_outage_returns_503_not_401(self):
+		"""A certificate-fetch failure is our outage, not a bad credential.
+
+		401 would make the client sign a legitimately-authenticated user out
+		over a transient network blip; 503 tells it to retry.
+		"""
+		with self._patch_verify(firebase_auth.CertificateFetchError('no network', cause=None)):
+			response = self._get(self.PROTECTED_URL)
+		self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+
+	def test_no_authorization_header_is_still_anonymous(self):
+		"""Absent credentials stay anonymous — public pages must not need login."""
+		response = self.client.get(self.PUBLIC_URL)
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+	def test_malformed_authorization_header_is_still_anonymous(self):
+		"""Not a Bearer token at all: nothing was presented to reject."""
+		response = self.client.get(self.PUBLIC_URL, HTTP_AUTHORIZATION='Basic abc123')
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+	def test_valid_token_still_authenticates(self):
+		"""Failing closed must not break real sign-ins."""
+		user = User.objects.create_user(
+			username='fb-valid@example.com', email='fb-valid@example.com', password='x',
+		)
+		UserProfile.objects.create(user=user, firebase_uid='fb-valid-uid')
+
+		with mock.patch(
+			'ecommerce.middleware.verify_id_token',
+			return_value={'uid': 'fb-valid-uid', 'email': 'fb-valid@example.com'},
+		):
+			response = self._get(self.PROTECTED_URL)
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+
+class RateLimitTests(APITestCase):
+	"""Abuse-prone endpoints must stop answering after a burst.
+
+	Rates are patched rather than taken from settings so the assertions stay
+	stable if the configured limits are retuned — what is under test is that
+	the throttle is wired to the endpoint at all, not the specific number.
+	"""
+
+	def setUp(self):
+		# Throttle history lives in the cache and would otherwise leak between
+		# tests (and in from the rest of the suite, which shares this process).
+		cache.clear()
+		self.addCleanup(cache.clear)
+
+	def test_password_reset_is_throttled_by_ip(self):
+		url = '/api/auth/send-password-reset/'
+		with mock.patch.object(PasswordResetRateThrottle, 'get_rate', return_value='2/hour'):
+			first = self.client.post(url, {'email': 'a@example.com'}, format='json')
+			second = self.client.post(url, {'email': 'b@example.com'}, format='json')
+			third = self.client.post(url, {'email': 'c@example.com'}, format='json')
+
+		# The first two may succeed or fail on their own merits (no Firebase in
+		# tests); what matters is that they were not throttled and the third was.
+		self.assertNotEqual(first.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+		self.assertNotEqual(second.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+		self.assertEqual(third.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+	def test_staff_reset_request_is_throttled_by_ip(self):
+		url = '/api/auth/staff-reset-request/'
+		with mock.patch.object(PasswordResetRateThrottle, 'get_rate', return_value='2/hour'):
+			self.client.post(url, {'email': 'a@example.com'}, format='json')
+			self.client.post(url, {'email': 'b@example.com'}, format='json')
+			third = self.client.post(url, {'email': 'c@example.com'}, format='json')
+
+		self.assertEqual(third.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+	def test_coupon_preview_is_throttled_per_account(self):
+		"""Coupon codes are short; the preview endpoint must not be a free oracle."""
+		user = User.objects.create_user(
+			username='coupon-guesser', email='guesser@example.com', password='x',
+		)
+		self.client.force_authenticate(user=user)
+
+		with mock.patch.object(CouponRateThrottle, 'get_rate', return_value='2/min'):
+			self.client.post('/api/coupons/preview/', {'code': 'GUESS1'}, format='json')
+			self.client.post('/api/coupons/preview/', {'code': 'GUESS2'}, format='json')
+			third = self.client.post('/api/coupons/preview/', {'code': 'GUESS3'}, format='json')
+
+		self.assertEqual(third.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+	def test_throttling_is_scoped_per_user_not_global(self):
+		"""One abusive account must not lock everyone else out."""
+		noisy = User.objects.create_user(
+			username='noisy', email='noisy@example.com', password='x',
+		)
+		quiet = User.objects.create_user(
+			username='quiet', email='quiet@example.com', password='x',
+		)
+
+		with mock.patch.object(CouponRateThrottle, 'get_rate', return_value='2/min'):
+			self.client.force_authenticate(user=noisy)
+			for _ in range(3):
+				self.client.post('/api/coupons/preview/', {'code': 'X'}, format='json')
+
+			self.client.force_authenticate(user=quiet)
+			response = self.client.post('/api/coupons/preview/', {'code': 'X'}, format='json')
+
+		self.assertNotEqual(response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+	def test_ordinary_browsing_is_not_throttled(self):
+		"""The global ceilings must not shape normal traffic."""
+		for _ in range(25):
+			response = self.client.get('/api/products/')
+			self.assertEqual(response.status_code, status.HTTP_200_OK)

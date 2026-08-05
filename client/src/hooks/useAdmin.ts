@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiService } from "../services/api";
+import type { DeliveryBookingPayload } from "../services/api";
 import type { UserFormData } from "../types/admin";
 
 export function useAdminMe() {
@@ -79,6 +80,26 @@ export function useAdminUpdateOrderStatus() {
       apiService.admin.orders.updateStatus(orderId, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin", "orders"] });
+    },
+  });
+}
+
+export function useAdminBookDelivery() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      orderId,
+      data,
+    }: {
+      orderId: number;
+      data: DeliveryBookingPayload;
+    }) => apiService.admin.orders.bookDelivery(orderId, data),
+    onSuccess: () => {
+      // Booking flips the order to `shipped`, so the customer's own order list
+      // is stale too, not just the admin table.
+      queryClient.invalidateQueries({ queryKey: ["admin", "orders"] });
+      queryClient.invalidateQueries({ queryKey: ["orders"] });
     },
   });
 }

@@ -22,6 +22,7 @@ import { useToast } from "../context/ToastContext";
 import {
   getBackendStatusLabel,
   getTabStatusFromBackend,
+  isOrderPayable,
 } from "../lib/orderStatus";
 
 const CUBAO: [number, number] = [14.6197, 121.049];
@@ -604,6 +605,58 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
             </div>
           </div>
 
+          {/* Courier booking — present once an admin has booked delivery */}
+          {order.delivery && (
+            <div className="bg-muted/30 rounded-xl p-4 space-y-2">
+              <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1.5 mb-2">
+                <Truck className="w-3.5 h-3.5" /> Delivery
+              </p>
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                <span className="text-sm font-semibold text-foreground">
+                  {order.delivery.courier_display}
+                </span>
+                {order.delivery.tracking_number && (
+                  <span className="text-xs text-muted-foreground font-mono">
+                    {order.delivery.tracking_number}
+                  </span>
+                )}
+              </div>
+              {order.delivery.tracking_url && (
+                <a
+                  href={order.delivery.tracking_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-block text-xs font-semibold text-primary hover:underline"
+                >
+                  Track your parcel
+                </a>
+              )}
+              {order.delivery.estimated_delivery_date && (
+                <p className="text-xs text-muted-foreground">
+                  Estimated arrival:{" "}
+                  <span className="text-foreground font-medium">
+                    {new Date(order.delivery.estimated_delivery_date).toLocaleDateString()}
+                  </span>
+                </p>
+              )}
+              {order.delivery.fee_amount !== null && (
+                <div className="mt-2 pt-2 border-t border-border">
+                  <p className="text-xs text-muted-foreground">
+                    Delivery fee{" "}
+                    <span className="text-foreground font-semibold">
+                      ₱{order.delivery.fee_amount.toFixed(2)}
+                    </span>{" "}
+                    — please prepare this amount to pay the rider on arrival. It is
+                    not included in your order total below.
+                  </p>
+                </div>
+              )}
+              {order.delivery.notes && (
+                <p className="text-xs text-muted-foreground">{order.delivery.notes}</p>
+              )}
+            </div>
+          )}
+
           {/* Order Items */}
           <div>
             <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1.5 mb-3">
@@ -693,7 +746,13 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">Shipping</span>
-                <span className="text-foreground">₱{parseFloat(String(order.shipping_cost)).toFixed(2)}</span>
+                {/* Delivery is booked with a third-party courier and settled
+                    directly with the rider, so nothing is charged here. */}
+                <span className="text-foreground">
+                  {parseFloat(String(order.shipping_cost)) === 0
+                    ? "Paid to courier"
+                    : `₱${parseFloat(String(order.shipping_cost)).toFixed(2)}`}
+                </span>
               </div>
               <div className="flex justify-between pt-2 border-t border-border">
                 <span className="font-bold text-foreground">Total</span>
@@ -736,9 +795,9 @@ const OrderDetails: React.FC<OrderDetailsProps> = ({
             </button>
           )}
           {tabStatus === "to_pay" && (
-            <button onClick={handlePayNow} disabled={processingOrderAction || order.status === 'confirmed'}
+            <button onClick={handlePayNow} disabled={processingOrderAction || !isOrderPayable(order.status)}
               className="flex-1 h-11 rounded-full bg-primary text-primary-foreground text-sm font-bold hover:brightness-95 transition-all disabled:opacity-60">
-              {processingOrderAction ? "Processing..." : order.status === 'confirmed' ? "Payment Confirmed" : "Pay Now"}
+              {processingOrderAction ? "Processing..." : "Pay Now"}
             </button>
           )}
           <button onClick={onClose}

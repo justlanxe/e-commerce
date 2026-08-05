@@ -12,9 +12,10 @@ import cloudinary.uploader
 from decouple import config
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
 from rest_framework.response import Response
+from .throttling import PasswordResetRateThrottle
 from .serializers import ProductSerializer, CategorySerializer, UserSerializer, UserAddressSerializer
 from .emails import (
     send_welcome_email,
@@ -1094,10 +1095,12 @@ def send_verification_email(request):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@throttle_classes([PasswordResetRateThrottle])
 def send_password_reset_link(request):
     """
     Generate a Firebase password reset link and send it via a branded email.
-    Public endpoint — does not require authentication.
+    Public endpoint — does not require authentication, so it is rate-limited
+    by IP: every call sends real mail to an address the caller supplies.
     """
     from .firebase import get_firebase_app
     from firebase_admin import auth as firebase_auth
@@ -1641,7 +1644,10 @@ def admin_dashboard_stats(request):
     })
 
 
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, IsAdminUser])
 def admin_sales_analytics(request):
+    """Revenue/order time series for the admin analytics dashboard."""
     from orders.models import Order
 
     start_date_raw = request.query_params.get('start_date')
@@ -1785,11 +1791,13 @@ DEFAULT_STAFF_PASSWORD = 'OPC1985!'
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@throttle_classes([PasswordResetRateThrottle])
 def staff_request_password_reset(request):
     """
     Unauthenticated endpoint for staff to request a password reset.
     Only staff users (is_staff=True) may submit requests.
-    Prevents duplicate pending requests.
+    Prevents duplicate pending requests. Rate-limited by IP — it is
+    unauthenticated and notifies admins on every accepted call.
     """
     email = (request.data.get('email') or '').strip().lower()
     reason = (request.data.get('reason') or '').strip()

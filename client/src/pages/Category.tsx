@@ -35,7 +35,6 @@ const Category: React.FC = () => {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryType[]>([]);
   const [loading, setLoading] = useState(true);
-  const [addingProductIds] = useState<Set<string>>(new Set());
   const [quickAddProduct, setQuickAddProduct] = useState<Product | null>(null);
   const [totalCount, setTotalCount] = useState(0);
   const itemsPerPage = 8;
@@ -312,15 +311,12 @@ const Category: React.FC = () => {
                     typeof stockLimit === "number" &&
                     stockLimit > 0 &&
                     cartQty >= stockLimit;
-                  const isAdding = addingProductIds.has(product.id);
-                  const addDisabled = isAdding || isAtLimit;
-                  const statusText = isAdding
-                      ? "Adding to cart..."
-                      : isAtLimit
-                        ? `Max in cart reached (${stockLimit})`
-                        : isOutOfStock
-                          ? "Pre-order available"
-                          : null;
+                  const addDisabled = isAtLimit;
+                  const statusText = isAtLimit
+                    ? `Max in cart reached (${stockLimit})`
+                    : isOutOfStock
+                      ? "Pre-order available"
+                      : null;
 
                   return (
                     <div

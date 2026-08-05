@@ -234,6 +234,34 @@ REST_FRAMEWORK = {
     ],
     'DEFAULT_PAGINATION_CLASS': 'ecommerce.pagination.StandardPagination',
     'PAGE_SIZE': 12,
+    'DEFAULT_THROTTLE_CLASSES': [
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle',
+    ],
+    'DEFAULT_THROTTLE_RATES': {
+        # Deliberately generous. One storefront page fans out to several API
+        # calls (products, categories, promotions, reviews, settings), and the
+        # admin dashboard more, so these are ceilings that stop runaway abuse
+        # without shaping ordinary traffic. Tighten only with real numbers.
+        'anon': '300/min',
+        'user': '1000/min',
+        # Narrow scopes for endpoints where a single request sends mail or
+        # answers a question worth asking repeatedly. See ecommerce/throttling.
+        'password_reset': '10/hour',
+        'coupon': '30/min',
+    },
+}
+
+# DRF throttling counts through the cache. Django's default is per-process
+# local memory, so with several web workers the effective limit is roughly
+# (rate x workers) and counters reset on redeploy. That is enough to blunt
+# abuse but is not a precise global limit — point CACHES at Redis/Memcached
+# if you need one.
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'ecommerce-default',
+    }
 }
 
 # Default primary key field type

@@ -10,6 +10,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import json
 import logging
 
+from ecommerce.throttling import CouponRateThrottle
 from .paymongo import create_checkout_session, to_centavos, verify_webhook_signature, retrieve_checkout_session
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,7 @@ from .serializers import (
     CartMergeSerializer,
     OrderSerializer,
     AdminOrderSerializer,
+    DeliveryBookingSerializer,
     OrderCreateSerializer,
     OrderItemSerializer,
     ActivitySerializer,
@@ -569,6 +571,7 @@ class OrderViewSet(viewsets.GenericViewSet):
         return (
             Order.objects
             .filter(user=self.request.user)
+            .select_related('delivery')
             .prefetch_related('items')
             .order_by('-created_at')
         )
@@ -582,7 +585,7 @@ class OrderViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=['get'], url_path='admin/all', permission_classes=[IsAdminUser])
     def admin_all(self, request):
         """Admin endpoint to list all orders with optional filters."""
-        queryset = Order.objects.select_related('user').prefetch_related('items').order_by('-created_at')
+        queryset = Order.objects.select_related('user', 'delivery').prefetch_related('items').order_by('-created_at')
 
         status_filter = request.query_params.get('status')
         if status_filter:
@@ -818,7 +821,13 @@ class OrderViewSet(viewsets.GenericViewSet):
 
             # Calculate pricing
             subtotal = sum(item.line_total for item in valid_cart_items)
-            shipping_cost = 0  # TODO: Calculate based on address/weight
+            # Deliberately zero, not a placeholder: fulfillment is via third-party
+            # couriers booked by an admin after payment, and the customer settles
+            # the delivery fee directly with the rider on arrival. Nothing for
+            # shipping is ever charged through us, so this must not be folded
+            # into `total`. The column is kept (rather than dropped) so historical
+            # orders stay accurate if a shipping charge is introduced later.
+            shipping_cost = Decimal('0.00')
 
             # Recompute the discount here rather than trusting anything the
             # client sent — a client-supplied amount would let anyone post
@@ -1247,70 +1256,13 @@ class OrderViewSet(viewsets.GenericViewSet):
         serializer = OrderSerializer(order)
         return Response(serializer.data)
     
-    @action(detail=True, methods=['post'], url_path='update-status')
-    def update_status(self, request, pk=None):
-        """
-        Dev-only endpoint to update order status for testing.
-        Only works when DEBUG=True.
-        """
-        # Only allow in development mode
-        if not settings.DEBUG:
-            return Response(
-                {'error': 'This endpoint is only available in development mode'},
-                status=status.HTTP_403_FORBIDDEN
-            )
-        
-        try:
-            order = Order.objects.get(id=pk, user=request.user)
-        except Order.DoesNotExist:
-            return Response(
-                {'error': 'Order not found'},
-                status=status.HTTP_404_NOT_FOUND
-            )
-        
-        # Get and validate the new status
-        new_status = request.data.get('status')
-        if not new_status:
-            return Response(
-                {'error': 'Status is required'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        
-        # Validate status is one of the allowed choices
-        valid_statuses = [choice[0] for choice in Order.STATUS_CHOICES]
-        if new_status not in valid_statuses:
-            return Response(
-                {'error': f'Invalid status. Must be one of: {", ".join(valid_statuses)}'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        
-        if new_status == 'delivered':
-            try:
-                order = self._deliver_order(order, actor=request.user)
-            except ValueError as exc:
-                return Response(
-                    {
-                        'error': str(exc),
-                        'code': 'fulfillment_stock_error',
-                    },
-                    status=status.HTTP_409_CONFLICT,
-                )
-            serializer = OrderSerializer(order)
-            return Response(serializer.data)
-
-        # Update order status
-        order.status = new_status
-
-        # Auto-set corresponding timestamps based on status
-        if new_status == 'paid' and not order.paid_at:
-            order.paid_at = timezone.now()
-        elif new_status == 'shipped' and not order.shipped_at:
-            order.shipped_at = timezone.now()
-        order._activity_user = request.user
-        order.save()
-        
-        serializer = OrderSerializer(order)
-        return Response(serializer.data)
+    # NOTE: a customer-facing `update-status` action used to live here. It let
+    # any authenticated user set an arbitrary status on their own order —
+    # including `paid` and `delivered` — and its only guard was `settings.DEBUG`.
+    # A debug flag is not an authorization control: with DEBUG left on (it
+    # defaults to True), a customer could mark a ₱5,000 order paid for free.
+    # Removed outright rather than re-gated; `admin/update-status` below is the
+    # supported path, and `admin/book-delivery` handles shipping.
 
     @action(detail=True, methods=['post'], url_path='admin/update-status', permission_classes=[IsAdminUser])
     def admin_update_status(self, request, pk=None):
@@ -1375,6 +1327,71 @@ class OrderViewSet(viewsets.GenericViewSet):
 
         serializer = AdminOrderSerializer(order)
         return Response(serializer.data)
+
+    @action(
+        detail=True,
+        methods=['post'],
+        url_path='admin/book-delivery',
+        permission_classes=[IsAuthenticated, IsAdminUser],
+    )
+    def admin_book_delivery(self, request, pk=None):
+        """Record a third-party courier booking and move the order to shipped.
+
+        Fulfillment is outsourced: the admin books the courier in that
+        courier's own system, then records the resulting tracking details
+        here. Re-posting updates the existing booking rather than creating a
+        second one, so correcting a mistyped tracking number is safe.
+        """
+        try:
+            order = Order.objects.get(id=pk)
+        except Order.DoesNotExist:
+            return Response({'error': 'Order not found'}, status=status.HTTP_404_NOT_FOUND)
+
+        # Booking a courier for an order that was never paid for, or that is
+        # already closed out, is virtually always a mis-click on the admin's part.
+        bookable_statuses = {'paid', 'processing', 'shipped'}
+        if order.status not in bookable_statuses:
+            return Response(
+                {
+                    'error': (
+                        f'Delivery cannot be booked while the order is {order.status}. '
+                        f'Expected one of: {", ".join(sorted(bookable_statuses))}.'
+                    ),
+                    'status': order.status,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        existing = getattr(order, 'delivery', None)
+        serializer = DeliveryBookingSerializer(existing, data=request.data, partial=bool(existing))
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            delivery = serializer.save(order=order, booked_by=request.user)
+
+            if order.status != 'shipped':
+                order.status = 'shipped'
+            if not order.shipped_at:
+                order.shipped_at = timezone.now()
+            order._activity_user = request.user
+            order.save(update_fields=['status', 'shipped_at', 'updated_at'])
+
+        log_activity(
+            activity_type='order',
+            action='updated' if existing else 'created',
+            message=(
+                f"Delivery for {order.order_number} booked with "
+                f"{delivery.courier_display}"
+                + (f" (tracking {delivery.tracking_number})" if delivery.tracking_number else '')
+            ),
+            user=request.user,
+            status='success',
+            target_type='Order',
+            target_id=str(order.id),
+        )
+
+        return Response(AdminOrderSerializer(order).data)
 
 
 class ActivityViewSet(viewsets.ReadOnlyModelViewSet):
@@ -1514,10 +1531,25 @@ def paymongo_webhook(request):
     raw_body = request.body.decode('utf-8')
     signature_header = request.META.get('HTTP_PAYMONGO_SIGNATURE', '')
 
-    if settings.PAYMONGO_WEBHOOK_SECRET:
-        if not verify_webhook_signature(raw_body, signature_header):
-            logger.warning('PayMongo webhook signature verification failed.')
-            return Response({'error': 'Invalid signature'}, status=status.HTTP_401_UNAUTHORIZED)
+    # Fail closed. This endpoint is unauthenticated by necessity (PayMongo has
+    # no credentials of ours) and it can mark an order paid, so the signature
+    # is the only thing separating a real payment from a forged one.
+    if not settings.PAYMONGO_WEBHOOK_SECRET:
+        # 503 rather than 401 on purpose: this is our misconfiguration, not a
+        # bad caller, and PayMongo retries 5xx — so genuine payment events are
+        # recovered once the secret is set instead of being lost.
+        logger.error(
+            'PayMongo webhook rejected: PAYMONGO_WEBHOOK_SECRET is not set. '
+            'Payments cannot be confirmed until it is configured.'
+        )
+        return Response(
+            {'error': 'Webhook verification is not configured.'},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    if not verify_webhook_signature(raw_body, signature_header):
+        logger.warning('PayMongo webhook signature verification failed.')
+        return Response({'error': 'Invalid signature'}, status=status.HTTP_401_UNAUTHORIZED)
 
     try:
         payload = json.loads(raw_body)
@@ -1626,6 +1658,17 @@ class CouponViewSet(viewsets.ModelViewSet):
         else:
             permission_classes = [IsAuthenticated, IsAdminUser]
         return [permission() for permission in permission_classes]
+
+    def get_throttles(self):
+        """Cap coupon lookups per account.
+
+        `preview` reports whether a code is real and what it is worth, which
+        makes it an enumeration oracle for short, guessable codes. Admin CRUD
+        on this viewset keeps the default rates.
+        """
+        if self.action in self.CUSTOMER_ACTIONS:
+            return [CouponRateThrottle()]
+        return super().get_throttles()
 
     def _cart_subtotal(self, request):
         """Subtotal of the caller's selected cart items, or None when empty."""

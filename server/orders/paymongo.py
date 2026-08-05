@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import json
 import logging
+import time
 import urllib.request
 import urllib.error
 from decimal import Decimal
@@ -24,6 +25,10 @@ from django.conf import settings
 logger = logging.getLogger(__name__)
 
 PAYMONGO_API_BASE = 'https://api.paymongo.com/v1'
+
+# How far a webhook's own timestamp may be from our clock before we treat it as
+# a replay. Wide enough to absorb ordinary network delay and clock skew.
+WEBHOOK_TOLERANCE_SECONDS = 300
 
 # All payment types supported by PayMongo Checkout Sessions in the Philippines
 PAYMENT_METHOD_TYPES = [
@@ -142,19 +147,34 @@ def retrieve_checkout_session(session_id):
     return _api_request('GET', f'/checkout_sessions/{session_id}')
 
 
-def verify_webhook_signature(raw_body, signature_header, webhook_secret=None):
+def verify_webhook_signature(
+    raw_body,
+    signature_header,
+    webhook_secret=None,
+    tolerance_seconds=WEBHOOK_TOLERANCE_SECONDS,
+):
     """
     Verify a PayMongo webhook signature.
 
     The Paymongo-Signature header format:
-        t=<timestamp>,te=<test_signature>,li=<live_signature>
+        t=<unix_timestamp>,te=<test_signature>,li=<live_signature>
 
-    Returns True if the signature is valid, False otherwise.
+    Returns True only when the signature matches AND the timestamp is recent.
+
+    This **never** returns True for an unverifiable request. The endpoint it
+    guards can mark an order paid, and order IDs are sequential integers, so
+    treating "no secret configured" as "trusted" would let anyone who finds
+    the URL settle arbitrary orders for free. Callers are expected to check
+    ``settings.PAYMONGO_WEBHOOK_SECRET`` themselves and report a
+    misconfiguration distinctly from a rejected signature.
     """
     secret = webhook_secret or settings.PAYMONGO_WEBHOOK_SECRET
     if not secret:
-        logger.warning('PAYMONGO_WEBHOOK_SECRET is not configured; skipping verification.')
-        return True  # Allow in dev when secret not set
+        logger.error(
+            'PAYMONGO_WEBHOOK_SECRET is not configured; rejecting webhook. '
+            'Set it to the signing secret from the PayMongo dashboard.'
+        )
+        return False
 
     if not signature_header:
         return False
@@ -171,6 +191,23 @@ def verify_webhook_signature(raw_body, signature_header, webhook_secret=None):
     live_sig = parts.get('li', '')
 
     if not timestamp:
+        return False
+
+    # Reject stale payloads. Without this, a single captured webhook stays
+    # replayable forever; the already-paid guard in the view limits the damage
+    # but should not be the only thing standing in the way.
+    try:
+        sent_at = int(timestamp)
+    except (TypeError, ValueError):
+        logger.warning('PayMongo webhook: non-numeric timestamp %r.', timestamp)
+        return False
+
+    age = abs(time.time() - sent_at)
+    if age > tolerance_seconds:
+        logger.warning(
+            'PayMongo webhook: timestamp is %.0fs off (tolerance %ss); rejecting.',
+            age, tolerance_seconds,
+        )
         return False
 
     # Construct the signed payload

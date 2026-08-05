@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import Cart, CartItem, Order, OrderItem, Activity, AdminNotification
+from .models import Cart, CartItem, Delivery, Order, OrderItem, Activity, AdminNotification
 from products.models import Product, ProductVariant
 from users.models import UserAddress
 
@@ -173,9 +173,56 @@ class OrderItemSerializer(serializers.ModelSerializer):
         return hasattr(obj, 'review') and obj.review is not None
 
 
+class DeliverySerializer(serializers.ModelSerializer):
+    """Courier booking details. Safe to expose to the customer."""
+    courier_display = serializers.CharField(read_only=True)
+    booked_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Delivery
+        fields = [
+            'id', 'courier', 'courier_display', 'courier_other_name',
+            'tracking_number', 'booking_reference', 'tracking_url',
+            'fee_amount', 'estimated_delivery_date', 'notes',
+            'booked_by_name', 'booked_at', 'updated_at',
+        ]
+        read_only_fields = fields
+
+    def get_booked_by_name(self, obj):
+        if not obj.booked_by:
+            return ''
+        return obj.booked_by.get_full_name().strip() or obj.booked_by.username
+
+
+class DeliveryBookingSerializer(serializers.ModelSerializer):
+    """Write serializer for an admin recording a courier booking."""
+
+    class Meta:
+        model = Delivery
+        fields = [
+            'courier', 'courier_other_name', 'tracking_number',
+            'booking_reference', 'tracking_url', 'fee_amount',
+            'estimated_delivery_date', 'notes',
+        ]
+
+    def validate(self, attrs):
+        courier = attrs.get('courier') or getattr(self.instance, 'courier', '')
+        other_name = (
+            attrs.get('courier_other_name')
+            if 'courier_other_name' in attrs
+            else getattr(self.instance, 'courier_other_name', '')
+        )
+        if courier == 'other' and not (other_name or '').strip():
+            raise serializers.ValidationError({
+                'courier_other_name': "Required when courier is 'other'.",
+            })
+        return attrs
+
+
 class OrderSerializer(serializers.ModelSerializer):
     """Serializer for orders (read)"""
     items = OrderItemSerializer(many=True, read_only=True)
+    delivery = DeliverySerializer(read_only=True)
     shipping_full_address = serializers.CharField(read_only=True)
     shipping_address_id = serializers.IntegerField(source='shipping_address.id', read_only=True, allow_null=True)
     has_preorder_items = serializers.BooleanField(read_only=True)
@@ -201,6 +248,8 @@ class OrderSerializer(serializers.ModelSerializer):
             'payment_method', 'customer_notes',
             # Items
             'items',
+            # Courier booking (null until an admin books delivery)
+            'delivery',
             'has_preorder_items', 'preorder_items_count', 'in_stock_items_count', 'fulfillment_split',
             # Timestamps
             'created_at', 'paid_at', 'shipped_at', 'delivered_at',

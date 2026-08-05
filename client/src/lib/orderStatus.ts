@@ -36,14 +36,16 @@ export const ORDER_STATUS_META: Record<BackendOrderStatus, OrderStatusMeta> = {
   },
   confirmed: {
     backendStatus: "confirmed",
-    adminLabel: "To Pay - Confirmed",
-    customerLabel: "Payment Confirmed",
+    adminLabel: "To Pay - Awaiting Payment",
+    customerLabel: "Awaiting Payment",
     tab: "to_pay",
-    // Green, not red — payment has already been submitted/confirmed here,
-    // so the red used for "pending" (still unpaid) reads as a problem when
-    // there isn't one and confuses admins into thinking it's unpaid.
+    // Amber, not green: "confirmed" means the ORDER is confirmed, not the
+    // payment. Checkout creates every order at this status before the customer
+    // has paid a peso, and the server still lists it as payable. Only `paid`
+    // and later mean money has actually arrived, so a green "all done" badge
+    // here would tell both the customer and the admin the opposite of the truth.
     badgeClass:
-      "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400",
+      "bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400",
   },
   paid: {
     backendStatus: "paid",
@@ -114,6 +116,18 @@ export const CUSTOMER_TAB_LABELS: Record<CustomerOrderTabStatus, string> = {
   cancelled: "Cancelled",
   return_refund: "Return/Refund",
 };
+
+/** Statuses the customer can still pay for.
+ *
+ * Must mirror `payable_statuses` in `OrderViewSet.pay_now` (server-side). If
+ * these two drift, the UI either hides Pay Now on an order the server would
+ * happily take money for, or offers it on one the server will reject.
+ */
+const PAYABLE_STATUSES: ReadonlySet<string> = new Set(["pending", "confirmed"]);
+
+export function isOrderPayable(status: string): boolean {
+  return PAYABLE_STATUSES.has(status);
+}
 
 export function getTabStatusFromBackend(
   status: string,

@@ -41,7 +41,7 @@ function getStatusDescription(status: string): string {
   const descriptions: Record<string, string> = {
     pending: "Order placed, awaiting payment from the customer.",
     confirmed:
-      "Payment method selected / proof submitted, awaiting verification.",
+      "Order placed and awaiting payment — the customer has not paid yet.",
     paid: "Payment verified. Ready to be packed and shipped.",
     processing: "Order is being prepared / packed for shipment.",
     shipped: "Package has been handed off to the courier.",

@@ -27,6 +27,7 @@ import { useCart } from "../context/CartContext";
 import {
   CUSTOMER_TAB_LABELS,
   getTabStatusFromBackend,
+  isOrderPayable,
   type CustomerOrderTabStatus,
 } from "../lib/orderStatus";
 
@@ -297,7 +298,7 @@ export default function Purchases() {
                       tabStatus === 'completed' ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400' :
                       'bg-gray-100 dark:bg-gray-900/30 text-gray-700 dark:text-gray-400'
                     }`}>
-                      {tabStatus === 'to_pay' ? (order.status === 'confirmed' ? 'Payment Confirmed' : 'To Pay') :
+                      {tabStatus === 'to_pay' ? 'To Pay' :
                        tabStatus === 'to_ship' ? 'To Ship' :
                        tabStatus === 'to_receive' ? 'To Receive' :
                        tabStatus === 'completed' ? 'Completed' :
@@ -384,9 +385,9 @@ export default function Purchases() {
                       Details <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                     {tabStatus === "to_pay" && (
-                      <button onClick={() => handlePayNow(order)} disabled={isProcessing || order.status === 'confirmed'}
+                      <button onClick={() => handlePayNow(order)} disabled={isProcessing || !isOrderPayable(order.status)}
                         className="whitespace-nowrap px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:brightness-95 transition-all disabled:opacity-60">
-                        {isProcessing ? "Processing..." : order.status === 'confirmed' ? "Payment Confirmed" : "Pay Now"}
+                        {isProcessing ? "Processing..." : "Pay Now"}
                       </button>
                     )}
                     {tabStatus === "to_receive" && (
@@ -426,9 +427,9 @@ export default function Purchases() {
                       Details <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                     {tabStatus === "to_pay" && (
-                      <button onClick={() => handlePayNow(order)} disabled={isProcessing || order.status === 'confirmed'}
+                      <button onClick={() => handlePayNow(order)} disabled={isProcessing || !isOrderPayable(order.status)}
                         className="whitespace-nowrap px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:brightness-95 transition-all disabled:opacity-60">
-                        {isProcessing ? "Processing..." : order.status === 'confirmed' ? "Payment Confirmed" : "Pay Now"}
+                        {isProcessing ? "Processing..." : "Pay Now"}
                       </button>
                     )}
                     {tabStatus === "to_receive" && (

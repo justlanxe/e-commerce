@@ -95,6 +95,24 @@ const getFontStack = (fontFamily: string): string => {
   return `"${fontFamily}", Inter, sans-serif`;
 };
 
+/** Convert a mouse/pointer event to SVG-space coordinates as percentages. */
+const eventToSvgPercent = (
+  e: React.MouseEvent,
+  svgEl: SVGSVGElement,
+  canvasW: number,
+  canvasH: number,
+): { xPercent: number; yPercent: number } | null => {
+  const ctm = svgEl.getScreenCTM();
+  if (!ctm) return null;
+  const pt = svgEl.createSVGPoint();
+  pt.x = e.clientX;
+  pt.y = e.clientY;
+  const svgPt = pt.matrixTransform(ctm.inverse());
+  const xPercent = Math.min(100, Math.max(0, (svgPt.x / canvasW) * 100));
+  const yPercent = Math.min(100, Math.max(0, (svgPt.y / canvasH) * 100));
+  return { xPercent: Math.round(xPercent * 10) / 10, yPercent: Math.round(yPercent * 10) / 10 };
+};
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -110,6 +128,7 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
   onFieldClick,
   selectedFieldId = null,
   showPlaceholders = true,
+  onCanvasClick,
   onFieldDrag,
   onFieldResize,
   imageX: imgX = 50,
@@ -118,7 +137,6 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
   imageHeight: imgH = 90,
   onImageResize,
 }) => {
-  const [, setDragImg] = useState(false);
   const [selectedImage, setSelectedImage] = useState(false);
 
   // When a field is selected from outside (e.g. right panel), deselect the image
@@ -150,17 +168,30 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
     [fields],
   );
 
-  // -- Click on empty canvas deselects everything --
+  // -- Click on empty canvas: place the selected field, else deselect --
   const handleCanvasClick = useCallback(
     (e: React.MouseEvent<SVGSVGElement>) => {
       if (!interactive) return;
       const target = e.target as SVGElement;
-      if (target.tagName === "svg") {
-        onFieldClick?.("");
-        setSelectedImage(false);
+      if (target.tagName !== "svg") return;
+
+      // With a field selected, an empty-canvas click moves it to the cursor.
+      // This is the "Click to place" affordance the template builder advertises;
+      // it previously did nothing because onCanvasClick was accepted as a prop
+      // but never invoked. With nothing selected there is nothing to place, so
+      // the click keeps its original meaning and deselects.
+      if (onCanvasClick && selectedFieldId && svgRef.current) {
+        const point = eventToSvgPercent(e, svgRef.current, width, height);
+        if (point) {
+          onCanvasClick(point.xPercent, point.yPercent);
+          return;
+        }
       }
+
+      onFieldClick?.("");
+      setSelectedImage(false);
     },
-    [interactive, onFieldClick],
+    [interactive, onFieldClick, onCanvasClick, selectedFieldId, width, height],
   );
 
   // -- Drag handlers --
@@ -311,7 +342,6 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
                 onMouseDown={interactive && onImageResize ? (e) => {
                   e.stopPropagation();
                   e.preventDefault();
-                  setDragImg(true);
                   imgDragRef.current = { startX: e.clientX, startY: e.clientY, origX: imgX, origY: imgY, origW: imgW, origH: imgH, handle: "move" };
                   const onMove = (me: MouseEvent) => {
                     if (!imgDragRef.current || !svgRef.current) return;
@@ -330,7 +360,6 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
                   const onUp = () => {
                     document.removeEventListener("mousemove", onMove);
                     document.removeEventListener("mouseup", onUp);
-                    setDragImg(false);
                     imgDragRef.current = null;
                   };
                   document.addEventListener("mousemove", onMove);
@@ -372,7 +401,6 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
                       onMouseDown={(e) => {
                         e.stopPropagation();
                         e.preventDefault();
-                        setDragImg(true);
                         imgDragRef.current = { startX: e.clientX, startY: e.clientY, origX: imgX, origY: imgY, origW: imgW, origH: imgH, handle: h.handle };
                         const onMove = (me: MouseEvent) => {
                           if (!imgDragRef.current || !svgRef.current) return;
@@ -395,7 +423,6 @@ const ReadyMadeRenderer: React.FC<ReadyMadeRendererProps> = ({
                         const onUp = () => {
                           document.removeEventListener("mousemove", onMove);
                           document.removeEventListener("mouseup", onUp);
-                          setDragImg(false);
                           imgDragRef.current = null;
                         };
                         document.addEventListener("mousemove", onMove);

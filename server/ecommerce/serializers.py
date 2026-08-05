@@ -68,16 +68,35 @@ class CategorySerializer(serializers.ModelSerializer):
         return obj.product_count
 
     def get_image_url(self, obj):
+        """Own image, else the primary photo of the first active product.
+
+        Uses the `_fallback_image_url` annotation when present (see
+        CategoryViewSet.get_queryset) and only falls back to querying when this
+        serializer is used outside that queryset — same arrangement as
+        `_product_count` above, which exists for the same reason.
+        """
         if obj.image_url:
             return obj.image_url
+
+        if hasattr(obj, '_fallback_image_url'):
+            url = obj._fallback_image_url
+        else:
+            url = self._query_fallback_image_url(obj)
+
+        if not url:
+            return ''
+        request = self.context.get('request')
+        return request.build_absolute_uri(url) if request else url
+
+    @staticmethod
+    def _query_fallback_image_url(obj):
         product = Product.objects.filter(category=obj, is_active=True).order_by('id').first()
-        if product:
-            primary = ProductImage.objects.filter(product=product, is_primary=True).first()
-            if not primary:
-                primary = ProductImage.objects.filter(product=product).order_by('display_order', 'id').first()
-            if primary:
-                return self.context['request'].build_absolute_uri(primary.url) if self.context.get('request') else primary.url
-        return ''
+        if not product:
+            return ''
+        primary = ProductImage.objects.filter(product=product, is_primary=True).first()
+        if not primary:
+            primary = ProductImage.objects.filter(product=product).order_by('display_order', 'id').first()
+        return primary.url if primary else ''
     
     class Meta:
         model = Category

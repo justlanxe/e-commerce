@@ -7,16 +7,27 @@ information to the request object.
 import logging
 
 from django.http import JsonResponse
-from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import IntegrityError
+from rest_framework import status
 from rest_framework.authentication import BaseAuthentication
-from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.exceptions import APIException, AuthenticationFailed
 from firebase_admin import auth as firebase_auth
 from .firebase import verify_id_token, get_firebase_app
 from users.models import UserProfile
 
 logger = logging.getLogger(__name__)
+
+
+class FirebaseUnavailable(APIException):
+    """Firebase itself could not be reached to verify a token.
+
+    Distinct from AuthenticationFailed on purpose: the caller's credential may
+    be perfectly good, so the client should retry rather than sign the user out.
+    """
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_detail = 'Unable to verify authentication right now. Please retry.'
+    default_code = 'firebase_unavailable'
 
 
 class FirebaseUser:
@@ -94,26 +105,39 @@ class FirebaseAuthentication(BaseAuthentication):
             
             return (user, decoded_token)
             
-        except firebase_auth.InvalidIdTokenError as e:
-            logger.warning("Invalid token: %s", e)
-            if getattr(settings, "FIREBASE_STRICT_AUTH", False):
-                raise AuthenticationFailed("Invalid authentication token.")
-            return None
+        # A presented-but-unusable token is rejected, never downgraded to
+        # anonymous. These used to be gated behind a FIREBASE_STRICT_AUTH
+        # setting that was never defined anywhere, so it read as False forever
+        # and every bad token silently became an anonymous request — which, with
+        # DEFAULT_PERMISSION_CLASSES = AllowAny, meant a revoked token still
+        # reached every endpoint that had not set its own permission_classes.
+        # Security must not depend on a flag nobody set, so the flag is gone.
         except firebase_auth.ExpiredIdTokenError as e:
-            logger.warning("Expired token: %s", e)
-            if getattr(settings, "FIREBASE_STRICT_AUTH", False):
-                raise AuthenticationFailed("Authentication token has expired.")
-            return None
+            logger.info("Expired token for %s: %s", request.path, e)
+            raise AuthenticationFailed("Authentication token has expired.")
         except firebase_auth.RevokedIdTokenError as e:
-            logger.warning("Revoked token: %s", e)
-            if getattr(settings, "FIREBASE_STRICT_AUTH", False):
-                raise AuthenticationFailed("Authentication token has been revoked.")
-            return None
+            logger.warning("Revoked token for %s: %s", request.path, e)
+            raise AuthenticationFailed("Authentication token has been revoked.")
+        except firebase_auth.UserDisabledError as e:
+            logger.warning("Disabled user for %s: %s", request.path, e)
+            raise AuthenticationFailed("This account has been disabled.")
+        except firebase_auth.InvalidIdTokenError as e:
+            logger.warning("Invalid token for %s: %s", request.path, e)
+            raise AuthenticationFailed("Invalid authentication token.")
+        except firebase_auth.CertificateFetchError as e:
+            # We could not reach Google to fetch the signing certificates. That
+            # is our outage, not a bad credential: answering 401 would make the
+            # client sign a legitimately-authenticated user out over a transient
+            # network blip. 503 tells it to retry instead.
+            logger.error("Could not fetch Firebase certificates: %s", e)
+            raise FirebaseUnavailable()
+        except AuthenticationFailed:
+            raise
         except Exception as e:
-            logger.exception("Authentication error: %s", e)
-            if getattr(settings, "FIREBASE_STRICT_AUTH", False):
-                raise AuthenticationFailed(f"Authentication failed: {str(e)}")
-            return None
+            # Unknown failure. Fail closed rather than fall through to
+            # anonymous, but do not leak the internal error to the caller.
+            logger.exception("Unexpected authentication error for %s: %s", request.path, e)
+            raise AuthenticationFailed("Could not verify authentication token.")
     
     def get_or_create_user(self, decoded_token):
         """

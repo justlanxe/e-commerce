@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Cart, CartItem, Order, OrderItem, Activity, AdminNotification, AdminNotificationRecipient
+from .models import Cart, CartItem, Delivery, Order, OrderItem, Activity, AdminNotification, AdminNotificationRecipient
 
 
 class CartItemInline(admin.TabularInline):
@@ -58,6 +58,14 @@ class OrderAdmin(admin.ModelAdmin):
             'classes': ('collapse',)
         }),
     )
+
+
+@admin.register(Delivery)
+class DeliveryAdmin(admin.ModelAdmin):
+    list_display = ['order', 'courier', 'tracking_number', 'fee_amount', 'booked_by', 'booked_at']
+    list_filter = ['courier', 'booked_at']
+    search_fields = ['order__order_number', 'tracking_number', 'booking_reference']
+    readonly_fields = ['booked_at', 'updated_at']
 
 
 @admin.register(Activity)
