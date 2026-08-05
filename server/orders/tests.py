@@ -1,3 +1,7 @@
+import hashlib
+import hmac
+import json
+import time
 from datetime import timedelta
 from decimal import Decimal
 from unittest import mock
@@ -14,7 +18,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from orders.coupons import advertisable_coupons, best_voucher_for_unit_price, build_paymongo_line_items
 from orders.paymongo import to_centavos
-from orders.models import Cart, CartItem, Coupon, CouponRedemption, Order, OrderItem
+from orders.models import Cart, CartItem, Coupon, CouponRedemption, Delivery, Order, OrderItem
 from products.models import Category, Product, ProductVariant, Warehouse, WarehouseInventory, WarehouseInventoryMovement
 from users.models import UserAddress
 
@@ -1706,3 +1710,390 @@ class AvailableVouchersTests(APITestCase):
 				Decimal(str(response.data['discount_amount'])),
 				Decimal(str(voucher['discount_amount'])),
 			)
+
+
+class AdminBookDeliveryTests(APITestCase):
+	"""Admin records a third-party courier booking for a paid order.
+
+	Delivery is outsourced and the customer pays the rider on arrival, so the
+	booking must never alter order pricing.
+	"""
+
+	def setUp(self):
+		self.admin = User.objects.create_user(
+			username='delivery-admin', email='delivery-admin@example.com',
+			password='x', is_staff=True,
+		)
+		self.customer = User.objects.create_user(
+			username='delivery-customer', email='delivery-customer@example.com',
+			password='x',
+		)
+		self.order = Order.objects.create(
+			user=self.customer,
+			status='paid',
+			subtotal=Decimal('2400.00'),
+			shipping_cost=Decimal('0.00'),
+			total=Decimal('2400.00'),
+			shipping_recipient_name='Juan Dela Cruz',
+			shipping_phone='09171234567',
+			shipping_street_address='Blk 1 Lot 1',
+			shipping_barangay='Barangay 1',
+			shipping_city='Quezon City',
+			shipping_province='Metro Manila',
+			shipping_region='National Capital Region',
+			shipping_postal_code='1101',
+			shipping_country='Philippines',
+		)
+		self.url = f'/api/orders/{self.order.id}/admin/book-delivery/'
+
+	def _payload(self, **overrides):
+		payload = {
+			'courier': 'lalamove',
+			'tracking_number': 'LM-88213',
+			'fee_amount': '180.00',
+			'estimated_delivery_date': '2026-08-10',
+		}
+		payload.update(overrides)
+		return payload
+
+	def test_requires_authentication(self):
+		self.client.force_authenticate(user=None)
+		response = self.client.post(self.url, self._payload(), format='json')
+		self.assertIn(
+			response.status_code,
+			(status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN),
+		)
+
+	def test_rejects_non_staff_user(self):
+		self.client.force_authenticate(user=self.customer)
+		response = self.client.post(self.url, self._payload(), format='json')
+		self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+		self.assertFalse(hasattr(self.order, 'delivery'))
+
+	def test_booking_records_courier_and_ships_order(self):
+		self.client.force_authenticate(user=self.admin)
+		response = self.client.post(self.url, self._payload(), format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.status, 'shipped')
+		self.assertIsNotNone(self.order.shipped_at)
+
+		delivery = self.order.delivery
+		self.assertEqual(delivery.courier, 'lalamove')
+		self.assertEqual(delivery.tracking_number, 'LM-88213')
+		self.assertEqual(delivery.fee_amount, Decimal('180.00'))
+		self.assertEqual(delivery.booked_by, self.admin)
+
+	def test_booking_never_changes_order_pricing(self):
+		"""The rider is paid directly, so the fee must stay out of the total."""
+		self.client.force_authenticate(user=self.admin)
+		self.client.post(self.url, self._payload(), format='json')
+
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.shipping_cost, Decimal('0.00'))
+		self.assertEqual(self.order.total, Decimal('2400.00'))
+		self.assertEqual(self.order.subtotal, Decimal('2400.00'))
+
+	def test_rebooking_updates_existing_record_without_duplicating(self):
+		self.client.force_authenticate(user=self.admin)
+		self.client.post(self.url, self._payload(), format='json')
+		response = self.client.post(
+			self.url, {'tracking_number': 'LM-99999'}, format='json',
+		)
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		self.order.refresh_from_db()
+		self.assertEqual(Delivery.objects.filter(order=self.order).count(), 1)
+		self.assertEqual(self.order.delivery.tracking_number, 'LM-99999')
+		# Untouched fields survive the partial update.
+		self.assertEqual(self.order.delivery.courier, 'lalamove')
+
+	def test_rejects_booking_for_unpaid_order(self):
+		self.order.status = 'confirmed'
+		self.order.save(update_fields=['status'])
+		self.client.force_authenticate(user=self.admin)
+
+		response = self.client.post(self.url, self._payload(), format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.status, 'confirmed')
+		self.assertFalse(Delivery.objects.filter(order=self.order).exists())
+
+	def test_other_courier_requires_a_name(self):
+		self.client.force_authenticate(user=self.admin)
+		response = self.client.post(
+			self.url, self._payload(courier='other'), format='json',
+		)
+
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.assertIn('courier_other_name', response.data)
+
+	def test_delivery_is_exposed_to_the_owning_customer(self):
+		self.client.force_authenticate(user=self.admin)
+		self.client.post(self.url, self._payload(), format='json')
+
+		self.client.force_authenticate(user=self.customer)
+		response = self.client.get(f'/api/orders/{self.order.id}/')
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		delivery = response.data.get('delivery')
+		self.assertIsNotNone(delivery)
+		self.assertEqual(delivery['tracking_number'], 'LM-88213')
+		self.assertEqual(delivery['courier_display'], 'Lalamove')
+
+
+class CustomerCannotSelfMarkOrderPaidTests(APITestCase):
+	"""The removed `update-status` backdoor must stay removed.
+
+	It previously let any authenticated customer set an arbitrary status on
+	their own order, guarded only by `settings.DEBUG`. A debug flag is not an
+	authorization control, so the endpoint is gone entirely — these tests fail
+	if anything reintroduces it.
+	"""
+
+	def setUp(self):
+		self.customer = User.objects.create_user(
+			username='selfpay-customer', email='selfpay@example.com', password='x',
+		)
+		self.order = Order.objects.create(
+			user=self.customer,
+			status='confirmed',
+			subtotal=Decimal('5000.00'),
+			shipping_cost=Decimal('0.00'),
+			total=Decimal('5000.00'),
+			shipping_recipient_name='Juan Dela Cruz',
+			shipping_phone='09171234567',
+			shipping_street_address='Blk 1 Lot 1',
+			shipping_barangay='Barangay 1',
+			shipping_city='Quezon City',
+			shipping_province='Metro Manila',
+			shipping_region='National Capital Region',
+			shipping_postal_code='1101',
+			shipping_country='Philippines',
+		)
+		self.url = f'/api/orders/{self.order.id}/update-status/'
+
+	@override_settings(DEBUG=True)
+	def test_cannot_self_mark_paid_even_with_debug_on(self):
+		"""DEBUG=True was the condition that used to open the hole."""
+		self.client.force_authenticate(user=self.customer)
+		response = self.client.post(self.url, {'status': 'paid'}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.status, 'confirmed')
+		self.assertIsNone(self.order.paid_at)
+
+	@override_settings(DEBUG=False)
+	def test_endpoint_is_absent_with_debug_off(self):
+		self.client.force_authenticate(user=self.customer)
+		response = self.client.post(self.url, {'status': 'paid'}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.status, 'confirmed')
+
+	@override_settings(DEBUG=True)
+	def test_cannot_self_mark_delivered(self):
+		"""`delivered` also burns stock and locks COGS, so it must be shut too."""
+		self.client.force_authenticate(user=self.customer)
+		response = self.client.post(self.url, {'status': 'delivered'}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.status, 'confirmed')
+		self.assertIsNone(self.order.delivered_at)
+
+	@override_settings(DEBUG=True)
+	def test_admin_path_still_works(self):
+		"""Removing the backdoor must not break legitimate admin control."""
+		admin = User.objects.create_user(
+			username='selfpay-admin', email='selfpay-admin@example.com',
+			password='x', is_staff=True,
+		)
+		self.client.force_authenticate(user=admin)
+		response = self.client.post(
+			f'/api/orders/{self.order.id}/admin/update-status/',
+			{'status': 'paid'}, format='json',
+		)
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.status, 'paid')
+
+
+class PaymongoWebhookSignatureTests(APITestCase):
+	"""The webhook must refuse anything it cannot cryptographically trust.
+
+	It is unauthenticated by necessity (PayMongo holds no credentials of ours)
+	and it can mark an order paid, while order IDs are sequential integers.
+	The signature is the only control, so it must fail closed.
+	"""
+
+	WEBHOOK_URL = '/api/payments/webhook/'
+	SECRET = 'whsk_test_signing_secret'
+
+	def setUp(self):
+		self.customer = User.objects.create_user(
+			username='wh-customer', email='wh-customer@example.com', password='x',
+		)
+		self.order = Order.objects.create(
+			user=self.customer,
+			status='confirmed',
+			subtotal=Decimal('5000.00'),
+			shipping_cost=Decimal('0.00'),
+			total=Decimal('5000.00'),
+			shipping_recipient_name='Juan Dela Cruz',
+			shipping_phone='09171234567',
+			shipping_street_address='Blk 1 Lot 1',
+			shipping_barangay='Barangay 1',
+			shipping_city='Quezon City',
+			shipping_province='Metro Manila',
+			shipping_region='National Capital Region',
+			shipping_postal_code='1101',
+			shipping_country='Philippines',
+		)
+
+	def _body(self):
+		return json.dumps({
+			'data': {
+				'attributes': {
+					'type': 'checkout_session.payment.paid',
+					'data': {
+						'id': 'cs_test_123',
+						'attributes': {
+							'payment_method_used': 'gcash',
+							'payment_intent': {'id': 'pi_test_123'},
+							'metadata': {
+								'order_id': str(self.order.id),
+								'order_number': self.order.order_number,
+							},
+						},
+					},
+				},
+			},
+		})
+
+	def _signature(self, raw_body, timestamp=None, secret=None):
+		ts = str(int(timestamp if timestamp is not None else time.time()))
+		digest = hmac.new(
+			(secret or self.SECRET).encode(),
+			f'{ts}.{raw_body}'.encode(),
+			hashlib.sha256,
+		).hexdigest()
+		return f't={ts},te={digest}'
+
+	def _post(self, raw_body, signature):
+		return self.client.post(
+			self.WEBHOOK_URL, raw_body,
+			content_type='application/json',
+			HTTP_PAYMONGO_SIGNATURE=signature,
+		)
+
+	# ── fails closed ────────────────────────────────────────────────────────
+
+	@override_settings(PAYMONGO_WEBHOOK_SECRET='')
+	def test_unsigned_request_is_refused_when_secret_is_unset(self):
+		"""The original hole: no secret configured meant every caller trusted."""
+		response = self._post(self._body(), '')
+
+		self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.status, 'confirmed')
+		self.assertIsNone(self.order.paid_at)
+
+	@override_settings(PAYMONGO_WEBHOOK_SECRET='')
+	def test_even_a_correctly_signed_request_is_refused_when_secret_is_unset(self):
+		body = self._body()
+		response = self._post(body, self._signature(body))
+
+		self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.status, 'confirmed')
+
+	@override_settings(PAYMONGO_WEBHOOK_SECRET=SECRET)
+	def test_missing_signature_header_is_rejected(self):
+		response = self._post(self._body(), '')
+
+		self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.status, 'confirmed')
+
+	@override_settings(PAYMONGO_WEBHOOK_SECRET=SECRET)
+	def test_signature_from_the_wrong_secret_is_rejected(self):
+		body = self._body()
+		forged = self._signature(body, secret='attacker-guess')
+
+		response = self._post(body, forged)
+
+		self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.status, 'confirmed')
+
+	@override_settings(PAYMONGO_WEBHOOK_SECRET=SECRET)
+	def test_tampered_body_invalidates_the_signature(self):
+		"""Signing one order and swapping in another must not work."""
+		body = self._body()
+		signature = self._signature(body)
+		tampered = body.replace(
+			f'"order_id": "{self.order.id}"', '"order_id": "999999"',
+		)
+
+		response = self._post(tampered, signature)
+
+		self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.status, 'confirmed')
+
+	@override_settings(PAYMONGO_WEBHOOK_SECRET=SECRET)
+	def test_stale_signature_is_rejected_as_a_replay(self):
+		body = self._body()
+		old = self._signature(body, timestamp=time.time() - 3600)
+
+		response = self._post(body, old)
+
+		self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.status, 'confirmed')
+
+	@override_settings(PAYMONGO_WEBHOOK_SECRET=SECRET)
+	def test_non_numeric_timestamp_is_rejected(self):
+		body = self._body()
+		digest = hmac.new(
+			self.SECRET.encode(), f'not-a-number.{body}'.encode(), hashlib.sha256,
+		).hexdigest()
+
+		response = self._post(body, f't=not-a-number,te={digest}')
+
+		self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+	# ── still works for real payments ───────────────────────────────────────
+
+	@override_settings(PAYMONGO_WEBHOOK_SECRET=SECRET)
+	def test_valid_signature_marks_the_order_paid(self):
+		"""Hardening must not break genuine payment confirmation."""
+		body = self._body()
+		response = self._post(body, self._signature(body))
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.status, 'paid')
+		self.assertIsNotNone(self.order.paid_at)
+		self.assertEqual(self.order.payment_method, 'paymongo_gcash')
+		self.assertEqual(self.order.payment_id, 'pi_test_123')
+
+	@override_settings(PAYMONGO_WEBHOOK_SECRET=SECRET)
+	def test_duplicate_delivery_is_idempotent(self):
+		body = self._body()
+		self._post(body, self._signature(body))
+		self.order.refresh_from_db()
+		first_paid_at = self.order.paid_at
+
+		response = self._post(body, self._signature(body))
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		self.assertEqual(response.data.get('status'), 'already_paid')
+		self.order.refresh_from_db()
+		self.assertEqual(self.order.paid_at, first_paid_at)

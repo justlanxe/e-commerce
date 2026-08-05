@@ -78,14 +78,7 @@ export function useConfirmOrderReceived() {
   });
 }
 
-export function useUpdateOrderStatus() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: ({ orderId, status }: { orderId: number; status: string }) =>
-      apiService.updateOrderStatus(orderId, status),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["orders"] });
-    },
-  });
-}
+// `useUpdateOrderStatus` was removed along with the customer-facing
+// `update-status` endpoint it wrapped: that endpoint let a customer set their
+// own order to `paid`. Customers change order state through the purpose-built
+// actions (`pay-now`, `confirm-received`, `request-return`) instead.

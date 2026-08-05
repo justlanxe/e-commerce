@@ -25,12 +25,30 @@ class ReviewViewSet(viewsets.GenericViewSet):
     - update/destroy: Authenticated + review author only
     """
     serializer_class = ReviewSerializer
-    
+
+    # Actions anyone may call, signed in or not.
+    PUBLIC_ACTIONS = frozenset({'list', 'retrieve', 'testimonials'})
+
+    # Staff-only actions. This set is the ONLY thing that restricts them:
+    # because this class overrides get_permissions(), DRF ignores the
+    # `permission_classes=` kwarg on the @action decorators entirely, so a
+    # decorator alone leaves an action open to any signed-in customer. Any new
+    # admin action must be added here as well as decorated.
+    ADMIN_ACTIONS = frozenset({
+        'create_external',
+        'list_all_reviews',
+        'approve_review',
+        'reject_review',
+        'toggle_landing',
+    })
+
     def get_permissions(self):
-        if self.action in ['list', 'retrieve', 'testimonials']:
+        if self.action in self.PUBLIC_ACTIONS:
             return [AllowAny()]
+        if self.action in self.ADMIN_ACTIONS:
+            return [IsAuthenticated(), IsAdminUser()]
         return [IsAuthenticated()]
-    
+
     def get_queryset(self):
         """Filter reviews, optionally by product (supports slug or ID)"""
         queryset = Review.objects.filter(is_approved=True).select_related(
@@ -337,12 +355,15 @@ class ReviewViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=['get'], url_path='admin/all', permission_classes=[IsAdminUser])
     def list_all_reviews(self, request):
         """Get all reviews (including unapproved) for admin management"""
+        # `product__images` matters: ReviewSerializer.get_product_image_url
+        # walks product.images for every row, which is an extra query per
+        # review without it. The public list queryset already prefetches it.
         queryset = Review.objects.all().select_related(
             'user',
             'user__profile',
             'product',
             'order_item',
-        ).prefetch_related('likes').order_by('-created_at')
+        ).prefetch_related('likes', 'product__images').order_by('-created_at')
         serializer = ReviewSerializer(queryset, many=True, context={'request': request})
         return Response(serializer.data)
     

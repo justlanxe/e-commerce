@@ -6,6 +6,8 @@ from rest_framework.test import APITestCase
 
 from orders.models import Order, OrderItem
 from products.models import Category, Product
+from reviews.models import Review
+from reviews.views import ReviewViewSet
 
 
 class ReviewDeletedProductHandlingTests(APITestCase):
@@ -99,3 +101,119 @@ class ReviewDeletedProductHandlingTests(APITestCase):
 
 		self.assertIn(active_item.id, returned_ids)
 		self.assertNotIn(deleted_item.id, returned_ids)
+
+
+class ReviewAdminEndpointAuthorizationTests(APITestCase):
+	"""The /reviews/admin/* actions must be staff-only.
+
+	Regression cover for a real privilege escalation: every one of these
+	actions carried `permission_classes=[IsAdminUser]` on its @action
+	decorator, but ReviewViewSet overrides get_permissions(), and DRF ignores
+	the decorator kwarg when it does. The decorators were dead code and any
+	signed-in customer could approve, reject, and read every review.
+	"""
+
+	def setUp(self):
+		self.customer = User.objects.create_user(
+			username='rv-customer', email='rv-customer@example.com', password='x',
+		)
+		self.admin = User.objects.create_user(
+			username='rv-admin', email='rv-admin@example.com', password='x',
+			is_staff=True,
+		)
+		self.category = Category.objects.create(name='Review Authz Category')
+		self.product = Product.objects.create(
+			name='Review Authz Product',
+			description='d',
+			base_price=Decimal('100.00'),
+			category=self.category,
+			is_active=True,
+		)
+		self.review = Review.objects.create(
+			user=self.customer,
+			product=self.product,
+			rating=5,
+			comment='pending moderation',
+			is_approved=False,
+		)
+
+	def _admin_endpoints(self):
+		"""(label, http method, url) for every admin-only review endpoint."""
+		return [
+			('list_all', 'get', '/api/reviews/admin/all/'),
+			('create_external', 'post', '/api/reviews/admin/create-external/'),
+			('approve', 'post', f'/api/reviews/{self.review.id}/admin/approve/'),
+			('reject', 'post', f'/api/reviews/{self.review.id}/admin/reject/'),
+			('toggle_landing', 'post', f'/api/reviews/{self.review.id}/admin/toggle-landing/'),
+		]
+
+	def test_signed_in_customer_is_forbidden_from_every_admin_endpoint(self):
+		self.client.force_authenticate(user=self.customer)
+		for label, method, url in self._admin_endpoints():
+			with self.subTest(endpoint=label):
+				response = getattr(self.client, method)(url, {}, format='json')
+				self.assertEqual(
+					response.status_code,
+					status.HTTP_403_FORBIDDEN,
+					f'{label} allowed a non-staff user through',
+				)
+
+	def test_anonymous_is_rejected_from_every_admin_endpoint(self):
+		self.client.force_authenticate(user=None)
+		for label, method, url in self._admin_endpoints():
+			with self.subTest(endpoint=label):
+				response = getattr(self.client, method)(url, {}, format='json')
+				self.assertIn(
+					response.status_code,
+					(status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN),
+					f'{label} allowed an anonymous caller through',
+				)
+
+	def test_customer_cannot_approve_a_review(self):
+		"""The escalation that mattered most: self-approving your own review."""
+		self.client.force_authenticate(user=self.customer)
+		self.client.post(f'/api/reviews/{self.review.id}/admin/approve/')
+
+		self.review.refresh_from_db()
+		self.assertFalse(self.review.is_approved)
+
+	def test_customer_cannot_read_unapproved_reviews(self):
+		self.client.force_authenticate(user=self.customer)
+		response = self.client.get('/api/reviews/admin/all/')
+		self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+	def test_admin_can_still_approve(self):
+		"""Locking these down must not break real moderation."""
+		self.client.force_authenticate(user=self.admin)
+		response = self.client.post(f'/api/reviews/{self.review.id}/admin/approve/')
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		self.review.refresh_from_db()
+		self.assertTrue(self.review.is_approved)
+
+	def test_admin_can_still_list_all_reviews(self):
+		self.client.force_authenticate(user=self.admin)
+		response = self.client.get('/api/reviews/admin/all/')
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+	def test_every_admin_url_action_is_declared_in_ADMIN_ACTIONS(self):
+		"""Structural guard against repeating the original mistake.
+
+		get_permissions() gates on the ADMIN_ACTIONS set, not on the decorator,
+		so an admin action added with only a decorator would be reachable by
+		any signed-in customer. This fails the moment that happens.
+		"""
+		missing = []
+		for attr in dir(ReviewViewSet):
+			handler = getattr(ReviewViewSet, attr, None)
+			url_path = getattr(handler, 'url_path', None)
+			if url_path and str(url_path).startswith('admin/'):
+				if attr not in ReviewViewSet.ADMIN_ACTIONS:
+					missing.append(f'{attr} (url_path={url_path})')
+
+		self.assertEqual(
+			missing, [],
+			'These admin actions are not in ReviewViewSet.ADMIN_ACTIONS, so '
+			'get_permissions() falls through to IsAuthenticated and any '
+			'signed-in customer can call them: ' + ', '.join(missing),
+		)

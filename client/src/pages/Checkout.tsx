@@ -1793,12 +1793,26 @@ const Checkout: React.FC = () => {
                       <span className="font-medium text-green-600">-₱{discount.toFixed(2)}</span>
                     </div>
                   )}
+                  {/* Not "FREE": delivery is booked with a third-party courier
+                      and the fee is settled directly with the rider. Saying FREE
+                      here would be a promise we break at the customer's door. */}
                   <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">Shipping</span>
+                    <span className="text-muted-foreground">Delivery</span>
                     <span className="font-medium">
-                      {shipping === 0 ? <span className="text-green-600 font-semibold">FREE</span> : `₱${shipping.toFixed(2)}`}
+                      {shipping === 0 ? (
+                        <span className="text-muted-foreground">Paid on delivery</span>
+                      ) : (
+                        `₱${shipping.toFixed(2)}`
+                      )}
                     </span>
                   </div>
+                  {shipping === 0 && (
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      We book a courier for you after payment. The delivery fee is
+                      paid directly to the rider on arrival and is not part of the
+                      total below.
+                    </p>
+                  )}
                   <div className="pt-1">
                     <VoucherPicker
                       cartItemIds={checkoutItemIds}
@@ -1881,8 +1895,14 @@ const Checkout: React.FC = () => {
                 <span className="font-medium">₱{subtotal.toFixed(2)}</span>
               </div>
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Shipping</span>
-                <span className="font-medium">{shipping === 0 ? <span className="text-green-600">FREE</span> : `₱${shipping.toFixed(2)}`}</span>
+                <span className="text-muted-foreground">Delivery</span>
+                <span className="font-medium">
+                  {shipping === 0 ? (
+                    <span className="text-muted-foreground">Paid on delivery</span>
+                  ) : (
+                    `₱${shipping.toFixed(2)}`
+                  )}
+                </span>
               </div>
             </div>
           </div>

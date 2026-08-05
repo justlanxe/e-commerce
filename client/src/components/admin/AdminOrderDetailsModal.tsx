@@ -12,6 +12,7 @@ import {
   Eye,
   Download,
   ExternalLink,
+  Truck,
 } from "lucide-react";
 import type { AdminOrderResponse, OrderItemResponse } from "../../services/api";
 import {
@@ -327,6 +328,62 @@ export default function AdminOrderDetailsModal({
               </p>
             </section>
           </div>
+
+          {order.delivery && (
+            <section className="border border-border rounded-xl p-4">
+              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-3">
+                <Truck className="w-4 h-4" />
+                Delivery Booking
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
+                <div className="bg-muted/20 rounded-lg p-3">
+                  <p className="text-xs text-muted-foreground">Courier</p>
+                  <p className="mt-1 text-foreground">{order.delivery.courier_display}</p>
+                </div>
+                <div className="bg-muted/20 rounded-lg p-3">
+                  <p className="text-xs text-muted-foreground">Tracking number</p>
+                  <p className="mt-1 text-foreground font-mono text-xs">
+                    {order.delivery.tracking_number || "—"}
+                  </p>
+                </div>
+                <div className="bg-muted/20 rounded-lg p-3">
+                  <p className="text-xs text-muted-foreground">
+                    Fee (collected by rider)
+                  </p>
+                  <p className="mt-1 text-foreground">
+                    {order.delivery.fee_amount !== null
+                      ? formatCurrency(order.delivery.fee_amount)
+                      : "—"}
+                  </p>
+                </div>
+                <div className="bg-muted/20 rounded-lg p-3">
+                  <p className="text-xs text-muted-foreground">Booked by</p>
+                  <p className="mt-1 text-foreground">
+                    {order.delivery.booked_by_name || "—"}
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {formatDateTime(order.delivery.booked_at)}
+                  </p>
+                </div>
+              </div>
+              {order.delivery.tracking_url && (
+                <a
+                  href={order.delivery.tracking_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  Open tracking link
+                </a>
+              )}
+              {order.delivery.notes && (
+                <p className="mt-3 text-sm text-foreground whitespace-pre-wrap">
+                  {order.delivery.notes}
+                </p>
+              )}
+            </section>
+          )}
 
           <section className="border border-border rounded-xl p-4">
             <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-3">

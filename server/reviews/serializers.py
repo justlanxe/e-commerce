@@ -90,14 +90,18 @@ class ReviewSerializer(serializers.ModelSerializer):
             return obj.order_item.order.order_number
         return None
 
+    # Both of these read the prefetched `likes` list rather than issuing their
+    # own query. `.count()` and `.filter()` on a related manager always hit the
+    # database even when the relation was prefetched, which turned every list
+    # endpoint into one extra query per review.
     def get_likes_count(self, obj):
-        return obj.likes.count()
+        return len(obj.likes.all())
 
     def get_liked_by_current_user(self, obj):
         request = self.context.get('request')
         if not request or not request.user.is_authenticated:
             return False
-        return obj.likes.filter(user=request.user).exists()
+        return any(like.user_id == request.user.id for like in obj.likes.all())
 
     def get_image_urls(self, obj):
         return normalize_image_urls(obj.image_urls, obj.image_url)

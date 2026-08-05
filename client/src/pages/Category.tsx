@@ -26,7 +26,7 @@ const Category: React.FC = () => {
   const { categoryName } = useParams<{ categoryName: string }>();
   usePageTitle(categoryName === "all" ? "All Products" : categoryName ? categoryName.charAt(0).toUpperCase() + categoryName.slice(1) : "Shop");
   const [searchParams, setSearchParams] = useSearchParams();
-  const { addToCart, cartItems } = useCart();
+  const { cartItems } = useCart();
   const { addToast } = useToast();
   const { addToWishlist, removeFromWishlist, isInWishlist, wishlistItems, isLoading: wishlistLoading } = useWishlist();
   const [togglingProductId, setTogglingProductId] = useState<string | null>(null);
@@ -35,7 +35,6 @@ const Category: React.FC = () => {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryType[]>([]);
   const [loading, setLoading] = useState(true);
-  const [addingProductIds, setAddingProductIds] = useState<Set<string>>(new Set());
   const [quickAddProduct, setQuickAddProduct] = useState<Product | null>(null);
   const [totalCount, setTotalCount] = useState(0);
   const itemsPerPage = 8;
@@ -212,57 +211,6 @@ const Category: React.FC = () => {
     setQuickAddProduct(product);
   };
 
-  const _handleAddToCartDirect = async (e: React.MouseEvent, product: Product) => {
-    e.preventDefault();
-    e.stopPropagation();
-
-    const cartQty = cartItems
-      .filter((item) => !item.isPersonalized && item.productId === parseInt(product.id))
-      .reduce((sum, item) => sum + item.quantity, 0);
-    const stockLimit = typeof product.totalStock === "number" ? product.totalStock : undefined;
-    const isOutOfStock = !product.inStock || (typeof stockLimit === "number" && stockLimit <= 0);
-
-    if (typeof stockLimit === "number" && stockLimit > 0 && cartQty >= stockLimit) {
-      addToast(`Maximum available stock reached for ${product.name}`, "info");
-      return;
-    }
-
-    try {
-      const productIdNum = parseInt(product.id);
-      if (isNaN(productIdNum)) {
-        console.error("Invalid product ID:", product.id);
-        addToast("Invalid product ID", "error");
-        return;
-      }
-
-      const itemToAdd = {
-        id: product.id,
-        productId: productIdNum,
-        name: product.name,
-        price: product.price,
-        quantity: 1,
-        image: product.image,
-        isAvailable: product.inStock,
-        availableStock: product.totalStock,
-        isPreorder: isOutOfStock,
-        isPersonalized: false,
-      };
-
-      setAddingProductIds((prev) => new Set(prev).add(product.id));
-      await addToCart(itemToAdd);
-      addToast("Added to cart!", "success", 3000, "Your item is ready for checkout.");
-    } catch (error) {
-      console.error("Error adding to cart:", error);
-      addToast("Failed to add to cart", "error", 3000, "Please try again or refresh the page.");
-    } finally {
-      setAddingProductIds((prev) => {
-        const next = new Set(prev);
-        next.delete(product.id);
-        return next;
-      });
-    }
-  };
-
   return (
     <div className="relative flex min-h-screen flex-col w-full min-w-0 overflow-x-hidden">
       <Header activeNav={categoryName} />
@@ -363,15 +311,12 @@ const Category: React.FC = () => {
                     typeof stockLimit === "number" &&
                     stockLimit > 0 &&
                     cartQty >= stockLimit;
-                  const isAdding = addingProductIds.has(product.id);
-                  const addDisabled = isAdding || isAtLimit;
-                  const statusText = isAdding
-                      ? "Adding to cart..."
-                      : isAtLimit
-                        ? `Max in cart reached (${stockLimit})`
-                        : isOutOfStock
-                          ? "Pre-order available"
-                          : null;
+                  const addDisabled = isAtLimit;
+                  const statusText = isAtLimit
+                    ? `Max in cart reached (${stockLimit})`
+                    : isOutOfStock
+                      ? "Pre-order available"
+                      : null;
 
                   return (
                     <div

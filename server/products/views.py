@@ -25,6 +25,7 @@ from decimal import Decimal
 from .models import (
     Category,
     Product,
+    ProductImage,
     ProductVariant,
     Promotion,
     StorefrontSettings,
@@ -595,6 +596,22 @@ class CategoryViewSet(viewsets.ModelViewSet):
             _product_count=Count(
                 'products',
                 filter=Q(products__status='active'),
+            ),
+            # Categories without their own image fall back to the primary photo
+            # of their first active product. Resolving that in the serializer
+            # cost 2-3 queries per category; this folds it into the list query.
+            _fallback_image_url=Subquery(
+                ProductImage.objects.filter(
+                    product=Subquery(
+                        Product.objects.filter(
+                            category=OuterRef(OuterRef('pk')),
+                            is_active=True,
+                        ).order_by('id').values('pk')[:1]
+                    )
+                )
+                # is_primary first, then the serializer's original tie-break.
+                .order_by('-is_primary', 'display_order', 'id')
+                .values('url')[:1]
             ),
         )
         return queryset
@@ -1205,8 +1222,12 @@ class ProductVariantViewSet(viewsets.ModelViewSet):
         return [permission() for permission in permission_classes]
     
     def get_queryset(self):
-        """Filter variants by product if specified"""
-        queryset = ProductVariant.objects.all()
+        """Filter variants by product if specified.
+
+        `select_related('product')` because the serializer reads product fields
+        per row — without it a variant list is one extra query per variant.
+        """
+        queryset = ProductVariant.objects.select_related('product')
         product_id = self.request.query_params.get('product', None)
         if product_id:
             queryset = queryset.filter(product_id=product_id)

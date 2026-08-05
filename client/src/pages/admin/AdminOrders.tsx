@@ -10,15 +10,22 @@ import {
   Eye,
   Package,
   Palette,
+  Truck,
 } from "lucide-react";
-import type { AdminOrderResponse, OrderItemResponse } from "../../services/api";
+import type {
+  AdminOrderResponse,
+  DeliveryBookingPayload,
+  OrderItemResponse,
+} from "../../services/api";
 import AdminOrderDetailsModal from "../../components/admin/AdminOrderDetailsModal";
 import AdminDesignPreviewModal from "../../components/admin/AdminDesignPreviewModal";
 import OrderStatusChangeModal from "../../components/admin/OrderStatusChangeModal";
+import BookDeliveryModal from "../../components/admin/BookDeliveryModal";
 import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
 import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
 import { MiniTrendChart } from "../../components/admin/MiniTrendChart";
 import {
+  useAdminBookDelivery,
   useAdminOrders,
   useAdminUpdateOrderStatus,
 } from "../../hooks/useAdmin";
@@ -53,6 +60,7 @@ export default function AdminOrders({
 }: AdminOrdersProps) {
   const { data: orders = [], isLoading } = useAdminOrders();
   const updateOrderStatusMutation = useAdminUpdateOrderStatus();
+  const bookDeliveryMutation = useAdminBookDelivery();
   const queryClient = useQueryClient();
   const activeStatuses = useMemo(
     () => new Set(["pending", "confirmed", "paid", "processing", "shipped"]),
@@ -67,6 +75,8 @@ export default function AdminOrders({
     null,
   );
   const [statusChangeOrder, setStatusChangeOrder] =
+    useState<AdminOrderResponse | null>(null);
+  const [deliveryOrder, setDeliveryOrder] =
     useState<AdminOrderResponse | null>(null);
   const [designPreview, setDesignPreview] = useState<{
     item: OrderItemResponse;
@@ -224,6 +234,14 @@ export default function AdminOrders({
     await updateOrderStatusMutation.mutateAsync({
       orderId: statusChangeOrder.id,
       data: { status: newStatus, admin_notes: adminNotes },
+    });
+  };
+
+  const handleBookDelivery = async (payload: DeliveryBookingPayload) => {
+    if (!deliveryOrder) return;
+    await bookDeliveryMutation.mutateAsync({
+      orderId: deliveryOrder.id,
+      data: payload,
     });
   };
 
@@ -487,6 +505,24 @@ export default function AdminOrders({
                               <Pencil className="w-3 h-3" />
                               Status
                             </button>
+                            {/* Booking a courier only makes sense once the goods
+                                are paid for; the server enforces the same rule. */}
+                            {["paid", "processing", "shipped"].includes(
+                              order.status,
+                            ) && (
+                              <button
+                                onClick={() => setDeliveryOrder(order)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-input hover:bg-muted/50 transition-colors"
+                                title={
+                                  order.delivery
+                                    ? `Update delivery booking for ${order.order_number}`
+                                    : `Book delivery for ${order.order_number}`
+                                }
+                              >
+                                <Truck className="w-3 h-3" />
+                                {order.delivery ? "Delivery" : "Book"}
+                              </button>
+                            )}
                             <button
                               onClick={() => setSelectedOrder(order)}
                               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-input hover:bg-muted/50 transition-colors"
@@ -532,6 +568,19 @@ export default function AdminOrders({
         order={selectedOrder}
         isOpen={!!selectedOrder}
         onClose={() => setSelectedOrder(null)}
+      />
+
+      <BookDeliveryModal
+        isOpen={!!deliveryOrder}
+        onClose={() => setDeliveryOrder(null)}
+        onConfirm={handleBookDelivery}
+        orderNumber={deliveryOrder?.order_number || ""}
+        customerName={
+          deliveryOrder?.user_name ||
+          deliveryOrder?.shipping_recipient_name ||
+          "Customer"
+        }
+        existingDelivery={deliveryOrder?.delivery ?? null}
       />
 
       <OrderStatusChangeModal

@@ -117,6 +117,10 @@ class Order(models.Model):
     
     # Pricing
     subtotal = models.DecimalField(max_digits=10, decimal_places=2)
+    # Always 0.00 under the current policy: delivery is booked with a third-party
+    # courier by an admin and paid by the customer directly to the rider, so no
+    # shipping is charged through us. Retained as a snapshot column so historical
+    # orders keep whatever they were actually charged if that policy ever changes.
     shipping_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     # Coupon is snapshotted as plain text alongside the amount, following the
     # same rule as the address/price snapshots: editing or deleting a coupon
@@ -302,6 +306,81 @@ class OrderItem(models.Model):
         """Calculate line total before saving"""
         self.line_total = self.unit_price * self.quantity
         super().save(*args, **kwargs)
+
+
+class Delivery(models.Model):
+    """Third-party courier booking made by an admin for an order.
+
+    Fulfillment is not handled in-house: an admin books a courier (Lalamove,
+    J&T, ...) after the goods are paid for, then records the booking here so
+    the customer can track the parcel.
+
+    The delivery fee is **not** part of ``Order.total`` — the customer settles
+    it directly with the rider on arrival. ``fee_amount`` is recorded only so
+    the customer can be told what to prepare, and is never charged by us.
+    """
+
+    COURIER_CHOICES = [
+        ('lalamove', 'Lalamove'),
+        ('grab_express', 'Grab Express'),
+        ('jnt', 'J&T Express'),
+        ('flash', 'Flash Express'),
+        ('ninjavan', 'Ninja Van'),
+        ('entrego', 'Entrego'),
+        ('lbc', 'LBC'),
+        ('other', 'Other'),
+    ]
+
+    order = models.OneToOneField(
+        Order, on_delete=models.CASCADE, related_name='delivery',
+    )
+    courier = models.CharField(max_length=30, choices=COURIER_CHOICES)
+    courier_other_name = models.CharField(
+        max_length=100, blank=True, default='',
+        help_text="Courier name when ``courier`` is 'other'.",
+    )
+    tracking_number = models.CharField(max_length=100, blank=True, default='')
+    booking_reference = models.CharField(
+        max_length=100, blank=True, default='',
+        help_text="Courier-side booking/job ID, when it differs from the tracking number.",
+    )
+    tracking_url = models.URLField(max_length=500, blank=True, default='')
+    fee_amount = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Fee the customer pays the rider on arrival. Not charged by us.",
+    )
+    estimated_delivery_date = models.DateField(null=True, blank=True)
+    notes = models.TextField(
+        blank=True, default='',
+        help_text="Customer-visible delivery instructions or remarks.",
+    )
+    booked_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='deliveries_booked',
+    )
+    booked_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'orders_delivery'
+        ordering = ['-booked_at']
+        verbose_name_plural = 'deliveries'
+        indexes = [
+            models.Index(fields=['tracking_number']),
+            models.Index(fields=['courier']),
+            models.Index(fields=['booked_at']),
+        ]
+
+    def __str__(self):
+        return f"{self.courier_display} for {self.order.order_number}"
+
+    @property
+    def courier_display(self):
+        """Human-readable courier name, honouring the free-text 'other' case."""
+        if self.courier == 'other':
+            return self.courier_other_name or 'Other courier'
+        return self.get_courier_display()
 
 
 class Activity(models.Model):

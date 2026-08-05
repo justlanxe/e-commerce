@@ -22,6 +22,7 @@ import { useOrders } from "../hooks/useOrders";
 import {
   CUSTOMER_TAB_LABELS,
   getTabStatusFromBackend,
+  isOrderPayable,
   type CustomerOrderTabStatus,
 } from "../lib/orderStatus";
 
@@ -580,7 +581,7 @@ export default function OrderTabs({ initialStatus, preorderOnly = false }: { ini
                     tabStatus === 'completed' ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400' :
                     'bg-gray-100 dark:bg-gray-900/30 text-gray-700 dark:text-gray-400'
                   }`}>
-                    {tabStatus === 'to_pay' ? (order.status === 'confirmed' ? 'Payment Confirmed' : 'To Pay') :
+                    {tabStatus === 'to_pay' ? 'To Pay' :
                      tabStatus === 'to_ship' ? 'To Ship' :
                      tabStatus === 'to_receive' ? 'To Receive' :
                      tabStatus === 'completed' ? 'Completed' :
@@ -714,10 +715,10 @@ export default function OrderTabs({ initialStatus, preorderOnly = false }: { ini
                   {tabStatus === "to_pay" && (
                     <button
                       onClick={() => handlePayNow(order)}
-                      disabled={isProcessingOrderAction || order.status === 'confirmed'}
+                      disabled={isProcessingOrderAction || !isOrderPayable(order.status)}
                       className="px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs sm:text-sm font-medium hover:brightness-95 transition-all disabled:opacity-60 whitespace-nowrap"
                     >
-                      {isProcessingOrderAction ? "Processing..." : order.status === 'confirmed' ? "Payment Confirmed" : "Pay Now"}
+                      {isProcessingOrderAction ? "Processing..." : "Pay Now"}
                     </button>
                   )}
                   {tabStatus === "to_receive" && (

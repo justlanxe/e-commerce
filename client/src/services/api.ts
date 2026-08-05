@@ -687,6 +687,16 @@ function transformOrderItem(item: any): OrderItemResponse { // eslint-disable-li
   };
 }
 
+function transformDelivery(delivery: any): DeliveryResponse { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
+  return {
+    ...delivery,
+    fee_amount:
+      delivery.fee_amount === null || delivery.fee_amount === undefined
+        ? null
+        : parseDecimal(delivery.fee_amount),
+  };
+}
+
 // Transform order response to ensure numeric prices
 function transformOrder(order: any): OrderResponse { // eslint-disable-line @typescript-eslint/no-explicit-any -- raw API response
   return {
@@ -695,6 +705,7 @@ function transformOrder(order: any): OrderResponse { // eslint-disable-line @typ
     subtotal: parseDecimal(order.subtotal),
     shipping_cost: parseDecimal(order.shipping_cost),
     total: parseDecimal(order.total),
+    delivery: order.delivery ? transformDelivery(order.delivery) : null,
   };
 }
 
@@ -1122,6 +1133,60 @@ export interface OrderItemResponse {
   has_review: boolean;
 }
 
+export type CourierCode =
+  | "lalamove"
+  | "grab_express"
+  | "jnt"
+  | "flash"
+  | "ninjavan"
+  | "entrego"
+  | "lbc"
+  | "other";
+
+/** A third-party courier booking recorded by an admin.
+ *
+ * `fee_amount` is what the customer hands the rider on arrival — it is NOT
+ * part of `OrderResponse.total` and must never be added to it.
+ */
+export interface DeliveryResponse {
+  id: number;
+  courier: CourierCode;
+  courier_display: string;
+  courier_other_name: string;
+  tracking_number: string;
+  booking_reference: string;
+  tracking_url: string;
+  /** Parsed to a number by `transformDelivery`, per the client-side Decimal convention. */
+  fee_amount: number | null;
+  estimated_delivery_date: string | null;
+  notes: string;
+  booked_by_name: string;
+  booked_at: string;
+  updated_at: string;
+}
+
+export interface DeliveryBookingPayload {
+  courier: CourierCode;
+  courier_other_name?: string;
+  tracking_number?: string;
+  booking_reference?: string;
+  tracking_url?: string;
+  fee_amount?: string | number | null;
+  estimated_delivery_date?: string | null;
+  notes?: string;
+}
+
+export const COURIER_OPTIONS: ReadonlyArray<{ value: CourierCode; label: string }> = [
+  { value: "lalamove", label: "Lalamove" },
+  { value: "grab_express", label: "Grab Express" },
+  { value: "jnt", label: "J&T Express" },
+  { value: "flash", label: "Flash Express" },
+  { value: "ninjavan", label: "Ninja Van" },
+  { value: "entrego", label: "Entrego" },
+  { value: "lbc", label: "LBC" },
+  { value: "other", label: "Other" },
+];
+
 export interface OrderResponse {
   id: number;
   order_number: string;
@@ -1150,6 +1215,7 @@ export interface OrderResponse {
   in_stock_items_count?: number;
   fulfillment_split?: "in_stock_only" | "preorder_only" | "mixed";
   preorder_confirmation?: string;
+  delivery?: DeliveryResponse | null;
   checkout_url?: string;
   checkout_session_id?: string;
   payment_error?: string;
@@ -2059,16 +2125,6 @@ export const apiService = {
     return transformOrder(response.data);
   },
 
-  updateOrderStatus: async (
-    orderId: number,
-    status: string,
-  ): Promise<OrderResponse> => {
-    const response = await api.post(`/orders/${orderId}/update-status/`, {
-      status,
-    });
-    return transformOrder(response.data);
-  },
-
   payOrderNow: async (
     orderId: number,
   ): Promise<{ checkout_url: string; checkout_session_id: string }> => {
@@ -2869,6 +2925,31 @@ export const apiService = {
       ): Promise<AdminOrderResponse> => {
         const response = await api.post(
           `/orders/${orderId}/admin/update-status/`,
+          payload,
+        );
+        const order = response.data;
+        const transformed = transformOrder(order);
+        return {
+          ...transformed,
+          user_id: order.user_id ?? null,
+          user_email: order.user_email ?? "",
+          user_name: order.user_name ?? "",
+          admin_notes: order.admin_notes ?? "",
+          updated_at: order.updated_at ?? transformed.created_at,
+        };
+      },
+
+      /** Record a third-party courier booking; moves the order to `shipped`.
+       *
+       * Re-posting updates the existing booking rather than creating a second
+       * one, so a mistyped tracking number can be corrected safely.
+       */
+      bookDelivery: async (
+        orderId: number,
+        payload: DeliveryBookingPayload,
+      ): Promise<AdminOrderResponse> => {
+        const response = await api.post(
+          `/orders/${orderId}/admin/book-delivery/`,
           payload,
         );
         const order = response.data;
