@@ -5,6 +5,7 @@ import { apiService } from "../../services/api";
 import api from "../../services/api";
 import { useToast } from "../../context/ToastContext";
 import { ProgressBar } from "../ui/ProgressBar";
+import { NumberInput } from "../ui/number-input";
 
 interface VariantAttribute {
   name: string;
@@ -1071,17 +1072,12 @@ export function ProductModal({
                   </span>
                 )}
               </label>
-              <input
-                type="number"
-                min="0"
+              <NumberInput
+                integer
+                min={0}
                 onWheel={(e) => e.currentTarget.blur()}
                 value={formData.stock}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    stock: parseInt(e.target.value),
-                  }))
-                }
+                onValueChange={(v) => setFormData((prev) => ({ ...prev, stock: v }))}
                 className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                 required
                 readOnly={fieldsDisabled || (mode === "edit" && hasConfiguredVariants)}
@@ -1131,17 +1127,12 @@ export function ProductModal({
               <label className="block text-sm font-medium text-foreground mb-2">
                 Sold Count
               </label>
-              <input
-                type="number"
-                min="0"
+              <NumberInput
+                integer
+                min={0}
                 onWheel={(e) => e.currentTarget.blur()}
                 value={formData.totalSold ?? 0}
-                onChange={(e) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    totalSold: parseInt(e.target.value) || 0,
-                  }))
-                }
+                onValueChange={(v) => setFormData((prev) => ({ ...prev, totalSold: v }))}
                 className="w-full px-3 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-ring"
                 disabled={fieldsDisabled}
               />
@@ -1661,17 +1652,12 @@ export function ProductModal({
                                   <label className="block text-xs font-medium text-muted-foreground mb-1">
                                     Stock Quantity
                                   </label>
-                                  <input
-                                    type="number"
-                                    min="0"
+                                  <NumberInput
+                                    integer
+                                    min={0}
                                     onWheel={(e) => e.currentTarget.blur()}
                                     value={editVariantData.stock_quantity ?? 0}
-                                    onChange={(e) =>
-                                      setEditVariantData((prev) => ({
-                                        ...prev,
-                                        stock_quantity: parseInt(e.target.value) || 0,
-                                      }))
-                                    }
+                                    onValueChange={(v) => setEditVariantData((prev) => ({ ...prev, stock_quantity: v }))}
                                     className="w-full px-2 py-1.5 text-xs border border-input rounded bg-background"
                                     disabled={savingVariant}
                                   />
@@ -1680,17 +1666,12 @@ export function ProductModal({
                                   <label className="block text-xs font-medium text-muted-foreground mb-1">
                                     Price Adjustment (₱)
                                   </label>
-                                  <input
-                                    type="number"
-                                    step="0.01"
+                                  <NumberInput
+                                    fallback={0}
+                                    step={0.01}
                                     onWheel={(e) => e.currentTarget.blur()}
                                     value={editVariantData.price_adjustment ?? 0}
-                                    onChange={(e) =>
-                                      setEditVariantData((prev) => ({
-                                        ...prev,
-                                        price_adjustment: parseFloat(e.target.value) || 0,
-                                      }))
-                                    }
+                                    onValueChange={(v) => setEditVariantData((prev) => ({ ...prev, price_adjustment: v }))}
                                     className="w-full px-2 py-1.5 text-xs border border-input rounded bg-background"
                                     disabled={savingVariant}
                                   />
@@ -1875,17 +1856,12 @@ export function ProductModal({
                               <label className="block text-xs font-medium text-muted-foreground mb-1">
                                 Stock Quantity
                               </label>
-                              <input
-                                type="number"
-                                min="0"
+                              <NumberInput
+                                integer
+                                min={0}
                                 onWheel={(e) => e.currentTarget.blur()}
                                 value={newVariantData.stock_quantity ?? 10}
-                                onChange={(e) =>
-                                  setNewVariantData((prev) => ({
-                                    ...prev,
-                                    stock_quantity: parseInt(e.target.value) || 0,
-                                  }))
-                                }
+                                onValueChange={(v) => setNewVariantData((prev) => ({ ...prev, stock_quantity: v }))}
                                 className="w-full px-2 py-1.5 text-xs border border-input rounded bg-background"
                                 disabled={savingVariant}
                               />
@@ -1894,17 +1870,12 @@ export function ProductModal({
                               <label className="block text-xs font-medium text-muted-foreground mb-1">
                                 Price Adjustment (₱)
                               </label>
-                              <input
-                                type="number"
-                                step="0.01"
+                              <NumberInput
+                                fallback={0}
+                                step={0.01}
                                 onWheel={(e) => e.currentTarget.blur()}
                                 value={newVariantData.price_adjustment ?? 0}
-                                onChange={(e) =>
-                                  setNewVariantData((prev) => ({
-                                    ...prev,
-                                    price_adjustment: parseFloat(e.target.value) || 0,
-                                  }))
-                                }
+                                onValueChange={(v) => setNewVariantData((prev) => ({ ...prev, price_adjustment: v }))}
                                 className="w-full px-2 py-1.5 text-xs border border-input rounded bg-background"
                                 disabled={savingVariant}
                               />

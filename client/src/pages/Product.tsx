@@ -14,6 +14,7 @@ import { useReviewsByProduct, useToggleReviewLike } from "../hooks/useReviews";
 import { apiService } from "../services/api";
 import type { Product as ProductType } from "../services/api";
 import { Star, MessageSquare, Heart, PenLine, Plus, X } from "lucide-react";
+import { NumberInput } from "../components/ui/number-input";
 
 interface SavedDesignSummary {
   id: number | string;
@@ -1238,7 +1239,7 @@ const Product: React.FC = () => {
               <label htmlFor="product-quantity" className="font-semibold text-foreground text-sm block tracking-wide uppercase opacity-90">Quantity</label>
               <div className="flex items-center gap-3">
                 <button type="button" onClick={() => setQuantity(Math.max(getMinQuantity(), quantity - 1))} disabled={quantity <= getMinQuantity()} className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md">−</button>
-                <input id="product-quantity" type="number" value={quantity} onChange={(e) => { const val = parseInt(e.target.value) || getMinQuantity(); setQuantity(Math.min(Math.max(val, getMinQuantity()), maxAddableQuantityNow)); }} min={getMinQuantity()} max={maxAddableQuantityNow}
+                <NumberInput integer id="product-quantity" value={quantity} onValueChange={(v) => setQuantity(v)} min={getMinQuantity()} max={maxAddableQuantityNow}
                   className="w-16 text-center text-lg font-bold py-2 rounded-full border-2 border-border bg-transparent text-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-all duration-300 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
                 <button type="button" onClick={() => { if (quantity < maxAddableQuantityNow) setQuantity(quantity + 1); }} disabled={quantity >= maxAddableQuantityNow} className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed hover:shadow-md">+</button>
               </div>
@@ -1763,14 +1764,11 @@ const Product: React.FC = () => {
                     disabled={quantity <= getMinQuantity()}
                     className="size-10 flex items-center justify-center rounded-full border-2 border-border text-foreground font-bold text-lg hover:border-primary hover:bg-primary/10 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                   >−</button>
-                  <input
-                    type="number"
+                  <NumberInput
+                    integer
                     aria-label="Quantity"
                     value={quantity}
-                    onChange={(e) => {
-                      const val = parseInt(e.target.value) || getMinQuantity();
-                      setQuantity(Math.min(Math.max(val, getMinQuantity()), maxAddableQuantityNow));
-                    }}
+                    onValueChange={(v) => setQuantity(v)}
                     min={getMinQuantity()}
                     max={maxAddableQuantityNow}
                     className="w-16 text-center text-lg font-bold py-2 rounded-full border-2 border-border bg-transparent text-foreground focus:outline-none focus:ring-2 focus:ring-primary [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"

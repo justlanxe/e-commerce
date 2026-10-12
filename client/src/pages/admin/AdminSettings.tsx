@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import CouponsManager from "../../components/admin/CouponsManager";
+import { NumberInput } from "../../components/ui/number-input";
 
 type ModalType =
   | "email"
@@ -485,18 +486,13 @@ export default function AdminSettings() {
               <label className="block text-sm font-medium text-foreground mb-2">
                 Session Timeout (minutes)
               </label>
-              <input
-                type="number"
-                min="5"
-                max="120"
+              <NumberInput
+                integer
+                min={5}
+                max={120}
                 className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
                 value={formData.sessionTimeout || 30}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    sessionTimeout: parseInt(e.target.value),
-                  })
-                }
+                onValueChange={(v) => setFormData({ ...formData, sessionTimeout: v })}
               />
               <p className="text-xs text-muted-foreground mt-1">
                 Users will be logged out after this period of inactivity
@@ -507,18 +503,13 @@ export default function AdminSettings() {
               <label className="block text-sm font-medium text-foreground mb-2">
                 Password Minimum Length
               </label>
-              <input
-                type="number"
-                min="6"
-                max="32"
+              <NumberInput
+                integer
+                min={6}
+                max={32}
                 className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
                 value={formData.passwordMinLength || 8}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    passwordMinLength: parseInt(e.target.value),
-                  })
-                }
+                onValueChange={(v) => setFormData({ ...formData, passwordMinLength: v })}
               />
             </div>
 
@@ -551,18 +542,13 @@ export default function AdminSettings() {
               <label className="block text-sm font-medium text-foreground mb-2">
                 Max Login Attempts
               </label>
-              <input
-                type="number"
-                min="3"
-                max="10"
+              <NumberInput
+                integer
+                min={3}
+                max={10}
                 className="w-full px-4 py-2 border border-input rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary/20"
                 value={formData.maxLoginAttempts || 5}
-                onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    maxLoginAttempts: parseInt(e.target.value),
-                  })
-                }
+                onValueChange={(v) => setFormData({ ...formData, maxLoginAttempts: v })}
               />
               <p className="text-xs text-muted-foreground mt-1">
                 Account will be temporarily locked after this many failed

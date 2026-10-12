@@ -2,11 +2,12 @@ import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Copy, Edit2, Package, Plus, Save, Trash2, X } from "lucide-react";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
+import { Input, inputClassName } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
 import { useToast } from "../../context/ToastContext";
 import api, { apiService } from "../../services/api";
 import type { Product } from "../../types/admin";
+import { NumberInput } from "../../components/ui/number-input";
 
 interface AddVariantFormProps {
   products: Product[];
@@ -1030,17 +1031,13 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
                     <label className="block text-xs font-medium text-muted-foreground mb-1">
                       Stock Quantity
                     </label>
-                    <Input
+                    <NumberInput
+                      integer
+                      className={inputClassName}
                       ref={stockInputRef}
-                      type="number"
-                      min="0"
+                      min={0}
                       value={newVariantData.stock_quantity ?? 0}
-                      onChange={(event) =>
-                        setNewVariantData((prev) => ({
-                          ...prev,
-                          stock_quantity: parseInt(event.target.value, 10) || 0,
-                        }))
-                      }
+                      onValueChange={(v) => setNewVariantData((prev) => ({ ...prev, stock_quantity: v }))}
                       disabled={savingVariant}
                     />
                   </div>
@@ -1049,16 +1046,12 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
                     <label className="block text-xs font-medium text-muted-foreground mb-1">
                       Price Adjustment
                     </label>
-                    <Input
-                      type="number"
-                      step="0.01"
+                    <NumberInput
+                      fallback={0}
+                      className={inputClassName}
+                      step={0.01}
                       value={newVariantData.price_adjustment ?? 0}
-                      onChange={(event) =>
-                        setNewVariantData((prev) => ({
-                          ...prev,
-                          price_adjustment: parseFloat(event.target.value) || 0,
-                        }))
-                      }
+                      onValueChange={(v) => setNewVariantData((prev) => ({ ...prev, price_adjustment: v }))}
                       disabled={savingVariant}
                     />
                   </div>
@@ -1204,16 +1197,12 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
                             <label className="block text-xs font-medium text-muted-foreground mb-1">
                               Stock Quantity
                             </label>
-                            <Input
-                              type="number"
-                              min="0"
+                            <NumberInput
+                              integer
+                              className={inputClassName}
+                              min={0}
                               value={editVariantData.stock_quantity ?? 0}
-                              onChange={(event) =>
-                                setEditVariantData((prev) => ({
-                                  ...prev,
-                                  stock_quantity: parseInt(event.target.value, 10) || 0,
-                                }))
-                              }
+                              onValueChange={(v) => setEditVariantData((prev) => ({ ...prev, stock_quantity: v }))}
                               disabled={savingVariant}
                             />
                           </div>
@@ -1222,16 +1211,12 @@ export default function AddVariantForm({ products }: AddVariantFormProps) {
                             <label className="block text-xs font-medium text-muted-foreground mb-1">
                               Price Adjustment
                             </label>
-                            <Input
-                              type="number"
-                              step="0.01"
+                            <NumberInput
+                              fallback={0}
+                              className={inputClassName}
+                              step={0.01}
                               value={editVariantData.price_adjustment ?? 0}
-                              onChange={(event) =>
-                                setEditVariantData((prev) => ({
-                                  ...prev,
-                                  price_adjustment: parseFloat(event.target.value) || 0,
-                                }))
-                              }
+                              onValueChange={(v) => setEditVariantData((prev) => ({ ...prev, price_adjustment: v }))}
                               disabled={savingVariant}
                             />
                           </div>

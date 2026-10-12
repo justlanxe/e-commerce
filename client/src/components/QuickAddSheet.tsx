@@ -8,6 +8,7 @@ import { useWishlist } from "../context/WishlistContext";
 import { apiService } from "../services/api";
 import type { Product } from "../services/api";
 import ProductPrice from "./ProductPrice";
+import { NumberInput } from "./ui/number-input";
 
 interface SavedDesignSummary {
   id: number;
@@ -813,13 +814,10 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
                   >
                     −
                   </button>
-                  <input
-                    type="number"
+                  <NumberInput
+                    integer
                     value={quantity}
-                    onChange={(e) => {
-                      const val = parseInt(e.target.value) || 1;
-                      setQuantity(Math.min(Math.max(val, 1), maxAddable));
-                    }}
+                    onValueChange={(v) => setQuantity(v)}
                     min={1}
                     max={maxAddable}
                     className="w-16 text-center text-lg font-bold py-2 rounded-full border border-border bg-transparent text-foreground focus:outline-none focus:ring-2 focus:ring-primary [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
@@ -862,13 +860,10 @@ export default function QuickAddSheet({ product: listProduct, onClose }: QuickAd
               >
                 −
               </button>
-              <input
-                type="number"
+              <NumberInput
+                integer
                 value={quantity}
-                onChange={(e) => {
-                  const val = parseInt(e.target.value) || 1;
-                  setQuantity(Math.min(Math.max(val, 1), maxAddable));
-                }}
+                onValueChange={(v) => setQuantity(v)}
                 min={1}
                 max={maxAddable}
                 className="w-16 text-center text-lg font-bold py-2 rounded-full border border-foreground/30 bg-transparent text-foreground focus:outline-none focus:ring-2 focus:ring-primary [appearance:textfield] [&::-webkit-outer-spin-button]:appearance:none [&::-webkit-inner-spin-button]:appearance-none"

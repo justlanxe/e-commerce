@@ -25,6 +25,7 @@ import api, {
   type CustomizationPlacementZone,
 } from "../../services/api";
 import { useToast } from "../../context/ToastContext";
+import { NumberInput } from "../../components/ui/number-input";
 
 const SVG_VIEWBOX_WIDTH = 800;
 const SVG_VIEWBOX_HEIGHT = 660;
@@ -919,13 +920,11 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                             <label className="space-y-1 text-sm">
                               <span className="text-xs font-medium text-foreground">Width</span>
                               <div className="flex items-center gap-1">
-                                <input
-                                  type="number"
+                                <NumberInput
                                   min={40}
                                   max={SVG_VIEWBOX_WIDTH}
                                   value={selectedZone.width}
-                                  onChange={(e) => {
-                                    const v = Math.max(40, Number(e.target.value));
+                                  onValueChange={(v) => {
                                     setDraftPlacements((prev) =>
                                       prev.map((z) =>
                                         z.id === selectedZone.id ? { ...z, width: v } : z,
@@ -940,13 +939,11 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                             <label className="space-y-1 text-sm">
                               <span className="text-xs font-medium text-foreground">Height</span>
                               <div className="flex items-center gap-1">
-                                <input
-                                  type="number"
+                                <NumberInput
                                   min={30}
                                   max={SVG_VIEWBOX_HEIGHT}
                                   value={selectedZone.height}
-                                  onChange={(e) => {
-                                    const v = Math.max(30, Number(e.target.value));
+                                  onValueChange={(v) => {
                                     setDraftPlacements((prev) =>
                                       prev.map((z) =>
                                         z.id === selectedZone.id ? { ...z, height: v } : z,
@@ -1014,14 +1011,13 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                                   }}
                                   className="flex-1 h-1 bg-muted rounded-full appearance-none cursor-pointer accent-primary"
                                 />
-                                <input
-                                  type="number"
+                                <NumberInput
                                   min={0}
                                   max={Math.min(selectedZone.width, selectedZone.height) / 2}
                                   step={1}
+                                  fallback={0}
                                   value={selectedZone.cornerRadius ?? 0}
-                                  onChange={(e) => {
-                                    const v = Math.max(0, Math.min(Math.min(selectedZone.width, selectedZone.height) / 2, Number(e.target.value) || 0));
+                                  onValueChange={(v) => {
                                     setDraftPlacements((prev) =>
                                       prev.map((z) =>
                                         z.id === selectedZone.id ? { ...z, cornerRadius: v } : z,
@@ -1085,14 +1081,12 @@ const AdminPersonalizationLayout: React.FC<AdminPersonalizationLayoutProps> = ({
                               className="w-full h-1 bg-muted rounded-full appearance-none cursor-pointer accent-primary"
                             />
                             <div className="flex items-center gap-1.5">
-                              <input
-                                type="number"
+                              <NumberInput
                                 min={0}
                                 max={360}
+                                fallback={0}
                                 value={selectedZone.rotation ?? 0}
-                                onChange={(e) =>
-                                  handleZoneRotationChange(selectedZone.id, Math.max(0, Math.min(360, Number(e.target.value) || 0)))
-                                }
+                                onValueChange={(v) => handleZoneRotationChange(selectedZone.id, v)}
                                 className="w-16 rounded-lg border border-input bg-background px-2 py-1.5 text-sm text-center outline-none focus:border-primary focus:ring-1 focus:ring-primary [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-moz-appearance]:textfield"
                               />
                               <span className="text-xs font-medium text-muted-foreground">°</span>
