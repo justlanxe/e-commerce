@@ -1113,7 +1113,7 @@ const Product: React.FC = () => {
                   Free shipping on orders over ₱1000
                 </p>
               </div>
-              <p className="text-base text-muted-foreground leading-relaxed line-clamp-2 max-h-[5rem] overflow-hidden block">
+              <p className="text-base text-muted-foreground leading-relaxed whitespace-pre-line break-words">
                 {product.description}
               </p>
 
