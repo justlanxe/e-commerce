@@ -24,6 +24,7 @@ import type {
 } from "../../services/api";
 import { useToast } from "../../context/ToastContext";
 import { PROMOTION_STYLE_OPTIONS, getPromotionColors } from "../../lib/promotionStyles";
+import { NumberInput } from "../ui/number-input";
 
 interface PromotionsManagerProps {
   categories: ApiCategory[];
@@ -755,12 +756,13 @@ export default function PromotionsManager({ categories }: PromotionsManagerProps
               <label className={labelClass} htmlFor="promo-priority">
                 Priority
               </label>
-              <input
+              <NumberInput
+                integer
+                fallback={0}
                 id="promo-priority"
-                type="number"
                 className={inputClass}
                 value={form.priority}
-                onChange={(e) => updateForm("priority", Number(e.target.value))}
+                onValueChange={(v) => updateForm("priority", v)}
               />
               <p className="mt-1 text-xs text-muted-foreground">
                 Higher wins when several promos qualify.

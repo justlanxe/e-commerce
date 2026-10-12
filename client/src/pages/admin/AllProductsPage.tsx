@@ -4,11 +4,13 @@ import AdminSearchFilterBar from "../../components/admin/AdminSearchFilterBar";
 import type { FilterRow } from "../../components/admin/AdminSearchFilterBar";
 import { useNavigate } from "react-router-dom";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
+import { cn } from "../../lib/utils";
+import { Input, inputClassName } from "../../components/ui/input";
 import { Select } from "../../components/ui/select";
 import { Spinner } from "../../components/ui/Loading";
 import api, { apiService } from "../../services/api";
 import type { ReviewResponse } from "../../services/api";
+import { NumberInput } from "../../components/ui/number-input";
 
 interface Product {
   id: number;
@@ -913,22 +915,16 @@ const AllProductsPage = () => {
                         </td>
                         <td className="px-4 py-3 text-right">
                           {isEditing ? (
-                            <Input
-                              type="number"
+                            <NumberInput
                               value={
                                 editFormData.base_price ??
                                 product.base_price ??
                                 product.price ??
                                 0
                               }
-                              onChange={(e) =>
-                                setEditFormData({
-                                  ...editFormData,
-                                  base_price: parseFloat(e.target.value),
-                                })
-                              }
-                              step="0.01"
-                              className="w-28"
+                              onValueChange={(v) => setEditFormData({ ...editFormData, base_price: v })}
+                              step={0.01}
+                              className={cn(inputClassName, "w-28")}
                             />
                           ) : (
                             <span className="font-semibold text-foreground">
@@ -1334,23 +1330,14 @@ const AllProductsPage = () => {
                                               </td>
                                               <td className="px-4 py-2 text-right">
                                                 {variantEditing ? (
-                                                  <Input
-                                                    type="number"
+                                                  <NumberInput
                                                     value={
                                                       editVariantData.price ??
                                                       variant.price
                                                     }
-                                                    onChange={(e) =>
-                                                      setEditVariantData({
-                                                        ...editVariantData,
-                                                        price:
-                                                          parseFloat(
-                                                            e.target.value,
-                                                          ),
-                                                      })
-                                                    }
-                                                    step="0.01"
-                                                    className="w-24"
+                                                    onValueChange={(v) => setEditVariantData({ ...editVariantData, price: v })}
+                                                    step={0.01}
+                                                    className={cn(inputClassName, "w-24")}
                                                   />
                                                 ) : (
                                                   <span
@@ -1364,24 +1351,15 @@ const AllProductsPage = () => {
                                               </td>
                                               <td className="px-4 py-2 text-right">
                                                 {variantEditing ? (
-                                                  <Input
-                                                    type="number"
+                                                  <NumberInput
+                                                    integer
                                                     value={
                                                       editVariantData.stock_quantity ??
                                                       variant.stock_quantity
                                                     }
-                                                    onChange={(e) =>
-                                                      setEditVariantData({
-                                                        ...editVariantData,
-                                                        stock_quantity:
-                                                          parseInt(
-                                                            e.target.value,
-                                                            10,
-                                                          ),
-                                                      })
-                                                    }
+                                                    onValueChange={(v) => setEditVariantData({ ...editVariantData, stock_quantity: v })}
                                                     min={0}
-                                                    className="w-20"
+                                                    className={cn(inputClassName, "w-20")}
                                                   />
                                                 ) : (
                                                   <span className="font-semibold">
@@ -1554,41 +1532,25 @@ const AllProductsPage = () => {
                                             />
                                           </td>
                                           <td className="px-4 py-2 text-right">
-                                            <Input
-                                              type="number"
+                                            <NumberInput
                                               value={
                                                 newVariantData.price ?? 0
                                               }
-                                              onChange={(e) =>
-                                                setNewVariantData({
-                                                  ...newVariantData,
-                                                  price: parseFloat(
-                                                    e.target.value,
-                                                  ),
-                                                })
-                                              }
-                                              step="0.01"
-                                              className="w-24"
+                                              onValueChange={(v) => setNewVariantData({ ...newVariantData, price: v })}
+                                              step={0.01}
+                                              className={cn(inputClassName, "w-24")}
                                             />
                                           </td>
                                           <td className="px-4 py-2 text-right">
-                                            <Input
-                                              type="number"
+                                            <NumberInput
+                                              integer
                                               value={
                                                 newVariantData.stock_quantity ??
                                                 10
                                               }
-                                              onChange={(e) =>
-                                                setNewVariantData({
-                                                  ...newVariantData,
-                                                  stock_quantity: parseInt(
-                                                    e.target.value,
-                                                    10,
-                                                  ),
-                                                })
-                                              }
+                                              onValueChange={(v) => setNewVariantData({ ...newVariantData, stock_quantity: v })}
                                               min={0}
-                                              className="w-20"
+                                              className={cn(inputClassName, "w-20")}
                                             />
                                           </td>
                                           <td className="px-4 py-2 text-center">

@@ -25,6 +25,7 @@ import { buildReadyMadeBuilderTourSteps } from "../tutorial/adminTourSteps";
 import { apiService } from "../../services/api";
 import type { ReadyMadeEditableField, ReadyMadeDesignPayload, SystemFontResponse } from "../../services/api";
 import { useToast } from "../../context/ToastContext";
+import { NumberInput } from "../ui/number-input";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -783,12 +784,11 @@ export function ReadyMadeTemplateBuilder({
                         >
                           <Minus className="h-3 w-3" />
                         </button>
-                        <input
-                          type="number"
+                        <NumberInput
                           min={8}
                           max={200}
                           value={displayField.font_size}
-                          onChange={(e) => updateField(displayField.id, { font_size: Math.max(8, Number(e.target.value) || 16) })}
+                          onValueChange={(v) => updateField(displayField.id, { font_size: v })}
                           className="h-8 w-full min-w-0 flex-1 border-x border-input bg-transparent text-center text-sm outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-moz-appearance]:textfield"
                         />
                         <button
@@ -865,13 +865,13 @@ export function ReadyMadeTemplateBuilder({
                         >
                           <Minus className="h-3 w-3" />
                         </button>
-                        <input
-                          type="number"
+                        <NumberInput
                           min={-10}
                           max={50}
                           step={0.5}
+                          fallback={0}
                           value={displayField.letter_spacing}
-                          onChange={(e) => updateField(displayField.id, { letter_spacing: Number(e.target.value) || 0 })}
+                          onValueChange={(v) => updateField(displayField.id, { letter_spacing: v })}
                           className="h-8 w-full min-w-0 flex-1 border-x border-input bg-transparent text-center text-sm outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none [&::-moz-appearance]:textfield"
                         />
                         <button
@@ -888,13 +888,13 @@ export function ReadyMadeTemplateBuilder({
                   <div className="grid grid-cols-2 gap-2">
                     <label className="space-y-1 text-sm">
                       <span className="text-xs font-medium text-foreground">Maximum Characters</span>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={1}
                         max={200}
+                        integer
                         disabled={!displayField.required}
                         value={displayField.max_chars}
-                        onChange={(e) => updateField(displayField.id, { max_chars: Math.max(1, Number(e.target.value) || 30) })}
+                        onValueChange={(v) => updateField(displayField.id, { max_chars: v })}
                         className="w-full rounded-lg border border-input bg-background px-2 py-1.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
                       />
                     </label>

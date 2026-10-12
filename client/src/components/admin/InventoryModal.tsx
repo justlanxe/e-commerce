@@ -9,6 +9,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import type { InventoryItem, InventoryFormData, Warehouse as WarehouseType } from "../../types/admin";
+import { NumberInput } from "../ui/number-input";
 
 interface InventoryModalProps {
   isOpen: boolean;
@@ -394,18 +395,16 @@ export function InventoryModal({
                 <label className="block text-sm font-medium text-foreground mb-1">
                   Current Quantity *
                 </label>
-                <input
-                  type="number"
+                <NumberInput
+                  integer
                   value={formData.quantity}
-                  onChange={(e) =>
-                    handleInputChange("quantity", parseInt(e.target.value) || 0)
-                  }
+                  onValueChange={(v) => handleInputChange("quantity", v)}
                   disabled={isReadOnly}
                   className={`w-full px-3 py-2 border rounded-lg bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
                     errors.quantity ? "border-red-500" : "border-input"
                   } ${isReadOnly ? "bg-muted" : ""}`}
                   placeholder="0"
-                  min="0"
+                  min={0}
                 />
                 {errors.quantity && (
                   <p className="mt-1 text-xs text-red-600">{errors.quantity}</p>
@@ -416,21 +415,16 @@ export function InventoryModal({
                 <label className="block text-sm font-medium text-foreground mb-1">
                   Reorder Point *
                 </label>
-                <input
-                  type="number"
+                <NumberInput
+                  integer
                   value={formData.reorderPoint}
-                  onChange={(e) =>
-                    handleInputChange(
-                      "reorderPoint",
-                      parseInt(e.target.value) || 0,
-                    )
-                  }
+                  onValueChange={(v) => handleInputChange("reorderPoint", v)}
                   disabled={isReadOnly}
                   className={`w-full px-3 py-2 border rounded-lg bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
                     errors.reorderPoint ? "border-red-500" : "border-input"
                   } ${isReadOnly ? "bg-muted" : ""}`}
                   placeholder="0"
-                  min="0"
+                  min={0}
                 />
                 {errors.reorderPoint && (
                   <p className="mt-1 text-xs text-red-600">
@@ -443,18 +437,16 @@ export function InventoryModal({
                 <label className="block text-sm font-medium text-foreground mb-1">
                   Max Stock *
                 </label>
-                <input
-                  type="number"
+                <NumberInput
+                  integer
                   value={formData.maxStock}
-                  onChange={(e) =>
-                    handleInputChange("maxStock", parseInt(e.target.value) || 0)
-                  }
+                  onValueChange={(v) => handleInputChange("maxStock", v)}
                   disabled={isReadOnly}
                   className={`w-full px-3 py-2 border rounded-lg bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
                     errors.maxStock ? "border-red-500" : "border-input"
                   } ${isReadOnly ? "bg-muted" : ""}`}
                   placeholder="0"
-                  min="1"
+                  min={1}
                 />
                 {errors.maxStock && (
                   <p className="mt-1 text-xs text-red-600">{errors.maxStock}</p>
@@ -487,22 +479,16 @@ export function InventoryModal({
               </label>
               <div className="relative">
                 <span className="absolute left-3 top-1/2 transform -translate-y-1/2 text-sm font-bold text-muted-foreground">₱</span>
-                <input
-                  type="number"
-                  step="0.01"
+                <NumberInput
+                  step={0.01}
                   value={formData.unitCost}
-                  onChange={(e) =>
-                    handleInputChange(
-                      "unitCost",
-                      parseFloat(e.target.value) || 0,
-                    )
-                  }
+                  onValueChange={(v) => handleInputChange("unitCost", v)}
                   disabled={isReadOnly}
                   className={`w-full pl-10 pr-3 py-2 border rounded-lg bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring ${
                     errors.unitCost ? "border-red-500" : "border-input"
                   } ${isReadOnly ? "bg-muted" : ""}`}
                   placeholder="0.00"
-                  min="0.01"
+                  min={0.01}
                 />
               </div>
               {errors.unitCost && (
