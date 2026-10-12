@@ -57,7 +57,9 @@ const createField = (index: number): ReadyMadeEditableField => ({
   font_style: "normal",
   color: "#000000",
   x_percent: 50,
-  y_percent: 30 + index * 20,
+  // Cycle through 4 rows (30/50/70/90%), nudging each pass down 5% so stacked
+  // fields stay distinguishable; clamp so field 5+ never lands off-canvas.
+  y_percent: Math.min(90, 30 + (index % 4) * 20 + Math.floor(index / 4) * 5),
   text_anchor: "middle" as const,
   letter_spacing: 0,
   max_chars: 30,
